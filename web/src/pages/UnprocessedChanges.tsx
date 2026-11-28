@@ -40,7 +40,10 @@ const FAILURE_GUIDE: Record<string, string> = {
 // 규칙이 평가에 실패한 까닭의 코드마다의 안내문.
 const RULE_FAILURE_GUIDE: Record<string, string> = {
   VALUE_FORMAT_MISMATCH: "저장된 값이 속성의 형식과 맞지 않습니다. 그 개체의 값을 바로잡은 판을 올리세요.",
-  DUE_DATE_OUT_OF_RANGE: "조치의 기한을 날짜로 담을 수 없습니다. 규칙의 기한 일수를 고쳐 Pack 을 다시 적재하세요.",
+  DUE_DATE_OUT_OF_RANGE:
+    "조치의 기한을 날짜로 담을 수 없습니다. 규칙의 기한 일수를 고쳐 Pack 을 다시 적재하세요. 기한을 날짜 속성에서 세는 규칙이면 그 속성에 들어 있는 날짜도 확인하세요.",
+  DUE_DATE_SOURCE_MISSING:
+    "조치의 기한을 셀 날짜가 없습니다. 규칙이 기한을 세는 날짜 속성에 그 개체의 값이 없습니다. 값을 넣은 판을 올리거나 규칙을 고쳐 Pack 을 다시 적재하세요.",
   INPUT_SOURCE_UNKNOWN:
     "규칙이 입력 자료를 가리는데 이 변동이 어느 입력 자료에서 나왔는지 알 수 없습니다. 다시 처리해 보고, 같으면 서버의 기록에서 까닭을 확인하세요.",
   CHANGED_ITEMS_UNKNOWN:

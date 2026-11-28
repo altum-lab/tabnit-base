@@ -267,7 +267,7 @@ public class RuleEvaluator {
                     if (isA(target.entityType(), rule.targetType())
                             && satisfies(rule, target.entityId(), target.entityType(), start)) {
                         matches.add(new RuleMatch(rule.ruleNo(), rule.priority(), RuleSubject.IMPACT_TARGET,
-                                target.entityId(), target.entityType()));
+                                target.entityId(), target.entityType(), dueFrom(rule, target.entityId(), start)));
                     }
                 }
             }
@@ -282,11 +282,46 @@ public class RuleEvaluator {
                     if (isA(target.entityType(), rule.targetType())
                             && satisfies(rule, target.id(), target.entityType(), target)) {
                         matches.add(new RuleMatch(rule.ruleNo(), rule.priority(), RuleSubject.CHANGE_TARGET,
-                                target.id(), target.entityType()));
+                                target.id(), target.entityType(), dueFrom(rule, target.id(), target)));
                     }
                 }
             }
             return matches;
+        }
+
+        /**
+         * 기한을 세는 날짜 (D8 4절, D2 AD-437). 규칙이 세는 곳을 적지 않았으면 null 이다: 판의 적용일에서 센다.
+         *
+         * <p>걸린 대상마다 읽는다. 읽는 값은 조건이 보는 값과 같다: 적용일의 값이고, 없으면 전날의 값이다 (D2 AD-101).
+         * 값이 없으면 기한을 정할 수 없다: 조용히 건너뛰지 않고 그 규칙의 실패로 알린다.
+         *
+         * @param targetId 규칙의 대상
+         * @param changeTarget 그 대상의 근거 경로가 시작한 변동 대상. 대상이 변동 대상 자신이면 그 개체
+         */
+        private LocalDate dueFrom(RuleDefinition rule, String targetId, EntityRef changeTarget) {
+            RuleSubject subject = rule.dueFromSubject();
+            String name = rule.dueFromAttribute();
+            if (subject == null && name == null) {
+                return null;
+            }
+            if (subject == null || name == null || subject == RuleSubject.LINKED_TARGET
+                    || (subject == RuleSubject.IMPACT_TARGET && rule.appliesTo() != RuleSubject.IMPACT_TARGET)) {
+                // Pack 을 읽을 때 걸러진다. 여기 오면 넘겨받은 정의가 검증을 거치지 않은 것이다.
+                throw invalid(rule, name);
+            }
+            AttributeDefinition attribute = attributes.get(name);
+            if (attribute == null) {
+                throw new RuleFailed(new RuleFailure(rule.ruleNo(), "UNKNOWN_ATTRIBUTE", null, name, null));
+            }
+            if (attribute.valueFormat() != ValueFormat.DATE) {
+                throw invalid(rule, name);
+            }
+            String entityId = subject == RuleSubject.IMPACT_TARGET ? targetId : changeTarget.id();
+            Object value = stored(rule, ValueFormat.DATE, entityId, name);
+            if (value == null) {
+                throw new RuleFailed(new RuleFailure(rule.ruleNo(), "DUE_DATE_SOURCE_MISSING", entityId, name, null));
+            }
+            return (LocalDate) value;
         }
 
         /**

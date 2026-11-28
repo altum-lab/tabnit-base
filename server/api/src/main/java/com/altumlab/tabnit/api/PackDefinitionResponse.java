@@ -65,7 +65,8 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 
 	record Rule(String ruleNo, String label, int priority, List<String> changeKinds, String appliesTo, String targetType,
 			List<Condition> conditions, String actionText, int dueInDays, List<String> inputSources,
-			List<String> changedAttributes, List<String> changedRelationTypes) {
+			List<String> changedAttributes, List<String> changedRelationTypes, String dueFromSubject,
+			String dueFromProperty) {
 	}
 
 	static PackDefinitionResponse of(PackDefinition pack) {
@@ -117,7 +118,8 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 		return new Rule(rule.ruleNo(), rule.label(), rule.priority(), rule.changeKinds().stream().map(Enum::name).toList(),
 				rule.appliesTo().name(), rule.targetType(),
 				rule.conditions().stream().map(PackDefinitionResponse::condition).toList(), rule.actionText(), rule.dueInDays(),
-				rule.inputSources(), rule.changedAttributes(), rule.changedRelationTypes());
+				rule.inputSources(), rule.changedAttributes(), rule.changedRelationTypes(),
+				rule.dueFromSubject() == null ? null : rule.dueFromSubject().name(), rule.dueFromAttribute());
 	}
 
 	private static Condition condition(RuleCondition condition) {

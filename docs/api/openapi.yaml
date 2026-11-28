@@ -2169,7 +2169,7 @@ components:
     PackRule:
       type: object
       description: 규칙 하나 (D8 2절)
-      required: [ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText, dueInDays, inputSources, changedAttributes, changedRelationTypes]
+      required: [ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText, dueInDays, dueFromSubject, dueFromProperty, inputSources, changedAttributes, changedRelationTypes]
       properties:
         ruleNo:
           type: string
@@ -2201,8 +2201,16 @@ components:
           description: 조치에 담을 해야 할 일의 문구
         dueInDays:
           type: integer
-          minimum: 0
-          description: 기한까지의 일수
+          description: >-
+            기한까지의 일수. 세는 곳(dueFromProperty)이 없으면 판의 적용일에서 세고 0 이상이다.
+            있으면 그 날짜 속성의 값에서 세고 음수일 수 있다 (-45 는 그 날짜의 45일 전이다)
+        dueFromSubject:
+          type: [string, "null"]
+          enum: [CHANGE_TARGET, IMPACT_TARGET, null]
+          description: 기한을 어느 대상의 날짜 속성에서 세는가. 판의 적용일에서 세면 null 이다. dueFromProperty 와 함께 있거나 함께 없다
+        dueFromProperty:
+          type: [string, "null"]
+          description: 기한을 세는 날짜 속성의 이름. 판의 적용일에서 세면 null 이다
         inputSources:
           type: array
           description: 어느 입력 자료의 변동에 걸리는가. 비어 있으면 모든 입력 자료다
@@ -3004,7 +3012,7 @@ components:
           description: 규칙 번호
         code:
           type: string
-          description: 까닭의 코드. 문구가 아니다 (예. VALUE_FORMAT_MISMATCH, DUE_DATE_OUT_OF_RANGE)
+          description: 까닭의 코드. 문구가 아니다 (예. VALUE_FORMAT_MISMATCH, DUE_DATE_OUT_OF_RANGE, DUE_DATE_SOURCE_MISSING)
         entityId:
           type: [string, 'null']
           description: 걸린 개체의 id. 없으면 null

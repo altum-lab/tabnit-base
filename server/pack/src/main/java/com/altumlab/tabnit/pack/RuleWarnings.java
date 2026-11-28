@@ -48,7 +48,8 @@ final class RuleWarnings {
             if (typed) {
                 continue;
             }
-            // 이 규칙이 읽는 변동 대상의 속성: 변동 대상을 보는 조건의 속성과, 견주는 상대가 변동 대상인 조건의 속성.
+            // 이 규칙이 읽는 변동 대상의 속성: 변동 대상을 보는 조건의 속성, 견주는 상대가 변동 대상인 조건의 속성,
+            // 기한을 세는 변동 대상의 날짜 속성.
             TreeSet<String> read = new TreeSet<>(PackOrder.STRINGS);
             for (RuleCondition condition : rule.conditions()) {
                 if (condition.subject() == RuleSubject.CHANGE_TARGET && condition.attributeName() != null) {
@@ -57,6 +58,10 @@ final class RuleWarnings {
                 if (condition.compareSubject() == RuleSubject.CHANGE_TARGET && condition.compareAttributeName() != null) {
                     read.add(condition.compareAttributeName());
                 }
+            }
+            // 기한을 변동 대상의 날짜에서 세는 것도 변동 대상의 속성을 읽는 것이다 (D2 AD-437).
+            if (rule.dueFromSubject() == RuleSubject.CHANGE_TARGET && rule.dueFromAttribute() != null) {
+                read.add(rule.dueFromAttribute());
             }
             if (read.isEmpty()) {
                 continue;

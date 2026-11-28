@@ -222,6 +222,101 @@ class ActionSimulationTest {
         assertThat(generator.simulate(pack, change, EDITION, scope, 3, NOW).actions()).hasSize(1);
     }
 
+    // ── 꺼 둔 규칙 (카드 B-22, D2 AD-443) ───────────────────────────────
+
+    @Test
+    void 꺼_둔_규칙은_조치도_실패도_만들지_않는다() {
+        String p = "sim-off";
+        EntityRef start = entity(p, "Base", "B-1");
+        EntityRef other = entity(p, "Other", "O-1");
+        link(start, other);
+        // 켜면 평가에 실패할 규칙이다 (수가 아닌 값). 꺼 두면 평가하지 않는다.
+        value(other, "count", "셋");
+        PackDefinition pack = pack(p,
+                off(rule("0001", 1, IMPACT, "Other", 7, null, null,
+                        new RuleCondition(IMPACT, null, "count", RuleOperator.GREATER_THAN, List.of("3")))),
+                off(rule("0002", 2, IMPACT, "Other", 7, null, null)), rule("0003", 3, CHANGE, "Base", 7, null, null));
+        RuleChange change = change("sim-off|src|2|B-1", start);
+        ImpactScope scope = scope(start);
+
+        // 돌려 본 것(꺼 둔 규칙은 끈 채로)과 실제로 만든 것이 같다: 켜져 있는 규칙의 조치뿐이다.
+        ActionSimulation simulated = generator.simulate(pack, change, EDITION, scope, 3, NOW);
+        ActionGeneration real = generator.generate(pack, change, EDITION, scope, 3, NOW);
+
+        assertThat(real.outcome()).isEqualTo(ActionGeneration.Outcome.STORED);
+        assertThat(real.failures()).isEmpty();
+        assertThat(real.actions()).extracting(Action::ruleNo).containsExactly("0003");
+        assertThat(simulated.actions()).isEqualTo(real.actions());
+        assertThat(simulated.failures()).isEmpty();
+    }
+
+    @Test
+    void 꺼_둔_규칙을_켠_것으로_돌려_본_조치는_Pack_을_고쳐_켠_뒤_실제로_만든_조치와_같다() {
+        String p = "sim-on";
+        EntityRef start = entity(p, "Base", "B-1");
+        EntityRef near = entity(p, "Other", "O-1");
+        EntityRef far = entity(p, "Other", "O-2");
+        link(start, near);
+        link(near, far);
+        value(near, "count", "5");
+        value(far, "count", "1");
+        RuleDefinition first = rule("0001", 2, IMPACT, "Other", 30, null, null,
+                new RuleCondition(IMPACT, null, "count", RuleOperator.GREATER_THAN, List.of("3")));
+        RuleDefinition second = rule("0002", 1, IMPACT, "Other", 7, null, null);
+        RuleDefinition third = rule("0003", 3, CHANGE, "Base", 7, null, null);
+        // 둘을 꺼 둔 Pack 과, 같은 규칙을 모두 켠 Pack.
+        PackDefinition offPack = pack(p, off(first), off(second), third);
+        PackDefinition onPack = pack(p, first, second, third);
+        RuleChange change = change("sim-on|src|2|B-1", start);
+        ImpactScope scope = scope(start);
+
+        ActionSimulation preview = generator.simulate(offPack, change, EDITION, scope, 3, NOW, true);
+
+        // 미리 본 것은 아무것도 남기지 않았다.
+        assertThat(records.actions(change.changeEventId())).isEmpty();
+        assertThat(preview.failures()).isEmpty();
+        assertThat(preview.actions()).extracting(Action::ruleNo, Action::targetEntityId)
+            .containsExactly(tuple("0002", near.id()), tuple("0002", far.id()), tuple("0001", near.id()),
+                    tuple("0003", start.id()));
+
+        // Pack 을 고쳐 켠 뒤 실제로 처리한다.
+        ActionGeneration real = generator.generate(onPack, change, EDITION, scope, 3, NOW);
+
+        assertThat(real.outcome()).isEqualTo(ActionGeneration.Outcome.STORED);
+        assertThat(preview.actions()).isEqualTo(real.actions());
+        // 켠 것으로 돌리지 않으면 켜져 있는 규칙의 것만 나온다.
+        assertThat(generator.simulate(offPack, change, EDITION, scope, 3, NOW, false).actions()).extracting(Action::ruleNo)
+            .containsExactly("0003");
+        assertThat(generator.simulate(offPack, change, EDITION, scope, 3, NOW))
+            .isEqualTo(generator.simulate(offPack, change, EDITION, scope, 3, NOW, false));
+        // 꺼 둔 규칙이 없는 Pack 은 어느 쪽으로 돌려도 같다.
+        assertThat(generator.simulate(onPack, change, EDITION, scope, 3, NOW, true))
+            .isEqualTo(generator.simulate(onPack, change, EDITION, scope, 3, NOW, false));
+    }
+
+    @Test
+    void 꺼_둔_규칙을_켠_것으로_돌리면_그_규칙의_실패도_켠_뒤의_실제와_같이_알린다() {
+        String p = "sim-on-fail";
+        EntityRef start = entity(p, "Base", "B-1");
+        EntityRef other = entity(p, "Other", "O-1");
+        link(start, other);
+        value(other, "count", "셋");
+        RuleDefinition bad = rule("0001", 1, IMPACT, "Other", 7, null, null,
+                new RuleCondition(IMPACT, null, "count", RuleOperator.GREATER_THAN, List.of("3")));
+        RuleDefinition good = rule("0002", 2, CHANGE, "Base", 7, null, null);
+        RuleChange change = change("sim-on-fail|src|2|B-1", start);
+        ImpactScope scope = scope(start);
+
+        ActionSimulation preview = generator.simulate(pack(p, off(bad), good), change, EDITION, scope, 3, NOW, true);
+        ActionGeneration real = generator.generate(pack(p, bad, good), change, EDITION, scope, 3, NOW);
+
+        assertThat(real.outcome()).isEqualTo(ActionGeneration.Outcome.RULE_FAILED);
+        assertThat(preview.failures()).isEqualTo(real.failures());
+        assertThat(preview.actions()).isEmpty();
+        // 끈 채로는 실패하지 않는다.
+        assertThat(generator.simulate(pack(p, off(bad), good), change, EDITION, scope, 3, NOW).failures()).isEmpty();
+    }
+
     @Test
     void 걸리는_규칙이_없으면_빈_후보이고_두_번_돌려도_같다() {
         String p = "sim-none";
@@ -296,6 +391,13 @@ class ActionSimulationTest {
             RuleSubject dueFromSubject, String dueFromAttribute, RuleCondition... conditions) {
         return new RuleDefinition(ruleNo, "규칙 " + ruleNo, priority, ALL, appliesTo, targetType, List.of(conditions),
                 "할 일 " + ruleNo, dueInDays, List.of(), List.of(), List.of(), dueFromSubject, dueFromAttribute);
+    }
+
+    /** 같은 규칙을 꺼 둔 것. */
+    private static RuleDefinition off(RuleDefinition rule) {
+        return new RuleDefinition(rule.ruleNo(), rule.label(), rule.priority(), rule.changeKinds(), rule.appliesTo(),
+                rule.targetType(), rule.conditions(), rule.actionText(), rule.dueInDays(), rule.inputSources(),
+                rule.changedAttributes(), rule.changedRelationTypes(), rule.dueFromSubject(), rule.dueFromAttribute(), false);
     }
 
     /** 지어낸 작은 Pack 의 정의. 유형: Base, Other, Third. */

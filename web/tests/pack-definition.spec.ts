@@ -191,3 +191,23 @@ test("기한을 날짜 속성에서 세는 규칙은 어디에서 며칠 앞이�
     await expect(rows.nth(3).getByTestId("rule-due")).toHaveText("영향 대상의 지어낸점검일 30일 뒤");
   }
 });
+
+// ── B-22: 규칙을 켜고 끈다 (D2 AD-443) ────────────────────────────────────────
+
+test("꺼 둔 규칙은 꺼짐으로, 그 밖의 규칙은 켜짐으로 보인다", async ({ page }) => {
+  const packId = "e2e-actions";
+  // 시험용 Pack 에는 꺼 둔 규칙이 없다. 서버의 답의 첫 규칙을 꺼 둔 것으로 바꾼다.
+  await page.route("**/api/v1/pack-definition?*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { rules: { enabled: boolean }[] };
+    // 서버는 규칙마다 켜져 있는지를 준다.
+    expect(body.rules.every((rule) => rule.enabled === true)).toBe(true);
+    body.rules[0]!.enabled = false;
+    await route.fulfill({ response, json: body });
+  });
+  await open(page, packId);
+
+  const rows = page.getByRole("table", { name: "규칙" }).locator("tbody tr");
+  await expect(rows.nth(0).getByTestId("rule-enabled")).toHaveText("꺼짐");
+  await expect(rows.nth(1).getByTestId("rule-enabled")).toHaveText("켜짐");
+});

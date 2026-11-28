@@ -204,12 +204,26 @@ public class ActionGenerator {
      */
     public ActionSimulation simulate(PackDefinition pack, RuleChange change, BasisEdition edition, ImpactScope scope,
             int maxDepth, Instant at) {
+        return simulate(pack, change, edition, scope, maxDepth, at, false);
+    }
+
+    /**
+     * {@link #simulate(PackDefinition, RuleChange, BasisEdition, ImpactScope, int, Instant)} 와 같다. 다만 꺼 둔 규칙을
+     * 켠 것으로 돌릴 수 있다 (카드 B-22, D2 AD-443).
+     *
+     * @param includeDisabled 참이면 꺼 둔 규칙을 모두 켠 것으로 평가한다. 그 결과는 Pack 의 규칙 파일을 고쳐 그 규칙들을
+     *        켠 뒤 저장할 때 만들 조치와 같다. 거짓이면 꺼 둔 규칙은 평가하지 않는다: 저장할 때와 같다
+     */
+    public ActionSimulation simulate(PackDefinition pack, RuleChange change, BasisEdition edition, ImpactScope scope,
+            int maxDepth, Instant at, boolean includeDisabled) {
         String eventId = requireCallable(pack, change, edition, scope, at);
+        // 꺼 둔 규칙을 켠 것으로 본 정의를 그대로 평가한다: 켠 뒤와 다른 길을 두지 않는다.
+        PackDefinition evaluated = includeDisabled ? pack.withAllRulesEnabled() : pack;
         try {
             checkScope(change, scope, maxDepth);
             checkPrimary(pack, change);
             List<RuleFailure> failures = new ArrayList<>();
-            List<Action> actions = compute(pack, change, edition, scope, at.truncatedTo(ChronoUnit.MICROS), failures);
+            List<Action> actions = compute(evaluated, change, edition, scope, at.truncatedTo(ChronoUnit.MICROS), failures);
             // 실패한 규칙이 있으면 저장할 때도 아무것도 만들지 않는다 (D2 AD-227).
             return new ActionSimulation(failures.isEmpty() ? actions : List.of(), failures);
         }

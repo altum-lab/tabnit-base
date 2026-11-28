@@ -530,6 +530,56 @@ class PackRuleScopeTest {
             .satisfies(warning -> assertThat(warning.message()).contains("0001").contains("revised").contains("doc"));
     }
 
+    // ── 규칙을 켜고 끈다 (카드 B-22, D2 AD-443) ────────────────────────────
+
+    @Test
+    void 꺼_둔_규칙을_읽어_저장하고_적지_않은_규칙은_켜져_있다() throws IOException {
+        Path dir = pack("s-enabled", rule("0001") + " .\n" + rule("0002") + " ; tabnit:enabled false .\n" + rule("0003")
+                + " ; tabnit:enabled true .\n");
+
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UNCHANGED);
+        List<RuleDefinition> rules = definitions.find("s-enabled").orElseThrow().rules();
+
+        // 적지 않으면 켜짐이다: 지금까지의 Pack 은 그대로다.
+        assertThat(rules).extracting(RuleDefinition::ruleNo, RuleDefinition::enabled)
+            .containsExactly(org.assertj.core.groups.Tuple.tuple("0001", true),
+                    org.assertj.core.groups.Tuple.tuple("0002", false), org.assertj.core.groups.Tuple.tuple("0003", true));
+    }
+
+    @Test
+    void 규칙을_켜거나_끈_Pack_은_다시_적재되고_모두_켠_정의는_켜서_적재한_것과_같다() throws IOException {
+        Path dir = pack("s-enabled-edit", rule("0001") + " ; tabnit:enabled false .\n" + rule("0002") + " .\n");
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        PackDefinition off = definitions.find("s-enabled-edit").orElseThrow();
+        assertThat(off.rules().get(0).enabled()).isFalse();
+        // 꺼 둔 규칙을 켠 것으로 본 정의. 저장된 것은 바뀌지 않는다.
+        List<RuleDefinition> allOn = off.withAllRulesEnabled().rules();
+        assertThat(definitions.find("s-enabled-edit").orElseThrow().rules().get(0).enabled()).isFalse();
+
+        rules(dir, rule("0001") + " .\n" + rule("0002") + " .\n");
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
+
+        // Pack 을 고쳐 켠 뒤의 규칙과 같다.
+        assertThat(definitions.find("s-enabled-edit").orElseThrow().rules()).isEqualTo(allOn);
+        assertThat(allOn).allMatch(RuleDefinition::enabled);
+    }
+
+    @Test
+    void 켜짐을_잘못_적은_규칙은_거부하고_꺼_둔_규칙도_검증한다() throws IOException {
+        // 참·거짓이 아니다, 둘을 적었다.
+        assertThat(problemsOf(pack("s-enabled-a", rule("0001") + " ; tabnit:enabled \"아니오\" .\n"))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:enabled").contains("true").contains("false"));
+        assertThat(problemsOf(pack("s-enabled-b", rule("0001") + " ; tabnit:enabled 0 .\n"))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:enabled"));
+        assertThat(problemsOf(pack("s-enabled-c", rule("0001") + " ; tabnit:enabled true , false .\n"))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:enabled").contains("하나"));
+        // 꺼 둔 규칙도 틀리면 거부한다: 켰을 때 드러나지 않게 한다.
+        assertThat(problemsOf(pack("s-enabled-d", rule("0001") + " ; tabnit:enabled false"
+                + cond("ex:none", "tabnit:Equals", "tabnit:value 1") + " .\n"))).isNotEmpty()
+            .anySatisfy(problem -> assertThat(problem.message()).contains("none"));
+    }
+
     private static String rule(String no) {
         return RULE.formatted(no, no).stripTrailing();
     }

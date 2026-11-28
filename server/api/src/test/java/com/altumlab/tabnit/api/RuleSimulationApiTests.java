@@ -229,6 +229,118 @@ class RuleSimulationApiTests {
 		assertThat(json(get("/api/v1/actions").param("packId", packId).param("limit", "200"))).isEqualTo(actions);
 	}
 
+	// ── 꺼 둔 규칙 (카드 B-22, D2 AD-443) ────────────────────────────────
+
+	@Test
+	void 꺼_둔_규칙을_켠_것으로_미리_본_조치가_Pack_을_고쳐_켠_뒤_다시_처리한_결과와_같다() throws Exception {
+		String packId = "rs-disabled";
+		PackCopies.requireUnstorableDueDate();
+		String rules = Files.readString(PackCopies.SOURCE.resolve("rules/rules.ttl"), StandardCharsets.UTF_8);
+		assertThat(rules).containsOnlyOnce("tabnit:dueInDays 30 .");
+		java.util.function.UnaryOperator<String> off = text -> text.replace("tabnit:dueInDays 30 .",
+				"tabnit:dueInDays 30 ;\n    tabnit:enabled false .");
+		// 규칙 0002 를 꺼 두고, 규칙 0001 은 기한을 담을 수 없게 해 변동이 실패로 남게 한다 (아직 조치가 없는 변동이 필요하다).
+		Path pack = PackCopies.load(this.dataSource, this.temp, packId, text -> off.apply(PackCopies.unstorableDueDate(text)));
+		for (String[] first : FIRST) {
+			upload(packId, first[0], "2026-01-01", pack.resolve("data/" + first[1]));
+		}
+		upload(packId, "guideline", "2026-03-01", pack.resolve("data/guideline-v2.csv"));
+		List<String> failed = JsonPath.read(json(get("/api/v1/unprocessed-changes").param("packId", packId)),
+				"$.changes[?(@.processing.status == 'FAILED')].changeEventId");
+		assertThat(failed).isNotEmpty();
+
+		// 규칙 0001 을 고친다. 규칙 0002 는 꺼 둔 채다.
+		PackCopies.load(this.dataSource, this.temp, packId, off);
+		this.mvc.perform(get("/api/v1/pack-definition").param("packId", packId).with(OFFICER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.rules[?(@.ruleNo == '0002')].enabled").value(false))
+			.andExpect(jsonPath("$.rules[?(@.ruleNo == '0001')].enabled").value(true));
+		List<Object> before = stored(packId);
+		List<List<List<Object>>> previews = new ArrayList<>();
+		int fromDisabled = 0;
+		for (String eventId : failed) {
+			// 끈 채로 돌리면 꺼 둔 규칙의 조치는 나오지 않는다. 꺼 둔 규칙이 몇인지는 알린다.
+			String plain = simulate(eventId, OFFICER);
+			assertThat(JsonPath.<Boolean>read(plain, "$.includeDisabled")).isFalse();
+			assertThat(JsonPath.<Integer>read(plain, "$.disabledRuleCount")).isEqualTo(1);
+			assertThat(JsonPath.<List<String>>read(plain, "$.actions[*].action.ruleNo")).doesNotContain("0002");
+			assertThat(JsonPath.<List<Boolean>>read(plain, "$.actions[*].fromDisabledRule")).doesNotContain(true);
+
+			// 켠 것으로 돌린다.
+			String preview = this.mvc
+				.perform(get("/api/v1/rule-simulation").param("changeEventId", eventId)
+					.param("includeDisabled", "true")
+					.with(OFFICER))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString(StandardCharsets.UTF_8);
+			assertThat(JsonPath.<String>read(preview, "$.outcome")).isEqualTo("WOULD_CREATE");
+			assertThat(JsonPath.<Boolean>read(preview, "$.includeDisabled")).isTrue();
+			// 꺼 둔 규칙에서 나온 조치만 그렇게 표시된다.
+			assertThat(JsonPath.<List<String>>read(preview, "$.actions[?(@.fromDisabledRule == true)].action.ruleNo"))
+				.allMatch("0002"::equals);
+			assertThat(JsonPath.<List<String>>read(preview, "$.actions[?(@.fromDisabledRule == false)].action.ruleNo"))
+				.doesNotContain("0002");
+			fromDisabled += JsonPath.<List<Object>>read(preview, "$.actions[?(@.fromDisabledRule == true)]").size();
+			previews.add(actionRows(preview, "$.actions[*].action"));
+		}
+		// 꺼 둔 규칙에서 나오는 조치가 하나는 있어야 이 시험에 뜻이 있다.
+		assertThat(fromDisabled).isPositive();
+		assertThat(stored(packId)).isEqualTo(before);
+
+		// Pack 을 고쳐 규칙 0002 를 켜고, 관리자가 다시 처리한다.
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		this.mvc
+			.perform(post("/api/v1/change-reprocessings").with(ADMIN)
+				.with(csrf())
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"packId\": \"" + packId + "\"}"))
+			.andExpect(status().isOk());
+
+		// 실제로 만들어진 조치가 미리 본 것과 같다.
+		for (int i = 0; i < failed.size(); i++) {
+			List<List<Object>> real = actionRows(json(get("/api/v1/actions").param("packId", packId)
+				.param("changeEventId", failed.get(i))
+				.param("limit", "200")), "$.actions[*]");
+			assertThat(real).as("변동 %s", failed.get(i)).isEqualTo(previews.get(i));
+		}
+	}
+
+	@Test
+	void 꺼_둔_규칙은_판을_올려도_조치를_만들지_않는다() throws Exception {
+		String packId = "rs-off";
+		Path pack = PackCopies.load(this.dataSource, this.temp, packId, text -> text.replace("tabnit:dueInDays 30 .",
+				"tabnit:dueInDays 30 ;\n    tabnit:enabled false ."));
+		uploadScenario(packId, pack);
+
+		String actions = json(get("/api/v1/actions").param("packId", packId).param("limit", "200"));
+
+		assertThat(JsonPath.<List<String>>read(actions, "$.actions[*].ruleNo")).isNotEmpty().doesNotContain("0002");
+		// 처리는 실패하지 않았다.
+		assertThat(JsonPath.<List<Object>>read(json(get("/api/v1/unprocessed-changes").param("packId", packId)), "$.changes"))
+			.isEmpty();
+	}
+
+	@Test
+	void 켠_것으로_돌릴지는_true_나_false_로만_받는다() throws Exception {
+		this.mvc
+			.perform(get("/api/v1/rule-simulation").param("changeEventId", "rs-none|src|1|X")
+				.param("includeDisabled", "yes")
+				.with(OFFICER))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_INCLUDE_DISABLED"));
+		// 켠 것으로 돌리려 했다는 것은 요청이 없는 변동으로 끝나도 감사 기록에 남는다.
+		long before = this.audit.lastId();
+		this.mvc
+			.perform(get("/api/v1/rule-simulation").param("changeEventId", "rs-none|src|1|X")
+				.param("includeDisabled", "true")
+				.with(OFFICER))
+			.andExpect(status().isNotFound());
+		List<AuditRecord> rows = this.audit.after(before).stream().filter(row -> "simulateRules".equals(row.action())).toList();
+		assertThat(rows).isNotEmpty().allSatisfy(row -> assertThat(row.target()).contains("includeDisabled=true"));
+	}
+
 	// ── 감사 기록, 잘못 부른 것 ──────────────────────────────────────────
 
 	@Test

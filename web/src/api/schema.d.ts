@@ -1119,6 +1119,8 @@ export interface components {
             dueFromSubject: "CHANGE_TARGET" | "IMPACT_TARGET" | null;
             /** @description 기한을 세는 날짜 속성의 이름. 판의 적용일에서 세면 null 이다 */
             dueFromProperty: string | null;
+            /** @description 켜져 있는가. 꺼 둔 규칙은 조치를 만들지 않는다. 규칙의 파일에 적지 않으면 켜짐이다 */
+            enabled: boolean;
             /** @description 어느 입력 자료의 변동에 걸리는가. 비어 있으면 모든 입력 자료다 */
             inputSources: string[];
             changedAttributes: string[];
@@ -1342,6 +1344,10 @@ export interface components {
             failedStage: "IMPACT" | "RULES" | null;
             /** @description 실패한다면 그 이유의 코드 (예. RULE_FAILED, UNKNOWN_IMPACT_DIRECTION). 처리할 때의 것과 같다 */
             failureCode: string | null;
+            /** @description 꺼 둔 규칙을 켠 것으로 돌렸는가 */
+            includeDisabled: boolean;
+            /** @description 그 Pack 에 꺼 둔 규칙의 수. 켠 것으로 돌렸든 아니든 같다 */
+            disabledRuleCount: number;
             /** @description 지금 계산한 영향 범위의 수. 저장하지 않았다. 계산하지 못했으면 null */
             impact: {
                 /** @description 영향 대상의 수 */
@@ -1354,6 +1360,8 @@ export interface components {
             actionCount: number;
             /** @description 만들어질 조치 */
             actions: {
+                /** @description 꺼 둔 규칙에서 나온 조치인가. 꺼 둔 규칙을 켠 것으로 돌렸을 때만 참일 수 있다. 지금 처리한다면 만들어지지 않고, Pack 을 고쳐 그 규칙을 켜야 만들어진다 */
+                fromDisabledRule: boolean;
                 action: components["schemas"]["Action"];
                 /**
                  * @description 저장된 조치와 견준 것. NEW: 같은 식별자의 조치가 저장되어 있지 않다. SAME: 저장되어 있고 규칙의 이름, 문구, 우선순위, 기한, 대상, 근거가 같다. DIFFERENT: 저장되어 있는데 그 가운데 다른 것이 있다. action 의 상태(PENDING)와 만든 때(돌려 본 때)는 저장된 것이 아니다
@@ -2864,6 +2872,8 @@ export interface operations {
             query: {
                 /** @description 변동 이벤트의 식별자 */
                 changeEventId: string;
+                /** @description 참이면 그 Pack 에 꺼 둔 규칙을 모두 켠 것으로 돌린다. 그 결과는 Pack 의 규칙 파일을 고쳐 그 규칙들을 켠 뒤 처리한 결과와 같다. 거짓이거나 없으면 꺼 둔 규칙은 돌리지 않는다: 지금 처리할 때와 같다 */
+                includeDisabled?: boolean;
             };
             header?: never;
             path?: never;

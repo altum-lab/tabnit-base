@@ -1261,6 +1261,15 @@ paths:
             type: string
             minLength: 1
           description: 변동 이벤트의 식별자
+        - name: includeDisabled
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: >-
+            참이면 그 Pack 에 꺼 둔 규칙을 모두 켠 것으로 돌린다. 그 결과는 Pack 의 규칙 파일을 고쳐 그 규칙들을 켠 뒤
+            처리한 결과와 같다. 거짓이거나 없으면 꺼 둔 규칙은 돌리지 않는다: 지금 처리할 때와 같다
       responses:
         '200':
           description: >-
@@ -2260,7 +2269,7 @@ components:
     PackRule:
       type: object
       description: 규칙 하나 (D8 2절)
-      required: [ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText, dueInDays, dueFromSubject, dueFromProperty, inputSources, changedAttributes, changedRelationTypes]
+      required: [ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText, dueInDays, dueFromSubject, dueFromProperty, enabled, inputSources, changedAttributes, changedRelationTypes]
       properties:
         ruleNo:
           type: string
@@ -2302,6 +2311,9 @@ components:
         dueFromProperty:
           type: [string, "null"]
           description: 기한을 세는 날짜 속성의 이름. 판의 적용일에서 세면 null 이다
+        enabled:
+          type: boolean
+          description: 켜져 있는가. 꺼 둔 규칙은 조치를 만들지 않는다. 규칙의 파일에 적지 않으면 켜짐이다
         inputSources:
           type: array
           description: 어느 입력 자료의 변동에 걸리는가. 비어 있으면 모든 입력 자료다
@@ -2632,7 +2644,7 @@ components:
     RuleSimulation:
       type: object
       description: 변동 이벤트 하나에 지금의 규칙을 저장하지 않고 돌려 본 답. 저장소에는 아무것도 남지 않았다
-      required: [changeEventId, packId, editionId, effectiveDate, changeStatus, outcome, failedStage, failureCode, impact, actionCount, actions, failures, stored]
+      required: [changeEventId, packId, editionId, effectiveDate, changeStatus, outcome, failedStage, failureCode, includeDisabled, disabledRuleCount, impact, actionCount, actions, failures, stored]
       properties:
         changeEventId:
           type: string
@@ -2660,6 +2672,13 @@ components:
         failureCode:
           type: [string, "null"]
           description: 실패한다면 그 이유의 코드 (예. RULE_FAILED, UNKNOWN_IMPACT_DIRECTION). 처리할 때의 것과 같다
+        includeDisabled:
+          type: boolean
+          description: 꺼 둔 규칙을 켠 것으로 돌렸는가
+        disabledRuleCount:
+          type: integer
+          minimum: 0
+          description: 그 Pack 에 꺼 둔 규칙의 수. 켠 것으로 돌렸든 아니든 같다
         impact:
           type: [object, "null"]
           description: 지금 계산한 영향 범위의 수. 저장하지 않았다. 계산하지 못했으면 null
@@ -2684,8 +2703,13 @@ components:
           description: 만들어질 조치
           items:
             type: object
-            required: [action, storedState]
+            required: [action, storedState, fromDisabledRule]
             properties:
+              fromDisabledRule:
+                type: boolean
+                description: >-
+                  꺼 둔 규칙에서 나온 조치인가. 꺼 둔 규칙을 켠 것으로 돌렸을 때만 참일 수 있다. 지금 처리한다면
+                  만들어지지 않고, Pack 을 고쳐 그 규칙을 켜야 만들어진다
               action:
                 $ref: '#/components/schemas/Action'
               storedState:

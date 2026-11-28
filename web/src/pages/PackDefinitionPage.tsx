@@ -324,7 +324,11 @@ function Definition({ definition }: { definition: PackDefinition }) {
         <tbody>
           {definition.rules.map((rule) => (
             <tr key={rule.ruleNo} data-rule-no={rule.ruleNo}>
-              <td>{rule.ruleNo}</td>
+              <td>
+                {rule.ruleNo}{" "}
+                {/* 꺼 둔 규칙은 조치를 만들지 않는다 (D2 AD-443). 서버가 준 값이다. */}
+                <small data-testid="rule-enabled">{rule.enabled ? "켜짐" : "꺼짐"}</small>
+              </td>
               <td>{rule.label}</td>
               <td>{rule.priority}</td>
               <td>

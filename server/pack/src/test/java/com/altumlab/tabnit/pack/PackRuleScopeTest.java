@@ -488,6 +488,36 @@ class PackRuleScopeTest {
     }
 
     @Test
+    void 변동_대상의_유형을_정한_규칙은_그_유형에_값이_있을_수_없는_날짜에서_세지_못한다() throws IOException {
+        // 변동 대상은 Doc 이라고 정해 놓고 Unit 의 속성에서 세려 한다: 걸리는 변동이 모두 값이 없어 실패할 규칙이다 (D2 AD-438).
+        Path dir = pack("s-due-type", dueRule("0001", "ImpactTarget", "Unit", "-45",
+                "; tabnit:dueFromSubject tabnit:ChangeTarget ; tabnit:dueFromProperty ex:checked"
+                        + " ; tabnit:condition [ tabnit:subject tabnit:ChangeTarget ; tabnit:typeIs ex:Doc ]"));
+
+        assertThat(problemsOf(dir)).singleElement().satisfies(problem -> {
+            assertThat(problem.message()).contains("tabnit:dueFromProperty 의 속성 checked").contains("Unit").contains("Doc");
+            assertThat(problem.item()).contains("0001");
+        });
+    }
+
+    @Test
+    void 변동_대상의_유형을_정한_규칙이_그_유형의_날짜에서_세는_것은_된다() throws IOException {
+        Path dir = pack("s-due-type-ok", dueRule("0001", "ImpactTarget", "Unit", "-45",
+                "; tabnit:dueFromSubject tabnit:ChangeTarget ; tabnit:dueFromProperty ex:revised"
+                        + " ; tabnit:condition [ tabnit:subject tabnit:ChangeTarget ; tabnit:typeIs ex:Doc ]")
+                // 영향 대상의 유형을 정한 조건은 변동 대상에서 세는 것을 가리지 않는다.
+                + dueRule("0002", "ImpactTarget", "Unit", "-45",
+                        "; tabnit:dueFromSubject tabnit:ChangeTarget ; tabnit:dueFromProperty ex:revised"
+                                + " ; tabnit:whenInputSource \"unit\""
+                                + " ; tabnit:condition [ tabnit:subject tabnit:ImpactTarget ; tabnit:typeIs ex:Unit ]"));
+
+        PackLoadResult loaded = loader.load(dir, LOADED_AT);
+
+        assertThat(loaded.outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        assertThat(loaded.warnings()).isEmpty();
+    }
+
+    @Test
     void 유형을_정하지_않고_변동_대상의_날짜에서_세는_규칙도_개체를_여럿_만드는_입력_자료에서는_경고한다() throws IOException {
         // doc 의 행은 Doc 과 Unit 을 만든다: 근거 경로가 Unit 에서 시작하면 revised 의 값이 없다.
         Path dir = pack("s-due-warn", dueRule("0001", "ImpactTarget", "Unit", "-45",

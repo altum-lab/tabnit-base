@@ -157,3 +157,37 @@ test("표시 이름의 속성을 적지 않은 유형에 상위 유형의 것을
   await expect(row).toContainText("이 유형에는 적지 않았습니다");
   await expect(row).not.toContainText("받습니다");
 });
+
+// ── B-20: 기한을 대상의 날짜 속성에서 세는 규칙 (D2 AD-437) ─────────────────────────
+
+test("기한을 날짜 속성에서 세는 규칙은 어디에서 며칠 앞이나 뒤인지 적고, 아닌 규칙은 지금처럼 일수만 적는다", async ({ page }) => {
+  const packId = "e2e-actions";
+  // 시험용 Pack 에는 날짜 속성에서 세는 규칙이 없다. 서버의 답의 규칙 셋을 그런 규칙으로 바꾼다 (속성의 이름은 지어낸 것이다).
+  let plainDays = 0;
+  await page.route("**/api/v1/pack-definition?*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      rules: { dueInDays: number; dueFromSubject: string | null; dueFromProperty: string | null }[];
+    };
+    expect(body.rules.length).toBeGreaterThanOrEqual(3);
+    // 서버는 세는 곳이 없는 규칙에 두 항목을 null 로 준다.
+    expect(body.rules.every((rule) => rule.dueFromSubject === null && rule.dueFromProperty === null)).toBe(true);
+    Object.assign(body.rules[0]!, { dueInDays: -45, dueFromSubject: "CHANGE_TARGET", dueFromProperty: "지어낸시행일" });
+    Object.assign(body.rules[1]!, { dueInDays: 0, dueFromSubject: "IMPACT_TARGET", dueFromProperty: "지어낸점검일" });
+    if (body.rules.length > 3) {
+      Object.assign(body.rules[3]!, { dueInDays: 30, dueFromSubject: "IMPACT_TARGET", dueFromProperty: "지어낸점검일" });
+    }
+    plainDays = body.rules[2]!.dueInDays;
+    await route.fulfill({ response, json: body });
+  });
+  await open(page, packId);
+
+  const rows = page.getByRole("table", { name: "규칙" }).locator("tbody tr");
+  await expect(rows.nth(0).getByTestId("rule-due")).toHaveText("변동 대상의 지어낸시행일 45일 전");
+  await expect(rows.nth(1).getByTestId("rule-due")).toHaveText("영향 대상의 지어낸점검일 그날");
+  // 세는 곳이 없는 규칙은 판의 적용일에서 센다: 지금까지의 표시 그대로다.
+  await expect(rows.nth(2).getByTestId("rule-due")).toHaveText(`${plainDays}일`);
+  if ((await rows.count()) > 3) {
+    await expect(rows.nth(3).getByTestId("rule-due")).toHaveText("영향 대상의 지어낸점검일 30일 뒤");
+  }
+});

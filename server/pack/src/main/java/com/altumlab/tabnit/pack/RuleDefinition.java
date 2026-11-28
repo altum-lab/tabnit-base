@@ -16,15 +16,19 @@ import java.util.List;
  * @param targetType 조치를 만들 대상의 개체 유형. 하위 유형도 해당한다
  * @param conditions 조건. 모두 만족해야 한다. 정해진 차례다 (대상, 유형, 속성, 비교, 값). 없을 수 있다
  * @param actionText 조치에 담을 해야 할 일의 문구
- * @param dueInDays 기한까지의 일수. 0 이상
+ * @param dueInDays 기한까지의 일수. 세는 곳(dueFromAttribute)을 적지 않았으면 0 이상이고 판의 적용일에서 센다.
+ *        적었으면 그 날짜에서 세고 음수일 수 있다 (-45 는 45일 전이다, D2 AD-437)
  * @param inputSources 어느 입력 자료에서 나온 변동에 걸리는가. 글자 코드 순. 비어 있으면 모든 입력 자료다 (D2 AD-290)
  * @param changedAttributes 그 행에서 이 속성 가운데 하나가 바뀌었을 때 걸린다. 글자 코드 순 (D2 AD-291)
  * @param changedRelationTypes 그 행에서 이 관계 유형 가운데 하나가 바뀌었을 때 걸린다. 글자 코드 순.
  *        속성과 관계 유형이 모두 비어 있으면 무엇이 바뀌든 걸린다. 하나라도 적었으면 적은 것 가운데 하나가 바뀌어야 한다
+ * @param dueFromSubject 기한을 어느 대상의 속성에서 세는가: 변동 대상인가 영향 대상인가. 판의 적용일에서 세면 null (D2 AD-437)
+ * @param dueFromAttribute 기한을 세는 날짜 속성의 이름. 판의 적용일에서 세면 null. dueFromSubject 와 함께 있거나 함께 없다
  */
 public record RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds,
         RuleSubject appliesTo, String targetType, List<RuleCondition> conditions, String actionText, int dueInDays,
-        List<String> inputSources, List<String> changedAttributes, List<String> changedRelationTypes) {
+        List<String> inputSources, List<String> changedAttributes, List<String> changedRelationTypes,
+        RuleSubject dueFromSubject, String dueFromAttribute) {
 
     public RuleDefinition {
         changeKinds = List.copyOf(changeKinds);
@@ -32,6 +36,14 @@ public record RuleDefinition(String ruleNo, String label, int priority, List<Rul
         inputSources = List.copyOf(inputSources);
         changedAttributes = List.copyOf(changedAttributes);
         changedRelationTypes = List.copyOf(changedRelationTypes);
+    }
+
+    /** 기한을 판의 적용일에서 세는 규칙. */
+    public RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds, RuleSubject appliesTo,
+            String targetType, List<RuleCondition> conditions, String actionText, int dueInDays, List<String> inputSources,
+            List<String> changedAttributes, List<String> changedRelationTypes) {
+        this(ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText, dueInDays, inputSources,
+                changedAttributes, changedRelationTypes, null, null);
     }
 
     /** 모든 입력 자료에, 무엇이 바뀌든 걸리는 규칙. */

@@ -21,7 +21,8 @@ import java.time.LocalDate;
  * @param basisInputSourceId 그 변동이 나온 입력 자료
  * @param basisEditionNo 그 변동이 나온 판의 번호 (D2 AD-98)
  * @param effectiveDate 그 판의 적용일
- * @param dueDate 기한. 적용일에 규칙이 적은 일수를 더한 날짜 (D2 AD-99)
+ * @param dueDate 기한. 적용일에 규칙이 적은 일수를 더한 날짜 (D2 AD-99). 규칙이 세는 곳을 적었으면 그 날짜 속성의
+ *        값에 일수를 더한 날짜다: 적용일보다 앞일 수 있다 (D2 AD-437)
  * @param status 상태
  * @param createdAt 만든 때. 밖에서 받은 시각
  */

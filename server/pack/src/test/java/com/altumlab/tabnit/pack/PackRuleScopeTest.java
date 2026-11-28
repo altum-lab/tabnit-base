@@ -356,6 +356,150 @@ class PackRuleScopeTest {
         assertThat(loader.load(dir, LOADED_AT).warnings()).isEmpty();
     }
 
+    // ── 기한을 대상의 날짜 속성에서 센다 (카드 B-20, D2 AD-437) ─────────────────
+
+    /** 기한의 일수를 따로 적는 규칙. 대상과 대상 유형, 일수, 그 밖의 항목을 준다. */
+    private static String dueRule(String no, String appliesTo, String targetType, String days, String rest) {
+        return """
+                ex:r%s a tabnit:Rule ;
+                    tabnit:ruleNo "%s" ;
+                    rdfs:label "이름" ;
+                    tabnit:priority 1 ;
+                    tabnit:appliesTo tabnit:%s ;
+                    tabnit:targetType ex:%s ;
+                    tabnit:actionText "할 일" ;
+                    tabnit:dueInDays %s
+                %s .
+                """.formatted(no, no, appliesTo, targetType, days, rest);
+    }
+
+    @Test
+    void 기한을_셀_대상과_날짜_속성을_읽어_저장하고_그대로_읽는다() throws IOException {
+        Path dir = pack("s-due", rule("0001") + " .\n"
+                + dueRule("0002", "ImpactTarget", "Unit", "-45",
+                        "; tabnit:dueFromSubject tabnit:ChangeTarget ; tabnit:dueFromProperty ex:revised"
+                                + " ; tabnit:condition [ tabnit:subject tabnit:ChangeTarget ; tabnit:typeIs ex:Doc ]")
+                + dueRule("0003", "ImpactTarget", "Unit", "0",
+                        "; tabnit:dueFromSubject tabnit:ImpactTarget ; tabnit:dueFromProperty ex:checked")
+                + dueRule("0004", "ChangeTarget", "Doc", "30",
+                        "; tabnit:dueFromProperty ex:revised ; tabnit:dueFromSubject tabnit:ChangeTarget"));
+
+        PackLoadResult first = loader.load(dir, LOADED_AT);
+        assertThat(first.outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        assertThat(first.warnings()).isEmpty();
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UNCHANGED);
+        List<RuleDefinition> rules = definitions.find("s-due").orElseThrow().rules();
+
+        // 적지 않은 규칙은 지금까지와 같다: 판의 적용일에서 센다.
+        assertThat(rules.get(0).dueFromSubject()).isNull();
+        assertThat(rules.get(0).dueFromAttribute()).isNull();
+        assertThat(rules.get(0).dueInDays()).isEqualTo(7);
+        // 변동 대상의 날짜에서 45일 전.
+        assertThat(rules.get(1).dueFromSubject()).isEqualTo(RuleSubject.CHANGE_TARGET);
+        assertThat(rules.get(1).dueFromAttribute()).isEqualTo("revised");
+        assertThat(rules.get(1).dueInDays()).isEqualTo(-45);
+        // 영향 대상의 날짜 그날.
+        assertThat(rules.get(2).dueFromSubject()).isEqualTo(RuleSubject.IMPACT_TARGET);
+        assertThat(rules.get(2).dueFromAttribute()).isEqualTo("checked");
+        assertThat(rules.get(2).dueInDays()).isZero();
+        // 뒤로도 센다.
+        assertThat(rules.get(3).dueFromSubject()).isEqualTo(RuleSubject.CHANGE_TARGET);
+        assertThat(rules.get(3).dueInDays()).isEqualTo(30);
+    }
+
+    @Test
+    void 기한을_세는_곳이나_일수를_고친_규칙은_다시_적재된다() throws IOException {
+        String from = "; tabnit:dueFromSubject tabnit:ImpactTarget ; tabnit:dueFromProperty ex:checked";
+        Path dir = pack("s-due-edit", dueRule("0001", "ImpactTarget", "Unit", "-10", from));
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+
+        rules(dir, dueRule("0001", "ImpactTarget", "Unit", "-20", from));
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
+        assertThat(definitions.find("s-due-edit").orElseThrow().rules().get(0).dueInDays()).isEqualTo(-20);
+
+        // 세는 곳을 빼면 판의 적용일에서 센다. 그때는 음수를 받지 않으므로 일수도 고친다.
+        rules(dir, dueRule("0001", "ImpactTarget", "Unit", "20", ""));
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
+        RuleDefinition plain = definitions.find("s-due-edit").orElseThrow().rules().get(0);
+        assertThat(plain.dueFromSubject()).isNull();
+        assertThat(plain.dueFromAttribute()).isNull();
+    }
+
+    @Test
+    void 세는_곳을_적지_않은_규칙의_일수는_음수일_수_없다() throws IOException {
+        Path dir = pack("s-due-neg", dueRule("0001", "ImpactTarget", "Unit", "-1", ""));
+
+        assertThat(problemsOf(dir)).singleElement().satisfies(problem -> {
+            assertThat(problem.message()).contains("tabnit:dueInDays").contains("-1").contains("tabnit:dueFromProperty");
+            assertThat(problem.item()).contains("0001");
+        });
+    }
+
+    @Test
+    void 기한을_세는_곳을_잘못_적은_규칙은_무엇이_틀렸는지_알리고_거부한다() throws IOException {
+        // 대상만 적었다, 속성만 적었다.
+        assertThat(problemsOf(pack("s-due-a", dueRule("0001", "ImpactTarget", "Unit", "-1",
+                "; tabnit:dueFromSubject tabnit:ChangeTarget")))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:dueFromProperty").contains("함께"));
+        assertThat(problemsOf(pack("s-due-b", dueRule("0001", "ImpactTarget", "Unit", "-1",
+                "; tabnit:dueFromProperty ex:revised")))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:dueFromSubject").contains("함께"));
+        // 속성을 둘 적었다.
+        assertThat(problemsOf(pack("s-due-c", dueRule("0001", "ImpactTarget", "Unit", "-1",
+                "; tabnit:dueFromSubject tabnit:ImpactTarget ; tabnit:dueFromProperty ex:checked , ex:revised"))))
+            .singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("하나씩"));
+        // 없는 속성이다.
+        assertThat(problemsOf(pack("s-due-d", dueRule("0001", "ImpactTarget", "Unit", "-1",
+                "; tabnit:dueFromSubject tabnit:ImpactTarget ; tabnit:dueFromProperty ex:none")))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("none").contains("정의되지 않았습니다"));
+        // 날짜가 아닌 속성이다.
+        assertThat(problemsOf(pack("s-due-e", dueRule("0001", "ImpactTarget", "Unit", "-1",
+                "; tabnit:dueFromSubject tabnit:ImpactTarget ; tabnit:dueFromProperty ex:grade")))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("grade").contains("날짜"));
+        // 이어진 대상에서는 세지 않는다.
+        assertThat(problemsOf(pack("s-due-f", dueRule("0001", "ImpactTarget", "Unit", "-1",
+                "; tabnit:dueFromSubject tabnit:LinkedTarget ; tabnit:dueFromProperty ex:checked")))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:dueFromSubject")
+                .contains("tabnit:ChangeTarget 또는 tabnit:ImpactTarget"));
+    }
+
+    @Test
+    void 대상이_변동_대상인_규칙은_영향_대상의_날짜에서_세지_못한다() throws IOException {
+        Path dir = pack("s-due-side", dueRule("0001", "ChangeTarget", "Doc", "-1",
+                "; tabnit:dueFromSubject tabnit:ImpactTarget ; tabnit:dueFromProperty ex:checked"));
+
+        assertThat(problemsOf(dir)).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:dueFromSubject tabnit:ImpactTarget")
+                .contains("변동 대상"));
+    }
+
+    @Test
+    void 규칙의_대상에서_세는_날짜_속성은_그_대상에_값이_있을_수_있어야_한다() throws IOException {
+        // 대상 유형은 Unit 인데 Doc 의 속성에서 세려 한다.
+        Path dir = pack("s-due-owner", dueRule("0001", "ImpactTarget", "Unit", "-1",
+                "; tabnit:dueFromSubject tabnit:ImpactTarget ; tabnit:dueFromProperty ex:revised"));
+
+        assertThat(problemsOf(dir)).singleElement()
+            // 조건이 없는 규칙이다. 틀린 항목은 기한을 세는 속성이라고 알린다.
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:dueFromProperty 의 속성 revised")
+                .contains("Unit")
+                .doesNotContain("조건의 속성"));
+    }
+
+    @Test
+    void 유형을_정하지_않고_변동_대상의_날짜에서_세는_규칙도_개체를_여럿_만드는_입력_자료에서는_경고한다() throws IOException {
+        // doc 의 행은 Doc 과 Unit 을 만든다: 근거 경로가 Unit 에서 시작하면 revised 의 값이 없다.
+        Path dir = pack("s-due-warn", dueRule("0001", "ImpactTarget", "Unit", "-45",
+                "; tabnit:dueFromSubject tabnit:ChangeTarget ; tabnit:dueFromProperty ex:revised"));
+
+        PackLoadResult loaded = loader.load(dir, LOADED_AT);
+
+        assertThat(loaded.outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        assertThat(loaded.warnings()).singleElement()
+            .satisfies(warning -> assertThat(warning.message()).contains("0001").contains("revised").contains("doc"));
+    }
+
     private static String rule(String no) {
         return RULE.formatted(no, no).stripTrailing();
     }

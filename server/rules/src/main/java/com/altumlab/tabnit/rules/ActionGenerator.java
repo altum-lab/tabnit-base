@@ -257,8 +257,11 @@ public class ActionGenerator {
                 failures.add(new RuleFailure(rule.ruleNo(), "INVALID_RULE", null, null, null));
                 continue;
             }
-            LocalDate due = change.effectiveDate().plusDays(rule.dueInDays());
-            if (rule.dueInDays() < 0 || due.isAfter(LAST_DATE)) {
+            // 세는 곳을 적은 규칙은 그 날짜에서, 아니면 판의 적용일에서 센다 (D2 AD-99, AD-437).
+            // 센 날짜가 적용일보다 앞이어도 그대로 쓴다. 세는 곳 없이 음수인 일수는 Pack 을 읽을 때 걸러진다.
+            LocalDate from = match.dueFrom() == null ? change.effectiveDate() : match.dueFrom();
+            LocalDate due = from.plusDays(rule.dueInDays());
+            if ((match.dueFrom() == null && rule.dueInDays() < 0) || due.isAfter(LAST_DATE) || due.isBefore(FIRST_DATE)) {
                 // 기한을 날짜로 담을 수 없다. 규칙마다 한 번만 알린다.
                 failed.add(rule.ruleNo());
                 // 틀린 것은 대상이 아니라 규칙에 적힌 일수다: 걸린 개체는 비우고 일수를 값으로 알린다 (D7 5절, D2 AD-371).

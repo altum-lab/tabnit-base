@@ -37,6 +37,19 @@ const FORMATS: Record<string, string> = { STRING: "글자", INTEGER: "정수", D
 
 const CHANGE_KINDS: Record<string, string> = { ADDED: "추가", CHANGED: "변경", REMOVED: "삭제" };
 
+// 규칙의 기한을 적는다. 세는 곳이 없으면 판의 적용일에서 센 일수다. 있으면 그 날짜 속성에서 며칠 앞이나 뒤인지 적는다
+// (D8 4절, D2 AD-437). 서버가 준 값을 그대로 옮긴다: 날짜를 화면에서 세지 않는다.
+function dueText(rule: { dueInDays: number; dueFromSubject: string | null; dueFromProperty: string | null }): string {
+  if (rule.dueFromProperty === null) {
+    return `${rule.dueInDays}일`;
+  }
+  const from = `${SUBJECTS[rule.dueFromSubject ?? ""] ?? rule.dueFromSubject ?? ""}의 ${rule.dueFromProperty}`;
+  if (rule.dueInDays === 0) {
+    return `${from} 그날`;
+  }
+  return rule.dueInDays < 0 ? `${from} ${-rule.dueInDays}일 전` : `${from} ${rule.dueInDays}일 뒤`;
+}
+
 const SUBJECTS: Record<string, string> = { CHANGE_TARGET: "변동 대상", IMPACT_TARGET: "영향 대상", LINKED_TARGET: "이어진 대상" };
 
 export function PackDefinitionPage() {
@@ -344,7 +357,7 @@ function Definition({ definition }: { definition: PackDefinition }) {
                 ))}
               </td>
               <td>{rule.actionText}</td>
-              <td>{rule.dueInDays}일</td>
+              <td data-testid="rule-due">{dueText(rule)}</td>
             </tr>
           ))}
         </tbody>

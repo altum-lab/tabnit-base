@@ -253,7 +253,53 @@ final class RuleReader {
         }
         String label = text(top, RDFS + "label", "rdfs:label", item, true);
         Integer priority = integer(top, V + "priority", "tabnit:priority", item, 1, "1 이상의 정수를 적으세요. 수가 작을수록 먼저입니다.");
-        Integer dueInDays = integer(top, V + "dueInDays", "tabnit:dueInDays", item, 0, "0 이상의 정수를 적으세요. 기한까지의 일수입니다.");
+        // 기한을 세는 곳 (D2 AD-437). 적지 않으면 판의 적용일에서 센다.
+        List<Node> dueSubjects = top.take(V + "dueFromSubject");
+        List<Node> dueProperties = top.take(V + "dueFromProperty");
+        boolean dueFrom = !dueSubjects.isEmpty() || !dueProperties.isEmpty();
+        Integer dueInDays = dueFrom
+                ? integer(top, V + "dueInDays", "tabnit:dueInDays", item, Integer.MIN_VALUE,
+                        "정수를 적으세요. tabnit:dueFromProperty 의 날짜에서 센 일수입니다 (-45 는 45일 전).")
+                : integer(top, V + "dueInDays", "tabnit:dueInDays", item, 0, "0 이상의 정수를 적으세요. 기한까지의 일수입니다. "
+                        + "어떤 날짜의 앞을 기한으로 삼으려면 tabnit:dueFromSubject 와 tabnit:dueFromProperty 로 세는 곳을 적으세요.");
+        RuleSubject dueFromSubject = null;
+        String dueFromAttribute = null;
+        if (dueSubjects.isEmpty() && dueFrom) {
+            problem(item, "기한을 날짜 속성에서 세려면 tabnit:dueFromSubject (변동 대상인가 영향 대상인가)를 tabnit:dueFromProperty 와 함께 적으세요.");
+        }
+        else if (dueProperties.isEmpty() && dueFrom) {
+            problem(item, "기한을 날짜 속성에서 세려면 tabnit:dueFromProperty (날짜 속성)를 tabnit:dueFromSubject 와 함께 적으세요.");
+        }
+        else if (dueFrom && (dueSubjects.size() != 1 || dueProperties.size() != 1)) {
+            problem(item, "tabnit:dueFromSubject 와 tabnit:dueFromProperty 는 하나씩만 적습니다 (지금 " + dueSubjects.size() + "개, "
+                    + dueProperties.size() + "개).");
+        }
+        else if (dueFrom) {
+            if (isUri(dueSubjects.get(0), V + "ChangeTarget")) {
+                dueFromSubject = RuleSubject.CHANGE_TARGET;
+            }
+            else if (isUri(dueSubjects.get(0), V + "ImpactTarget")) {
+                dueFromSubject = RuleSubject.IMPACT_TARGET;
+            }
+            else {
+                problem(item, "tabnit:dueFromSubject 의 값 " + PackReader.show(dueSubjects.get(0))
+                        + " 을(를) 모릅니다. tabnit:ChangeTarget 또는 tabnit:ImpactTarget 을 적으세요.");
+            }
+            String dueName = localName(dueProperties.get(0), "tabnit:dueFromProperty", item);
+            if (dueName != null) {
+                AttributeDefinition dueAttribute = attributes.get(dueName);
+                if (dueAttribute == null) {
+                    problem(item, "tabnit:dueFromProperty 의 속성 " + dueName + " 이(가) 정의되지 않았습니다. 그 속성을 정의하거나 이름을 고치세요.");
+                }
+                else if (dueAttribute.valueFormat() != ValueFormat.DATE) {
+                    problem(item, "tabnit:dueFromProperty 의 속성 " + dueName + " 은(는) 날짜 속성이 아닙니다 ("
+                            + shown(dueAttribute.valueFormat()) + "). 기한은 날짜 속성(xsd:date)에서만 셉니다.");
+                }
+                else {
+                    dueFromAttribute = dueName;
+                }
+            }
+        }
         String actionText = text(top, V + "actionText", "tabnit:actionText", item, true);
 
         // 어떤 종류의 변동에 걸리는가. 적지 않으면 모든 종류다.
@@ -322,6 +368,11 @@ final class RuleReader {
                 conditions.add(condition);
             }
         }
+        // 대상이 변동 대상 자신이면 영향 대상이 없다. 영향 대상의 날짜에서 기한을 셀 수 없다 (D2 AD-118, AD-437).
+        if (appliesTo == RuleSubject.CHANGE_TARGET && dueFromSubject == RuleSubject.IMPACT_TARGET) {
+            problem(item, "대상이 변동 대상인 규칙(tabnit:appliesTo tabnit:ChangeTarget)이 영향 대상의 날짜에서 기한을 셉니다 "
+                    + "(tabnit:dueFromSubject tabnit:ImpactTarget). 변동 대상의 날짜에서 세거나 규칙의 대상을 영향 대상으로 바꾸세요.");
+        }
         // 대상이 변동 대상 자신이면 영향 대상이 없다. 영향 대상의 속성과 견주는 조건도 둘 수 없다 (D2 AD-118, AD-292).
         if (appliesTo == RuleSubject.CHANGE_TARGET
                 && conditions.stream().anyMatch(c -> c.subject() != RuleSubject.IMPACT_TARGET
@@ -353,6 +404,12 @@ final class RuleReader {
                     onTarget.add(condition.compareAttributeName());
                 }
             }
+            // 기한을 세는 날짜 속성도 규칙의 대상에서 읽는 것이면 같은 검사를 한다 (D2 AD-437).
+            // 조건이 보지 않는 속성이면 어느 항목이 틀렸는지를 그 항목의 이름으로 알린다.
+            String dueOnly = null;
+            if (dueFromAttribute != null && dueFromSubject == appliesTo && onTarget.add(dueFromAttribute)) {
+                dueOnly = dueFromAttribute;
+            }
             for (String name : onTarget) {
                 AttributeDefinition attribute = attributes.get(name);
                 if (attribute == null) {
@@ -368,7 +425,8 @@ final class RuleReader {
                     }
                 }
                 if (!possible) {
-                    problem(item, "조건의 속성 " + name + " 은(는) 유형 " + owner + " 의 속성인데 이 규칙의 대상 유형은 "
+                    problem(item, (name.equals(dueOnly) ? "tabnit:dueFromProperty 의 속성 " : "조건의 속성 ") + name
+                            + " 은(는) 유형 " + owner + " 의 속성인데 이 규칙의 대상 유형은 "
                             + targetType + " 입니다. 그 대상에는 이 속성의 값이 있을 수 없습니다. 대상 유형의 속성을 적거나 대상 유형을 고치세요.");
                 }
             }
@@ -379,7 +437,8 @@ final class RuleReader {
         }
         return new RuleDefinition(number, label, priority, List.copyOf(kinds), appliesTo, targetType,
                 List.copyOf(conditions), actionText, dueInDays, List.copyOf(sources), List.copyOf(changedAttributes),
-                List.copyOf(changedRelationTypes));
+                List.copyOf(changedRelationTypes), dueFromAttribute == null ? null : dueFromSubject,
+                dueFromSubject == null ? null : dueFromAttribute);
     }
 
     /** 조건 하나를 읽는다. 문제가 있으면 알리고 null. */

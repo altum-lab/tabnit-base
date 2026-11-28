@@ -26,7 +26,7 @@ const KIND_LABEL: Record<string, string> = { ADDED: "추가", CHANGED: "변경",
 const STAGE_LABEL: Record<string, string> = { IMPACT: "영향 범위 계산", RULES: "규칙 실행" };
 
 // 변동의 처리가 실패한 이유의 코드마다의 안내문. 무엇을 하면 되는지까지 적는다.
-const FAILURE_GUIDE: Record<string, string> = {
+export const FAILURE_GUIDE: Record<string, string> = {
   RULE_FAILED: "평가에 실패한 규칙이 있습니다. 아래의 규칙과 까닭을 보고 Pack 이나 자료를 고친 뒤 다시 처리하세요.",
   STORAGE_FAILURE: "저장소에서 읽거나 쓰지 못했습니다. 저장소의 상태를 확인한 뒤 다시 처리하세요.",
   UNKNOWN_IMPACT_DIRECTION:
@@ -38,7 +38,7 @@ const FAILURE_GUIDE: Record<string, string> = {
 };
 
 // 규칙이 평가에 실패한 까닭의 코드마다의 안내문.
-const RULE_FAILURE_GUIDE: Record<string, string> = {
+export const RULE_FAILURE_GUIDE: Record<string, string> = {
   VALUE_FORMAT_MISMATCH: "저장된 값이 속성의 형식과 맞지 않습니다. 그 개체의 값을 바로잡은 판을 올리세요.",
   DUE_DATE_OUT_OF_RANGE:
     "조치의 기한을 날짜로 담을 수 없습니다. 규칙의 기한 일수를 고쳐 Pack 을 다시 적재하세요. 기한을 날짜 속성에서 세는 규칙이면 그 속성에 들어 있는 날짜도 확인하세요.",
@@ -53,7 +53,7 @@ const RULE_FAILURE_GUIDE: Record<string, string> = {
   INVALID_RULE: "규칙의 정의가 받는 모양이 아닙니다. Pack 을 고쳐 다시 적재하세요.",
 };
 
-function guide(table: Record<string, string>, code: string | null): string {
+export function guide(table: Record<string, string>, code: string | null): string {
   if (code == null) {
     return "";
   }

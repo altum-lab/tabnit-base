@@ -278,13 +278,97 @@ class EditionProcessing {
 					"Pack " + packId + " 이 적재되어 있지 않습니다. Pack 의 식별자를 확인하거나 먼저 적재하세요."));
 	}
 
-	/** 변동 하나가 실패해도 나머지는 계속 처리한다 (D2 AD-236). */
-	private List<ProcessedChange> process(PackDefinition pack) {
-		// 영향 방향과 최대 깊이의 기본값은 Pack 에서 읽어 core 에 넘긴다 (D2 AD-66). 이름으로 찾는 데만 쓴다.
+	/**
+	 * 변동 하나에 지금의 규칙을 돌려 본 것 (카드 B-21, D2 AD-441).
+	 *
+	 * @param scope 지금 계산한 영향 범위. 영향 범위를 계산하지 못했으면 null
+	 * @param simulation 규칙을 돌려 본 결과. 영향 범위를 계산하지 못했거나 규칙을 돌리지 못했으면 null
+	 * @param failedStage 처리한다면 실패할 단계 (`IMPACT`, `RULES`). 실패하지 않으면 null
+	 * @param failureCode 그 이유의 코드. 처리할 때 변동 이벤트에 남는 것과 같다. 실패하지 않으면 null
+	 */
+	record Simulated(ChangeEvent event, Edition edition, PackDefinition pack, ImpactScope scope,
+			com.altumlab.tabnit.rules.ActionSimulation simulation, String failedStage, String failureCode) {
+	}
+
+	/**
+	 * 변동 하나에 지금 적재된 규칙을 저장하지 않고 돌려 본다 (카드 B-21, D2 AD-441).
+	 *
+	 * <p>{@link #processOne} 과 같은 길이다: 그 판의 적용일과 전날로 영향 범위를 지금 계산하고, 같은 값으로 규칙을
+	 * 평가해 조치를 만든다. 다른 것은 저장하지 않는다는 것뿐이다: 영향 범위, 조치, 변동 이벤트의 상태가 바뀌지 않는다.
+	 * 그 Pack 의 다른 처리를 기다리지 않는다 (읽기만 한다).
+	 *
+	 * @throws ApiProblemException 그런 변동 이벤트가 없거나 그 Pack 이 적재되어 있지 않을 때
+	 */
+	Simulated simulate(String changeEventId) {
+		ChangeEvent event = this.changeEvents.find(changeEventId)
+			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "CHANGE_EVENT_NOT_FOUND", "changeEventId",
+					"그런 변동 이벤트가 없습니다. 변동 이벤트의 식별자를 확인하세요."));
+		Edition edition = this.editions.findEdition(event.editionId())
+			.orElseThrow(() -> new IllegalStateException(
+					"변동 이벤트 " + event.id() + " 의 판 " + event.editionId() + " 이 없습니다. 저장소의 상태를 확인하세요."));
+		PackDefinition pack = pack(edition.packId());
+		ImpactScope scope;
+		try {
+			scope = scope(pack, directions(pack), event, edition.effectiveDate());
+		}
+		catch (UnknownImpactDirectionException e) {
+			return new Simulated(event, edition, pack, null, null, ChangeFailedStage.IMPACT.name(), "UNKNOWN_IMPACT_DIRECTION");
+		}
+		catch (CoreStorageException e) {
+			// 저장소에서 읽지 못했다. 돌려 본 답이 아니다: 그대로 알린다.
+			throw e;
+		}
+		catch (RuntimeException e) {
+			log.warn("변동 이벤트 {} 에 규칙을 돌려 보다가 영향 범위를 계산하지 못했습니다.", event.id(), e);
+			return new Simulated(event, edition, pack, null, null, ChangeFailedStage.IMPACT.name(), "IMPACT_REJECTED");
+		}
+		com.altumlab.tabnit.rules.ActionSimulation simulation;
+		try {
+			simulation = this.actions.simulate(pack, ruleChange(event, edition),
+					new BasisEdition(edition.inputSourceId(), edition.editionNo()), scope, pack.defaultMaxDepth(),
+					this.clock.instant());
+		}
+		catch (ActionStorageException e) {
+			throw e;
+		}
+		catch (RuntimeException e) {
+			log.warn("변동 이벤트 {} 에 규칙을 돌려 보지 못했습니다.", event.id(), e);
+			return new Simulated(event, edition, pack, scope, null, ChangeFailedStage.RULES.name(), "RULES_REJECTED");
+		}
+		boolean failed = !simulation.failures().isEmpty();
+		return new Simulated(event, edition, pack, scope, simulation, failed ? ChangeFailedStage.RULES.name() : null,
+				failed ? "RULE_FAILED" : null);
+	}
+
+	/** 영향 방향은 Pack 에서 읽어 core 에 넘긴다 (D2 AD-66). 이름으로 찾는 데만 쓴다. */
+	private static Map<String, ImpactDirection> directions(PackDefinition pack) {
 		Map<String, ImpactDirection> directions = new TreeMap<>();
 		for (RelationTypeDefinition type : pack.relationTypes()) {
 			directions.put(type.name(), ImpactDirection.valueOf(type.impactDirection().name()));
 		}
+		return directions;
+	}
+
+	/** 변동 하나의 영향 범위. 적용일 전날과 적용일 두 날짜로 본다 (D2 AD-100). 처리할 때와 돌려 볼 때가 함께 쓴다. */
+	private ImpactScope scope(PackDefinition pack, Map<String, ImpactDirection> directions, ChangeEvent event,
+			LocalDate effective) {
+		return this.impact.impactScope(new ImpactRequest(event.targetEntityIds(), List.of(effective.minusDays(1), effective),
+				directions, pack.defaultMaxDepth()));
+	}
+
+	/**
+	 * 규칙에 넘기는 변동. 규칙이 입력 자료와 그 행에서 바뀐 것을 가릴 수 있게 함께 넘긴다 (D2 AD-290, AD-291).
+	 * 바뀐 것을 남기기 전에 만들어진 변동 이벤트는 그것을 모른다 (null): 그것을 가리는 규칙은 실패로 알려진다.
+	 */
+	private static RuleChange ruleChange(ChangeEvent event, Edition edition) {
+		return new RuleChange(event.id(), RuleChangeKind.valueOf(event.kind().name()), event.primaryEntityId(),
+				event.targetEntityIds(), edition.effectiveDate(), edition.inputSourceId(), event.changedAttributes(),
+				event.changedRelationTypes());
+	}
+
+	/** 변동 하나가 실패해도 나머지는 계속 처리한다 (D2 AD-236). */
+	private List<ProcessedChange> process(PackDefinition pack) {
+		Map<String, ImpactDirection> directions = directions(pack);
 		List<ProcessedChange> done = new ArrayList<>();
 		for (ChangeEvent event : this.changeEvents.unprocessed(pack.packId())) {
 			try {
@@ -311,8 +395,7 @@ class EditionProcessing {
 		ImpactScope scope;
 		try {
 			// 적용일 전날과 적용일 두 날짜로 본다 (D2 AD-100). 합치는 일은 core 가 한다.
-			scope = this.impact.impactScope(new ImpactRequest(event.targetEntityIds(),
-					List.of(effective.minusDays(1), effective), directions, pack.defaultMaxDepth()));
+			scope = scope(pack, directions, event, effective);
 		}
 		catch (UnknownImpactDirectionException e) {
 			return failed(event, ChangeFailedStage.IMPACT, "UNKNOWN_IMPACT_DIRECTION", e);
@@ -328,12 +411,7 @@ class EditionProcessing {
 		try {
 			// 저장하는 때는 변동마다 여기서 읽어 엔진에 값으로 넘긴다. 엔진은 시계를 읽지 않는다.
 			Instant now = this.clock.instant();
-			generation = this.actions.generate(pack,
-					// 규칙이 입력 자료와 그 행에서 바뀐 것을 가릴 수 있게 함께 넘긴다 (D2 AD-290, AD-291).
-					// 바뀐 것을 남기기 전에 만들어진 변동 이벤트는 그것을 모른다 (null): 그것을 가리는 규칙은 실패로 알려진다.
-					new RuleChange(event.id(), RuleChangeKind.valueOf(event.kind().name()), event.primaryEntityId(),
-							event.targetEntityIds(), effective, edition.inputSourceId(), event.changedAttributes(),
-							event.changedRelationTypes()),
+			generation = this.actions.generate(pack, ruleChange(event, edition),
 					new BasisEdition(edition.inputSourceId(), edition.editionNo()), scope, pack.defaultMaxDepth(), now);
 		}
 		catch (ActionStorageException e) {

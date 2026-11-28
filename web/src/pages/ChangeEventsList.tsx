@@ -4,6 +4,7 @@ import { api, type ChangeEventList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
 import { Pager } from "./Pager";
+import { RuleSimulation } from "./RuleSimulation";
 
 // Pack 의 변동 이벤트의 목록 (카드 C-15, D7 5절 "변동 이벤트의 목록", D2 AD-417). 변동 감지 화면에 들어간다.
 // 서버의 listChangeEvents (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -12,6 +13,7 @@ import { Pager } from "./Pager";
 // - 줄의 차례(가장 최근에 받은 판의 변동부터)와 전체 수, 조치의 수, 영향 대상의 수는 서버가 준 것이다.
 // - 영향 대상의 수가 없는 것(null)과 0 을 가려 보인다: 없음은 영향 범위를 계산하지 못한 것이고 0 은 영향이 없는 것이다.
 // - 영향 범위는 변동마다 하나라, 이 목록이 영향 범위의 이력이기도 하다. 줄에서 그 변동의 영향 범위와 조치로 간다.
+// - 줄에서 그 변동에 지금의 규칙을 저장하지 않고 돌려 본다 (카드 B-21). 결과는 표의 아래에 나온다.
 
 type Status = "" | "PENDING" | "PROCESSED" | "FAILED";
 
@@ -37,6 +39,8 @@ type Props = {
 export function ChangeEventsList({ packId, refreshKey }: Props) {
   const [status, setStatus] = useState<Status>("");
   const [offset, setOffset] = useState(0);
+  // 규칙을 돌려 볼 변동. 누를 때마다 다시 받게 번호를 함께 둔다 (같은 줄을 다시 눌러도 새로 돌린다).
+  const [simulated, setSimulated] = useState<{ changeEventId: string; turn: number } | null>(null);
   const [seenRefresh, setSeenRefresh] = useState(refreshKey);
   const [view, setView] = useState<View>({ kind: "loading" });
   // 새 답을 기다리는 중인가. 앞의 목록을 화면에 둔 채로 받으므로 (깜빡이지 않게), 그 줄이 새 조건의 것처럼 보이지
@@ -130,6 +134,7 @@ export function ChangeEventsList({ packId, refreshKey }: Props) {
                   <th scope="col">상태</th>
                   <th scope="col">조치의 수</th>
                   <th scope="col">영향 대상의 수</th>
+                  <th scope="col">규칙</th>
                 </tr>
               </thead>
               <tbody>
@@ -176,12 +181,25 @@ export function ChangeEventsList({ packId, refreshKey }: Props) {
                         </>
                       )}
                     </td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSimulated((before) => ({ changeEventId: change.changeEventId, turn: (before?.turn ?? 0) + 1 }))
+                        }
+                      >
+                        규칙 돌려 보기
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
         </>
+      )}
+      {simulated !== null && (
+        <RuleSimulation key={`${simulated.changeEventId}#${simulated.turn}`} changeEventId={simulated.changeEventId} />
       )}
     </section>
   );

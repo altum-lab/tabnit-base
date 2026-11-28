@@ -123,6 +123,30 @@ class EditionProcessing {
 	}
 
 	/**
+	 * 파일을 올리지 않고 돌려 본다 (카드 C-17, D2 AD-440). 지금 올리면 어떻게 되는가를 link 에 묻는다.
+	 * 아무것도 저장하지 않고 변동을 처리하지 않는다. 그 Pack 의 다른 올리기를 기다리지 않는다: 읽기만 한다.
+	 *
+	 * @throws ApiProblemException Pack 이나 입력 자료가 없거나 적용일이 받는 범위 밖일 때. 올릴 때와 같은 코드다
+	 */
+	com.altumlab.tabnit.link.IngestPreview preview(String packId, String inputSourceId, byte[] content,
+			LocalDate effectiveDate) {
+		Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+		Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
+		Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
+		Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
+		if (effectiveDate.isBefore(LocalDate.of(1, 1, 1)) || effectiveDate.isAfter(LocalDate.of(9999, 12, 31))) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_EDITION", "effectiveDate",
+					"적용일은 0001-01-01 부터 9999-12-31 까지만 받습니다. 적용일을 확인해 다시 보내세요.");
+		}
+		PackDefinition pack = pack(packId);
+		if (pack.mappings().stream().noneMatch(mapping -> mapping.inputSourceId().equals(inputSourceId))) {
+			throw new ApiProblemException(HttpStatus.NOT_FOUND, "INPUT_SOURCE_NOT_FOUND", "inputSourceId",
+					"Pack " + packId + " 에 입력 자료 " + inputSourceId + " 가 없습니다. 입력 자료의 식별자를 확인하세요.");
+		}
+		return this.ingest.preview(pack, inputSourceId, content, effectiveDate, this.clock.instant());
+	}
+
+	/**
 	 * 파일 하나를 새 판으로 투입하고, 이어서 그 Pack 의 처리되지 않은 변동 이벤트를 모두 처리한다.
 	 *
 	 * <p>판을 받아들인 뒤 변동의 처리를 시작하지 못하면 (저장소 오류 등) 예외를 던지지 않고 투입의 결과와 함께

@@ -215,6 +215,57 @@ class EditionsController {
 	EditionSubmissionResponse submit(@RequestParam(required = false) String packId,
 			@RequestParam(required = false) String inputSourceId, @RequestParam(required = false) String effectiveDate,
 			@RequestParam(required = false) MultipartFile file) {
+		LocalDate date = effectiveDate(packId, inputSourceId, effectiveDate);
+		byte[] content = content(file);
+		EditionProcessingResult result = this.processing.submit(packId, inputSourceId, fileName(file), content, date);
+		IngestResult ingest = result.ingest();
+		// 받아들였는지와 어느 판이 됐는지를 감사 기록에 남긴다. 파일의 이름과 내용은 남기지 않는다.
+		AuditTrail.detail("outcome", ingest.outcome().name());
+		AuditTrail.detail("editionId", ingest.editionId());
+		if (ingest.outcome() == IngestOutcome.REJECTED) {
+			if (FILE_TOO_LARGE.equals(ingest.reasonCode())) {
+				throw new EditionRejectedException(ingest.reasonCode(), ingest.reasonDetail(), true, tooLarge());
+			}
+			throw new EditionRejectedException(ingest.reasonCode(), ingest.reasonDetail(), false,
+					EditionRejections.message(ingest.reasonCode(), ingest.reasonDetail()));
+		}
+		Edition edition = this.editions.findEdition(ingest.editionId())
+			.orElseThrow(() -> new IllegalStateException("투입한 판 " + ingest.editionId() + " 을 읽지 못했습니다."));
+		// 바뀐 값에 붙일 속성의 이름표는 Pack 의 정의에서 읽는다 (D2 AD-367).
+		// 개체는 유형, 키, 표시 이름과 함께 준다. 표시 이름은 그 판의 적용일의 값이다 (D2 AD-349, AD-381).
+		Map<String, EntityViews.Item> entities = this.entityViews
+			.items(EditionSubmissionResponse.entityIdsOf(result.editionChanges()), edition.effectiveDate());
+		return EditionSubmissionResponse.of(result, edition, result.editionChanges(), this.packs.find(packId), entities);
+	}
+
+	/**
+	 * 파일을 올리지 않고 매핑에 돌려 본다 (카드 C-17, D7, D2 AD-440). 지금 올리면 어떻게 되는가를 답한다:
+	 * 받아들일 항목의 수, 행마다의 알림, 앞 판과 견줘 바뀐 항목의 수, 거부한다면 그 까닭. 아무것도 저장하지 않는다.
+	 * 거부될 파일도 200 으로 답한다: 돌려 보는 일은 됐다.
+	 */
+	@PostMapping(path = "/api/v1/mapping-tests", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@Audited(action = "testMapping", params = { "packId", "inputSourceId", "effectiveDate" })
+	MappingTestResponse test(@RequestParam(required = false) String packId,
+			@RequestParam(required = false) String inputSourceId, @RequestParam(required = false) String effectiveDate,
+			@RequestParam(required = false) MultipartFile file) {
+		LocalDate date = effectiveDate(packId, inputSourceId, effectiveDate);
+		byte[] content = content(file);
+		com.altumlab.tabnit.link.IngestPreview preview = this.processing.preview(packId, inputSourceId, content, date);
+		String outcome = preview.outcome() == IngestOutcome.ACCEPTED ? MappingTestResponse.WOULD_ACCEPT
+				: preview.outcome().name();
+		// 어떻게 되는지를 감사 기록에 남긴다. 파일의 이름과 내용은 남기지 않는다.
+		AuditTrail.detail("outcome", outcome);
+		String message = null;
+		if (preview.outcome() == IngestOutcome.REJECTED) {
+			// 판을 올렸을 때의 문구와 같다.
+			message = FILE_TOO_LARGE.equals(preview.reasonCode()) ? tooLarge()
+					: EditionRejections.message(preview.reasonCode(), preview.reasonDetail());
+		}
+		return MappingTestResponse.of(packId, inputSourceId, date, preview, message);
+	}
+
+	/** 올리기와 돌려 보기가 함께 받는 값을 본다. 적용일을 돌려준다. */
+	private static LocalDate effectiveDate(String packId, String inputSourceId, String effectiveDate) {
 		require(packId, "MISSING_PACK_ID", "packId", "Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
 		require(inputSourceId, "MISSING_INPUT_SOURCE_ID", "inputSourceId",
 				"입력 자료의 식별자가 없습니다. inputSourceId 에 입력 자료의 식별자를 넣어 다시 보내세요.");
@@ -228,6 +279,11 @@ class EditionsController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_EFFECTIVE_DATE", "effectiveDate",
 					"적용일의 형식이 틀렸습니다. 2026-03-01 과 같이 적어 다시 보내세요.");
 		}
+		return date;
+	}
+
+	/** 올린 파일의 바이트. 파일이 없으면 거부한다. */
+	private static byte[] content(MultipartFile file) {
 		if (file == null) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_FILE", "file",
 					"파일이 없습니다. file 에 올릴 파일을 넣어 다시 보내세요.");
@@ -239,27 +295,12 @@ class EditionsController {
 		catch (IOException e) {
 			throw new IllegalStateException("올린 파일을 읽지 못했습니다.", e);
 		}
-		EditionProcessingResult result = this.processing.submit(packId, inputSourceId, fileName(file), content, date);
-		IngestResult ingest = result.ingest();
-		// 받아들였는지와 어느 판이 됐는지를 감사 기록에 남긴다. 파일의 이름과 내용은 남기지 않는다.
-		AuditTrail.detail("outcome", ingest.outcome().name());
-		AuditTrail.detail("editionId", ingest.editionId());
-		if (ingest.outcome() == IngestOutcome.REJECTED) {
-			if (FILE_TOO_LARGE.equals(ingest.reasonCode())) {
-				throw new EditionRejectedException(ingest.reasonCode(), ingest.reasonDetail(), true,
-						"파일이 너무 큽니다. 받는 크기의 한도는 " + this.processing.maxFileBytes()
-								+ " 바이트입니다. 파일을 나누거나 줄여 다시 올리세요.");
-			}
-			throw new EditionRejectedException(ingest.reasonCode(), ingest.reasonDetail(), false,
-					EditionRejections.message(ingest.reasonCode(), ingest.reasonDetail()));
-		}
-		Edition edition = this.editions.findEdition(ingest.editionId())
-			.orElseThrow(() -> new IllegalStateException("투입한 판 " + ingest.editionId() + " 을 읽지 못했습니다."));
-		// 바뀐 값에 붙일 속성의 이름표는 Pack 의 정의에서 읽는다 (D2 AD-367).
-		// 개체는 유형, 키, 표시 이름과 함께 준다. 표시 이름은 그 판의 적용일의 값이다 (D2 AD-349, AD-381).
-		Map<String, EntityViews.Item> entities = this.entityViews
-			.items(EditionSubmissionResponse.entityIdsOf(result.editionChanges()), edition.effectiveDate());
-		return EditionSubmissionResponse.of(result, edition, result.editionChanges(), this.packs.find(packId), entities);
+		return content;
+	}
+
+	private String tooLarge() {
+		return "파일이 너무 큽니다. 받는 크기의 한도는 " + this.processing.maxFileBytes()
+				+ " 바이트입니다. 파일을 나누거나 줄여 다시 올리세요.";
 	}
 
 	private static void require(String value, String code, String field, String detail) {

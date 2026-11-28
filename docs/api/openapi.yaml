@@ -717,6 +717,60 @@ paths:
                 $ref: '#/components/schemas/EditionRejectedProblem'
         '500':
           $ref: '#/components/responses/Problem'
+  /api/v1/mapping-tests:
+    post:
+      operationId: testMapping
+      summary: 파일을 올리지 않고 매핑에 돌려, 지금 올리면 어떻게 되는가를 돌려준다
+      description: >-
+        판을 올릴 때와 같은 차례로 가린다 (크기, 바로 앞 판과 내용이 같은가, 적용일의 차례, 파일을 읽고 매핑을 돌린 결과).
+        받아들일 항목의 수, 알림, 앞 판과 견줘 바뀐 항목의 수, 거부한다면 그 까닭은 같은 상태에서 실제로 올렸을 때의 것과 같다.
+        아무것도 저장하지 않는다: 판, 원본, 투입 기록, 개체, 관계, 속성 값이 남지 않고 변동을 처리하지 않는다.
+        영향 범위와 조치는 미리 보지 않는다. 그 Pack 의 다른 올리기를 기다리지 않는다: 돌려 본 뒤에 다른 판이 들어오면
+        실제로 올린 결과는 달라질 수 있다. 저장하다가만 나는 실패는 가리지 못한다 (계획은 통과했는데 저장소가 받지 않는 경우).
+        담당자와 관리자가 부를 수 있다.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [packId, inputSourceId, effectiveDate, file]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  description: Pack 의 식별자
+                inputSourceId:
+                  type: string
+                  minLength: 1
+                  description: 입력 자료의 식별자. 그 Pack 의 매핑 가운데 하나다
+                effectiveDate:
+                  type: string
+                  format: date
+                  description: 올린다면 줄 판의 적용일
+                file:
+                  type: string
+                  format: binary
+                  description: 돌려 볼 파일. 파일의 이름과 내용은 어디에도 남기지 않는다
+      responses:
+        '200':
+          description: >-
+            돌려 봤다. 받아들일 파일(WOULD_ACCEPT), 바로 앞 판과 내용이 같은 파일(UNCHANGED), 거부될 파일(REJECTED) 모두
+            200 이다: 거부될 파일은 rejection 에 까닭을 담는다. notices 의 순서는 행 번호, 종류, 코드, 내용 순이다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MappingTest'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
   /api/v1/edition:
     get:
       operationId: getEdition
@@ -3259,6 +3313,65 @@ components:
           type: string
         processing:
           $ref: '#/components/schemas/ChangeProcessing'
+    MappingTest:
+      type: object
+      description: 파일을 올리지 않고 매핑에 돌려 본 답. 저장소에는 아무것도 남지 않았다
+      required: [outcome, packId, inputSourceId, effectiveDate, editionNo, previousEditionId, itemCount, changeCounts, notices, rejection]
+      properties:
+        outcome:
+          type: string
+          enum: [WOULD_ACCEPT, UNCHANGED, REJECTED]
+          description: 지금 올리면 받아들이는가, 바로 앞 판과 내용이 같아 판을 만들지 않는가, 거부하는가
+        packId:
+          type: string
+        inputSourceId:
+          type: string
+        effectiveDate:
+          type: string
+          format: date
+        editionNo:
+          type: [integer, "null"]
+          description: 받아들이면 될 판의 번호. 받아들이지 않으면 null
+        previousEditionId:
+          type: [string, "null"]
+          description: 견준 바로 앞 판. 앞 판이 없으면 null
+        itemCount:
+          type: integer
+          minimum: 0
+          description: 받아들일 항목(행)의 수. 올렸을 때의 itemCount 와 같다
+        changeCounts:
+          type: object
+          description: 앞 판과 견줘 바뀐 항목의 수. 첫 판이거나 받아들이지 않으면 모두 0 이다
+          required: [added, changed, removed]
+          properties:
+            added:
+              type: integer
+              minimum: 0
+            changed:
+              type: integer
+              minimum: 0
+            removed:
+              type: integer
+              minimum: 0
+        notices:
+          type: array
+          description: 알림. 올렸을 때의 notices 와 같다
+          items:
+            $ref: '#/components/schemas/EditionNotice'
+        rejection:
+          type: [object, "null"]
+          description: 거부하는 까닭. 거부하지 않으면 null
+          required: [code, detail, message]
+          properties:
+            code:
+              type: string
+              description: 이유의 코드. 올렸을 때의 reasonCode 와 같다
+            detail:
+              type: [string, "null"]
+              description: 이유의 값. 올렸을 때의 reasonDetail 과 같다
+            message:
+              type: string
+              description: 사람이 읽는 문구. 올렸을 때의 문구와 같다
     EditionNotice:
       type: object
       description: 투입의 알림 하나. 종류와 이유의 코드와 값, 그리고 그것을 풀어 쓴 문구다

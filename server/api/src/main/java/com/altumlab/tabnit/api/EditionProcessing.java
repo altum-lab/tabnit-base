@@ -300,6 +300,15 @@ class EditionProcessing {
 	 * @throws ApiProblemException 그런 변동 이벤트가 없거나 그 Pack 이 적재되어 있지 않을 때
 	 */
 	Simulated simulate(String changeEventId) {
+		return simulate(changeEventId, false);
+	}
+
+	/**
+	 * {@link #simulate(String)} 과 같다. 다만 꺼 둔 규칙을 모두 켠 것으로 돌릴 수 있다 (카드 B-22, D2 AD-443).
+	 *
+	 * @param includeDisabled 참이면 꺼 둔 규칙을 켠 것으로 평가한다. Pack 을 고쳐 그 규칙들을 켠 뒤 처리한 결과와 같다
+	 */
+	Simulated simulate(String changeEventId, boolean includeDisabled) {
 		ChangeEvent event = this.changeEvents.find(changeEventId)
 			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "CHANGE_EVENT_NOT_FOUND", "changeEventId",
 					"그런 변동 이벤트가 없습니다. 변동 이벤트의 식별자를 확인하세요."));
@@ -326,7 +335,7 @@ class EditionProcessing {
 		try {
 			simulation = this.actions.simulate(pack, ruleChange(event, edition),
 					new BasisEdition(edition.inputSourceId(), edition.editionNo()), scope, pack.defaultMaxDepth(),
-					this.clock.instant());
+					this.clock.instant(), includeDisabled);
 		}
 		catch (ActionStorageException e) {
 			throw e;

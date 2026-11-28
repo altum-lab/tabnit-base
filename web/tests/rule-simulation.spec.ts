@@ -52,6 +52,8 @@ test("처리된 변동에 규칙을 돌려 보면 만들어질 조치가 서버�
   await expect(outcome).toContainText("저장하지 않았습니다");
   await expect(outcome).toContainText(`만들어질 조치 ${answer.actionCount}`);
   await expect(outcome).toContainText(`영향 대상 ${answer.impact!.targetCount}`);
+  // 처리된 변동은 다시 처리되지 않는다: 돌려 본 조치가 만들어진다는 뜻으로 읽히지 않게 적는다.
+  await expect(panel(page).getByTestId("simulation-processed")).toContainText("다시 처리되지 않습니다");
   // 저장된 조치와 견준 것.
   await expect(panel(page).getByTestId("simulation-stored")).toContainText(`저장된 조치 ${answer.stored.actionCount}`);
   await expect(panel(page).getByTestId("simulation-stored")).toContainText("나오지 않는 것 0");
@@ -89,6 +91,8 @@ test("실패한 변동에 규칙을 돌려 보면 처리하면 실패한다고 �
   await expect(outcome).toContainText("저장하지 않았습니다");
   await expect(outcome).toContainText("지금 처리하면 실패합니다");
   await expect(outcome).toContainText("규칙 실행");
+  // 처리되지 않은 변동에는 그 말이 없다: 고친 뒤 다시 처리하면 만들어진다.
+  await expect(panel(page).getByTestId("simulation-processed")).toHaveCount(0);
   const failures = panel(page).getByRole("list", { name: "실패하는 규칙" }).getByRole("listitem");
   await expect(failures).toHaveCount(answer.failures.length);
   await expect(failures.first()).toContainText(`규칙 ${answer.failures[0]!.ruleNo}`);
@@ -174,4 +178,67 @@ test("처리된 변동이 지금은 실패한다면 저장된 조치와 견주�
   await expect(line).toContainText("견주지 못했습니다");
   // 저장된 조치가 더는 나오지 않는다는 뜻으로 읽히는 수를 적지 않는다.
   await expect(line).not.toContainText("나오지 않는 것");
+});
+
+// ── B-22: 꺼 둔 규칙을 켠 것으로 돌려 본다 (D2 AD-443) ───────────────────────────
+
+test("꺼 둔 규칙이 없는 Pack 에서는 켠 것으로 돌려 보는 칸이 없다", async ({ page, request }) => {
+  const changes = (
+    (await (await request.get("/api/v1/change-events", { params: { packId: "e2e-actions" } })).json()) as { changes: Change[] }
+  ).changes;
+  await open(page, "e2e-actions");
+  await list(page).locator("tbody tr").nth(0).getByRole("button", { name: "규칙 돌려 보기" }).click();
+
+  await expect(panel(page)).toHaveAttribute("data-change-event-id", changes[0]!.changeEventId);
+  await expect(panel(page).getByTestId("simulation-outcome")).toBeVisible();
+  await expect(panel(page).getByLabel("꺼 둔 규칙도 켠 것으로 돌려 본다")).toHaveCount(0);
+});
+
+test("꺼 둔 규칙이 있으면 켠 것으로 돌려 볼 수 있고, 꺼 둔 규칙에서 나온 조치를 가려 보인다", async ({ page, request }) => {
+  const changes = (
+    (await (await request.get("/api/v1/change-events", { params: { packId: "e2e-actions" } })).json()) as { changes: Change[] }
+  ).changes;
+  const index = changes.findIndex((change) => change.actionCount > 0);
+  // 시험용 서버에는 꺼 둔 규칙이 없다. 서버의 답을 꺼 둔 규칙이 하나 있는 것으로 바꿔 끼운다:
+  // 켠 것으로 돌려 달라고 하면 첫 조치를 꺼 둔 규칙에서 나온 것으로 표시해 답한다.
+  const asked: string[] = [];
+  await page.route("**/api/v1/rule-simulation?*", async (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.searchParams.get("includeDisabled") ?? "없음");
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown> & {
+      actions: { fromDisabledRule: boolean }[];
+    };
+    const included = url.searchParams.get("includeDisabled") === "true";
+    Object.assign(body, { disabledRuleCount: 1, includeDisabled: included });
+    if (included) {
+      body.actions[0]!.fromDisabledRule = true;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await open(page, "e2e-actions");
+  await list(page).locator("tbody tr").nth(index).getByRole("button", { name: "규칙 돌려 보기" }).click();
+
+  // 처음에는 끈 채로 돌린다: 처리할 때와 같다.
+  const box = panel(page).getByLabel("꺼 둔 규칙도 켠 것으로 돌려 본다");
+  await expect(box).not.toBeChecked();
+  await expect(panel(page).getByTestId("simulation-disabled")).toContainText("꺼 둔 규칙 1");
+  await expect(panel(page).getByTestId("from-disabled")).toHaveCount(0);
+
+  await box.check();
+
+  await expect(panel(page).getByTestId("simulation-outcome")).toContainText("꺼 둔 규칙을 켠 것으로 돌렸습니다");
+  const rows = panel(page).getByRole("table", { name: "만들어질 조치" }).locator("tbody tr");
+  await expect(rows.nth(0).getByTestId("from-disabled")).toHaveText("꺼 둔 규칙");
+  await expect(panel(page).getByTestId("from-disabled")).toHaveCount(1);
+  // 서버에 켠 것으로 돌려 달라고 물었다.
+  expect(asked.at(-1)).toBe("true");
+
+  await box.uncheck();
+  // 끈 채로 다시 돌린 답이 올 때까지 기다린다.
+  await expect(panel(page).getByTestId("simulation-outcome")).not.toContainText("꺼 둔 규칙을 켠 것으로 돌렸습니다");
+  await expect(panel(page).getByTestId("from-disabled")).toHaveCount(0);
+  expect(asked.at(-1)).not.toBe("true");
+  // 시험이 끝날 때 아직 오가는 요청이 있어도 깨지지 않게 한다.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

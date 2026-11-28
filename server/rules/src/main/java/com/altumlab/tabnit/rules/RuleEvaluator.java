@@ -192,6 +192,10 @@ public class RuleEvaluator {
             List<RuleMatch> matches = new ArrayList<>();
             List<RuleFailure> failures = new ArrayList<>();
             for (RuleDefinition rule : rules) {
+                if (!rule.enabled()) {
+                    // 꺼 둔 규칙은 평가하지 않는다: 조치도 실패도 만들지 않는다 (D2 AD-443).
+                    continue;
+                }
                 if (!rule.changeKinds().contains(change.kind())) {
                     continue;
                 }

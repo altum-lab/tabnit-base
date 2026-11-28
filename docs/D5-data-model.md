@@ -432,6 +432,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `due_in_days` | integer | 기한까지의 일수. `due_from_attribute` 가 없으면 0 이상 (판의 적용일에서 센다). 있으면 음수일 수 있다 | [AD-99] [AD-437] |
 | `due_from_subject` | text, 없을 수 있다 | 기한을 어느 대상의 날짜에서 세는가: `CHANGE_TARGET`, `IMPACT_TARGET`. `due_from_attribute` 와 함께 있거나 함께 없다 | [AD-437] |
 | `due_from_attribute` | text, 없을 수 있다 | 기한을 세는 날짜 속성. 그 Pack 의 속성이어야 한다 (참조). 날짜 속성인 것은 pack 의 검증이 지킨다 | [AD-437] |
+| `enabled` | boolean | 켜져 있는가. 꺼 둔 규칙은 조치를 만들지 않는다. 기본값은 참이다: 이 열이 생기기 전에 적재된 규칙은 켜져 있다 (V23) | [AD-443] |
 
 - 유일: (`pack_id`, `rule_no`). 규칙 번호의 자릿수가 모두 같은 것은 pack 의 검증이 지킨다. [AD-215]
 

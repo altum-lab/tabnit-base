@@ -24,11 +24,12 @@ import java.util.List;
  *        속성과 관계 유형이 모두 비어 있으면 무엇이 바뀌든 걸린다. 하나라도 적었으면 적은 것 가운데 하나가 바뀌어야 한다
  * @param dueFromSubject 기한을 어느 대상의 속성에서 세는가: 변동 대상인가 영향 대상인가. 판의 적용일에서 세면 null (D2 AD-437)
  * @param dueFromAttribute 기한을 세는 날짜 속성의 이름. 판의 적용일에서 세면 null. dueFromSubject 와 함께 있거나 함께 없다
+ * @param enabled 켜져 있는가. 꺼 둔 규칙은 조치를 만들지 않는다. 규칙의 파일에 적지 않으면 켜짐이다 (D2 AD-443)
  */
 public record RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds,
         RuleSubject appliesTo, String targetType, List<RuleCondition> conditions, String actionText, int dueInDays,
         List<String> inputSources, List<String> changedAttributes, List<String> changedRelationTypes,
-        RuleSubject dueFromSubject, String dueFromAttribute) {
+        RuleSubject dueFromSubject, String dueFromAttribute, boolean enabled) {
 
     public RuleDefinition {
         changeKinds = List.copyOf(changeKinds);
@@ -36,6 +37,22 @@ public record RuleDefinition(String ruleNo, String label, int priority, List<Rul
         inputSources = List.copyOf(inputSources);
         changedAttributes = List.copyOf(changedAttributes);
         changedRelationTypes = List.copyOf(changedRelationTypes);
+    }
+
+    /** 켜져 있는 규칙. */
+    public RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds, RuleSubject appliesTo,
+            String targetType, List<RuleCondition> conditions, String actionText, int dueInDays, List<String> inputSources,
+            List<String> changedAttributes, List<String> changedRelationTypes, RuleSubject dueFromSubject,
+            String dueFromAttribute) {
+        this(ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText, dueInDays, inputSources,
+                changedAttributes, changedRelationTypes, dueFromSubject, dueFromAttribute, true);
+    }
+
+    /** 같은 규칙을 켠 것. 이미 켜져 있으면 그대로다. 꺼 둔 규칙을 켠 것으로 돌려 볼 때 쓴다 (D2 AD-443). */
+    public RuleDefinition asEnabled() {
+        return enabled ? this
+                : new RuleDefinition(ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText,
+                        dueInDays, inputSources, changedAttributes, changedRelationTypes, dueFromSubject, dueFromAttribute, true);
     }
 
     /** 기한을 판의 적용일에서 세는 규칙. */

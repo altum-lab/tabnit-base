@@ -94,6 +94,15 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
         return entityTypes.stream().filter(type -> type.name().equals(entityType)).findFirst().map(EntityTypeDefinition::label);
     }
 
+    /**
+     * 꺼 둔 규칙을 모두 켠 것으로 본 정의 (D2 AD-443). 다른 것은 같다. 저장된 정의를 바꾸지 않는다: 값을 새로 만든다.
+     * Pack 의 규칙 파일을 고쳐 꺼 둔 규칙을 켠 뒤 다시 적재한 정의와 규칙이 같다.
+     */
+    public PackDefinition withAllRulesEnabled() {
+        return new PackDefinition(packId, label, defaultMaxDepth, loadedAt, entityTypes, relationTypes, attributes,
+                localizedLabels, mappings, rules.stream().map(RuleDefinition::asEnabled).toList(), constraints);
+    }
+
     /** 적재한 때를 빼고 내용이 같은가. */
     boolean sameContentAs(PackDefinition other) {
         return packId.equals(other.packId) && label.equals(other.label) && defaultMaxDepth == other.defaultMaxDepth

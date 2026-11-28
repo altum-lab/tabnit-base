@@ -253,6 +253,24 @@ final class RuleReader {
         }
         String label = text(top, RDFS + "label", "rdfs:label", item, true);
         Integer priority = integer(top, V + "priority", "tabnit:priority", item, 1, "1 이상의 정수를 적으세요. 수가 작을수록 먼저입니다.");
+        // 켜져 있는가 (D2 AD-443). 적지 않으면 켜짐이다.
+        boolean enabled = true;
+        List<Node> enabledNodes = top.take(V + "enabled");
+        if (enabledNodes.size() > 1) {
+            problem(item, "tabnit:enabled 는 하나만 적습니다 (지금 " + enabledNodes.size() + "개). true 또는 false 하나를 적으세요.");
+        }
+        else if (enabledNodes.size() == 1) {
+            Node node = enabledNodes.get(0);
+            String lexical = node.isLiteral() && (XSD + "boolean").equals(node.getLiteralDatatypeURI())
+                    ? node.getLiteralLexicalForm() : null;
+            if ("true".equals(lexical) || "false".equals(lexical)) {
+                enabled = "true".equals(lexical);
+            }
+            else {
+                problem(item, "tabnit:enabled 의 값 " + PackReader.show(node)
+                        + " 을(를) 쓸 수 없습니다. true (켜짐) 또는 false (꺼짐)를 따옴표 없이 적으세요. 적지 않으면 켜짐입니다.");
+            }
+        }
         // 기한을 세는 곳 (D2 AD-437). 적지 않으면 판의 적용일에서 센다.
         List<Node> dueSubjects = top.take(V + "dueFromSubject");
         List<Node> dueProperties = top.take(V + "dueFromProperty");
@@ -451,7 +469,7 @@ final class RuleReader {
         return new RuleDefinition(number, label, priority, List.copyOf(kinds), appliesTo, targetType,
                 List.copyOf(conditions), actionText, dueInDays, List.copyOf(sources), List.copyOf(changedAttributes),
                 List.copyOf(changedRelationTypes), dueFromAttribute == null ? null : dueFromSubject,
-                dueFromSubject == null ? null : dueFromAttribute);
+                dueFromSubject == null ? null : dueFromAttribute, enabled);
     }
 
     /** 조건 하나를 읽는다. 문제가 있으면 알리고 null. */

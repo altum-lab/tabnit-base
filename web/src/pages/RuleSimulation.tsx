@@ -24,15 +24,24 @@ const STORED_STATE: Record<string, string> = {
 
 export function RuleSimulation({ changeEventId }: { changeEventId: string }) {
   const [view, setView] = useState<View>({ kind: "loading" });
+  // 꺼 둔 규칙을 켠 것으로 돌릴지 (카드 B-22). 처음에는 끈 채로 돌린다: 처리할 때와 같다.
+  const [includeDisabled, setIncludeDisabled] = useState(false);
+  // 그 Pack 에 꺼 둔 규칙의 수. 서버가 준 값이다. 다시 받는 동안에도 고르는 칸을 둔다.
+  const [disabledRuleCount, setDisabledRuleCount] = useState(0);
 
   useEffect(() => {
     let current = true;
     setView({ kind: "loading" });
     api
-      .GET("/api/v1/rule-simulation", { params: { query: { changeEventId } } })
+      .GET("/api/v1/rule-simulation", {
+        params: { query: includeDisabled ? { changeEventId, includeDisabled: true } : { changeEventId } },
+      })
       .then(({ data, error, response }) => {
         if (current) {
           setView(data ? { kind: "loaded", result: data } : { kind: "failed", message: messageOf(error, response.status) });
+          if (data) {
+            setDisabledRuleCount(data.disabledRuleCount);
+          }
         }
       })
       .catch(() => {
@@ -43,11 +52,24 @@ export function RuleSimulation({ changeEventId }: { changeEventId: string }) {
     return () => {
       current = false;
     };
-  }, [changeEventId]);
+  }, [changeEventId, includeDisabled]);
 
   return (
     <section aria-label="규칙을 돌려 본 결과" data-change-event-id={changeEventId}>
       <h3>규칙을 돌려 본 결과</h3>
+      {disabledRuleCount > 0 && (
+        <p data-testid="simulation-disabled">
+          이 Pack 에 꺼 둔 규칙 {disabledRuleCount}.{" "}
+          <label>
+            <input
+              type="checkbox"
+              checked={includeDisabled}
+              onChange={(event) => setIncludeDisabled(event.target.checked)}
+            />{" "}
+            꺼 둔 규칙도 켠 것으로 돌려 본다
+          </label>
+        </p>
+      )}
       {view.kind === "loading" && <p role="status">지금의 규칙을 돌려 보는 중입니다…</p>}
       {view.kind === "failed" && <p role="alert">{view.message}</p>}
       {view.kind === "loaded" && <Loaded result={view.result} />}
@@ -60,6 +82,15 @@ function Loaded({ result }: { result: Simulation }) {
     <>
       <p role="status" data-testid="simulation-outcome">
         <strong>저장하지 않았습니다.</strong> 지금 적재된 규칙으로, 지금의 자료로 돌려 본 것입니다 (적용일 {result.effectiveDate}).{" "}
+        {result.includeDisabled && (
+          <>꺼 둔 규칙을 켠 것으로 돌렸습니다: Pack 을 고쳐 그 규칙을 켠 뒤에 처리하면 나올 결과입니다. </>
+        )}
+        {/* 처리된 변동은 규칙을 고치거나 켜도 다시 처리되지 않는다. 아래의 조치가 만들어진다는 뜻으로 읽히지 않게 한다. */}
+        {result.changeStatus === "PROCESSED" && (
+          <span data-testid="simulation-processed">
+            이 변동은 이미 처리되어 다시 처리되지 않습니다: 아래는 저장된 조치와 견줘 보려는 것이고, 새로 만들어지지는 않습니다.{" "}
+          </span>
+        )}
         {result.outcome === "WOULD_CREATE" ? (
           <>
             만들어질 조치 {result.actionCount}.{" "}
@@ -121,6 +152,12 @@ function Loaded({ result }: { result: Simulation }) {
               <tr key={candidate.action.id} data-rule-no={candidate.action.ruleNo}>
                 <td>
                   {candidate.action.ruleNo} <small>{candidate.action.ruleLabel}</small>
+                  {candidate.fromDisabledRule && (
+                    <>
+                      {" "}
+                      <small data-testid="from-disabled">꺼 둔 규칙</small>
+                    </>
+                  )}
                 </td>
                 <td>{candidate.action.actionText}</td>
                 <td>{candidate.action.priority}</td>

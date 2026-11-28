@@ -218,7 +218,7 @@ final class PackTables {
     /** 규칙 한 행. 조건은 이 목록을 다 읽은 뒤에 채운다. 결과를 읽는 도중에 다른 질의를 보내지 않는다. */
     private record RuleRow(String ruleNo, String label, int priority, boolean onAdded, boolean onChanged,
             boolean onRemoved, RuleSubject appliesTo, String targetType, String actionText, int dueInDays,
-            RuleSubject dueFromSubject, String dueFromAttribute) {
+            RuleSubject dueFromSubject, String dueFromAttribute, boolean enabled) {
     }
 
     private record ConditionRow(String ruleNo, int position, RuleSubject subject, String typeName,
@@ -229,7 +229,7 @@ final class PackTables {
     private List<RuleDefinition> readRules(String packId) {
         List<RuleRow> rows = jdbc.query("""
                 select rule_no, label, priority, on_added, on_changed, on_removed, applies_to, target_type,
-                       action_text, due_in_days, due_from_subject, due_from_attribute
+                       action_text, due_in_days, due_from_subject, due_from_attribute, enabled
                 from pack_rule where pack_id = ? order by rule_no""",
                 (rs, n) -> new RuleRow(rs.getString("rule_no"), rs.getString("label"), rs.getInt("priority"),
                         rs.getBoolean("on_added"), rs.getBoolean("on_changed"), rs.getBoolean("on_removed"),
@@ -237,7 +237,7 @@ final class PackTables {
                         rs.getString("action_text"), rs.getInt("due_in_days"),
                         rs.getString("due_from_subject") == null ? null
                                 : RuleSubject.valueOf(rs.getString("due_from_subject")),
-                        rs.getString("due_from_attribute")),
+                        rs.getString("due_from_attribute"), rs.getBoolean("enabled")),
                 packId);
         List<ConditionRow> conditionRows = jdbc.query("""
                 select rule_no, position, subject, type_name, attribute_name, operator, compare_to, compare_subject,
@@ -289,7 +289,7 @@ final class PackTables {
                     row.dueInDays(), sources.getOrDefault(row.ruleNo(), List.of()),
                     changedAttributes.getOrDefault(row.ruleNo(), List.of()),
                     changedRelationTypes.getOrDefault(row.ruleNo(), List.of()), row.dueFromSubject(),
-                    row.dueFromAttribute()));
+                    row.dueFromAttribute(), row.enabled()));
         }
         return rules;
     }
@@ -307,12 +307,14 @@ final class PackTables {
     private void insertRule(String packId, RuleDefinition rule) {
         jdbc.update("""
                 insert into pack_rule (pack_id, rule_no, label, priority, on_added, on_changed, on_removed, applies_to,
-                                       target_type, action_text, due_in_days, due_from_subject, due_from_attribute)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", packId, rule.ruleNo(), rule.label(), rule.priority(),
+                                       target_type, action_text, due_in_days, due_from_subject, due_from_attribute,
+                                       enabled)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", packId, rule.ruleNo(), rule.label(), rule.priority(),
                 rule.changeKinds().contains(RuleChangeKind.ADDED), rule.changeKinds().contains(RuleChangeKind.CHANGED),
                 rule.changeKinds().contains(RuleChangeKind.REMOVED), rule.appliesTo().name(), rule.targetType(),
                 rule.actionText(), rule.dueInDays(),
-                rule.dueFromSubject() == null ? null : rule.dueFromSubject().name(), rule.dueFromAttribute());
+                rule.dueFromSubject() == null ? null : rule.dueFromSubject().name(), rule.dueFromAttribute(),
+                rule.enabled());
         for (int i = 0; i < rule.conditions().size(); i++) {
             RuleCondition condition = rule.conditions().get(i);
             jdbc.update("""

@@ -84,6 +84,30 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new PasswordChangeCommand(accounts, audit, clock, loginId, System::getenv);
 	}
 
+	/** 저장소의 개체와 관계의 수를 센다. 백업과 복원의 명령이 쓴다 (D2 AD-434). */
+	@Bean
+	com.altumlab.tabnit.core.StoredCountsQuery storedCountsQuery(DataSource dataSource) {
+		return new com.altumlab.tabnit.core.StoredCountsQuery(dataSource);
+	}
+
+	/** 백업하기 전에 수를 세어 알리는 명령. 실행 인자로 파일의 이름을 줬을 때만 있다 (D2 AD-434). */
+	@Bean
+	@ConditionalOnProperty(BackupCommands.BACKUP_FILE_PROPERTY)
+	BackupSummaryCommand backupSummaryCommand(com.altumlab.tabnit.core.StoredCountsQuery counts, AuditLog audit,
+			Clock clock, @Value("${" + BackupCommands.BACKUP_FILE_PROPERTY + "}") String file) {
+		return new BackupSummaryCommand(counts::count, audit, clock, file, System.out);
+	}
+
+	/** 복원한 뒤 정합성을 확인하는 명령. 실행 인자로 파일의 이름을 줬을 때만 있다 (D2 AD-434). */
+	@Bean
+	@ConditionalOnProperty(BackupCommands.RESTORE_FILE_PROPERTY)
+	RestoreCheckCommand restoreCheckCommand(com.altumlab.tabnit.core.StoredCountsQuery counts, AuditLog audit,
+			Clock clock, @Value("${" + BackupCommands.RESTORE_FILE_PROPERTY + "}") String file,
+			@Value("${" + BackupCommands.RESTORE_ENTITIES_PROPERTY + ":}") String entities,
+			@Value("${" + BackupCommands.RESTORE_RELATIONS_PROPERTY + ":}") String relations) {
+		return new RestoreCheckCommand(counts::count, audit, clock, file, entities, relations);
+	}
+
 	/** 서버의 Pack 폴더에서 Pack 을 적재한다. 폴더는 설치 설정에서 받는다. 정하지 않으면 적재할 수 없다 (D2 AD-272). */
 	@Bean
 	PackLoading packLoading(DataSource dataSource, Clock clock, @Value("${tabnit.packs-dir:}") String packsDirectory,

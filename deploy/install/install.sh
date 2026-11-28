@@ -13,6 +13,11 @@
 #                                         명령 줄에 값을 적으면 셸의 기록에 남는다. 남기지 않으려면 먼저
 #                                           read -rs TABNIT_NEW_USER_PASSWORD; export TABNIT_NEW_USER_PASSWORD
 #                                         로 넣은 뒤 부른다
+#   bash install.sh backup [파일]          데이터를 파일로 백업한다. 파일을 주지 않으면 이 폴더의 backups/ 에 만든다
+#                                         백업하는 동안 앱을 잠깐 내린다 (센 수와 뜬 파일이 어긋나지 않게)
+#   bash install.sh restore 파일           백업 파일로 되돌린다. 지금의 데이터는 모두 그 파일의 것으로 바뀐다
+#                                         따로 만든 데이터베이스에 넣어 확인한 뒤에 바꾼다: 확인이 틀리면 지금의 데이터가 남는다
+#                                         묻지 않고 하려면 환경 변수 TABNIT_RESTORE_CONFIRM=yes 를 준다
 #   bash install.sh logs                  앱의 로그를 본다
 #   bash install.sh down                  내린다. 데이터는 남는다
 #
@@ -28,6 +33,9 @@
 # 비밀번호: 데이터베이스의 비밀번호는 처음 한 번 무작위로 만들어 이 폴더의 .env 에 둔다 (이 사용자만 읽는다).
 # 이 파일을 지우면 데이터베이스에 붙을 수 없다. 데이터는 Docker 의 볼륨(tabnit_db-data)에 있다.
 # 새 버전의 배포 폴더로 올릴 때는 앞서 설치한 폴더의 .env 를 (받은 인증서를 썼다면 tls/ 도) 새 폴더로 복사한 뒤 부른다.
+#
+# 백업 (카드 E-13, D2 AD-434): 백업 파일(.dump)과 그 곁의 .summary 파일이 한 벌이다. 둘을 함께 옮긴다.
+# 백업 파일에는 사용자의 계정(비밀번호의 해시)과 감사 기록이 들어 있다: 이 사용자만 읽게 만든다. .env 와 인증서는 들어 있지 않다.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -199,6 +207,81 @@ ensure_certificate() {
   echo "   받은 인증서를 쓰려면 처음 설치하기 전에 tls/cert.pem 과 tls/key.pem 을 두어야 합니다."
 }
 
+# 데이터베이스가 붙을 수 있을 때까지 기다린다.
+wait_for_db() {
+  compose up -d db >/dev/null 2>&1 || fail "데이터베이스를 띄우지 못했습니다. docker 의 상태를 확인하세요."
+  for _ in $(seq 1 60); do
+    if compose exec -T db pg_isready -U tabnit -d postgres >/dev/null 2>&1; then
+      return
+    fi
+    sleep 1
+  done
+  fail "데이터베이스가 뜨지 않았습니다. docker compose 의 상태를 확인하세요."
+}
+
+# 데이터베이스에 관리용 SQL 을 실행한다. 컨테이너 안에서 붙는다: 비밀번호를 넘기지 않는다.
+db_sql() {
+  compose exec -T -e PGOPTIONS=--client-min-messages=warning db psql -U tabnit -d postgres -v ON_ERROR_STOP=1 -q "$@"
+}
+
+file_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d ' ' -f 1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+  fi
+}
+
+# 서버의 명령이 낸 것에서 사람이 읽을 까닭 한 줄을 고른다. 없으면 끝의 몇 줄을 보여 준다.
+show_command_failure() {
+  local reason
+  reason="$(printf '%s\n' "$1" | sed -n 's/^.*BackupRejectedException: //p' | head -n 1)"
+  if [ -n "$reason" ]; then
+    echo "   $reason" >&2
+  else
+    printf '%s\n' "$1" | tail -n 15 >&2
+  fi
+}
+
+# 백업이나 복원을 하느라 앱을 내렸으면, 어떻게 끝나든 다시 띄운다.
+restart_app="no"
+# 하다 만 파일도 남기지 않는다.
+partial_files=()
+restore_app_on_exit() {
+  if [ "${#partial_files[@]}" -gt 0 ]; then
+    rm -f "${partial_files[@]}" 2>/dev/null || true
+  fi
+  if [ "$restart_app" = "yes" ]; then
+    restart_app="no"
+    compose up -d app >/dev/null 2>&1 || echo "[주의] 앱을 다시 띄우지 못했습니다. bash install.sh 를 실행하세요." >&2
+  fi
+}
+trap restore_app_on_exit EXIT
+
+# 앱을 내린다. 떠 있었거나 다시 뜨는 중이었으면 일이 끝난 뒤에 다시 띄운다.
+# 상태를 가려서 내리지 않는다: 다시 뜨는 중인 앱을 놓치면 센 수와 뜬 파일이 어긋난다.
+stop_app_for_work() {
+  local containers
+  containers="$(compose ps -q app 2>/dev/null || true)"
+  if [ -n "$containers" ]; then
+    restart_app="yes"
+  fi
+  compose stop app >/dev/null 2>&1 || fail "앱을 내리지 못했습니다. docker 의 상태를 확인하세요."
+}
+
+# 백업과 복원은 이 배포 폴더의 버전으로 띄운 것에서만 한다. 옛 버전의 앱은 이 명령을 모른다.
+require_this_version() {
+  [ "$(env_value TABNIT_VERSION)" = "$version" ] \
+    || fail "이 폴더의 버전($version)으로 아직 띄우지 않았습니다 (.env 의 버전: $(env_value TABNIT_VERSION)). 먼저 bash install.sh 를 실행하세요."
+}
+
+# 파일의 이름에 서버의 명령이 잘못 읽는 글자가 없는지 본다.
+require_plain_name() {
+  case "$1" in
+    *'$'*) fail "파일의 이름에 \$ 를 쓸 수 없습니다: $1. 다른 이름을 주세요." ;;
+  esac
+}
+
 wait_until_up() {
   local port
   port="$(env_value TABNIT_PORT)"
@@ -252,6 +335,132 @@ case "${1:-install}" in
     [ -n "${TABNIT_NEW_USER_PASSWORD:-}" ] || fail "새 비밀번호가 없습니다. 환경 변수 TABNIT_NEW_USER_PASSWORD 에 넣어 다시 실행하세요. 명령의 인자로는 받지 않습니다."
     require_installed
     compose run --rm -e TABNIT_NEW_USER_PASSWORD app "--tabnit.change-password.login-id=$2"
+    ;;
+  backup)
+    [ $# -le 2 ] || { echo "쓰는 법: bash install.sh backup [파일]" >&2; exit 2; }
+    require_installed
+    require_this_version
+    target="${2:-$here/backups/tabnit-$(date +%Y%m%d-%H%M%S).dump}"
+    case "$target" in /*) ;; *) target="$PWD/$target" ;; esac
+    require_plain_name "$target"
+    [ ! -d "$target" ] || fail "폴더가 아니라 파일의 이름을 주세요: $target"
+    [ ! -e "$target" ] && [ ! -e "$target.summary" ] \
+      || fail "그 이름의 파일이 이미 있습니다: $target. 덮어쓰지 않습니다. 다른 이름을 주세요."
+    (umask 077 && mkdir -p "$(dirname "$target")") || fail "백업 파일을 둘 폴더를 만들지 못했습니다: $(dirname "$target")"
+    echo "1) 앱을 잠깐 내리고 백업할 것을 셉니다."
+    stop_app_for_work
+    wait_for_db
+    if ! printed="$(compose run --rm app "--tabnit.backup-summary.file=$(basename "$target")" 2>&1)"; then
+      show_command_failure "$printed"
+      fail "백업하지 않았습니다. 위의 까닭을 확인하세요."
+    fi
+    line="$(printf '%s\n' "$printed" | grep -o 'TABNIT_BACKUP_SUMMARY entities=[0-9][0-9]* relations=[0-9][0-9]*' | tail -n 1 || true)"
+    [ -n "$line" ] || fail "백업할 것을 세지 못했습니다 (서버의 명령이 수를 알리지 않았습니다). 백업하지 않았습니다. bash install.sh logs 를 확인하세요."
+    entities="$(printf '%s' "$line" | sed 's/.*entities=\([0-9]*\).*/\1/')"
+    relations="$(printf '%s' "$line" | sed 's/.*relations=\([0-9]*\).*/\1/')"
+    echo "2) 데이터베이스를 파일로 뜹니다."
+    # 하다 만 파일은 어떻게 끝나든 지운다. 둘이 다 된 뒤에 이름을 준다: .summary 없는 .dump 가 남지 않게 .summary 를 먼저 옮긴다.
+    partial_files=("$target.part" "$target.summary.part")
+    (umask 077 && compose exec -T db pg_dump -U tabnit -d tabnit --format=custom > "$target.part") \
+      || fail "데이터베이스를 파일로 뜨지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳과 docker 의 상태를 확인하세요."
+    [ -s "$target.part" ] || fail "뜬 파일이 비어 있습니다. 백업하지 않았습니다."
+    # 뜬 파일을 한 번 읽어 본다: 잘린 파일을 백업으로 남기지 않는다.
+    compose exec -T db pg_restore --list < "$target.part" >/dev/null 2>&1 \
+      || fail "뜬 파일을 다시 읽지 못했습니다 (잘렸거나 상했습니다). 백업하지 않았습니다. 디스크의 빈 곳을 확인하세요."
+    fingerprint="$(file_sha256 "$target.part" || true)"
+    if command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1; then
+      [ "${#fingerprint}" -eq 64 ] || fail "뜬 파일의 지문을 만들지 못했습니다. 백업하지 않았습니다."
+    fi
+    (
+      umask 077
+      {
+        printf 'version=%s\n' "$version"
+        printf 'entities=%s\n' "$entities"
+        printf 'relations=%s\n' "$relations"
+        printf 'sha256=%s\n' "$fingerprint"
+      } > "$target.summary.part"
+    ) || fail ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳을 확인하세요."
+    mv "$target.summary.part" "$target.summary" || fail ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다."
+    if ! mv "$target.part" "$target"; then
+      rm -f "$target.summary"
+      fail "백업 파일에 이름을 주지 못했습니다. 백업하지 않았습니다."
+    fi
+    partial_files=()
+    echo "3) 앱을 다시 띄웁니다."
+    if [ "$restart_app" = "yes" ]; then
+      restart_app="no"
+      compose up -d app >/dev/null 2>&1 || fail "백업은 했지만 앱을 다시 띄우지 못했습니다. bash install.sh 를 실행하세요. 백업 파일: $target"
+      wait_until_up
+    else
+      echo "   (앱이 내려가 있었습니다. 띄우지 않습니다.)"
+    fi
+    echo "[확인] 백업했습니다: $target (개체 ${entities}개, 관계 ${relations}개)"
+    echo "       곁의 $(basename "$target").summary 와 한 벌입니다. 둘을 함께 이 서버 밖에 옮겨 두세요."
+    ;;
+  restore)
+    [ $# -eq 2 ] || { echo "쓰는 법: bash install.sh restore 파일" >&2; exit 2; }
+    require_installed
+    require_this_version
+    source_file="$2"
+    case "$source_file" in /*) ;; *) source_file="$PWD/$source_file" ;; esac
+    require_plain_name "$source_file"
+    [ -f "$source_file" ] || fail "백업 파일이 없습니다: $source_file"
+    [ -f "$source_file.summary" ] \
+      || fail "백업 파일의 곁에 .summary 파일이 없습니다: $source_file.summary. 백업할 때 함께 만든 파일입니다. 함께 옮겨 오세요."
+    entities="$(sed -n 's/^entities=//p' "$source_file.summary" | head -n 1)"
+    relations="$(sed -n 's/^relations=//p' "$source_file.summary" | head -n 1)"
+    recorded="$(sed -n 's/^sha256=//p' "$source_file.summary" | head -n 1)"
+    backed_up_version="$(sed -n 's/^version=//p' "$source_file.summary" | head -n 1)"
+    printf '%s' "$entities" | grep -Eq '^[0-9]+$' && printf '%s' "$relations" | grep -Eq '^[0-9]+$' \
+      || fail ".summary 파일에서 개체와 관계의 수를 읽지 못했습니다: $source_file.summary. 파일이 상했습니다. 복원하지 않았습니다."
+    actual="$(file_sha256 "$source_file" || true)"
+    if [ -n "$recorded" ] && [ -n "$actual" ]; then
+      [ "$recorded" = "$actual" ] || fail "백업 파일이 상했습니다 (.summary 에 적힌 지문과 다릅니다). 복원하지 않았습니다. 파일을 다시 옮겨 오세요."
+    else
+      echo "   (지문을 견주지 못했습니다: .summary 에 지문이 없거나 sha256sum 이 없습니다.)"
+    fi
+    echo "백업 파일: $source_file (버전 ${backed_up_version:-모름}, 개체 ${entities}개, 관계 ${relations}개)"
+    echo "지금의 데이터는 모두 이 파일의 것으로 바뀝니다. 백업한 뒤에 올린 판, 확정한 조치, 만든 사용자, 감사 기록이 사라집니다."
+    if [ "${TABNIT_RESTORE_CONFIRM:-}" != "yes" ]; then
+      [ -t 0 ] || fail "복원하지 않았습니다. 확인을 받지 못했습니다. 묻지 않고 하려면 TABNIT_RESTORE_CONFIRM=yes 를 주고 다시 실행하세요."
+      printf '계속하려면 yes 를 입력하세요: '
+      read -r answer
+      [ "$answer" = "yes" ] || fail "복원하지 않았습니다. 아무것도 바뀌지 않았습니다."
+    fi
+    echo "1) 앱을 내리고, 따로 만든 데이터베이스에 백업을 넣습니다."
+    stop_app_for_work
+    wait_for_db
+    db_sql -c 'drop database if exists tabnit_restore' >/dev/null \
+      || fail "앞서 하다 만 복원의 흔적을 지우지 못했습니다. 아무것도 바뀌지 않았습니다. docker 의 상태를 확인하세요."
+    db_sql -c 'create database tabnit_restore owner tabnit' >/dev/null \
+      || fail "복원할 데이터베이스를 만들지 못했습니다. 아무것도 바뀌지 않았습니다. 디스크의 빈 곳을 확인하세요."
+    if ! compose exec -T db pg_restore -U tabnit -d tabnit_restore --no-owner --exit-on-error --single-transaction < "$source_file"; then
+      db_sql -c 'drop database if exists tabnit_restore' >/dev/null 2>&1 || true
+      fail "백업을 넣지 못했습니다. 지금의 데이터는 그대로입니다. 백업 파일과 디스크의 빈 곳을 확인하세요."
+    fi
+    echo "2) 넣은 것을 확인합니다 (개체와 관계의 수, 끝이 없는 관계)."
+    if ! printed="$(compose run --rm -e SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/tabnit_restore app \
+      "--tabnit.restore-check.file=$(basename "$source_file")" "--tabnit.restore-check.entities=$entities" \
+      "--tabnit.restore-check.relations=$relations" 2>&1)"; then
+      show_command_failure "$printed"
+      db_sql -c 'drop database if exists tabnit_restore' >/dev/null 2>&1 || true
+      fail "복원하지 않았습니다. 확인이 틀렸습니다. 지금의 데이터는 그대로입니다. 넣어 본 것은 지웠습니다 (그 안에 남긴 실패의 감사 기록도 함께 지워졌습니다). 이 제품보다 새 버전에서 뜬 백업이면 그 버전의 배포 폴더에서 복원하세요."
+    fi
+    echo "3) 확인한 것으로 바꿉니다."
+    db_sql -c 'drop database if exists tabnit_before_restore' >/dev/null \
+      || fail "바꾸지 못했습니다. 지금의 데이터는 그대로입니다. docker 의 상태를 확인하세요."
+    # 두 이름을 한 번에 바꾼다: 중간에 끊겨도 tabnit 이 없는 때가 생기지 않는다.
+    db_sql --single-transaction -c 'alter database tabnit rename to tabnit_before_restore' \
+      -c 'alter database tabnit_restore rename to tabnit' >/dev/null \
+      || fail "바꾸지 못했습니다. 지금의 데이터는 그대로입니다. 다른 것이 데이터베이스에 붙어 있지 않은지 확인하세요. 넣어 본 것(tabnit_restore)은 남아 있고 다음에 복원할 때 지워집니다."
+    db_sql -c 'drop database if exists tabnit_before_restore' >/dev/null \
+      || echo "   (주의) 바꾸기 전의 데이터베이스(tabnit_before_restore)를 지우지 못했습니다. 디스크를 차지합니다."
+    echo "4) 앱을 띄웁니다."
+    restart_app="no"
+    compose up -d app >/dev/null 2>&1 || fail "복원은 했지만 앱을 띄우지 못했습니다. bash install.sh 를 실행하세요."
+    wait_until_up
+    echo "[확인] 복원했습니다: 개체 ${entities}개, 관계 ${relations}개, 끝이 없는 관계 0개. 복원한 것은 감사 기록에 남았습니다."
+    echo "       로그인되어 있던 사람은 다시 로그인해야 합니다."
     ;;
   logs)
     require_installed

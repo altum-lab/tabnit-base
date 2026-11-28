@@ -1087,14 +1087,29 @@ GET /api/v1/audit-records?actor={누가}&action={무엇을}&outcome={결과}&fro
 | `maxId` 가 1 이상의 정수가 아니다 | 400 | `INVALID_MAX_ID` |
 | 관리자가 아니다 | 403 | `FORBIDDEN` |
 
+### 백업과 복원의 확인
+
+백업과 복원은 설치 스크립트가 한다 (`bash install.sh backup [파일]`, `bash install.sh restore 파일`). 파일을 뜨고 되돌리는 일은 데이터베이스의 도구로 하고, 서버의 명령 둘이 그 앞과 뒤에서 수를 세고, 견주고, 감사 기록에 남긴다. 계정 관리 명령과 같은 방식이다: 서버는 HTTP 를 열지 않고 일 하나를 한 뒤 바로 끝난다. 화면과 API 는 없다. [AD-434]
+
+```
+java -jar tabnit-api.jar --tabnit.backup-summary.file=tabnit-20261201.dump
+java -jar tabnit-api.jar --tabnit.restore-check.file=tabnit-20261201.dump --tabnit.restore-check.entities=120 --tabnit.restore-check.relations=340
+```
+
+- **백업하기 전에 세기**: 저장소의 개체와 관계의 수를 세어 `TABNIT_BACKUP_SUMMARY entities=수 relations=수` 한 줄로 알린다. 스크립트가 그 줄을 읽어 백업 파일의 곁에 `.summary` 로 적어 둔다. 수는 모든 Pack 의 것이고, 유효기간과 무관하게 저장된 행 전부다 (끝난 관계도 센다). 끝이 없는 관계(출발이나 도착의 개체가 없는 관계)가 있으면 알리지 않고 실패한다: 스크립트는 파일을 뜨지 않는다.
+- **복원한 뒤 확인하기**: 저장소의 수를 세어 받은 수와 견준다. 개체의 수가 다르거나, 관계의 수가 다르거나, 끝이 없는 관계가 있으면 무엇이 다른지 알리고 0 이 아닌 값으로 끝난다. 받은 수는 부호 없는 숫자여야 한다: 읽지 못하면 확인하지 않고 실패한다.
+- 파일의 이름은 감사 기록에 적는 이름이다. 서버는 그 파일을 열지 않는다. 비어 있으면 실패한다.
+- 스크립트는 복원할 때 **따로 만든 데이터베이스에 넣어 이 확인을 지난 뒤에** 쓰던 것과 바꾼다. 확인이 틀리면 넣어 본 것을 버리고 쓰던 데이터를 그대로 둔다.
+
 ### 명령의 감사 기록
 
-세 명령(사용자 만들기, 막힘 풀기, 비밀번호 바꾸기)은 감사 기록에 남는다. [AD-329] [AD-346]
+세 명령(사용자 만들기, 막힘 풀기, 비밀번호 바꾸기)과 백업과 복원의 확인은 감사 기록에 남는다. [AD-329] [AD-346] [AD-434]
 
 - 요청과 같이 두 줄이다: 하기 전의 줄(`STARTED`)과 결과의 줄(`SUCCESS`, `FAILED`). 하기 전의 줄을 남기지 못하면 하지 않는다.
 - `action` 은 `createUser`, `unlockUser`, `changeUserPassword` 다. `target` 은 `loginId=아이디`, `detail` 은 `via=command` (사용자 만들기는 `; role=역할` 이 붙는다). `http_status` 는 없다.
 - **누가(`actor`)는 비어 있다.** 명령은 로그인 없이 서버에서 실행한다. 누가 서버에 들어와 실행했는지는 운영체제의 기록이 맡는다.
 - 비밀번호는 남지 않는다.
+- 백업과 복원의 확인은 `action` 이 `backup`, `restore` 다. `target` 은 `file=파일의 이름`, 결과의 줄의 `detail` 은 `via=command; entities=수; relations=수; danglingRelations=수` 다 (복원은 앞에 `expectedEntities=수; expectedRelations=수` 가 붙는다). `backup` 의 두 줄은 그 백업 파일에 함께 담긴다: 파일을 뜨기 전에 남기는 줄이라, **`backup` 의 `SUCCESS` 는 "백업할 것을 셌다"는 뜻이고 파일이 생겼다는 보증이 아니다** (센 뒤에 파일을 뜨다 실패하면 줄은 남고 파일은 없다. 스크립트는 그때 실패를 알린다). `restore` 의 줄은 복원한 저장소에 남는다: 확인이 틀려 버린 것에 남긴 실패의 줄은 남지 않는다.
 
 ### 규격
 

@@ -84,28 +84,20 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new PasswordChangeCommand(accounts, audit, clock, loginId, System::getenv);
 	}
 
-	/** 저장소의 개체와 관계의 수를 센다. 백업과 복원의 명령이 쓴다 (D2 AD-434). */
+	/** 백업과 복원을 감사 기록에 남기는 명령. 실행 인자로 무엇을 남길지를 줬을 때만 있다 (D2 AD-434, AD-435). */
 	@Bean
-	com.altumlab.tabnit.core.StoredCountsQuery storedCountsQuery(DataSource dataSource) {
-		return new com.altumlab.tabnit.core.StoredCountsQuery(dataSource);
-	}
-
-	/** 백업하기 전에 수를 세어 알리는 명령. 실행 인자로 파일의 이름을 줬을 때만 있다 (D2 AD-434). */
-	@Bean
-	@ConditionalOnProperty(BackupCommands.BACKUP_FILE_PROPERTY)
-	BackupSummaryCommand backupSummaryCommand(com.altumlab.tabnit.core.StoredCountsQuery counts, AuditLog audit,
-			Clock clock, @Value("${" + BackupCommands.BACKUP_FILE_PROPERTY + "}") String file) {
-		return new BackupSummaryCommand(counts::count, audit, clock, file, System.out);
-	}
-
-	/** 복원한 뒤 정합성을 확인하는 명령. 실행 인자로 파일의 이름을 줬을 때만 있다 (D2 AD-434). */
-	@Bean
-	@ConditionalOnProperty(BackupCommands.RESTORE_FILE_PROPERTY)
-	RestoreCheckCommand restoreCheckCommand(com.altumlab.tabnit.core.StoredCountsQuery counts, AuditLog audit,
-			Clock clock, @Value("${" + BackupCommands.RESTORE_FILE_PROPERTY + "}") String file,
-			@Value("${" + BackupCommands.RESTORE_ENTITIES_PROPERTY + ":}") String entities,
-			@Value("${" + BackupCommands.RESTORE_RELATIONS_PROPERTY + ":}") String relations) {
-		return new RestoreCheckCommand(counts::count, audit, clock, file, entities, relations);
+	@ConditionalOnProperty(BackupCommands.ACTION_PROPERTY)
+	BackupRecordCommand backupRecordCommand(AuditLog audit, Clock clock,
+			@Value("${" + BackupCommands.ACTION_PROPERTY + "}") String action,
+			@Value("${" + BackupCommands.FILE_PROPERTY + ":}") String file,
+			@Value("${" + BackupCommands.STAGE_PROPERTY + ":}") String stage,
+			@Value("${" + BackupCommands.STARTED_ID_PROPERTY + ":}") String startedId,
+			@Value("${" + BackupCommands.TABLES_PROPERTY + ":}") String tables,
+			@Value("${" + BackupCommands.ROWS_PROPERTY + ":}") String rows,
+			@Value("${" + BackupCommands.SHA256_PROPERTY + ":}") String sha256,
+			@Value("${" + BackupCommands.REASON_PROPERTY + ":}") String reason) {
+		return new BackupRecordCommand(audit, clock, action, file, stage, startedId, tables, rows, sha256, reason,
+				System.out);
 	}
 
 	/** 서버의 Pack 폴더에서 Pack 을 적재한다. 폴더는 설치 설정에서 받는다. 정하지 않으면 적재할 수 없다 (D2 AD-272). */

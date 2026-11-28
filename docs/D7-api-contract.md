@@ -1087,29 +1087,37 @@ GET /api/v1/audit-records?actor={누가}&action={무엇을}&outcome={결과}&fro
 | `maxId` 가 1 이상의 정수가 아니다 | 400 | `INVALID_MAX_ID` |
 | 관리자가 아니다 | 403 | `FORBIDDEN` |
 
-### 백업과 복원의 확인
+### 백업과 복원의 감사 기록
 
-백업과 복원은 설치 스크립트가 한다 (`bash install.sh backup [파일]`, `bash install.sh restore 파일`). 파일을 뜨고 되돌리는 일은 데이터베이스의 도구로 하고, 서버의 명령 둘이 그 앞과 뒤에서 수를 세고, 견주고, 감사 기록에 남긴다. 계정 관리 명령과 같은 방식이다: 서버는 HTTP 를 열지 않고 일 하나를 한 뒤 바로 끝난다. 화면과 API 는 없다. [AD-434]
+백업과 복원은 설치 스크립트가 한다 (`bash install.sh backup [파일]`, `bash install.sh restore 파일`). 파일을 뜨고, 되돌리고, 표마다 행의 수를 세어 견주는 일은 스크립트가 데이터베이스의 도구로 한다. 서버의 명령 하나가 그 앞과 뒤에서 감사 기록의 줄을 남긴다. 계정 관리 명령과 같은 방식이다: 서버는 HTTP 를 열지 않고 일 하나를 한 뒤 바로 끝난다. 화면과 API 는 없다. [AD-434] [AD-435]
 
 ```
-java -jar tabnit-api.jar --tabnit.backup-summary.file=tabnit-20261201.dump
-java -jar tabnit-api.jar --tabnit.restore-check.file=tabnit-20261201.dump --tabnit.restore-check.entities=120 --tabnit.restore-check.relations=340
+java -jar tabnit-api.jar --tabnit.backup-record.action=backup --tabnit.backup-record.file=tabnit-20261201.dump --tabnit.backup-record.stage=started
+java -jar tabnit-api.jar --tabnit.backup-record.action=backup --tabnit.backup-record.file=tabnit-20261201.dump --tabnit.backup-record.stage=succeeded --tabnit.backup-record.started-id=412 --tabnit.backup-record.tables=21 --tabnit.backup-record.rows=340 --tabnit.backup-record.sha256=…
+java -jar tabnit-api.jar --tabnit.backup-record.action=restore --tabnit.backup-record.file=tabnit-20261201.dump --tabnit.backup-record.stage=failed --tabnit.backup-record.reason=countMismatch
 ```
 
-- **백업하기 전에 세기**: 저장소의 개체와 관계의 수를 세어 `TABNIT_BACKUP_SUMMARY entities=수 relations=수` 한 줄로 알린다. 스크립트가 그 줄을 읽어 백업 파일의 곁에 `.summary` 로 적어 둔다. 수는 모든 Pack 의 것이고, 유효기간과 무관하게 저장된 행 전부다 (끝난 관계도 센다). 끝이 없는 관계(출발이나 도착의 개체가 없는 관계)가 있으면 알리지 않고 실패한다: 스크립트는 파일을 뜨지 않는다.
-- **복원한 뒤 확인하기**: 저장소의 수를 세어 받은 수와 견준다. 개체의 수가 다르거나, 관계의 수가 다르거나, 끝이 없는 관계가 있으면 무엇이 다른지 알리고 0 이 아닌 값으로 끝난다. 받은 수는 부호 없는 숫자여야 한다: 읽지 못하면 확인하지 않고 실패한다.
-- 파일의 이름은 감사 기록에 적는 이름이다. 서버는 그 파일을 열지 않는다. 비어 있으면 실패한다.
-- 스크립트는 복원할 때 **따로 만든 데이터베이스에 넣어 이 확인을 지난 뒤에** 쓰던 것과 바꾼다. 확인이 틀리면 넣어 본 것을 버리고 쓰던 데이터를 그대로 둔다.
+- **일(`action`)** 은 `backup` 또는 `restore`, **단계(`stage`)** 는 `started`, `succeeded`, `failed` 다. 파일의 이름은 감사 기록에 적는 이름이다: 서버는 그 파일을 열지 않고 수를 세지 않는다.
+- **`started`**: 시작의 줄을 남기고 그 번호를 `TABNIT_AUDIT_STARTED id=번호` 한 줄로 알린다.
+- **`succeeded`, `failed`**: 결과의 줄을 남긴다. 시작의 줄의 번호(`started-id`)를 받으면 그 줄에 잇는다: 그 줄이 같은 일, 같은 파일의 시작의 줄이고 아직 결과의 줄이 없어야 한다. 받지 않으면 시작의 줄과 결과의 줄을 한 번에 남긴다.
+- 성공의 줄은 표의 수(`tables`)와 행의 수(`rows`)를 반드시 받는다 (부호 없는 숫자). 지문(`sha256`)은 있으면 소문자 16진수 64자다. 실패의 줄은 까닭(`reason`)을 반드시 받는다: `dumpFailed`, `restoreFailed`, `countMismatch`, `constraintNotValidated`, `startFailed`, `swapFailed` 가운데 하나다.
+- **모양이 틀린 값을 받으면 아무것도 남기지 않고** 무엇이 틀렸는지 알리고 0 이 아닌 값으로 끝난다.
+
+스크립트가 이 명령을 부르는 차례:
+
+- **백업**: 앱을 내린다 → `started` → 표마다 행의 수를 센다 → 파일을 뜨고 한 번 읽어 본다 → `.summary` 를 쓴다 → `succeeded` (어디서든 실패하면 `failed`, 까닭 `dumpFailed`) → 앱을 띄운다. 시작의 줄은 그 백업 파일에 담기고, 결과의 줄은 쓰던 저장소에만 남는다.
+- **복원**: 지문을 견준다 → 앱을 내린다 → 따로 만든 데이터베이스에 넣는다 → 표마다 행의 수를 세어 `.summary` 와 견준다 → 지켜지는지 확인되지 않은 제약이 0 인지 본다 → 넣은 것에 붙어 `succeeded` (이 버전의 앱이 넣은 것으로 뜨는지도 이때 본다) → 쓰던 것과 이름을 바꾼다 → 앱을 띄운다. 앱을 내린 뒤로는 어디서 틀리든 넣어 본 것을 버리고 **쓰던 저장소에** `failed` 를 까닭과 함께 남긴다. 쓰던 데이터는 그대로다. 앱을 내리기 전에 거부한 것(파일이 없다, `.summary` 가 없거나 상했다, 지문이 다르다, 확인을 받지 못했다)은 감사 기록에 남지 않는다: 아무것도 시작하지 않았다.
+- **남지 않을 수 있는 것**: 명령을 중간에 끊거나 (Ctrl-C) 서버가 꺼지면 결과의 줄을 남기지 못한다. 백업은 시작의 줄만 남고, 복원은 줄이 없다. 데이터베이스나 docker 가 죽어 감사 기록을 쓸 수 없을 때도 같다: 스크립트가 남기지 못했다고 알린다.
 
 ### 명령의 감사 기록
 
-세 명령(사용자 만들기, 막힘 풀기, 비밀번호 바꾸기)과 백업과 복원의 확인은 감사 기록에 남는다. [AD-329] [AD-346] [AD-434]
+세 명령(사용자 만들기, 막힘 풀기, 비밀번호 바꾸기)과 백업과 복원은 감사 기록에 남는다. [AD-329] [AD-346] [AD-434] [AD-435]
 
 - 요청과 같이 두 줄이다: 하기 전의 줄(`STARTED`)과 결과의 줄(`SUCCESS`, `FAILED`). 하기 전의 줄을 남기지 못하면 하지 않는다.
 - `action` 은 `createUser`, `unlockUser`, `changeUserPassword` 다. `target` 은 `loginId=아이디`, `detail` 은 `via=command` (사용자 만들기는 `; role=역할` 이 붙는다). `http_status` 는 없다.
 - **누가(`actor`)는 비어 있다.** 명령은 로그인 없이 서버에서 실행한다. 누가 서버에 들어와 실행했는지는 운영체제의 기록이 맡는다.
 - 비밀번호는 남지 않는다.
-- 백업과 복원의 확인은 `action` 이 `backup`, `restore` 다. `target` 은 `file=파일의 이름`, 결과의 줄의 `detail` 은 `via=command; entities=수; relations=수; danglingRelations=수` 다 (복원은 앞에 `expectedEntities=수; expectedRelations=수` 가 붙는다). `backup` 의 두 줄은 그 백업 파일에 함께 담긴다: 파일을 뜨기 전에 남기는 줄이라, **`backup` 의 `SUCCESS` 는 "백업할 것을 셌다"는 뜻이고 파일이 생겼다는 보증이 아니다** (센 뒤에 파일을 뜨다 실패하면 줄은 남고 파일은 없다. 스크립트는 그때 실패를 알린다). `restore` 의 줄은 복원한 저장소에 남는다: 확인이 틀려 버린 것에 남긴 실패의 줄은 남지 않는다.
+- 백업과 복원은 `action` 이 `backup`, `restore` 다. `target` 은 `file=파일의 이름`. 시작의 줄의 `detail` 은 `via=command`, 성공의 줄은 `via=command; tables=표의 수; rows=행의 수; sha256=지문` (지문이 없으면 그 항목이 없다), 실패의 줄은 `via=command; reason=까닭` 이다. **`backup` 의 성공의 줄은 파일을 다 뜬 뒤에 남는다**: 그 줄이 있으면 파일이 생긴 것이다.
 
 ### 규격
 

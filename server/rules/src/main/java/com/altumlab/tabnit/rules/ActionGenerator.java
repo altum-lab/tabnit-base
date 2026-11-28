@@ -84,21 +84,7 @@ public class ActionGenerator {
      */
     public ActionGeneration generate(PackDefinition pack, RuleChange change, BasisEdition edition, ImpactScope scope,
             int maxDepth, Instant recordedAt) {
-        Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
-        Objects.requireNonNull(change, "변동은 반드시 있어야 합니다");
-        Objects.requireNonNull(edition, "변동이 나온 판은 반드시 있어야 합니다");
-        Objects.requireNonNull(scope, "영향 범위는 반드시 있어야 합니다");
-        Objects.requireNonNull(recordedAt, "저장하는 때는 반드시 있어야 합니다");
-        String eventId = change.changeEventId();
-        if (eventId.isBlank()) {
-            throw new IllegalArgumentException("변동 이벤트의 식별자가 비어 있습니다. 식별자를 넣어 다시 보내세요.");
-        }
-        requireStorable(eventId, "변동 이벤트의 식별자");
-        requireStorable(edition.inputSourceId(), "입력 자료의 식별자");
-        if (!change.effectiveDate().isAfter(FIRST_DATE)) {
-            throw new IllegalArgumentException("판의 적용일 " + change.effectiveDate() + " 의 전날을 날짜로 담을 수 없습니다 (변동 이벤트 "
-                    + eventId + "). 적용일은 0001-01-02 부터 받습니다. 적용일을 확인하세요.");
-        }
+        String eventId = requireCallable(pack, change, edition, scope, recordedAt);
         try {
             Optional<String> storedPack = records.storedPackId(eventId);
             if (storedPack.isPresent()) {
@@ -107,19 +93,10 @@ public class ActionGenerator {
             checkScope(change, scope, maxDepth);
             checkPrimary(pack, change);
             // 잘못 부른 것은 여기까지에서, 저장하는 트랜잭션 밖에서 던진다. 부르는 쪽의 트랜잭션을 깨지 않는다.
-            RuleSelection selection = evaluator.select(pack, change, scope);
-            // 실패는 규칙 번호마다 하나만 알린다. 같은 번호의 규칙이 둘이면 평가가 둘을 따로 알릴 수 있다.
-            List<RuleFailure> failures = new ArrayList<>();
-            TreeSet<String> reported = new TreeSet<>(RulesOrder.STRINGS);
-            for (RuleFailure failure : selection.failures()) {
-                if (reported.add(failure.ruleNo())) {
-                    failures.add(failure);
-                }
-            }
             Instant at = recordedAt.truncatedTo(ChronoUnit.MICROS);
-            List<Action> actions = build(pack, change, edition, selection, at, failures);
+            List<RuleFailure> failures = new ArrayList<>();
+            List<Action> actions = compute(pack, change, edition, scope, at, failures);
             if (!failures.isEmpty()) {
-                failures.sort((a, b) -> RulesOrder.compare(a.ruleNo(), b.ruleNo()));
                 return new ActionGeneration(ActionGeneration.Outcome.RULE_FAILED, List.of(), failures);
             }
             boolean stored = Boolean.TRUE.equals(transaction.execute(status -> store(pack, change, scope, maxDepth, actions, at)));
@@ -212,6 +189,78 @@ public class ActionGenerator {
                         + " 도 그 전날도 아닙니다. 이 변동의 두 날짜로 계산한 영향 범위를 넘기세요.");
             }
         }
+    }
+
+    /**
+     * 변동 하나에 규칙을 돌려 만들어질 조치를 답한다. **아무것도 저장하지 않는다** (카드 B-21, D2 AD-441).
+     *
+     * <p>{@link #generate} 와 같은 확인, 같은 평가, 같은 구성을 쓴다: 같은 값을 넘기면 그 결과는 저장할 때 만들 조치와
+     * 식별자, 규칙, 문구, 우선순위, 대상, 근거, 기한, 차례까지 같다. 다른 것은 둘이다: 영향 범위와 조치를 저장하지 않고,
+     * 이미 저장된 변동이어도 저장된 조치를 돌려주지 않고 넘겨받은 정의로 다시 계산한다.
+     *
+     * @param at 조치를 만든 때로 적을 값. 밖에서 받는다. 마이크로초까지 남긴다
+     * @throws IllegalArgumentException 잘못 부른 것. {@link #generate} 와 같다
+     * @throws ActionStorageException 규칙을 평가하는 도중에 저장소에서 읽지 못했을 때
+     */
+    public ActionSimulation simulate(PackDefinition pack, RuleChange change, BasisEdition edition, ImpactScope scope,
+            int maxDepth, Instant at) {
+        String eventId = requireCallable(pack, change, edition, scope, at);
+        try {
+            checkScope(change, scope, maxDepth);
+            checkPrimary(pack, change);
+            List<RuleFailure> failures = new ArrayList<>();
+            List<Action> actions = compute(pack, change, edition, scope, at.truncatedTo(ChronoUnit.MICROS), failures);
+            // 실패한 규칙이 있으면 저장할 때도 아무것도 만들지 않는다 (D2 AD-227).
+            return new ActionSimulation(failures.isEmpty() ? actions : List.of(), failures);
+        }
+        catch (DataAccessException | TransactionException | CoreStorageException e) {
+            // 개체, 속성 값, 관계를 읽다가 저장소에서 읽지 못했다. 정의와 자료가 어긋난 것이 아니라 저장소의 실패다:
+            // 저장할 때와 같이 가린다 (D2 AD-371). 돌려 본 답이 아니다.
+            throw new ActionStorageException("변동 이벤트 " + eventId
+                    + " 에 규칙을 돌려 보다가 저장소에서 읽지 못했습니다. 아무것도 바뀌지 않았습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
+    }
+
+    /** 부를 수 있는 값인가. 저장할 때와 돌려 볼 때가 같은 것을 가린다. 변동 이벤트의 식별자를 돌려준다. */
+    private static String requireCallable(PackDefinition pack, RuleChange change, BasisEdition edition, ImpactScope scope,
+            Instant at) {
+        Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
+        Objects.requireNonNull(change, "변동은 반드시 있어야 합니다");
+        Objects.requireNonNull(edition, "변동이 나온 판은 반드시 있어야 합니다");
+        Objects.requireNonNull(scope, "영향 범위는 반드시 있어야 합니다");
+        Objects.requireNonNull(at, "저장하는 때는 반드시 있어야 합니다");
+        String eventId = change.changeEventId();
+        if (eventId.isBlank()) {
+            throw new IllegalArgumentException("변동 이벤트의 식별자가 비어 있습니다. 식별자를 넣어 다시 보내세요.");
+        }
+        requireStorable(eventId, "변동 이벤트의 식별자");
+        requireStorable(edition.inputSourceId(), "입력 자료의 식별자");
+        if (!change.effectiveDate().isAfter(FIRST_DATE)) {
+            throw new IllegalArgumentException("판의 적용일 " + change.effectiveDate() + " 의 전날을 날짜로 담을 수 없습니다 (변동 이벤트 "
+                    + eventId + "). 적용일은 0001-01-02 부터 받습니다. 적용일을 확인하세요.");
+        }
+        return eventId;
+    }
+
+    /**
+     * 규칙을 평가해 조치를 만든다. 저장하지 않는다. 저장할 때와 돌려 볼 때가 함께 쓴다.
+     *
+     * @param failures 평가에 실패한 규칙을 여기에 담는다. 규칙 번호마다 하나, 규칙 번호 순이다
+     * @return 만든 조치. 실패한 규칙의 것은 들어 있지 않다. 실패가 있으면 부르는 쪽이 이것을 쓰지 않는다
+     */
+    private List<Action> compute(PackDefinition pack, RuleChange change, BasisEdition edition, ImpactScope scope, Instant at,
+            List<RuleFailure> failures) {
+        RuleSelection selection = evaluator.select(pack, change, scope);
+        // 실패는 규칙 번호마다 하나만 알린다. 같은 번호의 규칙이 둘이면 평가가 둘을 따로 알릴 수 있다.
+        TreeSet<String> reported = new TreeSet<>(RulesOrder.STRINGS);
+        for (RuleFailure failure : selection.failures()) {
+            if (reported.add(failure.ruleNo())) {
+                failures.add(failure);
+            }
+        }
+        List<Action> actions = build(pack, change, edition, selection, at, failures);
+        failures.sort((a, b) -> RulesOrder.compare(a.ruleNo(), b.ruleNo()));
+        return actions;
     }
 
     /** 근거가 되는 주 개체가 저장소에 있고 이 Pack 의 것인가. 근거 없는 조치를 만들지 않는다. */

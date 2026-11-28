@@ -553,6 +553,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rule-simulation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 변동 이벤트 하나에 지금 적재된 규칙을 저장하지 않고 돌려, 만들어질 조치와 저장된 조치와의 차이를 돌려준다
+         * @description 변동을 처리할 때와 같은 길로 돌린다: 그 판의 적용일과 전날로 영향 범위를 지금 계산하고, 지금 적재된 규칙을 평가해 조치를 만든다. 같은 상태에서 실제로 처리했을 때 만들어지는 조치와 식별자, 규칙, 문구, 우선순위, 기한, 대상, 근거가 같다. 아무것도 저장하거나 바꾸지 않는다: 영향 범위, 조치, 조치의 이력, 변동 이벤트의 상태. 처리된 변동도 다시 돌린다 (규칙을 고쳐 다시 적재한 뒤 무엇이 달라지는지 본다). 그 Pack 의 다른 처리를 기다리지 않는다. 담당자와 관리자가 부를 수 있다.
+         */
+        get: operations["simulateRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/impact": {
         parameters: {
             query?: never;
@@ -1293,6 +1313,65 @@ export interface components {
                 count: number;
             }[];
             targets: components["schemas"]["ImpactTarget"][];
+        };
+        /** @description 변동 이벤트 하나에 지금의 규칙을 저장하지 않고 돌려 본 답. 저장소에는 아무것도 남지 않았다 */
+        RuleSimulation: {
+            changeEventId: string;
+            packId: string;
+            /** @description 그 변동이 나온 판 */
+            editionId: string;
+            /**
+             * Format: date
+             * @description 그 판의 적용일. 영향 범위는 이 날짜와 그 전날로 계산한다
+             */
+            effectiveDate: string;
+            /**
+             * @description 그 변동 이벤트의 지금의 상태. 돌려 본다고 바뀌지 않는다
+             * @enum {string}
+             */
+            changeStatus: "PENDING" | "PROCESSED" | "FAILED";
+            /**
+             * @description 지금 처리한다면 조치를 만드는가 (0 개일 수 있다), 실패하는가
+             * @enum {string}
+             */
+            outcome: "WOULD_CREATE" | "WOULD_FAIL";
+            /**
+             * @description 실패한다면 어느 단계인가. 처리할 때 변동 이벤트에 남는 것과 같다
+             * @enum {string|null}
+             */
+            failedStage: "IMPACT" | "RULES" | null;
+            /** @description 실패한다면 그 이유의 코드 (예. RULE_FAILED, UNKNOWN_IMPACT_DIRECTION). 처리할 때의 것과 같다 */
+            failureCode: string | null;
+            /** @description 지금 계산한 영향 범위의 수. 저장하지 않았다. 계산하지 못했으면 null */
+            impact: {
+                /** @description 영향 대상의 수 */
+                targetCount: number;
+                /** @description 최대 깊이에서 멈췄는가 */
+                truncated: boolean;
+                maxDepth: number;
+            } | null;
+            /** @description 만들어질 조치의 수. 실패한다면 0 이다 */
+            actionCount: number;
+            /** @description 만들어질 조치 */
+            actions: {
+                action: components["schemas"]["Action"];
+                /**
+                 * @description 저장된 조치와 견준 것. NEW: 같은 식별자의 조치가 저장되어 있지 않다. SAME: 저장되어 있고 규칙의 이름, 문구, 우선순위, 기한, 대상, 근거가 같다. DIFFERENT: 저장되어 있는데 그 가운데 다른 것이 있다. action 의 상태(PENDING)와 만든 때(돌려 본 때)는 저장된 것이 아니다
+                 * @enum {string}
+                 */
+                storedState: "NEW" | "SAME" | "DIFFERENT";
+            }[];
+            /** @description 평가에 실패한 규칙. 처리할 때 남는 것과 같다 */
+            failures: components["schemas"]["ChangeFailure"][];
+            /** @description 그 변동에 저장된 조치와 견준 것 */
+            stored: {
+                /** @description 그 변동이 처리되어 저장된 영향 범위가 있는가. 없으면 견줄 것이 없다 */
+                compared: boolean;
+                /** @description 저장된 조치의 수 */
+                actionCount: number;
+                /** @description 저장되어 있는데 지금의 규칙으로는 나오지 않는 조치의 수 */
+                onlyStoredCount: number;
+            };
         };
         /** @description 개체 하나에서 출발해 계산한 영향 범위. 저장된 것이 아니다 */
         EntityImpact: {
@@ -2777,6 +2856,34 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            500: components["responses"]["Problem"];
+        };
+    };
+    simulateRules: {
+        parameters: {
+            query: {
+                /** @description 변동 이벤트의 식별자 */
+                changeEventId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 돌려 봤다. 조치를 만드는 경우(WOULD_CREATE. 0 개일 수 있다)와 처리한다면 실패하는 경우(WOULD_FAIL) 모두 200 이다. actions 의 순서는 처리할 때 만드는 차례다 (우선순위, 규칙 번호, 대상의 식별자). failures 는 규칙 번호 순이다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleSimulation"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

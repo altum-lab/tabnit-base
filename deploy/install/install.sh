@@ -14,9 +14,10 @@
 #                                           read -rs TABNIT_NEW_USER_PASSWORD; export TABNIT_NEW_USER_PASSWORD
 #                                         로 넣은 뒤 부른다
 #   bash install.sh backup [파일]          데이터를 파일로 백업한다. 파일을 주지 않으면 이 폴더의 backups/ 에 만든다
-#                                         백업하는 동안 앱을 잠깐 내린다 (센 수와 뜬 파일이 어긋나지 않게)
+#                                         백업하는 동안 앱을 잠깐 내린다 (센 행의 수와 뜬 파일이 어긋나지 않게)
 #   bash install.sh restore 파일           백업 파일로 되돌린다. 지금의 데이터는 모두 그 파일의 것으로 바뀐다
-#                                         따로 만든 데이터베이스에 넣어 확인한 뒤에 바꾼다: 확인이 틀리면 지금의 데이터가 남는다
+#                                         따로 만든 데이터베이스에 넣어 표마다 행의 수를 백업할 때와 견준 뒤에 바꾼다:
+#                                         다르면 복원하지 않고 지금의 데이터가 남는다
 #                                         묻지 않고 하려면 환경 변수 TABNIT_RESTORE_CONFIRM=yes 를 준다
 #   bash install.sh logs                  앱의 로그를 본다
 #   bash install.sh down                  내린다. 데이터는 남는다
@@ -34,7 +35,7 @@
 # 이 파일을 지우면 데이터베이스에 붙을 수 없다. 데이터는 Docker 의 볼륨(tabnit_db-data)에 있다.
 # 새 버전의 배포 폴더로 올릴 때는 앞서 설치한 폴더의 .env 를 (받은 인증서를 썼다면 tls/ 도) 새 폴더로 복사한 뒤 부른다.
 #
-# 백업 (카드 E-13, D2 AD-434): 백업 파일(.dump)과 그 곁의 .summary 파일이 한 벌이다. 둘을 함께 옮긴다.
+# 백업 (카드 E-13, D2 AD-434, AD-435): 백업 파일(.dump)과 그 곁의 .summary 파일(버전, 지문, 표마다 행의 수)이 한 벌이다. 둘을 함께 옮긴다.
 # 백업 파일에는 사용자의 계정(비밀번호의 해시)과 감사 기록이 들어 있다: 이 사용자만 읽게 만든다. .env 와 인증서는 들어 있지 않다.
 set -euo pipefail
 
@@ -224,6 +225,52 @@ db_sql() {
   compose exec -T -e PGOPTIONS=--client-min-messages=warning db psql -U tabnit -d postgres -v ON_ERROR_STOP=1 -q "$@"
 }
 
+# 이름을 준 데이터베이스에 SQL 을 실행한다.
+db_sql_in() {
+  local database="$1"
+  shift
+  compose exec -T -e PGOPTIONS=--client-min-messages=warning db psql -U tabnit -d "$database" -v ON_ERROR_STOP=1 -q "$@"
+}
+
+# 데이터베이스의 표마다 행의 수를 센다: "rows.표의 이름=수" 를 이름의 순으로 한 줄씩 낸다 (D2 AD-435).
+# 표의 이름을 이 스크립트에 적지 않는다: 있는 표를 모두 센다. 한 문장이라 한 시점의 수다.
+table_counts() {
+  db_sql_in "$1" -At -c "select format('rows.%s=%s', c.relname, (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' order by c.relname collate \"C\""
+}
+
+# 센 것의 모양을 본다: 한 줄 이상이고, 줄마다 "rows.이름=수" 다.
+require_counts() {
+  [ -n "$1" ] || return 1
+  # 파이프를 쓰지 않는다: 먼저 끝난 grep 때문에 앞의 명령이 죽으면 틀린 줄이 있어도 지나간다.
+  if grep -Evq '^rows\.[A-Za-z_][A-Za-z_0-9]*=[0-9]+$' <<<"$1"; then
+    return 1
+  fi
+  return 0
+}
+
+count_tables() {
+  printf '%s\n' "$1" | wc -l | tr -d ' '
+}
+
+count_rows() {
+  printf '%s\n' "$1" | awk -F= '{ total += $2 } END { printf "%d\n", total }'
+}
+
+# 두 쪽의 수가 다른 표를 보여 준다. 한쪽에만 있는 표는 다른 쪽을 "없음"으로 적는다.
+show_count_differences() {
+  { printf '%s\n' "$1" | sed 's/^/A /'; printf '%s\n' "$2" | sed 's/^/B /'; } | awk '
+    { side = $1; split($2, pair, "="); name = substr(pair[1], 6); if (side == "A") a[name] = pair[2]; else b[name] = pair[2]; all[name] = 1 }
+    END { for (name in all) { left = (name in a) ? a[name] : "없음"; right = (name in b) ? b[name] : "없음"; if (left != right) printf "   %s: %s → %s\n", name, left, right } }' | sort
+}
+
+# 백업이나 복원을 감사 기록에 남긴다 (서버의 명령). 첫 인자의 데이터베이스에 붙는다. 그 뒤로 일, 파일의 이름, 단계, 더 줄 인자.
+record_audit() {
+  local database="$1" action="$2" file="$3" stage="$4"
+  shift 4
+  compose run --rm -e "SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/$database" app \
+    "--tabnit.backup-record.action=$action" "--tabnit.backup-record.file=$file" "--tabnit.backup-record.stage=$stage" "$@" 2>&1
+}
+
 file_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | cut -d ' ' -f 1
@@ -347,46 +394,61 @@ case "${1:-install}" in
     [ ! -e "$target" ] && [ ! -e "$target.summary" ] \
       || fail "그 이름의 파일이 이미 있습니다: $target. 덮어쓰지 않습니다. 다른 이름을 주세요."
     (umask 077 && mkdir -p "$(dirname "$target")") || fail "백업 파일을 둘 폴더를 만들지 못했습니다: $(dirname "$target")"
-    echo "1) 앱을 잠깐 내리고 백업할 것을 셉니다."
+    name="$(basename "$target")"
+    echo "1) 앱을 잠깐 내리고, 백업을 시작한다고 감사 기록에 남깁니다."
     stop_app_for_work
     wait_for_db
-    if ! printed="$(compose run --rm app "--tabnit.backup-summary.file=$(basename "$target")" 2>&1)"; then
+    if ! printed="$(record_audit tabnit backup "$name" started)"; then
       show_command_failure "$printed"
-      fail "백업하지 않았습니다. 위의 까닭을 확인하세요."
+      fail "백업하지 않았습니다. 감사 기록에 남기지 못했습니다. 위의 까닭을 확인하세요."
     fi
-    line="$(printf '%s\n' "$printed" | grep -o 'TABNIT_BACKUP_SUMMARY entities=[0-9][0-9]* relations=[0-9][0-9]*' | tail -n 1 || true)"
-    [ -n "$line" ] || fail "백업할 것을 세지 못했습니다 (서버의 명령이 수를 알리지 않았습니다). 백업하지 않았습니다. bash install.sh logs 를 확인하세요."
-    entities="$(printf '%s' "$line" | sed 's/.*entities=\([0-9]*\).*/\1/')"
-    relations="$(printf '%s' "$line" | sed 's/.*relations=\([0-9]*\).*/\1/')"
-    echo "2) 데이터베이스를 파일로 뜹니다."
+    started_id="$(printf '%s\n' "$printed" | sed -n 's/^.*TABNIT_AUDIT_STARTED id=\([0-9][0-9]*\).*$/\1/p' | tail -n 1)"
+    [ -n "$started_id" ] || fail "백업하지 않았습니다. 감사 기록에 남긴 줄의 번호를 읽지 못했습니다. 감사 기록에는 시작의 줄만 남았습니다. bash install.sh logs 를 확인하세요."
+    # 여기서부터는 실패하면 실패의 줄을 남긴다.
+    backup_failed() {
+      record_audit tabnit backup "$name" failed "--tabnit.backup-record.started-id=$started_id" \
+        "--tabnit.backup-record.reason=dumpFailed" >/dev/null 2>&1 \
+        || echo "   (주의) 실패한 것을 감사 기록에 남기지 못했습니다." >&2
+      fail "$1"
+    }
+    echo "2) 표마다 행의 수를 세고, 데이터베이스를 파일로 뜹니다."
+    counts="$(table_counts tabnit)" || backup_failed "표의 행 수를 세지 못했습니다. 백업하지 않았습니다. docker 의 상태를 확인하세요."
+    require_counts "$counts" || backup_failed "표의 행 수를 읽지 못했습니다. 백업하지 않았습니다."
     # 하다 만 파일은 어떻게 끝나든 지운다. 둘이 다 된 뒤에 이름을 준다: .summary 없는 .dump 가 남지 않게 .summary 를 먼저 옮긴다.
     partial_files=("$target.part" "$target.summary.part")
     (umask 077 && compose exec -T db pg_dump -U tabnit -d tabnit --format=custom > "$target.part") \
-      || fail "데이터베이스를 파일로 뜨지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳과 docker 의 상태를 확인하세요."
-    [ -s "$target.part" ] || fail "뜬 파일이 비어 있습니다. 백업하지 않았습니다."
+      || backup_failed "데이터베이스를 파일로 뜨지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳과 docker 의 상태를 확인하세요."
+    [ -s "$target.part" ] || backup_failed "뜬 파일이 비어 있습니다. 백업하지 않았습니다."
     # 뜬 파일을 한 번 읽어 본다: 잘린 파일을 백업으로 남기지 않는다.
     compose exec -T db pg_restore --list < "$target.part" >/dev/null 2>&1 \
-      || fail "뜬 파일을 다시 읽지 못했습니다 (잘렸거나 상했습니다). 백업하지 않았습니다. 디스크의 빈 곳을 확인하세요."
+      || backup_failed "뜬 파일을 다시 읽지 못했습니다 (잘렸거나 상했습니다). 백업하지 않았습니다. 디스크의 빈 곳을 확인하세요."
     fingerprint="$(file_sha256 "$target.part" || true)"
     if command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1; then
-      [ "${#fingerprint}" -eq 64 ] || fail "뜬 파일의 지문을 만들지 못했습니다. 백업하지 않았습니다."
+      [ "${#fingerprint}" -eq 64 ] || backup_failed "뜬 파일의 지문을 만들지 못했습니다. 백업하지 않았습니다."
     fi
+    table_count="$(count_tables "$counts")"
+    row_count="$(count_rows "$counts")"
     (
       umask 077
       {
         printf 'version=%s\n' "$version"
-        printf 'entities=%s\n' "$entities"
-        printf 'relations=%s\n' "$relations"
         printf 'sha256=%s\n' "$fingerprint"
+        printf 'tables=%s\n' "$table_count"
+        printf 'rows=%s\n' "$row_count"
+        printf '%s\n' "$counts"
       } > "$target.summary.part"
-    ) || fail ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳을 확인하세요."
-    mv "$target.summary.part" "$target.summary" || fail ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다."
+    ) || backup_failed ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳을 확인하세요."
+    mv "$target.summary.part" "$target.summary" || backup_failed ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다."
     if ! mv "$target.part" "$target"; then
       rm -f "$target.summary"
-      fail "백업 파일에 이름을 주지 못했습니다. 백업하지 않았습니다."
+      backup_failed "백업 파일에 이름을 주지 못했습니다. 백업하지 않았습니다."
     fi
     partial_files=()
-    echo "3) 앱을 다시 띄웁니다."
+    echo "3) 파일을 떴다고 감사 기록에 남기고, 앱을 다시 띄웁니다."
+    finished="yes"
+    record_audit tabnit backup "$name" succeeded "--tabnit.backup-record.started-id=$started_id" \
+      "--tabnit.backup-record.tables=$table_count" "--tabnit.backup-record.rows=$row_count" \
+      "--tabnit.backup-record.sha256=$fingerprint" >/dev/null 2>&1 || finished="no"
     if [ "$restart_app" = "yes" ]; then
       restart_app="no"
       compose up -d app >/dev/null 2>&1 || fail "백업은 했지만 앱을 다시 띄우지 못했습니다. bash install.sh 를 실행하세요. 백업 파일: $target"
@@ -394,8 +456,12 @@ case "${1:-install}" in
     else
       echo "   (앱이 내려가 있었습니다. 띄우지 않습니다.)"
     fi
-    echo "[확인] 백업했습니다: $target (개체 ${entities}개, 관계 ${relations}개)"
-    echo "       곁의 $(basename "$target").summary 와 한 벌입니다. 둘을 함께 이 서버 밖에 옮겨 두세요."
+    echo "[확인] 백업했습니다: $target (표 ${table_count}개, 행 ${row_count}개)"
+    echo "       곁의 $name.summary 와 한 벌입니다. 둘을 함께 이 서버 밖에 옮겨 두세요."
+    if [ "$finished" != "yes" ]; then
+      echo "[주의] 파일은 떴지만 그 사실을 감사 기록에 남기지 못했습니다. 감사 기록에는 시작의 줄만 있습니다." >&2
+      exit 1
+    fi
     ;;
   restore)
     [ $# -eq 2 ] || { echo "쓰는 법: bash install.sh restore 파일" >&2; exit 2; }
@@ -407,19 +473,25 @@ case "${1:-install}" in
     [ -f "$source_file" ] || fail "백업 파일이 없습니다: $source_file"
     [ -f "$source_file.summary" ] \
       || fail "백업 파일의 곁에 .summary 파일이 없습니다: $source_file.summary. 백업할 때 함께 만든 파일입니다. 함께 옮겨 오세요."
-    entities="$(sed -n 's/^entities=//p' "$source_file.summary" | head -n 1)"
-    relations="$(sed -n 's/^relations=//p' "$source_file.summary" | head -n 1)"
+    name="$(basename "$source_file")"
+    expected="$(sed -n '/^rows\./p' "$source_file.summary")"
     recorded="$(sed -n 's/^sha256=//p' "$source_file.summary" | head -n 1)"
     backed_up_version="$(sed -n 's/^version=//p' "$source_file.summary" | head -n 1)"
-    printf '%s' "$entities" | grep -Eq '^[0-9]+$' && printf '%s' "$relations" | grep -Eq '^[0-9]+$' \
-      || fail ".summary 파일에서 개체와 관계의 수를 읽지 못했습니다: $source_file.summary. 파일이 상했습니다. 복원하지 않았습니다."
+    if [ -z "$expected" ] && grep -q '^entities=' "$source_file.summary"; then
+      fail "이 백업은 앞 판의 형식입니다 (.summary 에 표마다의 행의 수가 없습니다). 이 버전으로는 복원하지 않습니다. 복원하지 않았습니다."
+    fi
+    require_counts "$expected" \
+      || fail ".summary 파일에서 표의 행 수를 읽지 못했습니다: $source_file.summary. 파일이 상했습니다. 복원하지 않았습니다."
+    table_count="$(count_tables "$expected")"
+    row_count="$(count_rows "$expected")"
     actual="$(file_sha256 "$source_file" || true)"
     if [ -n "$recorded" ] && [ -n "$actual" ]; then
       [ "$recorded" = "$actual" ] || fail "백업 파일이 상했습니다 (.summary 에 적힌 지문과 다릅니다). 복원하지 않았습니다. 파일을 다시 옮겨 오세요."
     else
+      actual=""
       echo "   (지문을 견주지 못했습니다: .summary 에 지문이 없거나 sha256sum 이 없습니다.)"
     fi
-    echo "백업 파일: $source_file (버전 ${backed_up_version:-모름}, 개체 ${entities}개, 관계 ${relations}개)"
+    echo "백업 파일: $source_file (버전 ${backed_up_version:-모름}, 표 ${table_count}개, 행 ${row_count}개)"
     echo "지금의 데이터는 모두 이 파일의 것으로 바뀝니다. 백업한 뒤에 올린 판, 확정한 조치, 만든 사용자, 감사 기록이 사라집니다."
     if [ "${TABNIT_RESTORE_CONFIRM:-}" != "yes" ]; then
       [ -t 0 ] || fail "복원하지 않았습니다. 확인을 받지 못했습니다. 묻지 않고 하려면 TABNIT_RESTORE_CONFIRM=yes 를 주고 다시 실행하세요."
@@ -427,39 +499,63 @@ case "${1:-install}" in
       read -r answer
       [ "$answer" = "yes" ] || fail "복원하지 않았습니다. 아무것도 바뀌지 않았습니다."
     fi
+    # 복원하지 않고 끝날 때: 넣어 본 것을 지우고, 쓰던 저장소의 감사 기록에 실패를 남긴다.
+    restore_failed() {
+      local dropped="넣어 본 것은 지웠습니다." recorded="실패한 것은 감사 기록에 남겼습니다."
+      db_sql -c 'drop database if exists tabnit_restore' >/dev/null 2>&1 \
+        || dropped="넣어 본 것(tabnit_restore)을 지우지 못했습니다: 다음에 복원할 때 지워집니다."
+      record_audit tabnit restore "$name" failed "--tabnit.backup-record.reason=$1" >/dev/null 2>&1 \
+        || recorded="실패한 것을 감사 기록에 남기지 못했습니다."
+      fail "$2 지금의 데이터는 그대로입니다. $dropped $recorded"
+    }
     echo "1) 앱을 내리고, 따로 만든 데이터베이스에 백업을 넣습니다."
     stop_app_for_work
     wait_for_db
     db_sql -c 'drop database if exists tabnit_restore' >/dev/null \
-      || fail "앞서 하다 만 복원의 흔적을 지우지 못했습니다. 아무것도 바뀌지 않았습니다. docker 의 상태를 확인하세요."
+      || restore_failed restoreFailed "앞서 하다 만 복원의 흔적을 지우지 못했습니다. docker 의 상태를 확인하세요."
     db_sql -c 'create database tabnit_restore owner tabnit' >/dev/null \
-      || fail "복원할 데이터베이스를 만들지 못했습니다. 아무것도 바뀌지 않았습니다. 디스크의 빈 곳을 확인하세요."
-    if ! compose exec -T db pg_restore -U tabnit -d tabnit_restore --no-owner --exit-on-error --single-transaction < "$source_file"; then
-      db_sql -c 'drop database if exists tabnit_restore' >/dev/null 2>&1 || true
-      fail "백업을 넣지 못했습니다. 지금의 데이터는 그대로입니다. 백업 파일과 디스크의 빈 곳을 확인하세요."
+      || restore_failed restoreFailed "복원할 데이터베이스를 만들지 못했습니다. 디스크의 빈 곳을 확인하세요."
+    compose exec -T db pg_restore -U tabnit -d tabnit_restore --no-owner --exit-on-error --single-transaction < "$source_file" \
+      || restore_failed restoreFailed "백업을 넣지 못했습니다. 백업 파일과 디스크의 빈 곳을 확인하세요."
+    echo "2) 넣은 것을 확인합니다 (표마다 행의 수, 지켜지지 않은 제약)."
+    restored="$(table_counts tabnit_restore)" || restore_failed restoreFailed "넣은 것의 행 수를 세지 못했습니다."
+    if [ "$restored" != "$expected" ]; then
+      echo "   백업할 때와 다른 표 (앞은 백업할 때, 뒤는 넣은 것):" >&2
+      show_count_differences "$expected" "$restored" >&2 || true
+      restore_failed countMismatch "복원하지 않았습니다. 넣은 것이 백업할 때와 다릅니다."
     fi
-    echo "2) 넣은 것을 확인합니다 (개체와 관계의 수, 끝이 없는 관계)."
-    if ! printed="$(compose run --rm -e SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/tabnit_restore app \
-      "--tabnit.restore-check.file=$(basename "$source_file")" "--tabnit.restore-check.entities=$entities" \
-      "--tabnit.restore-check.relations=$relations" 2>&1)"; then
+    # 끝이 없는 관계 같은 것은 데이터베이스의 제약이 넣을 때 막는다. 제약이 모두 살아 있는지 한 번 더 본다.
+    not_validated="$(db_sql_in tabnit_restore -At -c 'select count(*) from pg_constraint where not convalidated')" \
+      || restore_failed restoreFailed "넣은 것의 제약을 확인하지 못했습니다."
+    [ "$not_validated" = "0" ] \
+      || restore_failed constraintNotValidated "복원하지 않았습니다. 넣은 것에 지켜지는지 확인되지 않은 제약이 ${not_validated}개 있습니다."
+    # 이 버전의 앱이 넣은 것으로 뜨는지 본다 (데이터베이스의 모양을 이 버전에 맞게 고친다). 복원한 것을 그 안의 감사 기록에 남긴다.
+    if ! printed="$(record_audit tabnit_restore restore "$name" succeeded "--tabnit.backup-record.tables=$table_count" \
+      "--tabnit.backup-record.rows=$row_count" "--tabnit.backup-record.sha256=$actual")"; then
       show_command_failure "$printed"
-      db_sql -c 'drop database if exists tabnit_restore' >/dev/null 2>&1 || true
-      fail "복원하지 않았습니다. 확인이 틀렸습니다. 지금의 데이터는 그대로입니다. 넣어 본 것은 지웠습니다 (그 안에 남긴 실패의 감사 기록도 함께 지워졌습니다). 이 제품보다 새 버전에서 뜬 백업이면 그 버전의 배포 폴더에서 복원하세요."
+      restore_failed startFailed "복원하지 않았습니다. 이 버전의 앱이 넣은 것으로 뜨지 않았습니다. 이 제품보다 새 버전에서 뜬 백업이면 그 버전의 배포 폴더에서 복원하세요."
     fi
     echo "3) 확인한 것으로 바꿉니다."
     db_sql -c 'drop database if exists tabnit_before_restore' >/dev/null \
-      || fail "바꾸지 못했습니다. 지금의 데이터는 그대로입니다. docker 의 상태를 확인하세요."
+      || restore_failed swapFailed "바꾸지 못했습니다. docker 의 상태를 확인하세요."
     # 두 이름을 한 번에 바꾼다: 중간에 끊겨도 tabnit 이 없는 때가 생기지 않는다.
-    db_sql --single-transaction -c 'alter database tabnit rename to tabnit_before_restore' \
-      -c 'alter database tabnit_restore rename to tabnit' >/dev/null \
-      || fail "바꾸지 못했습니다. 지금의 데이터는 그대로입니다. 다른 것이 데이터베이스에 붙어 있지 않은지 확인하세요. 넣어 본 것(tabnit_restore)은 남아 있고 다음에 복원할 때 지워집니다."
+    if ! db_sql --single-transaction -c 'alter database tabnit rename to tabnit_before_restore' \
+      -c 'alter database tabnit_restore rename to tabnit' >/dev/null; then
+      # 바뀐 뒤에 명령만 실패로 돌아왔을 수 있다. 넣어 본 것이 그 이름으로 남아 있는지로 가린다.
+      left="$(db_sql -At -c "select count(*) from pg_database where datname = 'tabnit_restore'" 2>/dev/null || true)"
+      case "$left" in
+        1) restore_failed swapFailed "바꾸지 못했습니다. 다른 것이 데이터베이스에 붙어 있지 않은지 확인하세요." ;;
+        0) echo "   (이름을 바꾸는 명령이 실패로 돌아왔지만 바뀌어 있습니다. 이어서 합니다.)" ;;
+        *) fail "바꿨는지 확인하지 못했습니다. 지금의 데이터가 쓰던 것인지 복원한 것인지 모릅니다. docker 의 상태를 확인한 뒤 bash install.sh 로 띄워, 감사 기록 화면에서 restore 의 성공의 줄이 있는지 보세요 (있으면 복원한 것입니다)." ;;
+      esac
+    fi
     db_sql -c 'drop database if exists tabnit_before_restore' >/dev/null \
       || echo "   (주의) 바꾸기 전의 데이터베이스(tabnit_before_restore)를 지우지 못했습니다. 디스크를 차지합니다."
     echo "4) 앱을 띄웁니다."
     restart_app="no"
     compose up -d app >/dev/null 2>&1 || fail "복원은 했지만 앱을 띄우지 못했습니다. bash install.sh 를 실행하세요."
     wait_until_up
-    echo "[확인] 복원했습니다: 개체 ${entities}개, 관계 ${relations}개, 끝이 없는 관계 0개. 복원한 것은 감사 기록에 남았습니다."
+    echo "[확인] 복원했습니다: 표 ${table_count}개, 행 ${row_count}개가 백업할 때와 같습니다. 복원한 것은 감사 기록에 남았습니다."
     echo "       로그인되어 있던 사람은 다시 로그인해야 합니다."
     ;;
   logs)

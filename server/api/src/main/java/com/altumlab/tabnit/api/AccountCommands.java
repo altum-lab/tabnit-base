@@ -29,12 +29,12 @@ final class AccountCommands {
 	static final String VIA_COMMAND = "via=command";
 
 	private static final List<String> PROPERTIES = List.of(CREATE_USER_PROPERTY, UNLOCK_USER_PROPERTY,
-			CHANGE_PASSWORD_PROPERTY, BackupCommands.BACKUP_FILE_PROPERTY, BackupCommands.RESTORE_FILE_PROPERTY);
+			CHANGE_PASSWORD_PROPERTY, BackupCommands.ACTION_PROPERTY);
 
 	private AccountCommands() {
 	}
 
-	/** 실행 인자가 서버에서 실행하는 명령인가 (계정 관리, 백업과 복원의 확인). 그러면 서버를 HTTP 없이 띄웠다가 끝낸다. */
+	/** 실행 인자가 서버에서 실행하는 명령인가 (계정 관리, 백업과 복원의 감사 기록). 그러면 서버를 HTTP 없이 띄웠다가 끝낸다. */
 	static boolean requested(String[] args) {
 		for (String arg : args) {
 			for (String property : PROPERTIES) {

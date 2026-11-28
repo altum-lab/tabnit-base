@@ -1,7 +1,14 @@
 import { EntityName } from "./EntityName";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, type ChangeProcessing, type EditionChange, type EditionSubmission, type PackSummary } from "../api/client";
+import {
+  api,
+  type ChangeProcessing,
+  type EditionChange,
+  type EditionSubmission,
+  type MappingTest,
+  type PackSummary,
+} from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { ChangeEventsList } from "./ChangeEventsList";
 import { ConstraintViolations } from "./ConstraintViolations";
@@ -10,6 +17,7 @@ import { UnprocessedChanges } from "./UnprocessedChanges";
 
 // 변동 감지 화면. 파일 하나를 입력 자료의 새 판으로 올리고, 바뀐 항목과 그 처리 결과를 본다.
 // 서버의 listPacks 와 submitEdition (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
+// 올리기 전에 같은 파일을 올리지 않고 돌려 볼 수 있다 (testMapping, 카드 C-17): 서버가 준 답을 그대로 보여 준다.
 //
 // 이 화면은 계산하지 않는다.
 // - 무엇이 바뀌었는지, 조치가 몇 건인지는 서버가 정한다. 화면은 다시 세거나 정렬하지 않는다.
@@ -25,6 +33,13 @@ type Upload =
   | { kind: "idle" }
   | { kind: "uploading" }
   | { kind: "done"; result: EditionSubmission }
+  | { kind: "failed"; message: string };
+
+// 올리지 않고 돌려 본 것. 올린 것과 따로 둔다: 저장되지 않은 답이다.
+type Trial =
+  | { kind: "idle" }
+  | { kind: "running" }
+  | { kind: "done"; result: MappingTest }
   | { kind: "failed"; message: string };
 
 const KIND_LABEL: Record<string, string> = { ADDED: "추가", CHANGED: "변경", REMOVED: "삭제" };
@@ -48,6 +63,9 @@ export function ChangesPage() {
   const [effectiveDate, setEffectiveDate] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [upload, setUpload] = useState<Upload>({ kind: "idle" });
+  const [trial, setTrial] = useState<Trial>({ kind: "idle" });
+  // 돌려 보기의 답이 늦게 와서, 그 사이에 바꾼 파일이나 적용일의 결과처럼 보이지 않게 한다.
+  const trialRequest = useRef(0);
   // 목록을 받지 못했을 때의 문구. 이미 받은 목록이 있으면 화면의 "지금의 판"이 옛 값일 수 있다고 알리는 데 쓴다.
   const [refreshFailed, setRefreshFailed] = useState<string | null>(null);
   const latestRequest = useRef(0);
@@ -90,11 +108,50 @@ export function ChangesPage() {
   const pack = packs.kind === "loaded" ? packs.packs.find((candidate) => candidate.packId === packId) : undefined;
   const inputSource = pack?.inputSources.find((candidate) => candidate.inputSourceId === inputSourceId);
 
+  // 고른 것이나 파일이나 적용일이 바뀌면 돌려 본 결과는 옛 것이다. 지우고, 오는 중인 답도 버린다.
+  function clearTrial() {
+    trialRequest.current += 1;
+    setTrial({ kind: "idle" });
+  }
+
+  // 올리지 않고 돌려 본다. 서버는 아무것도 저장하지 않는다.
+  async function tryOut() {
+    if (!file || !packId || !inputSourceId || !effectiveDate) {
+      return;
+    }
+    const turn = ++trialRequest.current;
+    setTrial({ kind: "running" });
+    try {
+      const { data, error, response } = await api.POST("/api/v1/mapping-tests", {
+        // 규격은 파일을 글자로 적는다 (형식: binary). 실제로 보내는 것은 아래에서 만드는 폼이다.
+        body: { packId, inputSourceId, effectiveDate, file: file.name },
+        bodySerializer() {
+          const form = new FormData();
+          form.append("packId", packId);
+          form.append("inputSourceId", inputSourceId);
+          form.append("effectiveDate", effectiveDate);
+          form.append("file", file);
+          return form;
+        },
+      });
+      if (turn !== trialRequest.current) {
+        return;
+      }
+      setTrial(data ? { kind: "done", result: data } : { kind: "failed", message: messageOf(error, response.status) });
+    } catch {
+      if (turn === trialRequest.current) {
+        setTrial({ kind: "failed", message: CONNECTION_FAILED });
+      }
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file) {
       return;
     }
+    // 올리면 돌려 본 결과는 옛 것이 된다.
+    clearTrial();
     setUpload({ kind: "uploading" });
     try {
       const { data, error, response } = await api.POST("/api/v1/editions", {
@@ -156,6 +213,7 @@ export function ChangesPage() {
                 setInputSourceId("");
                 // 앞에 고른 것의 결과가 새로 고른 것의 결과처럼 보이지 않게 지운다.
                 setUpload({ kind: "idle" });
+                clearTrial();
               }}
               // 올리는 동안에는 바꾸지 못한다. 답이 오면 그 결과가 새로 고른 것의 결과처럼 보이게 된다.
               disabled={upload.kind === "uploading"}
@@ -177,6 +235,7 @@ export function ChangesPage() {
               onChange={(e) => {
                 setInputSourceId(e.target.value);
                 setUpload({ kind: "idle" });
+                clearTrial();
               }}
               disabled={!pack || upload.kind === "uploading"}
               required
@@ -214,17 +273,38 @@ export function ChangesPage() {
               min="0001-01-01"
               max="9999-12-31"
               value={effectiveDate}
-              onChange={(e) => setEffectiveDate(e.target.value)}
+              onChange={(e) => {
+                setEffectiveDate(e.target.value);
+                clearTrial();
+              }}
               required
             />{" "}
             <small>이 날부터 새 판의 내용이 유효합니다.</small>
           </p>
           <p>
             <label htmlFor="file">파일</label>{" "}
-            <input id="file" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
+            <input
+              id="file"
+              type="file"
+              onChange={(e) => {
+                setFile(e.target.files?.[0] ?? null);
+                clearTrial();
+              }}
+              required
+            />
           </p>
           <button type="submit" disabled={upload.kind === "uploading"}>
             올리기
+          </button>{" "}
+          {/* 올리기 전에 같은 파일을 돌려 본다. 아무것도 저장하지 않는다. */}
+          <button
+            type="button"
+            onClick={() => void tryOut()}
+            disabled={
+              !file || !packId || !inputSourceId || !effectiveDate || trial.kind === "running" || upload.kind === "uploading"
+            }
+          >
+            올리지 않고 돌려 보기
           </button>
         </form>
       )}
@@ -237,6 +317,12 @@ export function ChangesPage() {
           </button>
         </p>
       )}
+
+      {trial.kind === "running" && <p role="status">올리지 않고 돌려 보는 중입니다…</p>}
+
+      {trial.kind === "failed" && <p role="alert">{trial.message}</p>}
+
+      {trial.kind === "done" && <TrialResult result={trial.result} />}
 
       {upload.kind === "uploading" && <p role="status">올리는 중입니다. 바뀐 항목을 찾고 조치를 만듭니다…</p>}
 
@@ -272,6 +358,59 @@ export function ChangesPage() {
       {/* 판을 올리거나 다시 처리하면 다시 받는다: 둘 다 변동의 상태와 수를 바꾼다. */}
       {pack && (
         <ChangeEventsList key={`events-${pack.packId}`} packId={pack.packId} refreshKey={uploadCount + reprocessCount} />
+      )}
+    </section>
+  );
+}
+
+// 올리지 않고 돌려 본 결과. 수와 문구는 서버가 준 것을 그대로 옮긴다: 화면에서 세지 않는다.
+function TrialResult({ result }: { result: MappingTest }) {
+  return (
+    <section aria-label="돌려 본 결과">
+      <p role="status" data-testid="trial-outcome">
+        <strong>저장하지 않았습니다.</strong>{" "}
+        {result.outcome === "WOULD_ACCEPT" && (
+          <>
+            지금 올리면 {result.editionNo}판이 됩니다 (적용일 {result.effectiveDate}): 받아들일 항목 {result.itemCount}.{" "}
+            {result.previousEditionId === null ? (
+              <>앞 판이 없어 첫 판이 됩니다.</>
+            ) : (
+              <>
+                앞 판과 견줘 추가 {result.changeCounts.added}, 변경 {result.changeCounts.changed}, 삭제{" "}
+                {result.changeCounts.removed}.
+              </>
+            )}{" "}
+            영향 범위와 조치는 올린 뒤에 만들어집니다.
+          </>
+        )}
+        {result.outcome === "UNCHANGED" && <>바로 앞 판과 내용이 같습니다. 올려도 새 판을 만들지 않습니다.</>}
+        {result.outcome === "REJECTED" && <>이 파일은 올리면 거부됩니다. {result.rejection?.message}</>}
+      </p>
+      {result.notices.length > 0 && (
+        <table>
+          <caption>돌려 본 알림</caption>
+          <thead>
+            <tr>
+              <th scope="col">행</th>
+              <th scope="col">알림</th>
+              <th scope="col">코드</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.notices.map((notice, index) => (
+              // 알림에는 식별자가 없다. 서버가 준 차례가 곧 자리다.
+              <tr key={index}>
+                <td>{notice.rowNo}</td>
+                <td>{notice.message}</td>
+                <td>
+                  <small>
+                    {notice.kind}, {notice.code}
+                  </small>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </section>
   );

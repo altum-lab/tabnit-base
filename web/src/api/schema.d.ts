@@ -313,6 +313,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mapping-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 파일을 올리지 않고 매핑에 돌려, 지금 올리면 어떻게 되는가를 돌려준다
+         * @description 판을 올릴 때와 같은 차례로 가린다 (크기, 바로 앞 판과 내용이 같은가, 적용일의 차례, 파일을 읽고 매핑을 돌린 결과). 받아들일 항목의 수, 알림, 앞 판과 견줘 바뀐 항목의 수, 거부한다면 그 까닭은 같은 상태에서 실제로 올렸을 때의 것과 같다. 아무것도 저장하지 않는다: 판, 원본, 투입 기록, 개체, 관계, 속성 값이 남지 않고 변동을 처리하지 않는다. 영향 범위와 조치는 미리 보지 않는다. 그 Pack 의 다른 올리기를 기다리지 않는다: 돌려 본 뒤에 다른 판이 들어오면 실제로 올린 결과는 달라질 수 있다. 저장하다가만 나는 실패는 가리지 못한다 (계획은 통과했는데 저장소가 받지 않는 경우). 담당자와 관리자가 부를 수 있다.
+         */
+        post: operations["testMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/edition": {
         parameters: {
             query?: never;
@@ -1680,6 +1700,41 @@ export interface components {
             itemKey: string;
             processing: components["schemas"]["ChangeProcessing"];
         };
+        /** @description 파일을 올리지 않고 매핑에 돌려 본 답. 저장소에는 아무것도 남지 않았다 */
+        MappingTest: {
+            /**
+             * @description 지금 올리면 받아들이는가, 바로 앞 판과 내용이 같아 판을 만들지 않는가, 거부하는가
+             * @enum {string}
+             */
+            outcome: "WOULD_ACCEPT" | "UNCHANGED" | "REJECTED";
+            packId: string;
+            inputSourceId: string;
+            /** Format: date */
+            effectiveDate: string;
+            /** @description 받아들이면 될 판의 번호. 받아들이지 않으면 null */
+            editionNo: number | null;
+            /** @description 견준 바로 앞 판. 앞 판이 없으면 null */
+            previousEditionId: string | null;
+            /** @description 받아들일 항목(행)의 수. 올렸을 때의 itemCount 와 같다 */
+            itemCount: number;
+            /** @description 앞 판과 견줘 바뀐 항목의 수. 첫 판이거나 받아들이지 않으면 모두 0 이다 */
+            changeCounts: {
+                added: number;
+                changed: number;
+                removed: number;
+            };
+            /** @description 알림. 올렸을 때의 notices 와 같다 */
+            notices: components["schemas"]["EditionNotice"][];
+            /** @description 거부하는 까닭. 거부하지 않으면 null */
+            rejection: {
+                /** @description 이유의 코드. 올렸을 때의 reasonCode 와 같다 */
+                code: string;
+                /** @description 이유의 값. 올렸을 때의 reasonDetail 과 같다 */
+                detail: string | null;
+                /** @description 사람이 읽는 문구. 올렸을 때의 문구와 같다 */
+                message: string;
+            } | null;
+        };
         /** @description 투입의 알림 하나. 종류와 이유의 코드와 값, 그리고 그것을 풀어 쓴 문구다 */
         EditionNotice: {
             /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED */
@@ -2302,6 +2357,50 @@ export interface operations {
                     "application/problem+json": components["schemas"]["EditionRejectedProblem"];
                 };
             };
+            500: components["responses"]["Problem"];
+        };
+    };
+    testMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description Pack 의 식별자 */
+                    packId: string;
+                    /** @description 입력 자료의 식별자. 그 Pack 의 매핑 가운데 하나다 */
+                    inputSourceId: string;
+                    /**
+                     * Format: date
+                     * @description 올린다면 줄 판의 적용일
+                     */
+                    effectiveDate: string;
+                    /**
+                     * Format: binary
+                     * @description 돌려 볼 파일. 파일의 이름과 내용은 어디에도 남기지 않는다
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 돌려 봤다. 받아들일 파일(WOULD_ACCEPT), 바로 앞 판과 내용이 같은 파일(UNCHANGED), 거부될 파일(REJECTED) 모두 200 이다: 거부될 파일은 rejection 에 까닭을 담는다. notices 의 순서는 행 번호, 종류, 코드, 내용 순이다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MappingTest"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

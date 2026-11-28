@@ -52,6 +52,43 @@ class XlsxMappingTest {
     private final AttributeValueQuery values = new AttributeValueQuery(LinkTestDatabase.dataSource());
 
     @Test
+    void 엑셀_파일도_넣지_않고_돌려_본_결과가_실제로_넣은_결과와_같다() {
+        // 카드 C-17 (D2 AD-440): 돌려 보기는 넣기와 같은 읽기를 쓴다. 엑셀에서도 그런지 본다.
+        PackDefinition pack = pack("xl-preview", mapping(MappingFileFormat.XLSX, "자료", null, null, null, null));
+        EditionIngest ingest = new EditionIngest(LinkTestDatabase.dataSource());
+        byte[] xlsx = XlsxFiles.workbook(wb -> {
+            Sheet sheet = wb.createSheet("자료");
+            header(sheet);
+            Row row = sheet.createRow(1);
+            row.createCell(0).setCellValue("B-1");
+            row.createCell(1).setCellValue("첫째");
+            row.createCell(2).setCellValue(12);
+            cell(wb, row, 3, 0.725, "0.0");
+            date(wb, row, 4, "2026-02-01T00:00:00");
+            row.createCell(5).setCellValue(true);
+            row.createCell(6).setCellValue("O-1");
+            date(wb, row, 7, "2026-04-01T00:00:00");
+            // 키가 빈 행: 건너뛰고 알린다.
+            sheet.createRow(2).createCell(1).setCellValue("번호가 없다");
+        });
+        // 시트의 이름이 다른 파일: 파일 수준에서 거부한다.
+        byte[] otherSheet = XlsxFiles.workbook(wb -> header(wb.createSheet("다른 시트")));
+
+        IngestPreview rejected = ingest.preview(pack, "src", otherSheet, EFFECTIVE, RECORDED_AT);
+        IngestPreview preview = ingest.preview(pack, "src", xlsx, EFFECTIVE, RECORDED_AT);
+
+        IngestResult rejectedForReal = ingest.ingest(pack, "src", "다른 시트.xlsx", otherSheet, EFFECTIVE, RECORDED_AT);
+        assertThat(rejected.outcome()).isEqualTo(IngestOutcome.REJECTED);
+        assertThat(rejected.reasonCode()).isEqualTo(rejectedForReal.reasonCode()).isEqualTo("SHEET_NOT_FOUND");
+        assertThat(rejected.reasonDetail()).isEqualTo(rejectedForReal.reasonDetail());
+        IngestResult real = ingest.ingest(pack, "src", "자료.xlsx", xlsx, EFFECTIVE, RECORDED_AT);
+        assertThat(real.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(preview.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(preview.mapping()).isEqualTo(real.mapping());
+        assertThat(preview.mapping().notices()).extracting(IngestNotice::kind).contains("SKIPPED_ROW");
+    }
+
+    @Test
     void 엑셀로_받은_것과_같은_내용의_CSV_로_받은_것이_같게_적재된다() {
         PackDefinition xlsxPack = pack("xl-same-x", mapping(MappingFileFormat.XLSX, "자료", null, null, null, null));
         PackDefinition csvPack = pack("xl-same-c", mapping(MappingFileFormat.CSV, null, null, null, null, null));

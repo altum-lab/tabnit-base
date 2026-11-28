@@ -36,6 +36,9 @@ public class EditionIngest {
 
     private final TransactionTemplate transaction;
 
+    /** 돌려 보기가 쓴다: 읽기 전용이고 한 시점의 것으로 읽는다. */
+    private final TransactionTemplate snapshot;
+
     private final MappingExecutor executor;
 
     private final long maxFileBytes;
@@ -54,6 +57,9 @@ public class EditionIngest {
         }
         this.jdbc = new JdbcTemplate(dataSource);
         this.transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        this.snapshot = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        this.snapshot.setReadOnly(true);
+        this.snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
         this.executor = new MappingExecutor(dataSource);
         this.maxFileBytes = maxFileBytes;
     }
@@ -78,20 +84,7 @@ public class EditionIngest {
         Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
         Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
         Objects.requireNonNull(receivedAt, "받은 때는 반드시 있어야 합니다");
-        if (pack.mappings().stream().noneMatch(m -> m.inputSourceId().equals(inputSourceId))) {
-            throw new IllegalArgumentException("Pack " + pack.packId() + " 에 입력 자료 " + inputSourceId
-                    + " 의 매핑이 없습니다. 입력 자료의 식별자를 확인하세요.");
-        }
-        // 저장소가 담지 못하는 값은 저장하다가 실패하지 않도록 여기서 막는다.
-        if (effectiveDate.isBefore(EARLIEST) || effectiveDate.isAfter(LATEST)) {
-            throw new IllegalArgumentException(
-                    "적용일은 0001-01-01 부터 9999-12-31 까지만 받습니다: " + effectiveDate + ". 적용일을 확인하세요.");
-        }
-        // 날짜로 바꾸지 않고 초로 견준다. 아주 이르거나 늦은 시각은 날짜로 바꾸는 것부터 실패한다.
-        if (receivedAt.isBefore(EARLIEST.atStartOfDay(ZoneOffset.UTC).toInstant())
-                || !receivedAt.isBefore(LATEST.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant())) {
-            throw new IllegalArgumentException("받은 때는 0001 년부터 9999 년까지만 받습니다: " + receivedAt + ".");
-        }
+        requireAcceptable(pack, inputSourceId, effectiveDate, receivedAt);
         if (fileName != null && fileName.indexOf('\u0000') >= 0) {
             throw new IllegalArgumentException("파일의 이름에 쓸 수 없는 글자(NUL)가 있습니다. 파일의 이름을 고쳐 다시 넣으세요.");
         }
@@ -123,6 +116,99 @@ public class EditionIngest {
         }
     }
 
+    /**
+     * 파일 하나를 넣지 않고 돌려 본다 (카드 C-17, D2 AD-440). 지금 넣으면 어떻게 되는가를 답한다.
+     *
+     * <p>{@link #ingest} 와 같은 차례로 가린다: 크기, 바로 앞 판과 내용이 같은가, 적용일과 받은 때의 차례, 파일을 읽고
+     * 매핑을 돌려 세운 계획. 그 결과(받아들일 항목, 알림, 바뀐 항목, 거부하는 이유의 코드와 값)는 같은 상태에서 실제로
+     * 넣었을 때의 것과 같다. **아무것도 쓰지 않는다**: 판, 원본, 항목, 투입 기록, core 의 개체·관계·속성 값이 남지 않는다.
+     * 한 시점의 것으로 읽는다 (읽기 전용, REPEATABLE READ). 같은 입력 자료의 다른 투입을 기다리게 하지 않는다:
+     * 돌려 본 뒤에 다른 판이 들어오면 실제로 넣은 결과는 달라질 수 있다.
+     *
+     * <p><b>가리지 못하는 것</b>: 계획까지만 세우므로, 저장하다가만 나는 실패 ({@link #ingest} 의
+     * {@link IngestFailedException}: 계획은 통과했는데 저장소가 받지 않는 경우) 는 알 수 없다. 그때 돌려 보기는
+     * 받아들인다고 답한다.
+     *
+     * @param receivedAt 지금 넣는다면 받은 때. 밖에서 받아 넘긴다. 앞 판의 받은 때와 견주는 데만 쓴다
+     * @throws IllegalArgumentException 그 입력 자료의 매핑이 Pack 에 없거나 적용일이나 받은 때가 받는 범위 밖일 때
+     */
+    public IngestPreview preview(PackDefinition pack, String inputSourceId, byte[] content, LocalDate effectiveDate,
+            Instant receivedAt) {
+        Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
+        Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
+        Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
+        Objects.requireNonNull(receivedAt, "받은 때는 반드시 있어야 합니다");
+        requireAcceptable(pack, inputSourceId, effectiveDate, receivedAt);
+        if (content.length > maxFileBytes) {
+            return new IngestPreview(IngestOutcome.REJECTED, null, null, "FILE_TOO_LARGE", Integer.toString(content.length),
+                    null);
+        }
+        Instant received = receivedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        String contentHash = LinkHash.sha256Hex(content);
+        // 파일이 틀려 거부할 때도 무엇과 견줬는지 알리려고 앞 판을 밖에 둔다.
+        String[] previousId = new String[1];
+        try {
+            return snapshot.execute(status -> {
+                List<Edition> latest = latestEdition(pack.packId(), inputSourceId);
+                int editionNo = 1;
+                List<EditionPlan.PreviousItem> previousItems = null;
+                if (!latest.isEmpty()) {
+                    Edition previous = latest.get(0);
+                    previousId[0] = previous.id();
+                    if (previous.contentHash().equals(contentHash)) {
+                        return new IngestPreview(IngestOutcome.UNCHANGED, null, previous.id(), null, null, null);
+                    }
+                    if (!effectiveDate.isAfter(previous.effectiveDate())) {
+                        return new IngestPreview(IngestOutcome.REJECTED, null, previous.id(),
+                                "EFFECTIVE_DATE_NOT_AFTER_PREVIOUS", previous.effectiveDate().toString(), null);
+                    }
+                    if (received.isBefore(previous.receivedAt())) {
+                        return new IngestPreview(IngestOutcome.REJECTED, null, previous.id(), "RECEIVED_BEFORE_PREVIOUS",
+                                previous.receivedAt().toString(), null);
+                    }
+                    editionNo = previous.editionNo() + 1;
+                    previousItems = EditionRecords.previousItems(jdbc, previous.id());
+                }
+                // 계획까지만 세운다. 적용하지 않는다.
+                EditionPlan plan = executor.plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems);
+                return new IngestPreview(IngestOutcome.ACCEPTED, editionNo, previousId[0], null, null, plan.outcome);
+            });
+        }
+        catch (TableFileRejectedException e) {
+            return new IngestPreview(IngestOutcome.REJECTED, null, previousId[0], e.code(), e.detail(), null);
+        }
+    }
+
+    /** 넣을 수 있는 값인가. 넣기와 돌려 보기가 같은 것을 가린다. 저장소가 담지 못하는 값은 여기서 막는다. */
+    private static void requireAcceptable(PackDefinition pack, String inputSourceId, LocalDate effectiveDate,
+            Instant receivedAt) {
+        if (pack.mappings().stream().noneMatch(m -> m.inputSourceId().equals(inputSourceId))) {
+            throw new IllegalArgumentException("Pack " + pack.packId() + " 에 입력 자료 " + inputSourceId
+                    + " 의 매핑이 없습니다. 입력 자료의 식별자를 확인하세요.");
+        }
+        if (effectiveDate.isBefore(EARLIEST) || effectiveDate.isAfter(LATEST)) {
+            throw new IllegalArgumentException(
+                    "적용일은 0001-01-01 부터 9999-12-31 까지만 받습니다: " + effectiveDate + ". 적용일을 확인하세요.");
+        }
+        // 날짜로 바꾸지 않고 초로 견준다. 아주 이르거나 늦은 시각은 날짜로 바꾸는 것부터 실패한다.
+        if (receivedAt.isBefore(EARLIEST.atStartOfDay(ZoneOffset.UTC).toInstant())
+                || !receivedAt.isBefore(LATEST.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant())) {
+            throw new IllegalArgumentException("받은 때는 0001 년부터 9999 년까지만 받습니다: " + receivedAt + ".");
+        }
+    }
+
+    /** 그 입력 자료의 가장 뒤의 판. 없으면 비어 있다. */
+    private List<Edition> latestEdition(String packId, String inputSourceId) {
+        return jdbc.query("""
+                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at
+                  from edition
+                 where pack_id = ? and input_source_id = ?
+                 order by edition_no desc
+                 limit 1
+                """, EditionRecords.EDITION, packId, inputSourceId);
+    }
+
     /** 거부를 따로 여는 트랜잭션으로 투입 기록에 남긴다. 기록하지 못하면 무엇을 거부하려 했는지 담아 알린다. */
     private IngestResult recordRejection(Attempt attempt, String reasonCode, String reasonDetail) {
         try {
@@ -139,13 +225,7 @@ public class EditionIngest {
         // 같은 입력 자료의 투입이 겹치면 판 번호가 엇갈린다. 트랜잭션이 끝날 때까지 이 입력 자료를 잡아 둔다.
         jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> {
         }, LinkOrder.join(List.of(attempt.packId(), attempt.inputSourceId())));
-        List<Edition> latest = jdbc.query("""
-                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at
-                  from edition
-                 where pack_id = ? and input_source_id = ?
-                 order by edition_no desc
-                 limit 1
-                """, EditionRecords.EDITION, attempt.packId(), attempt.inputSourceId());
+        List<Edition> latest = latestEdition(attempt.packId(), attempt.inputSourceId());
         int editionNo = 1;
         List<EditionPlan.PreviousItem> previousItems = null;
         if (!latest.isEmpty()) {

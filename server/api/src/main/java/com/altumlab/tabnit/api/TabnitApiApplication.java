@@ -9,7 +9,8 @@ public class TabnitApiApplication {
 
 	public static void main(String[] args) {
 		if (AccountCommands.requested(args)) {
-			// 계정 관리 명령 (D7 9절): 사용자 만들기, 막힘 풀기, 비밀번호 바꾸기. HTTP 서버 없이 띄워 일 하나를 하고 끝낸다.
+			// 서버에서 실행하는 명령 (D7 9절): 사용자 만들기, 막힘 풀기, 비밀번호 바꾸기, 백업과 복원의 확인.
+			// HTTP 서버 없이 띄워 일 하나를 하고 끝낸다.
 			SpringApplication command = new SpringApplication(TabnitApiApplication.class);
 			command.setWebApplicationType(WebApplicationType.NONE);
 			org.springframework.context.ConfigurableApplicationContext context = command.run(args);

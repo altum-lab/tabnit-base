@@ -827,7 +827,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `id` | bigint, 일련번호 | 한 줄의 식별자. 남긴 차례대로 커진다 | [AD-276] |
 | `occurred_at` | timestamptz | 언제. 밖에서 받아 넘긴 시각 | [common] |
 | `actor` | text, 없을 수 있음 | 누가. 사용자의 아이디. 로그인 전이면 비어 있음. 200자까지 | [common] |
-| `action` | text | 무엇을 했는가. 기능의 이름 (API 규격의 `operationId`, 그리고 `logout`, `accessDenied`, 계정 관리 명령의 `createUser`, `unlockUser`, `changeUserPassword`). 100자까지 | [common] [AD-346] |
+| `action` | text | 무엇을 했는가. 기능의 이름 (API 규격의 `operationId`, 그리고 `logout`, `accessDenied`, 계정 관리 명령의 `createUser`, `unlockUser`, `changeUserPassword`, 백업과 복원의 `backup`, `restore`). 100자까지 | [common] [AD-346] [AD-434] |
 | `target` | text, 없을 수 있음 | 무엇에 대해. 대상을 가리키는 요청의 항목을 `이름=값; 이름=값` 으로 적는다. 1000자까지 | [common] |
 | `as_of` | date, 없을 수 있음 | 조회가 답에 쓴 기준 날짜 | [AD-23] |
 | `outcome` | text | `STARTED` 하기 전에 남긴 줄, `SUCCESS` 성공, `DENIED` 거부 (권한 없음, 로그인 실패), `FAILED` 실패 | [common] [AD-273] |

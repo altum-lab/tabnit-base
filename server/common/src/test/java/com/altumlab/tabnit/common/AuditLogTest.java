@@ -103,9 +103,11 @@ class AuditLogTest {
             .isInstanceOf(AuditLogException.class);
         // 코드를 거치지 않고 틀린 결과를 넣을 수 없다.
         assertThatThrownBy(() -> jdbc.update(
-                "insert into audit_log (occurred_at, action, outcome) values (timestamptz '2026-06-01T00:00:00Z', 'x', 'MAYBE')"))
+                "insert into audit_log (occurred_at, action, outcome, prev_hash, hash) values (timestamptz '2026-06-01T00:00:00Z', 'x', 'MAYBE', repeat('c', 64), repeat('d', 64))"))
+            .hasMessageContaining("audit_log_outcome_ck")
             .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> jdbc.update("insert into audit_log (occurred_at, action, outcome) values (timestamptz '2026-06-01T00:00:00Z', '', 'SUCCESS')"))
+        assertThatThrownBy(() -> jdbc.update("insert into audit_log (occurred_at, action, outcome, prev_hash, hash) values (timestamptz '2026-06-01T00:00:00Z', '', 'SUCCESS', repeat('c', 64), repeat('d', 64))"))
+            .hasMessageContaining("audit_log_action_ck")
             .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 

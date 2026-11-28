@@ -161,6 +161,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit-chain-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 감사 기록의 해시 체인을 검증한다 (관리자만)
+         * @description 감사 기록의 줄마다 앞 줄의 해시를 이은 해시가 있다. 일련번호 순으로 처음부터 줄마다 둘을 본다: 적어 둔 앞 줄의 해시가 실제 앞 줄의 해시와 같은가, 내용으로 다시 계산한 해시가 적어 둔 해시와 같은가. 처음 어긋난 줄에서 멈추고 그 줄의 번호와 까닭을 준다. 줄을 고치지 않는다. 관리자만 부를 수 있다: 담당자가 부르면 403 이다. 검증한 것도 감사 기록에 남는다 (이 요청의 시작의 줄은 검증에 들어가고, 결과의 줄은 그 뒤에 이어진다). 맨 끝의 줄들이 지워진 것은 이것만으로는 알 수 없다: 답의 lastId 와 lastHash 를 밖에 적어 두고 다음에 견준다
+         */
+        get: operations["verifyAuditChain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -816,6 +836,32 @@ export interface components {
          * @enum {string}
          */
         AuditOutcome: "STARTED" | "SUCCESS" | "DENIED" | "FAILED";
+        AuditChainCheck: {
+            /** @description 모든 줄이 이어져 있는가 */
+            intact: boolean;
+            /**
+             * Format: int64
+             * @description 이어져 있다고 확인한 줄의 수. 어긋났으면 어긋난 줄의 앞까지다
+             */
+            checkedCount: number;
+            /**
+             * Format: int64
+             * @description 확인한 마지막 줄의 일련번호. 한 줄도 확인하지 못했으면 null 이다
+             */
+            lastId: number | null;
+            /** @description 확인한 마지막 줄의 해시 (SHA-256, 소문자 16진수). 밖에 적어 두면 끝의 줄이 지워졌는지 견줄 수 있다 */
+            lastHash: string | null;
+            /**
+             * Format: int64
+             * @description 처음 어긋난 줄의 일련번호. 어긋난 곳이 없으면 null 이다. 그 뒤의 줄은 보지 않았다
+             */
+            brokenId: number | null;
+            /**
+             * @description 어긋난 까닭. PREVIOUS_MISMATCH 는 그 줄이 적어 둔 앞 줄의 해시가 실제 앞 줄의 해시와 다르다 (앞의 줄이 지워졌거나 줄이 끼어들었다). CONTENT_MISMATCH 는 그 줄의 내용으로 다시 계산한 해시가 적어 둔 해시와 다르다 (그 줄의 내용이나 해시가 고쳐졌다). 어긋난 곳이 없으면 null 이다
+             * @enum {string|null}
+             */
+            brokenReason: "PREVIOUS_MISMATCH" | "CONTENT_MISMATCH" | null;
+        };
         AuditRecordList: {
             /** @description 답에 쓴 거르는 조건. 요청에 없었으면 null 이다 */
             actor: string | null;
@@ -2154,6 +2200,29 @@ export interface operations {
                 };
             };
             400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    verifyAuditChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 검증한 결과. 어긋난 곳이 있어도 200 이다 (intact 가 false) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditChainCheck"];
+                };
+            };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];

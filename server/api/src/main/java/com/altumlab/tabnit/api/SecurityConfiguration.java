@@ -109,6 +109,9 @@ class SecurityConfiguration {
 			// 감사 기록을 보는 것 (D2 AD-414). 방식을 가리지 않고 묶는다: 다른 방식의 API 는 없다.
 			.requestMatchers(AuditRecordsController.PATH)
 			.hasRole(ADMIN)
+			// 감사 기록의 해시 체인을 검증하는 것 (D2 AD-445).
+			.requestMatchers(AuditChainController.PATH)
+			.hasRole(ADMIN)
 			// 검증 질문을 화면에서 돌리는 것 (D2 AD-422).
 			.requestMatchers(VerificationController.PATH)
 			.hasRole(ADMIN)

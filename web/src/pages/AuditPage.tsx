@@ -1,5 +1,5 @@
 import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
-import { api, type AuditRecordList } from "../api/client";
+import { api, type AuditChainCheck, type AuditRecordList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
@@ -32,6 +32,90 @@ type View =
   | { kind: "loading" }
   | { kind: "loaded"; list: AuditRecordList }
   | { kind: "failed"; message: string };
+
+type ChainView =
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "checked"; check: AuditChainCheck }
+  | { kind: "failed"; message: string };
+
+// 어긋난 까닭의 문구. 서버가 준 값(brokenReason)을 우리말로 옮길 뿐이다.
+const BREAK_REASONS: Record<NonNullable<AuditChainCheck["brokenReason"]>, string> = {
+  PREVIOUS_MISMATCH: "이 줄이 적어 둔 앞 줄의 해시가 실제 앞 줄과 다릅니다: 앞의 줄이 지워졌거나 줄이 끼어들었습니다.",
+  CONTENT_MISMATCH: "이 줄의 내용으로 다시 계산한 해시가 적어 둔 해시와 다릅니다: 이 줄의 내용이나 해시가 고쳐졌습니다.",
+};
+
+// 감사 기록의 해시 체인 검증 (카드 E-27, D7 9절 "감사 기록의 검증", D2 AD-445).
+// 서버의 verifyAuditChain 의 답을 그대로 보인다. 화면은 해시를 계산하거나 줄을 견주지 않는다.
+function AuditChainPanel() {
+  const [view, setView] = useState<ChainView>({ kind: "idle" });
+  const latest = useRef(0);
+
+  async function verify() {
+    const turn = ++latest.current;
+    setView({ kind: "checking" });
+    try {
+      const { data, error, response } = await api.GET("/api/v1/audit-chain-check");
+      if (turn !== latest.current) {
+        return;
+      }
+      if (!data) {
+        setView({ kind: "failed", message: messageOf(error, response.status) });
+        return;
+      }
+      setView({ kind: "checked", check: data });
+    } catch {
+      if (turn === latest.current) {
+        setView({ kind: "failed", message: CONNECTION_FAILED });
+      }
+    }
+  }
+
+  return (
+    <section aria-labelledby="audit-chain-title">
+      <h2 id="audit-chain-title">기록이 고쳐지지 않았는지 검증</h2>
+      <p>
+        감사 기록의 줄마다 앞 줄과 이어진 해시가 있습니다. 검증하면 처음부터 모든 줄을 다시 계산해, 고쳐지거나 가운데가
+        지워진 줄이 있는지 찾습니다. 검증한 것도 기록에 남습니다.{" "}
+        <button type="button" onClick={() => void verify()} disabled={view.kind === "checking"}>
+          감사 기록 검증
+        </button>
+      </p>
+      {view.kind === "checking" && <p role="status">감사 기록을 검증하는 중입니다…</p>}
+      {view.kind === "failed" && <p role="alert">{view.message}</p>}
+      {view.kind === "checked" && view.check.intact && (
+        <div role="status" data-testid="audit-chain-result">
+          <p>
+            모든 줄이 이어져 있습니다. 확인한 줄 {view.check.checkedCount}건
+            {view.check.lastId !== null && <> (마지막은 {view.check.lastId}번 줄)</>}.
+          </p>
+          {view.check.lastHash !== null && (
+            <p>
+              <small>
+                마지막 줄의 해시: <code data-testid="audit-chain-last-hash">{view.check.lastHash}</code>
+                <br />
+                맨 끝의 줄들이 지워진 것은 이 검증만으로는 알 수 없습니다. 이 번호와 해시를 따로 적어 두었다가, 다음에
+                검증할 때 그 번호의 줄이 그대로 있는지 견줘 보세요.
+              </small>
+            </p>
+          )}
+        </div>
+      )}
+      {view.kind === "checked" && !view.check.intact && (
+        <div role="alert" data-testid="audit-chain-result">
+          <p>
+            <strong>{view.check.brokenId}번 줄에서 어긋났습니다.</strong>{" "}
+            {view.check.brokenReason ? BREAK_REASONS[view.check.brokenReason] : ""}
+          </p>
+          <p>
+            그 앞까지 확인한 줄 {view.check.checkedCount}건은 이어져 있습니다. 그 뒤의 줄은 보지 않았습니다. 데이터베이스에
+            직접 손을 댄 사람이 있는지 확인하고, 백업한 것이 있으면 그 줄을 견줘 보세요.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function AuditPage() {
   const session = useContext(SessionContext);
@@ -179,6 +263,8 @@ export function AuditPage() {
           </small>
         </p>
       </form>
+
+      <AuditChainPanel />
 
       {view.kind === "loading" && <p role="status">감사 기록을 불러오는 중입니다…</p>}
       {view.kind === "failed" && <p role="alert">{view.message}</p>}

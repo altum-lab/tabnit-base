@@ -64,6 +64,7 @@ export type ConstraintViolationList = components["schemas"]["ConstraintViolation
 export type EntityList = components["schemas"]["EntityList"];
 export type RelationPath = components["schemas"]["RelationPath"];
 export type AuditRecordList = components["schemas"]["AuditRecordList"];
+export type AuditChainCheck = components["schemas"]["AuditChainCheck"];
 export type PackDefinition = components["schemas"]["PackDefinition"];
 export type ChangeEventList = components["schemas"]["ChangeEventList"];
 export type EditionComparison = components["schemas"]["EditionComparison"];

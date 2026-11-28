@@ -6,6 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -16,7 +19,6 @@ import javax.sql.DataSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -49,11 +51,31 @@ public class AuditLog {
     /** 나눠 읽을 때 전체 수와 그 쪽을 한 시점의 것으로 읽는다. 줄을 남기는 일({@link #record})은 이 안에서 하지 않는다. */
     private final TransactionTemplate snapshot;
 
+    /**
+     * 줄을 남기는 일은 저만의 트랜잭션에서 한다 (부른 쪽이 트랜잭션 안이어도 따로다, AD-273). 그 안에서 체인의 끝을
+     * 붙들고 앞 줄의 해시를 읽어 잇는다 (AD-445).
+     */
+    private final TransactionTemplate append;
+
+    /** 체인을 처음부터 훑을 때 쓴다. 줄을 한꺼번에 올리지 않고 나눠 받는다. */
+    private final JdbcTemplate scan;
+
+    /** 체인의 끝에 줄을 잇는 동안 붙드는 잠금의 번호. 이 저장소에서 감사 기록만 쓴다. */
+    private static final long CHAIN_LOCK = 7_411_270_001L;
+
+    private static final int SCAN_FETCH_SIZE = 1000;
+
     public AuditLog(DataSource dataSource) {
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "데이터 원본은 반드시 있어야 합니다"));
         this.snapshot = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         this.snapshot.setReadOnly(true);
         this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.append = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        this.append.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // 끝을 붙든 뒤에 읽는 앞 줄이 그때의 것이어야 한다. 더 높은 격리 수준이면 붙들기 전의 끝을 읽는다.
+        this.append.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.scan = new JdbcTemplate(dataSource);
+        this.scan.setFetchSize(SCAN_FETCH_SIZE);
     }
 
     /**
@@ -68,50 +90,132 @@ public class AuditLog {
         String action = clean(entry.action(), MAX_ACTION_LENGTH);
         String target = clean(entry.target(), MAX_TARGET_LENGTH);
         String detail = clean(entry.detail(), MAX_DETAIL_LENGTH);
-        GeneratedKeyHolder key = new GeneratedKeyHolder();
+        String storedActor = actor == null || actor.isEmpty() ? null : actor;
+        // 저장소는 마이크로초까지 담는다. 담기는 값으로 해시를 계산한다.
+        Instant occurredAt = entry.occurredAt().truncatedTo(ChronoUnit.MICROS);
         try {
-            jdbc.update(connection -> {
-                PreparedStatement statement = connection.prepareStatement("""
-                        insert into audit_log
-                            (occurred_at, actor, action, target, as_of, outcome, http_status, detail, started_id)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, new String[] { "id" });
-                statement.setObject(1,
-                        OffsetDateTime.ofInstant(entry.occurredAt().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC));
-                statement.setString(2, actor == null || actor.isEmpty() ? null : actor);
-                statement.setString(3, action);
-                statement.setString(4, target);
-                if (entry.asOf() == null) {
-                    statement.setNull(5, Types.DATE);
+            Long id = append.execute(status -> {
+                // 체인의 끝을 붙든다: 함께 남기는 요청들이 한 줄로 선다. 트랜잭션이 끝나면 풀린다.
+                jdbc.query("select pg_advisory_xact_lock(?)", rs -> null, CHAIN_LOCK);
+                String previous = jdbc.query("select hash from audit_log order by id desc limit 1",
+                        rs -> rs.next() ? rs.getString(1) : AuditChain.GENESIS);
+                // 일련번호가 해시에 들어가므로 먼저 받는다. 붙든 채로 받으니 번호의 차례가 체인의 차례다.
+                Long next = jdbc.queryForObject("select nextval(pg_get_serial_sequence('audit_log', 'id'))", Long.class);
+                if (next == null) {
+                    throw new AuditLogException("감사 기록의 일련번호를 받지 못했습니다. 저장소의 상태를 확인하세요.", null);
                 }
-                else {
-                    statement.setObject(5, entry.asOf());
-                }
-                statement.setString(6, entry.outcome().name());
-                if (entry.httpStatus() == null) {
-                    statement.setNull(7, Types.INTEGER);
-                }
-                else {
-                    statement.setInt(7, entry.httpStatus());
-                }
-                statement.setString(8, detail);
-                if (entry.startedId() == null) {
-                    statement.setNull(9, Types.BIGINT);
-                }
-                else {
-                    statement.setLong(9, entry.startedId());
-                }
-                return statement;
-            }, key);
+                String hash = AuditChain.hash(previous, next, occurredAt, storedActor, action, target, entry.asOf(),
+                        entry.outcome().name(), entry.httpStatus(), detail, entry.startedId());
+                jdbc.update(connection -> {
+                    PreparedStatement statement = connection.prepareStatement("""
+                            insert into audit_log
+                                (id, occurred_at, actor, action, target, as_of, outcome, http_status, detail, started_id,
+                                 prev_hash, hash)
+                            overriding system value
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """);
+                    statement.setLong(1, next);
+                    statement.setObject(2, OffsetDateTime.ofInstant(occurredAt, ZoneOffset.UTC));
+                    statement.setString(3, storedActor);
+                    statement.setString(4, action);
+                    statement.setString(5, target);
+                    if (entry.asOf() == null) {
+                        statement.setNull(6, Types.DATE);
+                    }
+                    else {
+                        statement.setObject(6, entry.asOf());
+                    }
+                    statement.setString(7, entry.outcome().name());
+                    if (entry.httpStatus() == null) {
+                        statement.setNull(8, Types.INTEGER);
+                    }
+                    else {
+                        statement.setInt(8, entry.httpStatus());
+                    }
+                    statement.setString(9, detail);
+                    if (entry.startedId() == null) {
+                        statement.setNull(10, Types.BIGINT);
+                    }
+                    else {
+                        statement.setLong(10, entry.startedId());
+                    }
+                    statement.setString(11, previous);
+                    statement.setString(12, hash);
+                    return statement;
+                });
+                return next;
+            });
+            if (id == null) {
+                throw new AuditLogException("감사 기록을 남겼는데 식별자를 받지 못했습니다. 저장소의 상태를 확인하세요.", null);
+            }
+            return id;
         }
-        catch (DataAccessException e) {
+        catch (DataAccessException | TransactionException e) {
             throw new AuditLogException("감사 기록을 남기지 못했습니다. 저장소의 상태를 확인하세요.", e);
         }
-        Number id = key.getKey();
-        if (id == null) {
-            throw new AuditLogException("감사 기록을 남겼는데 식별자를 받지 못했습니다. 저장소의 상태를 확인하세요.", null);
+    }
+
+    /**
+     * 해시 체인을 처음부터 검증한다 (카드 E-27, D2 AD-445). 읽기만 한다: 줄을 더하지 않는다.
+     *
+     * <p>일련번호 순으로 줄마다 둘을 본다. 적어 둔 앞 줄의 해시가 실제 앞 줄의 해시와 같은가 (첫 줄은 정해 둔 처음
+     * 값), 내용으로 다시 계산한 해시가 적어 둔 해시와 같은가. 처음 어긋난 줄에서 멈춘다. 한 시점의 것으로 읽는다.
+     *
+     * <p>알 수 없는 것: 맨 끝의 줄들이 지워진 것 (남은 줄은 서로 이어져 있다). 답의 마지막 줄의 번호와 해시를 밖에
+     * 적어 두고 다음에 견준다. 줄과 해시를 처음부터 모두 다시 계산해 넣은 것도 이것으로만 안다.
+     *
+     * @throws AuditLogException 읽지 못했을 때
+     */
+    public AuditChainCheck verify() {
+        try {
+            return snapshot.execute(status -> scan.query("""
+                    select id, occurred_at, actor, action, target, as_of, outcome, http_status, detail, started_id,
+                           prev_hash, hash
+                    from audit_log
+                    order by id
+                    """, rs -> {
+                long checked = 0;
+                Long lastId = null;
+                String lastHash = null;
+                while (rs.next()) {
+                    long id = rs.getLong("id");
+                    String expectedPrevious = lastHash == null ? AuditChain.GENESIS : lastHash;
+                    if (!expectedPrevious.equals(rs.getString("prev_hash"))) {
+                        return new AuditChainCheck(false, checked, lastId, lastHash, id, AuditChainBreak.PREVIOUS_MISMATCH);
+                    }
+                    // 날짜는 저장소의 달력 그대로 읽는다. java.sql.Date 를 거치면 옛 달력으로 바뀌어 1582 년 10 월의
+                    // 열흘과 그 앞의 날짜가 달라진다.
+                    LocalDate asOf = rs.getObject("as_of", LocalDate.class);
+                    int statusCode = rs.getInt("http_status");
+                    Integer httpStatus = rs.wasNull() ? null : statusCode;
+                    long started = rs.getLong("started_id");
+                    Long startedId = rs.wasNull() ? null : started;
+                    String computed;
+                    try {
+                        computed = AuditChain.hash(expectedPrevious, id,
+                                rs.getObject("occurred_at", OffsetDateTime.class).toInstant(), rs.getString("actor"),
+                                rs.getString("action"), rs.getString("target"), asOf, rs.getString("outcome"), httpStatus,
+                                rs.getString("detail"), startedId);
+                    }
+                    catch (ArithmeticException | DateTimeException e) {
+                        // 제품이 남길 수 없는 값(끝없는 시각 따위)으로 고쳐진 줄이다. 셀 수 없으니 해시가 같을 수 없다:
+                        // 오류로 끝내지 않고 이 줄을 알린다.
+                        return new AuditChainCheck(false, checked, lastId, lastHash, id, AuditChainBreak.CONTENT_MISMATCH);
+                    }
+                    String stored = rs.getString("hash");
+                    if (!computed.equals(stored)) {
+                        return new AuditChainCheck(false, checked, lastId, lastHash, id, AuditChainBreak.CONTENT_MISMATCH);
+                    }
+                    checked++;
+                    lastId = id;
+                    lastHash = stored;
+                }
+                return new AuditChainCheck(true, checked, lastId, lastHash, null, null);
+            }));
         }
-        return id.longValue();
+        catch (DataAccessException | TransactionException e) {
+            throw new AuditLogException("감사 기록을 읽지 못했습니다. 저장소의 상태를 확인하세요.", e);
+        }
     }
 
     /** 가장 최근에 남긴 줄의 식별자. 아직 한 줄도 없으면 0. */

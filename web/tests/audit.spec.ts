@@ -164,3 +164,55 @@ baseTest("쪽을 넘겨도 앞 쪽의 줄이 다시 나오지 않고 전체 수�
   await baseExpect(rows.first()).toBeVisible();
   baseExpect((await ids())[0]).toBeGreaterThan(firstPage[0]!);
 });
+
+// E-27 수용 기준: 관리자가 감사 기록의 해시 체인을 검증한다. 어긋났으면 어느 줄인지 보인다 (D7 9절 "감사 기록의 검증",
+// D2 AD-445). 화면은 서버(verifyAuditChain)의 답을 그대로 보인다: 스스로 해시를 계산하지 않는다.
+
+baseTest("관리자가 감사 기록을 검증하면 이어져 있다는 것과 확인한 줄의 수, 마지막 줄의 해시가 보인다", async ({ page, context }) => {
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/audit");
+  await baseExpect(page.getByRole("table", { name: "감사 기록" })).toBeVisible();
+  // 누르기 전에는 결과가 없다.
+  await baseExpect(page.getByTestId("audit-chain-result")).toHaveCount(0);
+
+  const answered = page.waitForResponse((response) => response.url().includes("/api/v1/audit-chain-check"));
+  await page.getByRole("button", { name: "감사 기록 검증" }).click();
+  const answer = (await (await answered).json()) as { intact: boolean; checkedCount: number; lastId: number; lastHash: string };
+
+  baseExpect(answer.intact).toBe(true);
+  const result = page.getByTestId("audit-chain-result");
+  await baseExpect(result).toContainText("모든 줄이 이어져 있습니다");
+  await baseExpect(result).toContainText(`확인한 줄 ${answer.checkedCount}`);
+  await baseExpect(result).toContainText(`${answer.lastId}번`);
+  await baseExpect(result.getByTestId("audit-chain-last-hash")).toHaveText(answer.lastHash);
+  baseExpect(answer.lastHash).toMatch(/^[0-9a-f]{64}$/);
+});
+
+baseTest("검증에서 어긋난 줄이 나오면 어느 줄이 왜 어긋났는지 경고로 보인다", async ({ page, context }) => {
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/audit");
+  await baseExpect(page.getByRole("table", { name: "감사 기록" })).toBeVisible();
+  // 시험용 서버의 감사 기록은 고치지 않는다 (다른 시험이 함께 쓴다). 서버의 답을 바꿔 끼워 화면이 그대로 보이는지 본다.
+  // 서버가 고친 줄을 찾아내는 것은 서버의 시험(AuditChainTest, AuditChainApiTests)이 본다.
+  const broken = { intact: false, checkedCount: 41, lastId: 41, lastHash: "a".repeat(64), brokenId: 42, brokenReason: "CONTENT_MISMATCH" };
+  await page.route("**/api/v1/audit-chain-check", (route) => route.fulfill({ json: broken }));
+
+  await page.getByRole("button", { name: "감사 기록 검증" }).click();
+
+  const result = page.getByTestId("audit-chain-result");
+  await baseExpect(result).toHaveAttribute("role", "alert");
+  await baseExpect(result).toContainText("42번 줄에서 어긋났습니다");
+  await baseExpect(result).toContainText("내용이나 해시가 고쳐졌습니다");
+  await baseExpect(result).toContainText("확인한 줄 41");
+  await baseExpect(result).not.toContainText("모든 줄이 이어져 있습니다");
+
+  // 앞 줄과 이어지지 않는 경우의 까닭은 다르게 적는다.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.route("**/api/v1/audit-chain-check", (route) =>
+    route.fulfill({ json: { ...broken, brokenId: 7, checkedCount: 6, lastId: 6, brokenReason: "PREVIOUS_MISMATCH" } }),
+  );
+  await page.getByRole("button", { name: "감사 기록 검증" }).click();
+  await baseExpect(result).toContainText("7번 줄에서 어긋났습니다");
+  await baseExpect(result).toContainText("앞의 줄이 지워졌거나 줄이 끼어들었습니다");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

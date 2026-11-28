@@ -373,6 +373,19 @@ final class RuleReader {
             problem(item, "대상이 변동 대상인 규칙(tabnit:appliesTo tabnit:ChangeTarget)이 영향 대상의 날짜에서 기한을 셉니다 "
                     + "(tabnit:dueFromSubject tabnit:ImpactTarget). 변동 대상의 날짜에서 세거나 규칙의 대상을 영향 대상으로 바꾸세요.");
         }
+        // 변동 대상의 날짜에서 세는데 조건이 변동 대상의 유형을 정했으면, 그 유형에 그 속성의 값이 있을 수 있어야 한다.
+        // 없으면 걸리는 변동이 모두 값이 없어 실패한다: 적재할 때 알린다 (D2 AD-438).
+        if (dueFromSubject == RuleSubject.CHANGE_TARGET && dueFromAttribute != null) {
+            String owner = attributes.get(dueFromAttribute).entityType();
+            for (RuleCondition condition : conditions) {
+                if (condition.subject() == RuleSubject.CHANGE_TARGET && condition.typeIs() != null
+                        && entityTypes.containsKey(condition.typeIs()) && !compatible(owner, condition.typeIs())) {
+                    problem(item, "tabnit:dueFromProperty 의 속성 " + dueFromAttribute + " 은(는) 유형 " + owner
+                            + " 의 속성인데 조건이 변동 대상의 유형을 " + condition.typeIs() + " (으)로 정했습니다. 그 변동 대상에는 이 속성의 값이 "
+                            + "있을 수 없어 기한을 셀 수 없습니다. 그 유형의 날짜 속성을 적거나 조건의 유형을 고치세요.");
+                }
+            }
+        }
         // 대상이 변동 대상 자신이면 영향 대상이 없다. 영향 대상의 속성과 견주는 조건도 둘 수 없다 (D2 AD-118, AD-292).
         if (appliesTo == RuleSubject.CHANGE_TARGET
                 && conditions.stream().anyMatch(c -> c.subject() != RuleSubject.IMPACT_TARGET

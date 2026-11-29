@@ -4,8 +4,9 @@ import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { Pager } from "./Pager";
+import { can } from "../roles";
 
-// 감사 기록 화면 (카드 E-22, D7 9절 "감사 기록 보기", D2 AD-409, AD-414). 관리자만 본다.
+// 감사 기록 화면 (카드 E-22, D7 9절 "감사 기록 보기", D2 AD-409, AD-414). 감사 보기 권한이 있는 사람 (시스템 운영자)만 본다.
 // 서버의 listAuditRecords (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
 //
 // 이 화면은 계산하지 않는다.
@@ -119,7 +120,8 @@ function AuditChainPanel() {
 
 export function AuditPage() {
   const session = useContext(SessionContext);
-  const admin = session?.role === "ADMIN";
+  // 감사 기록은 "감사 보기" 권한이 있는 사람이 본다 (D2 AD-414, AD-486).
+  const admin = can(session, "AUDIT_READ");
   // 칸에 적고 있는 조건과, 마지막으로 찾은 조건. 쪽을 넘길 때는 찾은 조건으로 넘긴다.
   const [draft, setDraft] = useState<Filter>(NO_FILTER);
   const searched = useRef<Filter>(NO_FILTER);
@@ -183,7 +185,7 @@ export function AuditPage() {
     return (
       <section aria-labelledby="audit-title">
         <h1 id="audit-title">감사 기록</h1>
-        <p role="alert">감사 기록은 관리자만 볼 수 있습니다. 필요하면 관리자에게 요청하세요.</p>
+        <p role="alert">감사 기록은 시스템 운영자의 역할이 있는 사용자만 볼 수 있습니다. 필요하면 시스템 운영자에게 요청하세요.</p>
       </section>
     );
   }

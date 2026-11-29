@@ -68,8 +68,8 @@ class E2eSeedData {
 			com.altumlab.tabnit.common.UserAccounts accounts) {
 		return args -> {
 			// 화면 시험이 로그인하는 사용자 (web/tests/fixtures.ts). 아이디와 비밀번호는 지어낸 시험용 값이다.
-			accounts.create("e2e-officer", "지어낸-화면-시험-비밀번호-1", com.altumlab.tabnit.common.Role.OFFICER, RECORDED_AT);
-			accounts.create("e2e-admin", "지어낸-화면-시험-비밀번호-2", com.altumlab.tabnit.common.Role.ADMIN, RECORDED_AT);
+			accounts.create("e2e-officer", "지어낸-화면-시험-비밀번호-1", TestRoles.OFFICER, RECORDED_AT);
+			accounts.create("e2e-admin", "지어낸-화면-시험-비밀번호-2", TestRoles.ADMIN, RECORDED_AT);
 
 			RelationStore store = new RelationStore(dataSource);
 

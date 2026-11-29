@@ -3,6 +3,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type ChangeProcessing, type ChangeReprocessing, type UnprocessedChange } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
+import { can } from "../roles";
 
 // 처리되지 않은 변동(실패, 대기)의 목록과 다시 처리 (D7 5절 "처리되지 않은 변동과 다시 처리", D2 AD-321, AD-345).
 // 서버의 listUnprocessedChanges 와 reprocessChanges (docs/api/openapi.yaml) 의 값을 보여 준다.
@@ -169,7 +170,7 @@ export function UnprocessedChanges({
               ))}
             </tbody>
           </table>
-          {session?.role === "ADMIN" ? (
+          {can(session, "CHANGE_MANAGE") ? (
             <p>
               <button type="button" onClick={() => void run()} disabled={reprocess.kind === "running"}>
                 다시 처리
@@ -177,7 +178,7 @@ export function UnprocessedChanges({
               이 Pack 의 처리되지 않은 변동을 모두, 지금의 자료와 지금의 규칙으로 다시 처리합니다.
             </p>
           ) : (
-            <p data-testid="reprocess-admin-only">Pack 이나 자료를 고친 뒤 관리자가 다시 처리할 수 있습니다.</p>
+            <p data-testid="reprocess-admin-only">Pack 이나 자료를 고친 뒤 시스템 운영자가 다시 처리할 수 있습니다.</p>
           )}
         </>
       )}

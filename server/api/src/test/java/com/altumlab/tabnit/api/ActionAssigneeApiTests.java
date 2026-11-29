@@ -72,7 +72,7 @@ class ActionAssigneeApiTests {
 	void setUp() {
 		this.mvc = MockMvcBuilders.webAppContextSetup(this.context)
 			.apply(springSecurity())
-			.defaultRequest(get("/").with(user("asg-officer").roles("OFFICER")))
+			.defaultRequest(get("/").with(user("asg-officer").roles(TestRoles.OFFICER_NAMES)))
 			.build();
 	}
 
@@ -206,7 +206,7 @@ class ActionAssigneeApiTests {
 	private void users(String... loginIds) {
 		for (String loginId : loginIds) {
 			if (this.accounts.find(loginId).isEmpty()) {
-				this.accounts.create(loginId, "지어낸-비밀번호-0001!", com.altumlab.tabnit.common.Role.OFFICER,
+				this.accounts.create(loginId, "지어낸-비밀번호-0001!", TestRoles.OFFICER,
 						Instant.parse("2026-07-01T00:00:00Z"));
 			}
 		}
@@ -281,7 +281,7 @@ class ActionAssigneeApiTests {
 			.andExpect(jsonPath("$.assignments.length()").value(2));
 		// 다른 사람이 되돌렸다 (3). 처음 요청이 늦게 다시 온다: 지금의 담당자가 처음 본 담당자와 같아 보여도 거부한다.
 		this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/action-assignments")
-			.with(user("asg-officer-2").roles("OFFICER"))
+			.with(user("asg-officer-2").roles(TestRoles.OFFICER_NAMES))
 			.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
 			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
 			.content(assignment(assigned.id(), "asg-user-visit", 2, "되돌린다"))).andExpect(status().isOk());
@@ -382,7 +382,7 @@ class ActionAssigneeApiTests {
 
 	private org.springframework.test.web.servlet.ResultActions as(String loginId,
 			org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) throws Exception {
-		return this.mvc.perform(request.with(user(loginId).roles("OFFICER"))
+		return this.mvc.perform(request.with(user(loginId).roles(TestRoles.OFFICER_NAMES))
 			.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()));
 	}
 
@@ -647,7 +647,7 @@ class ActionAssigneeApiTests {
 
 	private org.springframework.test.web.servlet.ResultActions withdrawal(String loginId, String role, String body) throws Exception {
 		return this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/change-event-withdrawals")
-			.with(user(loginId).roles(role))
+			.with(user(loginId).roles("ADMIN".equals(role) ? TestRoles.ADMIN_NAMES : TestRoles.OFFICER_NAMES))
 			.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
 			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
 			.content(body));

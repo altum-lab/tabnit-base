@@ -58,9 +58,9 @@ class RolesApiTests {
 	/** 서버의 Pack 폴더. 설치 설정 tabnit.packs-dir 로 넘긴다. */
 	private static final Path PACKS = createPacksDirectory();
 
-	private static final RequestPostProcessor OFFICER = user("role-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("role-officer").roles(TestRoles.OFFICER_NAMES);
 
-	private static final RequestPostProcessor ADMIN = user("role-admin").roles("ADMIN");
+	private static final RequestPostProcessor ADMIN = user("role-admin").roles(TestRoles.ADMIN_NAMES);
 
 	@Autowired
 	WebApplicationContext context;
@@ -90,6 +90,78 @@ class RolesApiTests {
 	@BeforeEach
 	void setUp() {
 		this.mvc = MockMvcBuilders.webAppContextSetup(this.context).apply(springSecurity()).build();
+	}
+
+	// ── E-29 수용 기준: API 는 권한의 이름으로 지키고, 네 역할의 허용 표가 정한 것과 같다 (D2 AD-470, AD-486) ───
+
+	/** 요청 하나와, 그것을 부를 수 있는 역할. 비어 있으면 모든 역할이다 (보기). */
+	private record Guarded(String what, org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder<?> request,
+			com.altumlab.tabnit.common.Role only) {
+	}
+
+	private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder json(String path) {
+		return post(path).contentType(MediaType.APPLICATION_JSON).content("{}");
+	}
+
+	@Test
+	void 네_역할이_부를_수_있는_API_가_허용_표와_같다() throws Exception {
+		com.altumlab.tabnit.common.Role data = com.altumlab.tabnit.common.Role.DATA_MANAGER;
+		com.altumlab.tabnit.common.Role rule = com.altumlab.tabnit.common.Role.RULE_MANAGER;
+		com.altumlab.tabnit.common.Role field = com.altumlab.tabnit.common.Role.FIELD_OFFICER;
+		com.altumlab.tabnit.common.Role operator = com.altumlab.tabnit.common.Role.SYSTEM_OPERATOR;
+		java.util.List<Guarded> table = java.util.List.of(
+				// 보기: 모든 역할.
+				new Guarded("Pack 의 목록", get("/api/v1/packs"), null),
+				new Guarded("조치의 목록", get("/api/v1/actions").param("packId", "없는-pack"), null),
+				new Guarded("규칙 돌려 보기", get("/api/v1/rule-simulation").param("changeEventId", "없는-변동"), null),
+				new Guarded("철회의 차례 보기", get("/api/v1/change-event-withdrawals").param("changeEventId", "없는-변동"), null),
+				new Guarded("자기 수신함", get("/api/v1/notifications"), null),
+				new Guarded("수신함의 읽음 표시", json("/api/v1/notification-reads"), null),
+				// 판 올리기: 데이터 관리자.
+				new Guarded("판 올리기", multipart("/api/v1/editions"), data),
+				new Guarded("매핑에 돌려 보기", multipart("/api/v1/mapping-tests"), data),
+				// 조치 결정: 현업 담당자.
+				new Guarded("조치의 결정", json("/api/v1/action-decisions"), field),
+				new Guarded("조치를 한 번에 바꾸기", json("/api/v1/action-bulk-decisions"), field),
+				new Guarded("담당자 바꾸기", json("/api/v1/action-assignments"), field),
+				// Pack 관리: 규칙 관리자.
+				new Guarded("Pack 적재", json("/api/v1/pack-loads"), rule),
+				new Guarded("서버에 놓인 Pack 의 폴더", get("/api/v1/pack-folders"), rule),
+				new Guarded("검증 질문 돌리기", get("/api/v1/verification-results").param("packId", "없는-pack"), rule),
+				// 변동 관리, 사용자 관리, 감사 보기, 시스템: 시스템 운영자.
+				new Guarded("다시 처리", json("/api/v1/change-reprocessings"), operator),
+				new Guarded("변동의 철회", json("/api/v1/change-event-withdrawals"), operator),
+				new Guarded("사용자의 목록", get("/api/v1/users"), operator),
+				new Guarded("사용자 만들기", json("/api/v1/users"), operator),
+				new Guarded("사용자 바꾸기", json("/api/v1/user-updates"), operator),
+				new Guarded("감사 기록", get("/api/v1/audit-records"), operator),
+				new Guarded("해시 체인의 검증", get("/api/v1/audit-chain-check"), operator),
+				new Guarded("운영용 상태 주소", get("/actuator/info"), operator));
+		for (com.altumlab.tabnit.common.Role role : com.altumlab.tabnit.common.Role.values()) {
+			RequestPostProcessor who = user("matrix-" + role.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-')).roles(role.name());
+			for (Guarded row : table) {
+				int status = this.mvc.perform(row.request().with(who).with(csrf())).andReturn().getResponse().getStatus();
+				boolean allowed = row.only() == null || row.only() == role;
+				// 허용은 권한 때문에 막히지 않는 것이다: 항목이 없거나 대상이 없어 400, 404 여도 권한은 지났다.
+				assertThat(status == 403).as(role.name() + " 이(가) " + row.what() + " (HTTP " + status + ")").isEqualTo(!allowed);
+				assertThat(status).as(role.name() + " 이(가) " + row.what()).isNotEqualTo(401).isLessThan(500);
+			}
+		}
+	}
+
+	@Test
+	void 역할을_여럿_가진_사람은_그_권한의_합만큼_한다() throws Exception {
+		RequestPostProcessor both = user("matrix-both").roles("FIELD_OFFICER", "RULE_MANAGER");
+		this.mvc.perform(json("/api/v1/action-decisions").with(both).with(csrf())).andExpect(status().isBadRequest());
+		this.mvc.perform(json("/api/v1/pack-loads").with(both).with(csrf())).andExpect(status().isBadRequest());
+		// 가진 역할의 어느 것에도 없는 권한은 없다.
+		this.mvc.perform(multipart("/api/v1/editions").with(both).with(csrf())).andExpect(status().isForbidden());
+		this.mvc.perform(get("/api/v1/users").with(both)).andExpect(status().isForbidden());
+		// 내 정보에 가진 역할과 권한의 합이 정해진 차례로 나온다.
+		this.mvc.perform(get("/api/v1/session").with(both))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("RULE_MANAGER", "FIELD_OFFICER")))
+			.andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.contains("READ", "ACTION_DECIDE", "PACK_MANAGE")));
 	}
 
 	// ── 수용 기준 ─────────────────────────────────────────────────
@@ -178,8 +250,8 @@ class RolesApiTests {
 	@Test
 	void 실제로_로그인한_사람의_역할로_가른다() throws Exception {
 		PackCopies.copyInto(PACKS, "role-real-pack", text -> text);
-		this.accounts.create("role-real-officer", PASSWORD, Role.OFFICER, this.clock.instant());
-		this.accounts.create("role-real-admin", PASSWORD, Role.ADMIN, this.clock.instant());
+		this.accounts.create("role-real-officer", PASSWORD, TestRoles.OFFICER, this.clock.instant());
+		this.accounts.create("role-real-admin", PASSWORD, TestRoles.ADMIN, this.clock.instant());
 
 		MockHttpSession officer = login("role-real-officer");
 		MockHttpSession admin = login("role-real-admin");

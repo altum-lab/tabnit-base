@@ -28,7 +28,7 @@ class PackFoldersUnconfiguredApiTests {
 	@Test
 	void Pack_폴더가_정해져_있지_않으면_빈_목록과_함께_그렇다고_답한다() throws Exception {
 		MockMvcBuilders.webAppContextSetup(this.context).apply(springSecurity()).build()
-			.perform(get("/api/v1/pack-folders").with(user("pfu-admin").roles("ADMIN")))
+			.perform(get("/api/v1/pack-folders").with(user("pfu-admin").roles(TestRoles.ADMIN_NAMES)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.configured", is(false)))
 			.andExpect(jsonPath("$.folders", hasSize(0)));

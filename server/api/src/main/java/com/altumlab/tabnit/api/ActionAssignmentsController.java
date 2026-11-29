@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 조치의 담당자를 손으로 바꾸는 API 와, 담당자로 고를 사용자의 목록 (규격의 assignAction, listAssignableUsers.
- * D7 7절 "담당자 바꾸기", D2 AD-451). 담당자와 관리자가 부른다.
+ * D7 7절 "담당자 바꾸기", D2 AD-451). 조치 결정 권한이 있는 사람이 부른다.
  *
  * <p>받고, 확인하고, 넘기고, 돌려준다. 바꿀 수 있는지(끝난 조치, 본 뒤에 바뀐 담당자)는 rules 가 정한다. 새 담당자가
  * 등록된 사용자인지는 여기서 본다: rules 는 사용자를 모른다 (D2 AD-246). 누가와 언제는 서버가 채운다.

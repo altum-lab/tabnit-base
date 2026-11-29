@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 감사 기록을 보는 API (규격의 listAuditRecords, D7 "감사 기록 보기", D2 AD-409, AD-414). 관리자만 부른다:
+ * 감사 기록을 보는 API (규격의 listAuditRecords, D7 "감사 기록 보기", D2 AD-409, AD-414). 감사 보기 권한이 있는 사람만 부른다:
  * 역할은 {@link SecurityConfiguration} 이 확인한다.
  *
  * <p>받고, 확인하고, 넘기고, 돌려준다. 어느 줄이 맞는지와 순서, 나누는 일은 common 이 한다. 줄을 그대로 준다:

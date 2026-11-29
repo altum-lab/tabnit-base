@@ -53,7 +53,7 @@ export function PasswordChangePage({ forced, onChanged }: { forced: boolean; onC
       <h1 id="password-title">비밀번호 바꾸기</h1>
       {forced ? (
         <p data-testid="password-forced">
-          관리자가 정해 준 임시 비밀번호로 로그인했습니다. <strong>새 비밀번호로 바꿔야 다른 화면을 쓸 수 있습니다.</strong>
+          사용자를 관리하는 사람이 정해 준 임시 비밀번호로 로그인했습니다. <strong>새 비밀번호로 바꿔야 다른 화면을 쓸 수 있습니다.</strong>
         </p>
       ) : (
         <p>바꾸면 다른 곳에 열어 둔 로그인은 끝납니다. 이 화면의 로그인은 이어집니다.</p>

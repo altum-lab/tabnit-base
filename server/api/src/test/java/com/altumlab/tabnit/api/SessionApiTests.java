@@ -90,14 +90,14 @@ class SessionApiTests {
 
 	@Test
 	void 로그인하면_API_를_쓸_수_있고_내_정보가_나온다() throws Exception {
-		this.accounts.create("ses-officer", PASSWORD, Role.OFFICER, this.clock.instant());
+		this.accounts.create("ses-officer", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 		MockHttpSession before = new MockHttpSession();
 		String idBefore = before.getId();
 
 		MvcResult result = login("ses-officer", PASSWORD, before).andExpect(status().isOk())
 			.andExpect(content().contentTypeCompatibleWith("application/json"))
 			.andExpect(jsonPath("$.loginId").value("ses-officer"))
-			.andExpect(jsonPath("$.role").value("OFFICER"))
+			.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("DATA_MANAGER", "FIELD_OFFICER")))
 			// 화면이 시각을 바꿔 보여 줄 시간대: 설치 설정의 것이다 (기본 Asia/Seoul, D2 AD-348).
 			.andExpect(jsonPath("$.timeZone").value("Asia/Seoul"))
 			.andExpect(jsonPath("$.password").doesNotExist())
@@ -110,7 +110,7 @@ class SessionApiTests {
 		this.mvc.perform(get("/api/v1/session").session(session))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.loginId").value("ses-officer"))
-			.andExpect(jsonPath("$.role").value("OFFICER"));
+			.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("DATA_MANAGER", "FIELD_OFFICER")));
 		this.mvc.perform(get("/api/v1/packs").session(session)).andExpect(status().isOk());
 		// 세션 없이는 여전히 401 이다.
 		this.mvc.perform(get("/api/v1/packs")).andExpect(status().isUnauthorized());
@@ -118,18 +118,18 @@ class SessionApiTests {
 
 	@Test
 	void 관리자로_로그인하면_역할이_ADMIN_이다() throws Exception {
-		this.accounts.create("ses-admin", PASSWORD, Role.ADMIN, this.clock.instant());
+		this.accounts.create("ses-admin", PASSWORD, TestRoles.ADMIN, this.clock.instant());
 
 		login("ses-admin", PASSWORD, new MockHttpSession()).andExpect(status().isOk())
 			.andExpect(jsonPath("$.loginId").value("ses-admin"))
-			.andExpect(jsonPath("$.role").value("ADMIN"));
+			.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("DATA_MANAGER", "RULE_MANAGER", "FIELD_OFFICER", "SYSTEM_OPERATOR")));
 	}
 
 	// ── 로그인의 실패 ──────────────────────────────────────────────
 
 	@Test
 	void 없는_아이디와_틀린_비밀번호와_막힌_계정은_응답이_똑같다() throws Exception {
-		this.accounts.create("ses-fail", PASSWORD, Role.OFFICER, this.clock.instant());
+		this.accounts.create("ses-fail", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 
 		String wrong = failed(login("ses-fail", "틀린-시험용-비밀번호-0", new MockHttpSession()));
 		String unknown = failed(login("ses-fail-없음", PASSWORD, new MockHttpSession()));
@@ -165,7 +165,7 @@ class SessionApiTests {
 
 	@Test
 	void 바꾸는_요청에_토큰이_없거나_틀리면_403_이다() throws Exception {
-		this.accounts.create("ses-csrf", PASSWORD, Role.OFFICER, this.clock.instant());
+		this.accounts.create("ses-csrf", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 		String body = "{ \"loginId\": \"ses-csrf\", \"password\": \"" + PASSWORD + "\" }";
 
 		// 로그인 요청도 토큰이 있어야 한다.
@@ -197,7 +197,7 @@ class SessionApiTests {
 
 	@Test
 	void 로그아웃하면_세션이_끝나고_다시_401_이다() throws Exception {
-		this.accounts.create("ses-out", PASSWORD, Role.OFFICER, this.clock.instant());
+		this.accounts.create("ses-out", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 		MockHttpSession session = (MockHttpSession) login("ses-out", PASSWORD, new MockHttpSession())
 			.andExpect(status().isOk())
 			.andReturn()
@@ -217,13 +217,13 @@ class SessionApiTests {
 
 	@Test
 	void 명령으로_만든_사용자로_로그인할_수_있고_비밀번호는_환경_변수에서만_온다() throws Exception {
-		new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd", "ADMIN", name -> PASSWORD).run(null);
+		new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd", "ALL", name -> PASSWORD).run(null);
 
 		login("ses-cmd", PASSWORD, new MockHttpSession()).andExpect(status().isOk())
-			.andExpect(jsonPath("$.role").value("ADMIN"));
+			.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("DATA_MANAGER", "RULE_MANAGER", "FIELD_OFFICER", "SYSTEM_OPERATOR")));
 		// 읽는 환경 변수의 이름.
 		List<String> asked = new java.util.ArrayList<>();
-		new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd-2", "OFFICER", name -> {
+		new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd-2", "FIELD_OFFICER,DATA_MANAGER", name -> {
 			asked.add(name);
 			return PASSWORD;
 		}).run(null);
@@ -231,7 +231,7 @@ class SessionApiTests {
 		// 비밀번호가 없으면 만들지 않고, 무엇을 하면 되는지 알린다.
 		for (String missing : new String[] { null, "" }) {
 			assertThatThrownBy(
-					() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd-3", "OFFICER", name -> missing).run(null))
+					() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd-3", "FIELD_OFFICER,DATA_MANAGER", name -> missing).run(null))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("TABNIT_NEW_USER_PASSWORD");
 		}
@@ -240,16 +240,17 @@ class SessionApiTests {
 		assertThatThrownBy(
 				() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd-4", "MANAGER", name -> PASSWORD).run(null))
 			.isInstanceOf(IllegalStateException.class)
-			.hasMessageContaining("ADMIN")
-			.hasMessageContaining("OFFICER");
+			.hasMessageContaining("SYSTEM_OPERATOR")
+			.hasMessageContaining("FIELD_OFFICER")
+			.hasMessageContaining("ALL");
 		assertThat(this.accounts.find("ses-cmd-4")).isEmpty();
 		// 규칙에 맞지 않는 비밀번호나 이미 있는 아이디는 common 이 거부한 그대로 알린다. 문구에 비밀번호가 없다.
 		assertThatThrownBy(
-				() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd-5", "OFFICER", name -> "짧은-비밀").run(null))
+				() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd-5", "FIELD_OFFICER,DATA_MANAGER", name -> "짧은-비밀").run(null))
 			.isInstanceOf(UserAccountRejectedException.class)
 			.satisfies(e -> assertThat(e.getMessage()).doesNotContain("짧은-비밀"));
 		assertThatThrownBy(
-				() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd", "OFFICER", name -> PASSWORD).run(null))
+				() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-cmd", "FIELD_OFFICER,DATA_MANAGER", name -> PASSWORD).run(null))
 			.isInstanceOf(UserAccountRejectedException.class);
 	}
 
@@ -262,7 +263,7 @@ class SessionApiTests {
 
 		assertThat(UserCreationCommand.requested(new String[] { "--tabnit.create-user.login-id=ses-mode" })).isTrue();
 		assertThat(UserCreationCommand.requested(new String[] { "--server.port=0" })).isFalse();
-		assertThatThrownBy(() -> command.run("--tabnit.create-user.login-id=ses-mode", "--tabnit.create-user.role=ADMIN",
+		assertThatThrownBy(() -> command.run("--tabnit.create-user.login-id=ses-mode", "--tabnit.create-user.role=ALL",
 				"--spring.datasource.url=" + this.postgres.getJdbcUrl(),
 				"--spring.datasource.username=" + this.postgres.getUsername(),
 				"--spring.datasource.password=" + this.postgres.getPassword()))
@@ -329,7 +330,7 @@ class SessionApiTests {
 
 	@Test
 	void 막힌_사람을_명령으로_풀면_바로_로그인되고_명령이_감사_기록에_남는다() throws Exception {
-		this.accounts.create("ses-unlock", PASSWORD, com.altumlab.tabnit.common.Role.OFFICER, this.clock.instant());
+		this.accounts.create("ses-unlock", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 		for (int i = 0; i < 5; i++) {
 			login("ses-unlock", "틀린-시험용-비밀번호-9", new MockHttpSession()).andExpect(status().isUnauthorized());
 		}
@@ -359,7 +360,7 @@ class SessionApiTests {
 	@Test
 	void 명령으로_비밀번호를_바꾸면_새_비밀번호로만_로그인되고_감사_기록에_비밀번호는_남지_않는다() throws Exception {
 		String next = "지어낸-화면-시험-새-비밀번호-7";
-		this.accounts.create("ses-change", PASSWORD, com.altumlab.tabnit.common.Role.OFFICER, this.clock.instant());
+		this.accounts.create("ses-change", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 		long before = this.audit.lastId();
 		List<String> asked = new java.util.ArrayList<>();
 
@@ -388,9 +389,9 @@ class SessionApiTests {
 	void 사용자를_만드는_명령도_감사_기록에_남고_실패한_명령은_실패로_남는다() throws Exception {
 		long before = this.audit.lastId();
 
-		new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-audited", "OFFICER", name -> PASSWORD).run(null);
+		new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-audited", "FIELD_OFFICER,DATA_MANAGER", name -> PASSWORD).run(null);
 		// 실패하는 명령들: 이미 있는 아이디, 없는 아이디의 막힘 풀기, 비밀번호가 없는 바꾸기, 규칙에 맞지 않는 새 비밀번호.
-		assertThatThrownBy(() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-audited", "OFFICER",
+		assertThatThrownBy(() -> new UserCreationCommand(this.accounts, this.audit, this.clock, "ses-audited", "FIELD_OFFICER,DATA_MANAGER",
 				name -> PASSWORD).run(null)).isInstanceOf(UserAccountRejectedException.class);
 		assertThatThrownBy(() -> new UserUnlockCommand(this.accounts, this.audit, this.clock, "ses-no-such").run(null))
 			.isInstanceOf(UserAccountRejectedException.class);
@@ -419,7 +420,7 @@ class SessionApiTests {
 					tuple("changeUserPassword", com.altumlab.tabnit.common.AuditOutcome.STARTED),
 					tuple("changeUserPassword", com.altumlab.tabnit.common.AuditOutcome.FAILED));
 		// 만든 사용자의 역할이 남는다. 비밀번호는 어디에도 없다.
-		assertThat(rows.get(0).detail()).contains("role=OFFICER");
+		assertThat(rows.get(0).detail()).contains("roles=DATA_MANAGER,FIELD_OFFICER");
 		assertThat(rows).allSatisfy(row -> assertThat(String.valueOf(row.detail())).doesNotContain(PASSWORD)
 			.doesNotContain("짧은-비밀"));
 		// 실패한 명령은 아무것도 바꾸지 않았다.

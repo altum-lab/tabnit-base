@@ -665,10 +665,10 @@ final class AcceptanceChecks {
                 HttpProduct http = context.as().apply(String.valueOf(user.getValue()));
                 Product.Reply reply = "GET".equals(row.get("method")) ? http.get(path)
                         : http.postJson(path, String.valueOf(row.getOrDefault("body", "{}")).replace("{packId}", context.packId()));
-                // 허용은 "권한 때문에 막히지 않는다"다: 처리했거나 (200), 권한을 지난 뒤에 입력이나 상태 때문에 거부했다
-                // (400, 409, 422). 거부는 403 이다. 그 밖의 답 (401, 404, 405, 500 따위)은 어느 쪽으로도 치지 않는다.
+                // 허용은 "권한 때문에 막히지 않는다"다: 처리했거나 (200), 권한을 지난 뒤에 입력이나 상태나 본문의 형식 때문에
+                // 거부했다 (400, 409, 415, 422). 거부는 403 이다. 그 밖의 답 (401, 404, 405, 500 따위)은 어느 쪽으로도 치지 않는다.
                 String seen = reply.status() == 403 ? "forbidden"
-                        : List.of(200, 400, 409, 422).contains(reply.status()) ? "allowed" : "뜻밖의 답";
+                        : List.of(200, 400, 409, 415, 422).contains(reply.status()) ? "allowed" : "뜻밖의 답";
                 if (!seen.equals(row.get(user.getKey()))) {
                     wrong.add(user.getKey() + " " + row.get("method") + " " + row.get("path") + ": 정답 " + row.get(user.getKey())
                             + " / 제품 HTTP " + reply.status());

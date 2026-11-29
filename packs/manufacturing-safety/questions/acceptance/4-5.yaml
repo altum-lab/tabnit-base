@@ -13,7 +13,10 @@
   "users": [
     {
       "loginId": "acceptance-officer",
-      "role": "OFFICER"
+      "roles": [
+        "DATA_MANAGER",
+        "FIELD_OFFICER"
+      ]
     }
   ],
   "checks": [

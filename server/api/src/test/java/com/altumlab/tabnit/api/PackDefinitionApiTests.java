@@ -48,7 +48,7 @@ class PackDefinitionApiTests {
 
 	private static final Path PACKS = Path.of("../../packs");
 
-	private static final RequestPostProcessor OFFICER = user("pd-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("pd-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;
@@ -196,7 +196,7 @@ class PackDefinitionApiTests {
 	@Test
 	void 정의를_고치는_API_는_없다() throws Exception {
 		load("test-mini", "pd-readonly");
-		RequestPostProcessor admin = user("pd-admin").roles("ADMIN");
+		RequestPostProcessor admin = user("pd-admin").roles(TestRoles.ADMIN_NAMES);
 		for (var request : List.of(post("/api/v1/pack-definition"), put("/api/v1/pack-definition"),
 				delete("/api/v1/pack-definition"))) {
 			this.mvc.perform(request.with(admin).with(csrf()).param("packId", "pd-readonly")

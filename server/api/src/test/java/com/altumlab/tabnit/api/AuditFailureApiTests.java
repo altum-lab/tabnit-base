@@ -95,9 +95,9 @@ class AuditFailureApiTests {
 
 	@Test
 	void 하기_전의_줄을_남기지_못하면_조회는_답하지_않고_변경은_하지_않는다() throws Exception {
-		RequestPostProcessor admin = user("fail-admin").roles("ADMIN");
+		RequestPostProcessor admin = user("fail-admin").roles(TestRoles.ADMIN_NAMES);
 		PackCopies.copyInto(PACKS, "fail-pack", text -> text);
-		this.accounts.create("fail-login", PASSWORD, Role.OFFICER, this.clock.instant());
+		this.accounts.create("fail-login", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 		MockHttpSession session = (MockHttpSession) login("fail-login").andExpect(status().isOk())
 			.andReturn()
 			.getRequest()
@@ -137,7 +137,7 @@ class AuditFailureApiTests {
 
 	@Test
 	void 로그아웃을_남기지_못하면_로그아웃하지_않는다() throws Exception {
-		this.accounts.create("fail-logout", PASSWORD, Role.OFFICER, this.clock.instant());
+		this.accounts.create("fail-logout", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 		MockHttpSession session = (MockHttpSession) login("fail-logout").andExpect(status().isOk())
 			.andReturn()
 			.getRequest()
@@ -155,7 +155,7 @@ class AuditFailureApiTests {
 
 	@Test
 	void 결과의_줄을_남기지_못해도_끝난_일은_그대로이고_하기_전의_줄이_남아_있다() throws Exception {
-		RequestPostProcessor admin = user("fail-finish").roles("ADMIN");
+		RequestPostProcessor admin = user("fail-finish").roles(TestRoles.ADMIN_NAMES);
 		PackCopies.copyInto(PACKS, "fail-finish-pack", text -> text);
 		long mark = this.audit.lastId();
 		BROKEN.addAll(EnumSet.of(AuditOutcome.SUCCESS, AuditOutcome.FAILED, AuditOutcome.DENIED));
@@ -165,7 +165,7 @@ class AuditFailureApiTests {
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{ \"packId\": \"fail-finish-pack\" }")).andExpect(status().isOk());
 		// 거부를 남기지 못해도 거부는 한다.
-		this.mvc.perform(post("/api/v1/pack-loads").with(user("fail-officer").roles("OFFICER")).with(csrf())
+		this.mvc.perform(post("/api/v1/pack-loads").with(user("fail-officer").roles(TestRoles.OFFICER_NAMES)).with(csrf())
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{ \"packId\": \"fail-finish-pack\" }")).andExpect(status().isForbidden());
 

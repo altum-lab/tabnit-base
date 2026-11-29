@@ -28,7 +28,7 @@ class SessionHttpTests {
 
 	@Test
 	void 브라우저가_하는_대로_토큰을_받고_로그인하고_쓰고_로그아웃한다() throws Exception {
-		this.accounts.create("http-ses", HttpTestSession.PASSWORD, com.altumlab.tabnit.common.Role.OFFICER,
+		this.accounts.create("http-ses", HttpTestSession.PASSWORD, TestRoles.OFFICER,
 				java.time.Instant.parse("2026-01-01T00:00:00Z"));
 		HttpTestSession browser = new HttpTestSession(this.port);
 		byte[] credentials = ("{ \"loginId\": \"http-ses\", \"password\": \"" + HttpTestSession.PASSWORD + "\" }")
@@ -51,7 +51,7 @@ class SessionHttpTests {
 
 		HttpResponse<String> login = browser.send("POST", "/api/v1/session", "application/json", credentials);
 		assertThat(login.statusCode()).isEqualTo(200);
-		assertThat(login.body()).contains("\"loginId\":\"http-ses\"").contains("\"role\":\"OFFICER\"");
+		assertThat(login.body()).contains("\"loginId\":\"http-ses\"").contains("\"roles\":[\"DATA_MANAGER\",\"FIELD_OFFICER\"]");
 		// 세션 쿠키: 스크립트가 읽지 못하고, 같은 사이트에서만 보내며, HTTPS 로만 보낸다.
 		String sessionCookie = browser.setCookies.stream().filter(c -> c.startsWith("JSESSIONID=")).findFirst().orElseThrow();
 		assertThat(sessionCookie).containsIgnoringCase("HttpOnly")

@@ -6,7 +6,10 @@
 #
 # 쓰는 법 (배포 폴더에서):
 #   bash install.sh                       설치하고 띄운다. 다시 불러도 된다 (있는 것은 그대로 쓴다)
-#   bash install.sh user 아이디 역할        사용자를 만든다. 역할은 ADMIN 또는 OFFICER
+#   bash install.sh user 아이디 역할        사용자를 만든다. 역할은 DATA_MANAGER, RULE_MANAGER, FIELD_OFFICER, SYSTEM_OPERATOR
+#                                         가운데 하나 이상을 쉼표로 이어 적는다. 모든 역할은 ALL 이다 (처음의 사용자)
+#   bash install.sh test-users            시험 계정 넷을 만든다: 역할마다 하나 (gs-data-manager, gs-rule-manager,
+#                                         gs-field-officer, gs-system-operator). 넷의 비밀번호는 같은 환경 변수의 값이다
 #   bash install.sh unlock 아이디           로그인 막힘을 푼다
 #   bash install.sh password 아이디         비밀번호를 바꾼다
 #                                         비밀번호는 환경 변수 TABNIT_NEW_USER_PASSWORD 로 넘긴다 (12자 이상)
@@ -366,16 +369,31 @@ case "${1:-install}" in
     wait_until_up
     echo "[확인] 떴습니다: https://$(env_value TABNIT_HOST):$(env_value TABNIT_PORT)"
     echo "       처음이면 사용자를 만드세요:"
-    echo "         TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash install.sh user admin ADMIN"
-    echo "       Pack 은 이 폴더의 packs/ 에 두고, 관리자로 로그인해 이름을 골라 적재합니다."
+    echo "         TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash install.sh user admin ALL"
+    echo "       Pack 은 이 폴더의 packs/ 에 두고, 규칙 관리자의 역할이 있는 사용자로 로그인해 이름을 골라 적재합니다."
     ;;
   user)
-    [ $# -eq 3 ] || { echo "쓰는 법: TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash install.sh user 아이디 역할(ADMIN 또는 OFFICER)" >&2; exit 2; }
+    [ $# -eq 3 ] || { echo "쓰는 법: TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash install.sh user 아이디 역할 (역할: DATA_MANAGER, RULE_MANAGER, FIELD_OFFICER, SYSTEM_OPERATOR 가운데 하나 이상을 쉼표로 잇거나 ALL)" >&2; exit 2; }
     [ -n "${TABNIT_NEW_USER_PASSWORD:-}" ] || fail "비밀번호가 없습니다. 환경 변수 TABNIT_NEW_USER_PASSWORD 에 넣어 다시 실행하세요. 명령의 인자로는 받지 않습니다."
     require_installed
     # 비밀번호는 이 셸의 환경 변수를 컨테이너에 그대로 넘긴다. 이 스크립트가 부르는 명령이나 파일에는 값이 남지 않는다
     # (부른 사람이 명령 줄에 값을 적었다면 그 셸의 기록에는 남는다: 맨 위의 쓰는 법).
     compose run --rm -e TABNIT_NEW_USER_PASSWORD app "--tabnit.create-user.login-id=$2" "--tabnit.create-user.role=$3"
+    ;;
+  test-users)
+    # 시험 계정 4종 (D2 AD-470, AD-486): 역할마다 계정 하나. 아이디는 정해져 있고 비밀번호는 부르는 사람이 환경 변수로 준다.
+    # 비밀번호를 이 스크립트나 설정 파일에 적지 않는다. 이미 있는 아이디는 서버가 거부하고 알린다: 나머지는 이어서 만든다.
+    [ $# -eq 1 ] || { echo "쓰는 법: TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash install.sh test-users" >&2; exit 2; }
+    [ -n "${TABNIT_NEW_USER_PASSWORD:-}" ] || fail "비밀번호가 없습니다. 환경 변수 TABNIT_NEW_USER_PASSWORD 에 넣어 다시 실행하세요. 명령의 인자로는 받지 않습니다."
+    require_installed
+    failed=0
+    for pair in gs-data-manager:DATA_MANAGER gs-rule-manager:RULE_MANAGER gs-field-officer:FIELD_OFFICER gs-system-operator:SYSTEM_OPERATOR; do
+      echo "시험 계정 ${pair%%:*} (${pair##*:})을 만듭니다."
+      compose run --rm -e TABNIT_NEW_USER_PASSWORD app "--tabnit.create-user.login-id=${pair%%:*}" "--tabnit.create-user.role=${pair##*:}" || failed=1
+    done
+    [ "$failed" -eq 0 ] || fail "만들지 못한 시험 계정이 있습니다. 위의 까닭을 확인하세요 (이미 있는 아이디는 다시 만들지 않습니다)."
+    echo "[확인] 시험 계정 넷을 만들었습니다. 비밀번호는 넷이 같고, 로그인한 뒤 바꾸라고 하지 않습니다: 넘겨준 뒤에는 각자 바꾸게 하세요."
+    echo "       시험과 심사에 쓰는 계정입니다. 실제로 쓰는 설치에는 만들지 마세요 (만들었다면 사용자 화면에서 쓰지 않음으로 바꿉니다)."
     ;;
   unlock)
     [ $# -eq 2 ] || { echo "쓰는 법: bash install.sh unlock 아이디" >&2; exit 2; }

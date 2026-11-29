@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 변동 이벤트를 철회하고 그 철회를 되돌린다 (규격의 withdrawChangeEvent, listChangeEventWithdrawals. D7 5절 "변동 이벤트의
- * 철회", D2 AD-460). 철회와 되돌리기는 관리자만 한다 (보안 구성이 막는다).
+ * 철회", D2 AD-460). 철회와 되돌리기는 변동 관리 권한이 있는 사람만 한다 (보안 구성이 막는다).
  *
  * <p>변동 이벤트의 표시는 link 가, 그 변동의 조치를 거두고 되살리는 것은 rules 가 한다. 여기서는 둘을 한 트랜잭션으로
  * 묶는다: 변동은 철회됐는데 조치는 그대로인 일이 없다. 그 Pack 의 판 처리와 차례를 지킨다 (D2 AD-331): 처리하는 도중에

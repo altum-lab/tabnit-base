@@ -3,7 +3,8 @@
 #
 # 쓰는 법 (저장소의 맨 위에서):
 #   bash tools/up.sh                  이미지를 만들고 띄운다. 뜰 때까지 기다린다
-#   bash tools/up.sh user 아이디 역할   사용자를 만든다. 역할은 ADMIN 또는 OFFICER.
+#   bash tools/up.sh user 아이디 역할   사용자를 만든다. 역할은 DATA_MANAGER, RULE_MANAGER, FIELD_OFFICER, SYSTEM_OPERATOR
+#                                     가운데 하나 이상을 쉼표로 이어 적는다. 모든 역할은 ALL 이다.
 #   bash tools/up.sh unlock 아이디      로그인 막힘을 푼다.
 #   bash tools/up.sh password 아이디    비밀번호를 바꾼다. 막힘도 함께 풀린다. 이미 로그인된 세션은 끝나지 않는다.
 #                                     비밀번호는 환경 변수 TABNIT_NEW_USER_PASSWORD 로 넘긴다 (12자 이상)
@@ -78,8 +79,8 @@ case "${1:-up}" in
       if curl -fsS "http://localhost:$port/actuator/health" >/dev/null 2>&1; then
         echo "[확인] 떴습니다: http://localhost:$port"
         echo "       처음이면 사용자를 만드세요:"
-        echo "         TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash tools/up.sh user admin ADMIN"
-        echo "       Pack 은 관리자로 로그인해 이름을 골라 적재합니다 (POST /api/v1/pack-loads). 저장소의 packs/ 가 붙어 있습니다."
+        echo "         TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash tools/up.sh user admin ALL"
+        echo "       Pack 은 규칙 관리자의 역할이 있는 사용자로 로그인해 이름을 골라 적재합니다 (POST /api/v1/pack-loads). 저장소의 packs/ 가 붙어 있습니다."
         exit 0
       fi
       sleep 2
@@ -89,7 +90,7 @@ case "${1:-up}" in
     ;;
   user)
     if [ $# -ne 3 ]; then
-      echo "쓰는 법: TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash tools/up.sh user 아이디 역할(ADMIN 또는 OFFICER)" >&2
+      echo "쓰는 법: TABNIT_NEW_USER_PASSWORD='(12자 이상)' bash tools/up.sh user 아이디 역할 (DATA_MANAGER, RULE_MANAGER, FIELD_OFFICER, SYSTEM_OPERATOR 가운데 하나 이상을 쉼표로 잇거나 ALL)" >&2
       exit 2
     fi
     if [ -z "${TABNIT_NEW_USER_PASSWORD:-}" ]; then

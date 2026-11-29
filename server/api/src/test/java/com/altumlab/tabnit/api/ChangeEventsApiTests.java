@@ -52,7 +52,7 @@ class ChangeEventsApiTests {
 			{ "guideline-program", "guideline-program-v2.csv", "2026-03-01" },
 			{ "program", "program-v2.csv", "2026-04-01" }, { "guideline", "guideline-v3.csv", "2026-05-01" } };
 
-	private static final RequestPostProcessor OFFICER = user("ce-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("ce-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

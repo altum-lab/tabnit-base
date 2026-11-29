@@ -21,7 +21,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * @param title 기능의 이름
  * @param criterion 합격 기준의 글. 기준의 줄이 없으면 null
  * @param scenario 정답이 기대는 시나리오의 번호 (questions/ 의 질문 파일)
- * @param users 확인이 쓰는 사용자. 실행기가 시나리오를 넣기 전에 만든다
+ * @param users 확인이 쓰는 사용자와 그 역할. 실행기가 시나리오를 넣기 전에 만든다
  * @param checks 확인. 적힌 차례
  * @param unwritten 쓰지 못한 부분. 까닭과 기다리는 질문의 번호
  */
@@ -60,8 +60,8 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             Map.entry("role-table", List.of("usersByRole", "rows")),
             Map.entry("audit-complete", List.of("user", "requests")));
 
-    /** @param role ADMIN 또는 OFFICER */
-    record User(String loginId, String role) {
+    /** @param roles 가진 역할의 이름 (common 의 Role). 하나 이상이고 이름의 글자 코드 순으로 둔다 */
+    record User(String loginId, List<String> roles) {
     }
 
     /**
@@ -105,7 +105,11 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
         List<User> users = new ArrayList<>();
         for (Object item : list(top.get("users"))) {
             Map<?, ?> user = map(item, name, "users 의 항목");
-            users.add(new User(text(user.get("loginId"), name, "users 의 loginId"), text(user.get("role"), name, "users 의 role")));
+            List<String> roles = list(user.get("roles")).stream().map(String::valueOf).sorted().toList();
+            if (roles.isEmpty()) {
+                throw new QuestionFileException(name + ": users 의 " + user.get("loginId") + " 에 역할 (roles)이 없습니다.");
+            }
+            users.add(new User(text(user.get("loginId"), name, "users 의 loginId"), roles));
         }
         List<Check> checks = new ArrayList<>();
         for (Object item : list(top.get("checks"))) {

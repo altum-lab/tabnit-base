@@ -220,20 +220,28 @@ baseTest("관리자: 설명서 7절 ~ 10절을 차례대로 따라간다", async
   await baseExpect(page.getByTestId("reprocess-result")).toContainText("다시 처리했습니다");
   await expect(page.getByTestId("reprocess-result")).toContainText(/처리됨 \d+건, 다시 실패 \d+건/);
 
-  // "사용자를 관리한다": 만들기의 칸 (아이디, 임시 비밀번호, 역할, 만들기)과 목록. 나 자신의 줄에는 단추가 없다.
+  // "사용자를 관리한다": 만들기의 칸 (아이디, 임시 비밀번호, 역할 넷, 만들기)과 목록 (E-29: 역할을 여럿 고른다).
   await go(page, "사용자");
   const creating = page.getByRole("form", { name: "사용자 만들기" });
-  for (const label of ["아이디", "임시 비밀번호", "역할"]) {
+  for (const label of ["아이디", "임시 비밀번호"]) {
     await expect(creating.getByLabel(label), `사용자 만들기의 칸: ${label}`).toBeVisible();
+  }
+  // 설명서의 역할 표의 네 역할을 고를 수 있다.
+  for (const role of ["데이터 관리자", "규칙 관리자", "현업 담당자", "시스템 운영자"]) {
+    await expect(creating.getByRole("checkbox", { name: new RegExp(role) }), `고를 역할: ${role}`).toBeVisible();
   }
   await expect(creating.getByRole("button", { name: "만들기" })).toBeVisible();
   const users = page.getByRole("table", { name: "사용자 목록" });
   await baseExpect(users).toBeVisible();
   const mine = users.locator(`tr[data-user-id="${E2E_OTHER_USER.loginId}"]`);
-  await expect(mine.getByRole("button"), "나 자신의 줄의 단추").toHaveCount(0);
+  // 나 자신의 줄에는 역할 바꾸기만 있다 (역할을 더할 수 있다. 사용자를 관리하는 역할을 빼는 것은 서버가 거부한다).
+  await expect(mine.getByRole("button"), "나 자신의 줄의 단추").toHaveCount(1);
+  await expect(mine.getByRole("button", { name: "역할 바꾸기" })).toBeVisible();
+  await expect(mine.getByTestId("user-role")).toHaveText("데이터 관리자, 규칙 관리자, 현업 담당자, 시스템 운영자");
   // 다른 사람의 줄에는 설명서가 적은 일의 단추가 있다.
   const other = users.locator('tr[data-user-id="e2e-officer"]');
-  for (const name of ["관리자(으)로 바꾸기", "비밀번호 다시 정하기", "쓰지 않음으로"]) {
+  await expect(other.getByTestId("user-role")).toHaveText("데이터 관리자, 현업 담당자");
+  for (const name of ["역할 바꾸기", "비밀번호 다시 정하기", "쓰지 않음으로"]) {
     await expect(other.getByRole("button", { name }), `사용자의 줄의 단추: ${name}`).toBeVisible();
   }
 

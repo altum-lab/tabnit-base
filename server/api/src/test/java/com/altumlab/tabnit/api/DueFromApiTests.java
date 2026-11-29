@@ -44,7 +44,7 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 class DueFromApiTests {
 
-	private static final RequestPostProcessor OFFICER = user("due-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("due-officer").roles(TestRoles.OFFICER_NAMES);
 
 	/** 시험용 Pack 의 규칙 0002 의 기한. 규칙 파일에 한 번 있어야 한다. */
 	private static final String DUE = "tabnit:dueInDays 30 .";

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type VerificationResults } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 
-// 검증 질문을 화면에서 돌리는 칸 (카드 E-23, D7 10절 "검증 질문을 화면에서 돌린다", D2 AD-422). 관리자에게만 보인다.
+// 검증 질문을 화면에서 돌리는 칸 (카드 E-23, D7 10절 "검증 질문을 화면에서 돌린다", D2 AD-422). Pack 관리 권한이 있는 사람에게만 보인다.
 // 서버의 getVerificationResults (docs/api/openapi.yaml) 의 답을 그대로 보여 준다.
 //
 // 이 칸은 견주지 않는다. 통과와 실패, 수, 기대한 값과 실제 값, 차례는 서버가 준 것이다.

@@ -43,9 +43,9 @@ class PackFoldersApiTests {
 
 	private static final Path PACKS = createPacksDirectory();
 
-	private static final RequestPostProcessor ADMIN = user("pf-admin").roles("ADMIN");
+	private static final RequestPostProcessor ADMIN = user("pf-admin").roles(TestRoles.ADMIN_NAMES);
 
-	private static final RequestPostProcessor OFFICER = user("pf-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("pf-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

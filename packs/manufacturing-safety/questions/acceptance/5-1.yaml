@@ -13,7 +13,34 @@
   "users": [
     {
       "loginId": "acceptance-officer",
-      "role": "OFFICER"
+      "roles": [
+        "DATA_MANAGER",
+        "FIELD_OFFICER"
+      ]
+    },
+    {
+      "loginId": "acceptance-data-manager",
+      "roles": [
+        "DATA_MANAGER"
+      ]
+    },
+    {
+      "loginId": "acceptance-field-officer",
+      "roles": [
+        "FIELD_OFFICER"
+      ]
+    },
+    {
+      "loginId": "acceptance-rule-manager",
+      "roles": [
+        "RULE_MANAGER"
+      ]
+    },
+    {
+      "loginId": "acceptance-system-operator",
+      "roles": [
+        "SYSTEM_OPERATOR"
+      ]
     }
   ],
   "checks": [
@@ -92,6 +119,180 @@
         "docs/D7-api-contract.md 3절 'API 목록'의 역할 칸: 감사 기록 보기, 사용자 관리, 다시 처리, 변동 이벤트의 철회는 관리자만",
         "허용은 '권한 때문에 막히지 않는다'다: 처리했거나 (200), 권한을 지난 뒤에 입력이나 상태 때문에 거부한 것 (400, 409, 422). 거부는 403 이다",
         "조치의 결정 (POST, 빈 본문)은 담당자도 허용이다: 담당자의 바꾸는 요청이 권한 말고 다른 까닭으로 막히는 것이 아님을 함께 본다"
+      ]
+    },
+    {
+      "id": "5-1-c",
+      "title": "네 역할이 부를 수 있는 API 가 허용 표와 같다",
+      "kind": "role-table",
+      "status": "pass",
+      "usersByRole": {
+        "data": "acceptance-data-manager",
+        "rule": "acceptance-rule-manager",
+        "field": "acceptance-field-officer",
+        "operator": "acceptance-system-operator"
+      },
+      "rows": [
+        {
+          "method": "GET",
+          "path": "/api/v1/packs",
+          "data": "allowed",
+          "rule": "allowed",
+          "field": "allowed",
+          "operator": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/actions?packId={packId}",
+          "data": "allowed",
+          "rule": "allowed",
+          "field": "allowed",
+          "operator": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/change-events?packId={packId}",
+          "data": "allowed",
+          "rule": "allowed",
+          "field": "allowed",
+          "operator": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/notifications",
+          "data": "allowed",
+          "rule": "allowed",
+          "field": "allowed",
+          "operator": "allowed"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/editions",
+          "body": "{}",
+          "data": "allowed",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "forbidden"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/mapping-tests",
+          "body": "{}",
+          "data": "allowed",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "forbidden"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/pack-loads",
+          "body": "{}",
+          "data": "forbidden",
+          "rule": "allowed",
+          "field": "forbidden",
+          "operator": "forbidden"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-folders",
+          "data": "forbidden",
+          "rule": "allowed",
+          "field": "forbidden",
+          "operator": "forbidden"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/action-decisions",
+          "body": "{}",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "allowed",
+          "operator": "forbidden"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/action-bulk-decisions",
+          "body": "{}",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "allowed",
+          "operator": "forbidden"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/action-assignments",
+          "body": "{}",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "allowed",
+          "operator": "forbidden"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/change-reprocessings",
+          "body": "{}",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "allowed"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/change-event-withdrawals",
+          "body": "{}",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "allowed"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users",
+          "body": "{}",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "allowed"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/user-updates",
+          "body": "{}",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/audit-records",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/audit-chain-check",
+          "data": "forbidden",
+          "rule": "forbidden",
+          "field": "forbidden",
+          "operator": "allowed"
+        }
+      ],
+      "sources": [
+        "docs/D7-api-contract.md 2절 '역할과 권한'의 두 표 (권한 여덟, 역할 넷과 그 권한). D2 AD-486",
+        "역할 하나만 가진 사용자 넷으로 부른다: 보기는 넷 모두, 판 올리기는 데이터 관리자, Pack 관리는 규칙 관리자, 조치 결정은 현업 담당자, 변동 관리·사용자 관리·감사 보기는 시스템 운영자",
+        "허용은 '권한 때문에 막히지 않는다'다: 처리했거나 (200), 권한을 지난 뒤에 입력이나 상태나 본문의 형식 때문에 거부한 것 (400, 409, 415, 422). 거부는 403 이다",
+        "바꾸는 요청은 빈 본문으로 보낸다: 권한을 지나면 입력이 틀렸다고 거부하므로 저장된 것이 바뀌지 않는다. 판 올리기는 파일 없이 보내므로 권한을 지나면 본문의 형식 때문에 거부한다 (415)"
       ]
     },
     {

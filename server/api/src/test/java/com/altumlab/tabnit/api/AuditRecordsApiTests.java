@@ -46,7 +46,7 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 class AuditRecordsApiTests {
 
-	private static final RequestPostProcessor ADMIN = user("ar-admin").roles("ADMIN");
+	private static final RequestPostProcessor ADMIN = user("ar-admin").roles(TestRoles.ADMIN_NAMES);
 
 	@Autowired
 	WebApplicationContext context;
@@ -68,7 +68,7 @@ class AuditRecordsApiTests {
 
 	@Test
 	void 보낸_요청이_하나도_빠지지_않고_조회_결과에_있다() throws Exception {
-		RequestPostProcessor reader = user("ar-complete").roles("OFFICER");
+		RequestPostProcessor reader = user("ar-complete").roles(TestRoles.OFFICER_NAMES);
 		// 성공, 틀린 입력, 없는 대상, 권한 없음: 결과가 무엇이든 요청마다 남는다. 처리에 들어간 요청은 두 줄(시작, 결과)이고,
 		// 권한이 없어 들어가지 못한 요청은 거부의 한 줄이다.
 		this.mvc.perform(get("/api/v1/packs").with(reader)).andExpect(status().isOk());
@@ -109,7 +109,7 @@ class AuditRecordsApiTests {
 
 	@Test
 	void 누가와_무엇을과_결과로_거른다() throws Exception {
-		RequestPostProcessor reader = user("ar-filter").roles("OFFICER");
+		RequestPostProcessor reader = user("ar-filter").roles(TestRoles.OFFICER_NAMES);
 		this.mvc.perform(get("/api/v1/packs").with(reader)).andExpect(status().isOk());
 		this.mvc.perform(get("/api/v1/relations").with(reader)).andExpect(status().isBadRequest());
 
@@ -206,7 +206,7 @@ class AuditRecordsApiTests {
 
 	@Test
 	void 담당자가_부르면_403_이고_로그인하지_않으면_401_이며_거부도_감사_기록에_남는다() throws Exception {
-		RequestPostProcessor officer = user("ar-officer").roles("OFFICER");
+		RequestPostProcessor officer = user("ar-officer").roles(TestRoles.OFFICER_NAMES);
 
 		this.mvc.perform(get("/api/v1/audit-records").with(officer)).andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.code", is("FORBIDDEN")));
@@ -219,7 +219,7 @@ class AuditRecordsApiTests {
 
 	@Test
 	void 담당자는_다른_방식이나_닮은_주소로도_감사_기록을_받지_못한다() throws Exception {
-		RequestPostProcessor officer = user("ar-officer-variants").roles("OFFICER");
+		RequestPostProcessor officer = user("ar-officer-variants").roles(TestRoles.OFFICER_NAMES);
 
 		// 다른 방식: 주소가 같으면 관리자만이다.
 		this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head("/api/v1/audit-records")
@@ -248,7 +248,7 @@ class AuditRecordsApiTests {
 
 	@Test
 	void 감사_기록을_보는_것도_감사_기록에_남는다() throws Exception {
-		RequestPostProcessor viewer = user("ar-viewer").roles("ADMIN");
+		RequestPostProcessor viewer = user("ar-viewer").roles(TestRoles.ADMIN_NAMES);
 
 		this.mvc.perform(get("/api/v1/audit-records").with(viewer).param("actor", "ar-아무도-아닌-사람").param("outcome", "DENIED"))
 			.andExpect(status().isOk());

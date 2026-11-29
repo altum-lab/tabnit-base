@@ -101,7 +101,7 @@ class AuditApiTests {
 
 	@Test
 	void 조회는_하기_전의_줄과_결과의_줄_두_줄로_남는다() throws Exception {
-		RequestPostProcessor reader = user("aud-reader").roles("OFFICER");
+		RequestPostProcessor reader = user("aud-reader").roles(TestRoles.OFFICER_NAMES);
 		long mark = this.audit.lastId();
 		Instant before = this.clock.instant().minusSeconds(1);
 
@@ -127,7 +127,7 @@ class AuditApiTests {
 
 	@Test
 	void 조회의_대상과_기준_날짜가_남고_실패한_조회도_남는다() throws Exception {
-		RequestPostProcessor reader = user("aud-target").roles("ADMIN");
+		RequestPostProcessor reader = user("aud-target").roles(TestRoles.ADMIN_NAMES);
 		long mark = this.audit.lastId();
 
 		// 없는 개체: 404.
@@ -167,7 +167,7 @@ class AuditApiTests {
 
 	@Test
 	void 같은_항목을_여러_번_보내면_처리한_값_그대로_남는다() throws Exception {
-		RequestPostProcessor reader = user("aud-twice").roles("OFFICER");
+		RequestPostProcessor reader = user("aud-twice").roles(TestRoles.OFFICER_NAMES);
 		long mark = this.audit.lastId();
 
 		// 서버는 여러 번 온 값을 쉼표로 이어 하나로 받는다. 감사 기록에도 첫 값만이 아니라 그 값이 남아야 한다.
@@ -182,7 +182,7 @@ class AuditApiTests {
 
 	@Test
 	void 저장할_수_없는_기준_날짜가_와도_결과의_줄이_빠지지_않는다() throws Exception {
-		RequestPostProcessor reader = user("aud-far").roles("OFFICER");
+		RequestPostProcessor reader = user("aud-far").roles(TestRoles.OFFICER_NAMES);
 		long mark = this.audit.lastId();
 
 		// 날짜의 형식은 맞지만 저장소가 담지 못하는 먼 해.
@@ -199,7 +199,7 @@ class AuditApiTests {
 
 	@Test
 	void 확정과_보류는_누가_어느_조치에_무엇을_했는지_남고_사유는_남기지_않는다() throws Exception {
-		RequestPostProcessor officer = user("aud-officer").roles("OFFICER");
+		RequestPostProcessor officer = user("aud-officer").roles(TestRoles.OFFICER_NAMES);
 		Action action = pendingAction("aud-decide");
 		long mark = this.audit.lastId();
 
@@ -237,7 +237,7 @@ class AuditApiTests {
 
 	@Test
 	void 같은_사람이_다시_보낸_보류는_성공으로_답하고_감사_기록에도_성공으로_남는다() throws Exception {
-		RequestPostProcessor officer = user("aud-officer").roles("OFFICER");
+		RequestPostProcessor officer = user("aud-officer").roles(TestRoles.OFFICER_NAMES);
 		Action action = pendingAction("aud-resend");
 		long mark = this.audit.lastId();
 
@@ -259,7 +259,7 @@ class AuditApiTests {
 
 	@Test
 	void 판_올리기와_Pack_적재가_대상과_함께_남는다() throws Exception {
-		RequestPostProcessor admin = user("aud-admin").roles("ADMIN");
+		RequestPostProcessor admin = user("aud-admin").roles(TestRoles.ADMIN_NAMES);
 		PackCopies.copyInto(PACKS, "aud-load", text -> text);
 		long mark = this.audit.lastId();
 
@@ -295,7 +295,7 @@ class AuditApiTests {
 
 	@Test
 	void 로그인의_성공과_실패와_로그아웃이_남고_비밀번호는_어디에도_남지_않는다() throws Exception {
-		this.accounts.create("aud-login", PASSWORD, Role.OFFICER, this.clock.instant());
+		this.accounts.create("aud-login", PASSWORD, TestRoles.OFFICER, this.clock.instant());
 		long mark = this.audit.lastId();
 
 		// 있는 아이디에 틀린 비밀번호, 없는 아이디, 성공.
@@ -333,7 +333,7 @@ class AuditApiTests {
 
 	@Test
 	void 권한이_없어_거부한_요청은_누가_무엇을_부르려_했는지_남는다() throws Exception {
-		RequestPostProcessor officer = user("aud-denied").roles("OFFICER");
+		RequestPostProcessor officer = user("aud-denied").roles(TestRoles.OFFICER_NAMES);
 		long mark = this.audit.lastId();
 
 		this.mvc.perform(post("/api/v1/pack-loads").with(officer).with(csrf())
@@ -369,7 +369,7 @@ class AuditApiTests {
 			.andExpect(status().isForbidden());
 		this.mvc.perform(delete("/api/v1/session").with(csrf())).andExpect(status().isNoContent());
 		this.mvc.perform(get("/api/v1/session")).andExpect(status().isUnauthorized());
-		this.mvc.perform(get("/api/v1/session").with(user("aud-me").roles("OFFICER"))).andExpect(status().isOk());
+		this.mvc.perform(get("/api/v1/session").with(user("aud-me").roles(TestRoles.OFFICER_NAMES))).andExpect(status().isOk());
 		this.mvc.perform(get("/actuator/health")).andExpect(status().isOk());
 
 		assertThat(this.audit.after(mark)).isEmpty();

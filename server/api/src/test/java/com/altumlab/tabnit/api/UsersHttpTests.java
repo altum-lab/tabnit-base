@@ -51,7 +51,7 @@ class UsersHttpTests {
 	}
 
 	private HttpTestSession admin(String loginId) throws Exception {
-		this.accounts.create(loginId, HttpTestSession.PASSWORD, Role.ADMIN, CREATED);
+		this.accounts.create(loginId, HttpTestSession.PASSWORD, TestRoles.ADMIN, CREATED);
 		return login(loginId, HttpTestSession.PASSWORD);
 	}
 
@@ -69,10 +69,10 @@ class UsersHttpTests {
 		long before = this.audit.lastId();
 
 		HttpResponse<String> created = post(admin, "/api/v1/users",
-				"{ \"loginId\": \"um-new\", \"password\": \"" + TEMPORARY + "\", \"role\": \"OFFICER\" }");
+				"{ \"loginId\": \"um-new\", \"password\": \"" + TEMPORARY + "\", \"roles\": [\"FIELD_OFFICER\", \"DATA_MANAGER\"] }");
 
 		assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
-		assertThat(created.body()).contains("\"loginId\":\"um-new\"").contains("\"role\":\"OFFICER\"")
+		assertThat(created.body()).contains("\"loginId\":\"um-new\"").contains("\"roles\":[\"DATA_MANAGER\",\"FIELD_OFFICER\"]")
 			.contains("\"mustChangePassword\":true").contains("\"active\":true").doesNotContain(TEMPORARY);
 		// 목록에 보인다. 아이디의 글자 코드 순이다. 비밀번호에 관한 것은 없다.
 		String listed = get(admin, "/api/v1/users").body();
@@ -121,17 +121,17 @@ class UsersHttpTests {
 	@Test
 	void 역할을_바꾸거나_비밀번호를_다시_정하거나_쓰지_않음으로_바꾸면_그_사람의_열린_로그인이_바로_끝난다() throws Exception {
 		HttpTestSession admin = admin("um-admin-2");
-		this.accounts.create("um-target", HttpTestSession.PASSWORD, Role.OFFICER, CREATED);
+		this.accounts.create("um-target", HttpTestSession.PASSWORD, TestRoles.OFFICER, CREATED);
 		HttpTestSession target = login("um-target", HttpTestSession.PASSWORD);
 		assertThat(get(target, "/api/v1/packs").statusCode()).isEqualTo(200);
 		// 담당자는 감사 기록을 보지 못한다.
 		assertThat(get(target, "/api/v1/audit-records").statusCode()).isEqualTo(403);
 
 		HttpResponse<String> promoted = post(admin, "/api/v1/user-updates",
-				"{ \"loginId\": \"um-target\", \"change\": \"ROLE\", \"role\": \"ADMIN\" }");
+				"{ \"loginId\": \"um-target\", \"change\": \"ROLES\", \"roles\": [\"DATA_MANAGER\", \"RULE_MANAGER\", \"FIELD_OFFICER\", \"SYSTEM_OPERATOR\"] }");
 
 		assertThat(promoted.statusCode()).as(promoted.body()).isEqualTo(200);
-		assertThat(promoted.body()).contains("\"role\":\"ADMIN\"").contains("\"changed\":true");
+		assertThat(promoted.body()).contains("\"roles\":[\"DATA_MANAGER\",\"RULE_MANAGER\",\"FIELD_OFFICER\",\"SYSTEM_OPERATOR\"]").contains("\"changed\":true");
 		// 열려 있던 로그인은 끝났다. 다시 로그인하면 새 역할이다.
 		HttpResponse<String> ended = get(target, "/api/v1/packs");
 		assertThat(ended.statusCode()).isEqualTo(401);
@@ -139,7 +139,7 @@ class UsersHttpTests {
 		target = login("um-target", HttpTestSession.PASSWORD);
 		assertThat(get(target, "/api/v1/audit-records").statusCode()).isEqualTo(200);
 		// 같은 역할로 다시 바꾸는 것은 아무것도 바꾸지 않는다: 로그인도 끝나지 않는다.
-		assertThat(post(admin, "/api/v1/user-updates", "{ \"loginId\": \"um-target\", \"change\": \"ROLE\", \"role\": \"ADMIN\" }")
+		assertThat(post(admin, "/api/v1/user-updates", "{ \"loginId\": \"um-target\", \"change\": \"ROLES\", \"roles\": [\"DATA_MANAGER\", \"RULE_MANAGER\", \"FIELD_OFFICER\", \"SYSTEM_OPERATOR\"] }")
 			.body()).contains("\"changed\":false");
 		assertThat(get(target, "/api/v1/packs").statusCode()).isEqualTo(200);
 
@@ -172,7 +172,7 @@ class UsersHttpTests {
 	@Test
 	void 막힌_로그인을_풀고_담당자와_틀린_요청과_자기_자신을_막는다() throws Exception {
 		HttpTestSession admin = admin("um-admin-3");
-		this.accounts.create("um-locked", HttpTestSession.PASSWORD, Role.OFFICER, CREATED);
+		this.accounts.create("um-locked", HttpTestSession.PASSWORD, TestRoles.OFFICER, CREATED);
 		HttpTestSession officer = login("um-locked", HttpTestSession.PASSWORD);
 		// 담당자는 사용자를 보지도 바꾸지도 못한다.
 		assertThat(get(officer, "/api/v1/users").statusCode()).isEqualTo(403);
@@ -194,27 +194,27 @@ class UsersHttpTests {
 		assertThat(get(officer, "/api/v1/packs").statusCode()).isEqualTo(200);
 
 		// 틀린 요청: 어느 항목인지 알린다.
-		assertThat(post(admin, "/api/v1/users", "{ \"password\": \"" + TEMPORARY + "\", \"role\": \"OFFICER\" }").body())
+		assertThat(post(admin, "/api/v1/users", "{ \"password\": \"" + TEMPORARY + "\", \"roles\": [\"FIELD_OFFICER\", \"DATA_MANAGER\"] }").body())
 			.contains("\"code\":\"MISSING_LOGIN_ID\"");
-		assertThat(post(admin, "/api/v1/users", "{ \"loginId\": \"um-x\", \"password\": \"" + TEMPORARY + "\", \"role\": \"KING\" }")
+		assertThat(post(admin, "/api/v1/users", "{ \"loginId\": \"um-x\", \"password\": \"" + TEMPORARY + "\", \"roles\": [\"KING\"] }")
 			.body()).contains("\"code\":\"INVALID_ROLE\"");
-		assertThat(post(admin, "/api/v1/users", "{ \"loginId\": \"um-x\", \"password\": \"짧다\", \"role\": \"OFFICER\" }").body())
+		assertThat(post(admin, "/api/v1/users", "{ \"loginId\": \"um-x\", \"password\": \"짧다\", \"roles\": [\"FIELD_OFFICER\", \"DATA_MANAGER\"] }").body())
 			.contains("\"code\":\"USER_REJECTED\"");
-		assertThat(post(admin, "/api/v1/users", "{ \"loginId\": \"Um X\", \"password\": \"" + TEMPORARY + "\", \"role\": \"OFFICER\" }")
+		assertThat(post(admin, "/api/v1/users", "{ \"loginId\": \"Um X\", \"password\": \"" + TEMPORARY + "\", \"roles\": [\"FIELD_OFFICER\", \"DATA_MANAGER\"] }")
 			.body()).contains("\"code\":\"USER_REJECTED\"");
 		HttpResponse<String> duplicate = post(admin, "/api/v1/users",
-				"{ \"loginId\": \"um-locked\", \"password\": \"" + TEMPORARY + "\", \"role\": \"OFFICER\" }");
+				"{ \"loginId\": \"um-locked\", \"password\": \"" + TEMPORARY + "\", \"roles\": [\"FIELD_OFFICER\", \"DATA_MANAGER\"] }");
 		assertThat(duplicate.statusCode()).isEqualTo(409);
 		assertThat(duplicate.body()).contains("\"code\":\"USER_EXISTS\"");
 		assertThat(post(admin, "/api/v1/user-updates", "{ \"loginId\": \"um-없는-사람\", \"change\": \"UNLOCK\" }").statusCode())
 			.isEqualTo(404);
 		assertThat(post(admin, "/api/v1/user-updates", "{ \"loginId\": \"um-locked\", \"change\": \"DELETE\" }").body())
 			.contains("\"code\":\"INVALID_CHANGE\"");
-		assertThat(post(admin, "/api/v1/user-updates", "{ \"loginId\": \"um-locked\", \"change\": \"ROLE\" }").body())
+		assertThat(post(admin, "/api/v1/user-updates", "{ \"loginId\": \"um-locked\", \"change\": \"ROLES\" }").body())
 			.contains("\"code\":\"INVALID_ROLE\"");
 
 		// 자기 자신의 역할을 내리거나, 자기를 쓰지 않음으로 바꾸거나, 자기 비밀번호를 이 길로 다시 정하지 못한다.
-		for (String change : new String[] { "\"change\": \"ROLE\", \"role\": \"OFFICER\"", "\"change\": \"DEACTIVATE\"",
+		for (String change : new String[] { "\"change\": \"ROLES\", \"roles\": [\"FIELD_OFFICER\", \"DATA_MANAGER\"]", "\"change\": \"DEACTIVATE\"",
 				"\"change\": \"PASSWORD\", \"password\": \"" + TEMPORARY + "\"" }) {
 			HttpResponse<String> self = post(admin, "/api/v1/user-updates", "{ \"loginId\": \"um-admin-3\", " + change + " }");
 			assertThat(self.statusCode()).as(change).isEqualTo(409);
@@ -228,7 +228,7 @@ class UsersHttpTests {
 	@Test
 	void 임시_비밀번호인_사람은_주소를_다르게_적어도_다른_일을_하지_못하고_막힌_것이_감사_기록에_남는다() throws Exception {
 		HttpTestSession admin = admin("um-admin-4");
-		post(admin, "/api/v1/users", "{ \"loginId\": \"um-temp-admin\", \"password\": \"" + TEMPORARY + "\", \"role\": \"ADMIN\" }");
+		post(admin, "/api/v1/users", "{ \"loginId\": \"um-temp-admin\", \"password\": \"" + TEMPORARY + "\", \"roles\": [\"DATA_MANAGER\", \"RULE_MANAGER\", \"FIELD_OFFICER\", \"SYSTEM_OPERATOR\"] }");
 		HttpTestSession user = login("um-temp-admin", TEMPORARY);
 		long before = this.audit.lastId();
 
@@ -257,7 +257,7 @@ class UsersHttpTests {
 
 	@Test
 	void 스스로_비밀번호를_바꾸거나_명령으로_바꾸면_다른_곳에_열린_로그인이_끝나고_바꾼_로그인은_이어진다() throws Exception {
-		this.accounts.create("um-two", HttpTestSession.PASSWORD, Role.OFFICER, CREATED);
+		this.accounts.create("um-two", HttpTestSession.PASSWORD, TestRoles.OFFICER, CREATED);
 		HttpTestSession here = login("um-two", HttpTestSession.PASSWORD);
 		HttpTestSession elsewhere = login("um-two", HttpTestSession.PASSWORD);
 		String oldSession = here.cookie("JSESSIONID");
@@ -279,14 +279,14 @@ class UsersHttpTests {
 	void 너무_긴_아이디를_잘라_받지_않고_쓰지_않는_사용자의_로그인은_없는_아이디와_글자까지_같은_답이다() throws Exception {
 		HttpTestSession admin = admin("um-admin-5");
 		String fifty = "um-long-" + "a".repeat(42);
-		this.accounts.create(fifty, HttpTestSession.PASSWORD, Role.OFFICER, CREATED);
+		this.accounts.create(fifty, HttpTestSession.PASSWORD, TestRoles.OFFICER, CREATED);
 
 		// 앞의 50자가 있는 계정과 같은 51자의 아이디: 그 계정을 바꾸지 않는다. 만들지도 않는다.
 		HttpResponse<String> update = post(admin, "/api/v1/user-updates", "{ \"loginId\": \"" + fifty + "b\", \"change\": \"DEACTIVATE\" }");
 		assertThat(update.statusCode()).as(update.body()).isEqualTo(404);
 		assertThat(this.accounts.state(fifty).orElseThrow().active()).isTrue();
 		HttpResponse<String> create = post(admin, "/api/v1/users",
-				"{ \"loginId\": \"um-cut-" + "c".repeat(44) + "\", \"password\": \"" + TEMPORARY + "\", \"role\": \"OFFICER\" }");
+				"{ \"loginId\": \"um-cut-" + "c".repeat(44) + "\", \"password\": \"" + TEMPORARY + "\", \"roles\": [\"FIELD_OFFICER\", \"DATA_MANAGER\"] }");
 		assertThat(create.statusCode()).isEqualTo(400);
 		assertThat(create.body()).contains("\"code\":\"USER_REJECTED\"");
 		assertThat(this.accounts.find("um-cut-" + "c".repeat(43))).isEmpty();

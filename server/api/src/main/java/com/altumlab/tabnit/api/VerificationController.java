@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 검증 질문을 화면에서 돌리는 API. 규격은 docs/api/openapi.yaml 의 getVerificationResults, 규칙은 D7 10절 "검증 질문을
  * 화면에서 돌린다"다 (카드 E-23, D2 AD-422).
  *
- * <p>받고, 확인하고, 넘기고, 돌려준다. 관리자만 부른다 (보안 설정이 막는다). 읽기만 한다.
+ * <p>받고, 확인하고, 넘기고, 돌려준다. Pack 관리 권한이 있는 사람만 부른다 (보안 설정이 막는다). 읽기만 한다.
  */
 @RestController
 class VerificationController {

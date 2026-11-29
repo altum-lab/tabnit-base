@@ -60,13 +60,25 @@ bash install.sh
 
 ## 3. 사용자
 
-**첫 관리자는 서버의 명령으로 만든다.** 그 뒤의 사용자는 그 관리자가 화면 (메뉴의 "사용자")에서 만들고, 역할을 바꾸고, 막힘을 풀고, 비밀번호를 다시 정한다 (사용자취급설명서). 아래의 명령은 그대로 쓸 수 있다: 관리자가 모두 로그인하지 못하게 됐을 때 쓴다. 역할은 둘이다: `ADMIN` (관리자), `OFFICER` (담당자).
+**첫 사용자는 서버의 명령으로 만든다.** 모든 역할을 준다 (`ALL`). 그 뒤의 사용자는 그 사람이 화면 (메뉴의 "사용자")에서 만들고, 역할을 바꾸고, 막힘을 풀고, 비밀번호를 다시 정한다 (사용자취급설명서). 아래의 명령은 그대로 쓸 수 있다: 사용자를 관리하는 사람이 모두 로그인하지 못하게 됐을 때 쓴다.
+
+역할은 넷이고 한 사람이 여럿을 가질 수 있다: `DATA_MANAGER` (데이터 관리자: 판을 올린다), `RULE_MANAGER` (규칙 관리자: Pack 을 적재하고 검증 질문을 돌린다), `FIELD_OFFICER` (현업 담당자: 조치를 결정한다), `SYSTEM_OPERATOR` (시스템 운영자: 사용자를 관리하고, 감사 기록을 보고, 변동을 다시 처리하거나 철회한다). 모두 보기는 한다.
 
 ```
 read -rs TABNIT_NEW_USER_PASSWORD; export TABNIT_NEW_USER_PASSWORD
-bash install.sh user 아이디 ADMIN
-bash install.sh user 아이디 OFFICER
+bash install.sh user 아이디 ALL
+bash install.sh user 아이디 FIELD_OFFICER
+bash install.sh user 아이디 FIELD_OFFICER,DATA_MANAGER
 ```
+
+**시험 계정 넷**을 한 번에 만들려면 (역할마다 하나: `gs-data-manager`, `gs-rule-manager`, `gs-field-officer`, `gs-system-operator`. 비밀번호는 넷이 같다):
+
+```
+read -rs TABNIT_NEW_USER_PASSWORD; export TABNIT_NEW_USER_PASSWORD
+bash install.sh test-users
+```
+
+**앞의 버전에서 올리면** 사용자의 역할이 옮겨진다: 관리자는 네 역할 모두, 담당자는 현업 담당자와 데이터 관리자. 하던 일을 그대로 한다. 올리는 동안 열려 있던 로그인은 모두 끝난다: 다시 로그인한다.
 
 - 비밀번호는 12자 이상이다. 환경 변수로 넘긴다: 명령 줄에 값을 적으면 셸의 기록에 남는다.
 - 로그인을 다섯 번 틀리면 15분 동안 막힌다. 바로 풀려면 `bash install.sh unlock 아이디`.

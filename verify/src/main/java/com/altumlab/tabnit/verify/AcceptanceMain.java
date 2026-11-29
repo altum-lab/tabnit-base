@@ -112,7 +112,7 @@ public final class AcceptanceMain {
         for (AcceptanceFile file : files) {
             for (AcceptanceFile.User user : file.users()) {
                 files.stream().flatMap(other -> other.users().stream())
-                    .filter(other -> other.loginId().equals(user.loginId()) && !other.role().equals(user.role())).findFirst()
+                    .filter(other -> other.loginId().equals(user.loginId()) && !other.roles().equals(user.roles())).findFirst()
                     .ifPresent(other -> problems.add(file.fileName() + ": 사용자 " + user.loginId() + " 의 역할이 파일마다 다릅니다."));
             }
         }
@@ -331,10 +331,12 @@ public final class AcceptanceMain {
                 Map<String, String> passwords = new LinkedHashMap<>();
                 String admin = "acceptance-admin";
                 passwords.put(admin, UUID.randomUUID().toString());
-                accounts.create(admin, passwords.get(admin), Role.ADMIN, START);
+                accounts.create(admin, passwords.get(admin), Role.ALL, START);
                 for (AcceptanceFile.User user : users.values()) {
                     passwords.put(user.loginId(), UUID.randomUUID().toString());
-                    accounts.create(user.loginId(), passwords.get(user.loginId()), Role.valueOf(user.role()), START);
+                    java.util.EnumSet<Role> roles = java.util.EnumSet.noneOf(Role.class);
+                    user.roles().forEach(name -> roles.add(Role.valueOf(name)));
+                    accounts.create(user.loginId(), passwords.get(user.loginId()), roles, START);
                 }
                 Map<String, HttpProduct> sessions = new LinkedHashMap<>();
                 java.util.function.Function<String, HttpProduct> as = loginId -> sessions.computeIfAbsent(loginId, id -> {

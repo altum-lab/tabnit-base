@@ -102,6 +102,15 @@ final class HttpProduct implements Product {
         return whole("/api/v1/actions?packId=" + encode(packId) + "&changeEventId=" + encode(changeEventId), "actions");
     }
 
+    /** JSON 본문 하나를 그대로 보낸다 (재는 일). */
+    Reply postJson(String path, String json) {
+        return send("POST", path, "application/json", json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static String quoted(String value) {
+        return quote(value);
+    }
+
     /** 주소 하나를 그대로 묻는다. 나눠 주는 목록의 한 쪽만 받을 때 쓴다 (재는 일). */
     Reply get(String pathAndQuery) {
         return send("GET", pathAndQuery, null, null);

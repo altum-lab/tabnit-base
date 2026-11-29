@@ -105,6 +105,10 @@ final class LargePack {
         // 제약 파일은 반드시 있어야 한다 (D2 AD-393). 큰 시험 자료에는 제약이 없다.
         write(pack.resolve("constraints.ttl"), "# 제약이 없다.\n");
         write(pack.resolve("rules/rules.ttl"), rules(spec));
+        // 마지막 층의 대상에 거는 조치는 모두 한 사람에게 배정된다: 담당자로 거르는 조회와 알림을 잴 수 있다 (D2 AD-450).
+        write(pack.resolve("assignments.ttl"), "@prefix tabnit: <urn:tabnit:vocab:> .\n@prefix ex: <urn:tabnit:pack:"
+                + spec.packId() + ":> .\n\nex:assignment-1 a tabnit:Assignment ; tabnit:role \"" + ASSIGNEE_ROLE
+                + "\" ; tabnit:assignee \"" + ASSIGNEE + "\" .\n");
         List<Step> steps = new ArrayList<>();
         for (int layer = 0; layer < spec.layers(); layer++) {
             write(pack.resolve("mappings/" + layerSource(layer) + ".ttl"), layerMapping(spec, layer));
@@ -308,6 +312,11 @@ final class LargePack {
                 + "        tabnit:targetEntity [ tabnit:entityType ex:" + type(gap + 1) + " ; tabnit:keyColumn \"to\" ]\n    ] .\n";
     }
 
+    /** 마지막 층의 대상에 거는 조치의 담당자. 지어낸 아이디다. 재는 실행이 이 아이디의 사용자를 만든다. */
+    static final String ASSIGNEE = "large-assignee";
+
+    private static final String ASSIGNEE_ROLE = "살핌";
+
     private static String rules(Spec spec) {
         String first = type(0);
         String last = type(spec.layers() - 1);
@@ -316,7 +325,8 @@ final class LargePack {
                 + "ex:rule-0001 a tabnit:Rule ;\n    tabnit:ruleNo \"0001\" ;\n    rdfs:label \"마지막 층의 대상을 살핀다\" ;\n"
                 + "    tabnit:priority 1 ;\n    tabnit:whenChangeKind tabnit:Changed ;\n    tabnit:appliesTo tabnit:ImpactTarget ;\n"
                 + "    tabnit:targetType ex:" + last + " ;\n    tabnit:condition [ tabnit:subject tabnit:ChangeTarget ; tabnit:typeIs ex:"
-                + first + " ] ;\n    tabnit:actionText \"바뀐 것에 맞춰 살핀다\" ;\n    tabnit:dueInDays 14 .\n\n"
+                + first + " ] ;\n    tabnit:actionText \"바뀐 것에 맞춰 살핀다\" ;\n    tabnit:assigneeRole \"" + ASSIGNEE_ROLE
+                + "\" ;\n    tabnit:dueInDays 14 .\n\n"
                 // 바뀐 개체 자신에 조치 하나.
                 + "ex:rule-0002 a tabnit:Rule ;\n    tabnit:ruleNo \"0002\" ;\n    rdfs:label \"바뀐 개체 자신을 살핀다\" ;\n"
                 + "    tabnit:priority 2 ;\n    tabnit:whenChangeKind tabnit:Changed ;\n    tabnit:appliesTo tabnit:ChangeTarget ;\n"

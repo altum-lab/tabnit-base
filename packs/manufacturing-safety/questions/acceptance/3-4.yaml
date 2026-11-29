@@ -21,15 +21,16 @@
         "Q-06",
         "X-C-0021"
       ],
+      "confirmed": "2026-11-29",
       "sources": [
         "data/safety-sheet-v1.csv 와 data/safety-sheet-v2.csv 를 항목의 키로 짝지어 칸마다 견줬다 (질문 Q-06, 전수 대조 X-C-0021)",
-        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 유해성구분: 급성독성 구분3 → 급성독성 구분2 (변경, 앞의 값은 data/safety-sheet-v1.csv 의 같은 항목의 행)",
-        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료개정일: 2025-01-15 → 2026-09-02 (변경, 앞의 값은 data/safety-sheet-v1.csv 의 같은 항목의 행)",
-        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료특별관리: 아니오 → 예 (변경, 앞의 값은 data/safety-sheet-v1.csv 의 같은 항목의 행)",
-        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료판번호: 6 → 7 (변경, 앞의 값은 data/safety-sheet-v1.csv 의 같은 항목의 행)",
-        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 노출기준값: 0.2 → 0.1 (변경, 앞의 값은 data/safety-sheet-v1.csv 의 같은 항목의 행)",
-        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 자료개정일: 2025-04-15 → 2026-09-02 (변경, 앞의 값은 data/safety-sheet-v1.csv 의 같은 항목의 행)",
-        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 자료판번호: 6 → 7 (변경, 앞의 값은 data/safety-sheet-v1.csv 의 같은 항목의 행)",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 유해성구분: 급성독성 구분3 → 급성독성 구분2 (변경, 앞의 값은 data/safety-sheet-v1.csv 2행)",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료개정일: 2025-01-15 → 2026-09-02 (변경, 앞의 값은 data/safety-sheet-v1.csv 2행)",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료특별관리: 아니오 → 예 (변경, 앞의 값은 data/safety-sheet-v1.csv 2행)",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료판번호: 6 → 7 (변경, 앞의 값은 data/safety-sheet-v1.csv 2행)",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 노출기준값: 0.2 → 0.1 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 자료개정일: 2025-04-15 → 2026-09-02 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 자료판번호: 6 → 7 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)",
         "기준의 입력은 JSON 문서다. 이 확인의 입력은 CSV 두 판이다: JSON 은 3-2 와 함께 남는다 (질문 26)"
       ]
     }

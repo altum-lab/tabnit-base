@@ -943,6 +943,9 @@ CONFIRMED = {
     "4-2-a": ("2026-11-29", "ce1fbf08542b7071"), "4-3-a": ("2026-11-29", "167d1f728baa2ed6"), "4-5-a": ("2026-11-29", "f3719800ced06243"), "4-6-a": ("2026-11-29", "2bf9247c76c355dd"),
     # 묶음 ⑤ (2026-11-29, D2 AD-465)
     "5-1-a": ("2026-11-29", "24fcbb1eeb316b8b"), "5-2-a": ("2026-11-29", "12da3d261c878a38"), "5-4-a": ("2026-11-29", "692a85220b602315"), "5-4-b": ("2026-11-29", "3cc444b3613a9b31"),
+    # 펼쳐서 다시 보인 것 (2026-11-29, D2 AD-466)
+    "2-6-a": ("2026-11-29", "bdc406e12757ac9d"), "2-6-b": ("2026-11-29", "b20851f44daae7cd"), "3-4-a": ("2026-11-29", "42f46115135de5c1"), "3-5-a": ("2026-11-29", "3bbed1f61e2ab6c3"),
+    "3-6-a": ("2026-11-29", "5aaa79e67cf38e0d"), "4-4-a": ("2026-11-29", "71009bf78dcad91f"),
 }
 def answer_print(c):
     kept = {k: v for k, v in c.items() if k not in ("title", "sources", "confirmed", "status", "reason")}
@@ -1181,8 +1184,9 @@ feature("3-3", "오프라인 변동 피드 반입", "서명 훼손 파일은 거
 changed_rows = []
 for e in EVENTS[STEP_A]:
     for entity, prop, before, after in CHANGED_VALUES[(STEP_A, e[0])]:
-        changed_rows.append("%s 의 %s: %s → %s (%s, 앞의 값은 %s 의 같은 항목의 행)" % (event_src(STEP_A, e[0]), prop, before, after,
-                                                                             {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]], file_of("safety-sheet", 1)))
+        changed_rows.append("%s 의 %s: %s → %s (%s, 앞의 값은 %s %d행)" % (event_src(STEP_A, e[0]), prop, before, after,
+                            {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]], file_of("safety-sheet", 1),
+                            row_of("safety-sheet", 1, lambda row, cols, key=e[0]: row[0] == key)))
 feature("3-4", "버전 비교", "변경 항목(항목 번호, 변경 전후)이 정답과 100% 일치 (3-2 와 한 줄)", [
     check("3-4-a", "물질안전자료의 두 판에서 바뀐 항목과 값의 앞뒤가 정답과 같다", "questions",
           ["%s 와 %s 를 항목의 키로 짝지어 칸마다 견줬다 (질문 Q-06, 전수 대조 %s)" % (file_of("safety-sheet", 1), file_of("safety-sheet", 2), XC[STEP_A])] + changed_rows

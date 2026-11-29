@@ -74,6 +74,11 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
      */
     record Check(String id, String title, String kind, String status, String reason, List<String> sources,
             Map<String, Object> body) {
+
+        /** 대표가 입력과 정답을 확정한 날 (D4 4절). 확정하지 않은 초안이면 null */
+        String confirmed() {
+            return this.body.get("confirmed") == null ? null : String.valueOf(this.body.get("confirmed"));
+        }
     }
 
     /** @param questions 기다리는 질문의 번호 (범위 대조 문서 5절). 번호가 없는 것은 비어 있다 */
@@ -119,6 +124,9 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             List<String> sources = list(body.get("sources")).stream().map(String::valueOf).toList();
             if (sources.isEmpty()) {
                 throw new QuestionFileException(name + ": " + id + " 에 정답의 출처(sources)가 없습니다. 어느 파일의 어느 행에서 나왔는지 적습니다.");
+            }
+            if (body.get("confirmed") != null && !String.valueOf(body.get("confirmed")).matches("\\d{4}-\\d{2}-\\d{2}")) {
+                throw new QuestionFileException(name + ": " + id + " 의 confirmed 는 확정한 날 (2026-03-01 의 꼴)이어야 합니다: " + body.get("confirmed"));
             }
             String kind = text(body.get("kind"), name, id + " 의 kind");
             if (!REQUIRED.containsKey(kind)) {

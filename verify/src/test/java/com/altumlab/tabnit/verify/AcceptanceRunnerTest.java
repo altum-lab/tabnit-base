@@ -60,6 +60,7 @@ class AcceptanceRunnerTest {
                     title: 통과해야 하는 확인
                     kind: questions
                     status: pass
+                    confirmed: "2026-03-01"
                     ids: [ Q-01 ]
                     sources: [ "data/a.csv 2행" ]
                   - id: 9-1-b
@@ -80,6 +81,9 @@ class AcceptanceRunnerTest {
         assertThat(file.checks().get(1).status()).isEqualTo(AcceptanceFile.NOT_YET);
         assertThat(file.checks().get(1).reason()).isEqualTo("길이 없다");
         assertThat(file.checks().get(0).sources()).containsExactly("data/a.csv 2행");
+        // 확정한 날이 있는 확인은 대표가 확정한 것이고, 없는 확인은 초안이다.
+        assertThat(file.checks().get(0).confirmed()).isEqualTo("2026-03-01");
+        assertThat(file.checks().get(1).confirmed()).isNull();
         assertThat(file.unwritten().get(0).questions()).containsExactly(8, 15);
     }
 
@@ -115,6 +119,9 @@ class AcceptanceRunnerTest {
         assertThatThrownBy(() -> AcceptanceFile.read(write("9-3.yaml",
                 head + "  - { id: 9-3-a, title: t, kind: role-table, usersByRole: { a: b }, rows: [], status: pass, sources: [ s ] }\n")))
             .isInstanceOf(QuestionFileException.class).hasMessageContaining("rows");
+        assertThatThrownBy(() -> AcceptanceFile.read(write("9-3.yaml",
+                head + "  - { id: 9-3-a, title: t, " + ask + ", status: pass, confirmed: 확정함, sources: [ s ] }\n")))
+            .isInstanceOf(QuestionFileException.class).hasMessageContaining("confirmed");
         // 파일의 이름은 기능의 번호다.
         assertThatThrownBy(() -> AcceptanceFile.read(write("다른-이름.yaml", head)))
             .isInstanceOf(QuestionFileException.class).hasMessageContaining("9-3.yaml");

@@ -930,6 +930,18 @@ for _step in sorted(EVENTS):
 for _i, (_entity, _depth) in enumerate([(e, 1) for e in ALL_ENTITIES] + [(e, d) for e in deep for d in (2, 3)], start=1):
     XM[(_entity, _depth)] = "X-M-%04d" % _i
 
+# 대표가 확정한 정답 (D4 4절: 정답은 대표가 정한다). 확인의 번호 → (확정한 날, 그때의 입력과 정답의 지문).
+# 지문은 확인의 종류, 입력, 정답 (제목과 출처는 뺀다)의 SHA-256 앞 열여섯 글자다. **입력이나 정답이 달라지면 이 도구가 멈춘다**:
+# 달라진 정답을 확정된 것으로 내지 않는다. 대표가 다시 확정한 뒤에 날짜와 지문을 고친다. 임의로 고치지 않는다.
+CONFIRMED = {
+    # 묶음 ① (2026-11-29, D2 AD-462)
+    "1-1-a": ("2026-11-29", "bd1cf8fb7b6eef87"), "1-2-a": ("2026-11-29", "ef8c81fd47000a88"), "1-3-a": ("2026-11-29", "4a7308c5a69c425d"),
+    "1-5-a": ("2026-11-29", "2a07af4d876809a6"), "1-7-a": ("2026-11-29", "9f51dc6eff3ceff1"),
+}
+def answer_print(c):
+    kept = {k: v for k, v in c.items() if k not in ("title", "sources", "confirmed", "status", "reason")}
+    return hashlib.sha256(json.dumps(kept, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
 ACC_FILES = []
 def feature(no, title, criterion, checks=(), unwritten=(), users=(), note=None):
     ACC_FILES.append((no, title, criterion, list(checks), list(unwritten), list(users), note))
@@ -937,6 +949,11 @@ def check(cid, title, kind, sources, status="pass", reason=None, **body):
     c = {"id": cid, "title": title, "kind": kind, "status": status}
     if reason: c["reason"] = reason
     c.update(body)
+    if cid in CONFIRMED:
+        day, printed = CONFIRMED[cid]
+        if printed != answer_print(c):
+            raise SystemExit("확정한 정답 %s 의 입력이나 정답이 달라졌다 (확정할 때의 지문 %s, 지금 %s). 대표가 다시 확정해야 한다." % (cid, printed, answer_print(c)))
+        c["confirmed"] = day
     c["sources"] = list(sources)
     return c
 def unwritten(part, reason, questions=()): return {"part": part, "reason": reason, "questions": list(questions)}
@@ -999,7 +1016,7 @@ open(os.path.join(ACC, "data", "worker-defects.csv"), "w", encoding="utf-8").wri
 feature("1-3", "정제·식별자 매핑", "매핑 결과와 실패 건이 정답 집합과 일치", [
     check("1-3-a", "결함을 심은 인원 목록을 매핑에 돌리면 받아들일 항목의 수, 바뀐 항목의 수, 건너뛴 행이 정답과 같다", "mapping-test",
           ["questions/acceptance/data/worker-defects.csv: %s (마지막 판, 항목 %d개)에서 만들었다" % (file_of("worker", len(SOURCES["worker"])), len(w_rows)),
-           "뺀 행: 항목 %s (삭제 1)" % gone[0], "2행: 항목 %s 의 인원역할을 고쳤다 (변경 1)" % defect[0][0],
+           "뺀 행: %s %d행의 항목 %s (삭제 1)" % (file_of("worker", len(SOURCES["worker"])), 5 + 2, gone[0]), "2행: 항목 %s 의 인원역할을 고쳤다 (변경 1)" % defect[0][0],
            "%d행: 새 항목 W-9001, 값이 모두 맞다 (추가 1)" % (skipped[0] - 1),
            "%d행: 교육이수일이 없는 날짜 2026-13-45 (건너뛴다)" % skipped[0], "%d행: 키 (사번)가 비었다 (건너뛴다)" % skipped[1],
            "%d행, %d행: 키 W-9003 이 겹친다 (둘 다 건너뛴다. D5 5절, D2 AD-157)" % (skipped[2], skipped[3]),
@@ -1046,6 +1063,7 @@ feature("1-6", "데이터 계약 관리", "필드 추가(호환)는 통과, 제�
 
 # 1-7, 2-4
 moved_rels = [r for r in REL if r[0] == "인원배치" and r[2] == MOVED]
+moved_rels += [r for r in REL if r[0] != "인원배치" and MOVED in (r[1], r[2])]
 as_of_sources = ["질문 Q-02, Q-03 의 정답: 그 개체가 끝인 관계 가운데 조회 시점에 유효한 것 (시작일 포함, 종료일 제외)"] + [rel_text(r) for r in moved_rels]
 feature("1-7", "시점 버전 관리", "같은 질의를 두 조회 시점으로: 시점별 유효 관계 집합이 정답과 100% 일치 (2-4 와 한 줄)", [
     check("1-7-a", "옮긴 인원의 관계가 옮기기 전날과 옮긴 날에 정답과 같다", "questions", as_of_sources, ids=["Q-02", "Q-03"]),
@@ -1324,6 +1342,7 @@ HEAD_ACC = """# 제조 안전 Pack 의 합격 기준의 정답: 기능 %s. 형�
 # 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
 # 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
 # status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+# confirmed 가 있는 확인은 대표가 그 날 입력과 정답을 확정한 것이다. 없는 확인은 초안이다 (D4 4절: 정답은 대표가 정한다).
 """
 for no, title, criterion, checks_, unwritten_, users_, note in ACC_FILES:
     doc = {"feature": no, "title": title, "criterion": criterion, "scenario": "S-01"}

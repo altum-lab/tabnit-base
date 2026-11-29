@@ -1561,11 +1561,17 @@ X-XSRF-TOKEN: (XSRF-TOKEN 쿠키의 값)
 | 그 이름의 폴더가 없음, Pack 폴더를 정하지 않은 설치 | 404 | `PACK_FOLDER_NOT_FOUND` |
 | 이미 적재된 Pack 을 받을 수 없는 방식으로 고침 | 409 | `PACK_CHANGE_REJECTED` |
 | Pack 이 형식에 맞지 않거나 정의가 서로 맞지 않음 | 422 | `PACK_INVALID` |
+| Pack 의 서명이 맞지 않음, 서명을 요구하는 설치인데 서명이 없음 | 422 | `PACK_INVALID` |
 
 - 422 에는 찾은 문제 전부가 `problems` 에 담긴다 (`file`, `item`, `message`). 409 에는 맞지 않는 곳이 `reasons` 에 담긴다. 둘 다 pack 이 준 순서와 문구 그대로다.
 - **버전** [AD-458]: Pack 이 버전 (`tabnit:packVersion`)이나 형식의 버전 (`tabnit:formatVersion`)을 적지 않았으면 422 다. Pack 이 따른 형식이 이 제품이 읽는 것과 다르면 422 이고 `problems` 에 그 하나만 온다 ("적재 거부 — 형식의 버전 불일치". 다른 파일은 읽지 않는다). 내용을 고쳤는데 버전이 그대로이거나, 버전을 낮췄으면 409 이고 `reasons` 에 지금 적재된 버전과 올린 버전이 온다.
 - **누가 적재했는지**는 요청에서 받지 않는다: 로그인한 관리자다. 정의가 바뀐 적재는 그 아이디와 함께 적재 이력에 남는다 (8절 "Pack 의 적재 이력").
 - 응답에 서버의 폴더 경로를 담지 않는다.
+- **Pack 의 서명** [AD-472] [AD-490]: 서명의 모양과 검증의 규칙은 D6 9절 "서명"이다. 제품은 검증만 한다.
+  - 설치 설정 둘이다. `tabnit.pack-signature.public-keys`: Pack 을 만든 곳의 ECDSA P-256 공개 열쇠. PEM (`BEGIN PUBLIC KEY`)이나 그 안의 base64 로 적는다. 여럿이면 PEM 은 이어 적고 base64 는 쉼표로 나눈다. `tabnit.pack-signature.required`: 서명이 없는 Pack 을 거부하는가 (적지 않으면 받는다). 환경 변수로 준다 (`TABNIT_PACK_SIGNATURE_PUBLIC_KEYS`, `TABNIT_PACK_SIGNATURE_REQUIRED`): 코드와 저장소의 설정 파일에 열쇠를 적지 않는다.
+  - 열쇠를 읽지 못하거나, P-256 의 열쇠가 아니거나, 열쇠 없이 서명을 요구하면 서버가 뜨지 않는다.
+  - 서명 때문에 거부한 적재는 다른 검증의 거부와 같은 모양이다: 422 `PACK_INVALID` 이고 `problems` 에 무엇이 맞지 않는지가 온다 (고쳐진 파일의 이름, 목록의 줄, 서명 파일). 서명이 맞지 않으면 Pack 의 다른 문제는 보지 않는다. 적재된 Pack 은 그대로다.
+  - **감사 기록**: 서명한 Pack 을 검증해 받은 적재는 결과의 줄의 세부에 `signature=VERIFIED` 가 남는다 (이 항목이 없는 성공한 적재는 서명이 없는 Pack 을 받은 것이다). 거부한 적재는 세부에 `rejected=SIGNATURE` 와 까닭의 갈래 `signature=` 가 남는다. 갈래: `UNSIGNED` (요구하는데 없다), `INCOMPLETE` (서명 파일이 하나만 있다, 서명 파일이나 Pack 폴더를 읽지 못한다, 너무 크다), `NO_TRUSTED_KEY` (설치에 공개 열쇠가 없다), `SIGNATURE_MISMATCH` (서명이 목록과 맞지 않는다), `MANIFEST_INVALID` (목록을 읽을 수 없다), `CONTENT_MISMATCH` (파일이 목록과 다르다).
 
 `docs/api/openapi.yaml` 의 `loadPack` 이 이 API 의 규격이다.
 

@@ -82,10 +82,12 @@ final class AcceptanceChecks {
      * @param results 검증 질문과 전수 대조의 결과. 번호로 찾는다
      * @param as 그 사용자로 로그인한 연결
      * @param baseline 고치지 않은 Pack 으로 돌린 실행의 결과. 그 실행 자신이면 results 와 같다
+     * @param signer 이 실행의 열쇠로 Pack 의 사본에 서명한다. 제품은 그 공개 열쇠를 설치 설정으로 받았다 (카드 B-32)
      */
     record Context(String packId, Path packDir, HttpProduct admin, Map<Integer, Product.Reply> steps,
             Map<String, Evaluator.Result> results, QuestionFile checksFile, QuestionFile questions,
-            Function<String, HttpProduct> as, OpenApiShape openApi, Map<String, Evaluator.Result> baseline) {
+            Function<String, HttpProduct> as, OpenApiShape openApi, Map<String, Evaluator.Result> baseline,
+            PackSigner signer) {
     }
 
     private AcceptanceChecks() {
@@ -175,9 +177,8 @@ final class AcceptanceChecks {
         return Outcome.pass();
     }
 
-    private static Outcome seam(AcceptanceFile.Check check, Context context) {
-        Map<String, Object> answer = ProductSeams.call(text(check, "seam"), map(check.body().get("input")),
-                context == null ? null : context.admin());
+    private static Outcome seam(AcceptanceFile.Check check, Context context) throws IOException {
+        Map<String, Object> answer = ProductSeams.call(text(check, "seam"), map(check.body().get("input")), context);
         Map<String, Object> expect = map(check.body().get("expect"));
         return Objects.equals(answer, expect) ? Outcome.pass() : Outcome.fail("정답 " + expect + " / 제품 " + answer);
     }
@@ -226,7 +227,7 @@ final class AcceptanceChecks {
         return wanted.equals(version) ? Outcome.pass() : Outcome.fail("적재된 Pack 의 버전: 정답 " + wanted + " / 제품 " + version);
     }
 
-    private static String packVersion(Context context) {
+    static String packVersion(Context context) {
         Product.Reply packs = context.admin().get("/api/v1/packs");
         if (packs.status() != 200) {
             throw new IllegalStateException("적재된 Pack 의 목록을 읽지 못했습니다: HTTP " + packs.status());

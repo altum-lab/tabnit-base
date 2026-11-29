@@ -495,6 +495,159 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /api/v1/password-changes:
+    post:
+      operationId: changeOwnPassword
+      summary: 자기 비밀번호를 스스로 바꾼다
+      description: >-
+        누구의 것인지는 요청에서 받지 않는다: 로그인한 사람이다. 지금의 비밀번호를 확인한다 (틀리면 로그인을 틀린 것과
+        같이 세고, 여러 번 틀리면 잠시 막힌다). 새 비밀번호는 12자 이상, 72바이트 이하이고 지금 것과 달라야 한다.
+        바꾸면 비밀번호를 바꿔야 한다는 표시가 풀리고, 다른 곳에 열린 로그인은 끝나고, 이 로그인은 이어진다.
+        비밀번호를 바꿔야 하는 사람도 부를 수 있다. 담당자와 관리자가 부른다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  minLength: 1
+                  description: 지금의 비밀번호
+                newPassword:
+                  type: string
+                  minLength: 12
+                  description: 새 비밀번호
+      responses:
+        '200':
+          description: 로그인한 사람. mustChangePassword 가 거짓이다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: 사용자의 목록을 돌려준다
+      description: 관리자만 부를 수 있다. 아이디의 글자 코드 순이다. 비밀번호에 관한 것은 주지 않는다
+      responses:
+        '200':
+          description: 모든 사용자. 쓰지 않는 사용자도 있다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createUser
+      summary: 사용자를 만든다
+      description: >-
+        관리자만 부를 수 있다. 비밀번호는 관리자가 정해 그 사람에게 알려 주는 임시 비밀번호다: 그 사람은 처음 로그인한
+        뒤 비밀번호를 바꿔야 다른 일을 할 수 있다. 아이디는 영어 소문자나 숫자로 시작하고 영어 소문자, 숫자, 점, 밑줄,
+        붙임표만 써서 3자에서 50자다. 비밀번호는 12자 이상, 72바이트 이하다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loginId, password, role]
+              properties:
+                loginId:
+                  type: string
+                  minLength: 3
+                  maxLength: 50
+                password:
+                  type: string
+                  minLength: 12
+                  description: 임시 비밀번호. 응답과 감사 기록에 담기지 않는다
+                role:
+                  type: string
+                  enum: [ADMIN, OFFICER]
+      responses:
+        '200':
+          description: 만든 사용자
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/user-updates:
+    post:
+      operationId: updateUser
+      summary: 사용자의 역할을 바꾸거나, 로그인 막힘을 풀거나, 비밀번호를 다시 정하거나, 쓰지 않음으로 바꾼다
+      description: >-
+        관리자만 부를 수 있다. change 로 무엇을 할지 고른다. ROLE 역할을 바꾼다 (role 이 있어야 한다). UNLOCK 로그인
+        막힘을 푼다. PASSWORD 임시 비밀번호로 다시 정한다 (password 가 있어야 한다. 그 사람은 다음에 로그인한 뒤 바꿔야
+        한다). DEACTIVATE 쓰지 않음으로 바꾼다 (로그인하지 못하고 담당자로 고를 사람의 목록에서 빠진다. 계정은 지우지
+        않는다). ACTIVATE 다시 쓴다. 역할이나 비밀번호나 쓰는지가 바뀌면 그 사람의 열린 로그인은 바로 끝난다 (막힘을
+        푸는 것은 끝내지 않는다). 쓰는 관리자가 한 사람뿐이면 그 사람의 역할을 내리거나 쓰지 않음으로 바꾸지 못한다.
+        자기 자신의 역할을 내리거나, 자기를 쓰지 않음으로 바꾸거나, 자기 비밀번호를 이 길로 다시 정하지 못한다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loginId, change]
+              properties:
+                loginId:
+                  type: string
+                  minLength: 1
+                change:
+                  type: string
+                  enum: [ROLE, UNLOCK, PASSWORD, DEACTIVATE, ACTIVATE]
+                role:
+                  type: string
+                  enum: [ADMIN, OFFICER]
+                  description: change 가 ROLE 일 때
+                password:
+                  type: string
+                  minLength: 12
+                  description: change 가 PASSWORD 일 때. 임시 비밀번호. 응답과 감사 기록에 담기지 않는다
+      responses:
+        '200':
+          description: 바꾼 뒤의 사용자와, 무엇이 바뀌었는지
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserUpdate'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
   /api/v1/packs:
     get:
       operationId: listPacks
@@ -2268,10 +2421,54 @@ components:
           type: [integer, 'null']
           format: int64
           description: 이 줄이 결과일 때, 하기 전에 남긴 줄의 id
+    UserList:
+      type: object
+      required: [users]
+      properties:
+        users:
+          type: array
+          description: 아이디의 글자 코드 순
+          items:
+            $ref: '#/components/schemas/User'
+    User:
+      type: object
+      description: 사용자 하나. 비밀번호에 관한 것은 없다
+      required: [loginId, role, active, locked, lockedUntil, mustChangePassword, createdAt]
+      properties:
+        loginId:
+          type: string
+        role:
+          type: string
+          enum: [ADMIN, OFFICER]
+        active:
+          type: boolean
+          description: 쓰는 사용자인가. 거짓이면 로그인하지 못한다
+        locked:
+          type: boolean
+          description: 지금 로그인이 막혀 있는가 (여러 번 틀려서). 서버의 시계로 본다
+        lockedUntil:
+          type: [string, 'null']
+          format: date-time
+          description: 막혀 있으면 언제까지인가. 아니면 null
+        mustChangePassword:
+          type: boolean
+          description: 다음에 로그인하면 비밀번호를 바꿔야 하는가 (임시 비밀번호다)
+        createdAt:
+          type: string
+          format: date-time
+    UserUpdate:
+      type: object
+      required: [user, changed]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        changed:
+          type: boolean
+          description: 무엇이 바뀌었는가. 이미 그 상태였으면 (같은 역할, 이미 쓰지 않음) 거짓이고 그 사람의 로그인도 끝나지 않는다
     Session:
       type: object
       description: 로그인한 사람
-      required: [loginId, role, timeZone]
+      required: [loginId, role, timeZone, mustChangePassword]
       properties:
         loginId:
           type: string
@@ -2285,6 +2482,11 @@ components:
           description: >-
             설치 설정의 시간대 (예. Asia/Seoul). 화면은 시각을 이 시간대로 바꿔 보여 준다.
             API 의 시각은 모두 협정 세계시 그대로다. 서버가 조회 시점의 "오늘"을 정할 때 쓰는 시간대와 같다
+        mustChangePassword:
+          type: boolean
+          description: >-
+            비밀번호를 바꿔야 하는가. 참이면 바꾸기 전에는 내 정보를 묻는 것, 로그아웃, changeOwnPassword 밖의 API 가
+            403 PASSWORD_CHANGE_REQUIRED 로 막힌다
     LoginRequest:
       type: object
       required: [loginId, password]
@@ -4523,7 +4725,7 @@ components:
         code:
           type: string
           description: 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
-          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID]
+          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID]
         field:
           type: string
           description: 틀린 항목의 이름. 입력 오류일 때만 있다

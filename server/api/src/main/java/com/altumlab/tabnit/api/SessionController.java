@@ -39,8 +39,11 @@ class SessionController {
 	/** 설치 설정의 시간대 (tabnit.time-zone). 조회 시점의 "오늘"을 정하는 것과 같은 값이다. */
 	private final java.time.ZoneId installationZone;
 
+	private final java.time.Clock clock;
+
 	SessionController(AuthenticationManager authentications, SecurityContextRepository contexts, UserAccounts accounts,
-			java.time.ZoneId installationZone) {
+			java.time.ZoneId installationZone, java.time.Clock clock) {
+		this.clock = clock;
 		this.installationZone = installationZone;
 		this.accounts = accounts;
 		this.authentications = authentications;
@@ -86,10 +89,58 @@ class SessionController {
 		if (old != null) {
 			old.invalidate();
 		}
+		// 이 로그인이 열린 때의 세대를 세션에 적어 둔다. 역할, 비밀번호, 쓰는지가 바뀌면 세대가 올라 이 로그인이 끝난다
+		// (D2 AD-459). 요청마다 견주는 일은 필터가 한다. 로그인한 사람을 세션에 담기 전에 적는다: 세대가 없는 로그인이
+		// 생기지 않는다. 세대는 역할과 같은 때에 읽은 것이다 (그 사이에 역할이 바뀌었으면 세대가 달라 끝난다).
+		if (!(authentication.getDetails() instanceof Integer epoch)) {
+			throw new IllegalStateException("로그인한 계정의 로그인의 세대를 받지 못했습니다");
+		}
+		request.getSession(true).setAttribute(SESSION_EPOCH, epoch);
 		SecurityContext context = SecurityContextHolder.createEmptyContext();
 		context.setAuthentication(authentication);
 		SecurityContextHolder.setContext(context);
 		this.contexts.saveContext(context, request, response);
+		return response(authentication);
+	}
+
+	/** 세션에 적어 두는, 로그인이 열린 때의 세대의 이름. */
+	static final String SESSION_EPOCH = "tabnit.sessionEpoch";
+
+	/** 자기 비밀번호를 스스로 바꾸는 주소. 비밀번호를 바꿔야 하는 사람도 부를 수 있다. */
+	static final String PASSWORD_CHANGES_PATH = "/api/v1/password-changes";
+
+	/**
+	 * 자기 비밀번호를 스스로 바꾼다 (규격의 changeOwnPassword, D7 9절 "사용자 관리", D2 AD-459). 누구의 것인지는 요청에서
+	 * 받지 않는다: 로그인한 사람이다. 바꾸면 다른 곳에 열린 로그인은 끝나고 이 로그인은 이어진다.
+	 */
+	@PostMapping(PASSWORD_CHANGES_PATH)
+	@Audited(action = "changeOwnPassword")
+	SessionResponse changeOwnPassword(@RequestBody Map<String, Object> body, Authentication authentication,
+			HttpServletRequest request) {
+		// 비밀번호는 감사 기록에도, 오류의 문구에도 담지 않는다.
+		if (!(body.get("currentPassword") instanceof String current) || current.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PASSWORD", "currentPassword",
+					"지금의 비밀번호가 없습니다. 지금의 비밀번호를 넣어 다시 시도하세요.");
+		}
+		if (!(body.get("newPassword") instanceof String chosen) || chosen.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PASSWORD", "newPassword",
+					"새 비밀번호가 없습니다. 새 비밀번호를 넣어 다시 시도하세요.");
+		}
+		AuditTrail.target("loginId", authentication.getName());
+		int epoch;
+		try {
+			epoch = this.accounts.changeOwnPassword(authentication.getName(), current, chosen, this.clock.instant());
+		}
+		catch (com.altumlab.tabnit.common.UserAccountRejectedException e) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "PASSWORD_CHANGE_REJECTED", null, e.getMessage());
+		}
+		// 이 로그인은 이어 간다: 바꾼 것과 함께 읽은 새 세대를 적는다. 다른 곳에 열린 로그인은 옛 세대라 끝난다.
+		// 세션의 번호도 새로 받는다: 비밀번호를 바꾸기 전의 세션 쿠키는 더 쓰이지 않는다.
+		HttpSession session = request.getSession(false);
+		if (session != null) {
+			session.setAttribute(SESSION_EPOCH, epoch);
+			request.changeSessionId();
+		}
 		return response(authentication);
 	}
 
@@ -102,7 +153,11 @@ class SessionController {
 			.sorted()
 			.findFirst()
 			.orElseThrow(() -> new IllegalStateException("로그인한 사람에게 역할이 없습니다"));
-		return new SessionResponse(authentication.getName(), role, this.installationZone.getId());
+		// 계정이 없는 사람 (시험이 지어낸 로그인)은 바꿀 것이 없다.
+		boolean mustChange = this.accounts.state(authentication.getName())
+			.map(com.altumlab.tabnit.common.UserAccountState::mustChangePassword)
+			.orElse(false);
+		return new SessionResponse(authentication.getName(), role, this.installationZone.getId(), mustChange);
 	}
 
 }

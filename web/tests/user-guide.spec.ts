@@ -183,9 +183,10 @@ baseTest("관리자: 설명서 7절 ~ 10절을 차례대로 따라간다", async
   baseTest.setTimeout(120_000);
   await login(context, E2E_OTHER_USER);
 
-  // 0절. 관리자에게는 감사 기록의 메뉴가 더 보인다.
+  // 0절. 관리자에게는 감사 기록과 사용자의 메뉴가 더 보인다. 위 띠에 비밀번호 바꾸기가 있다.
   await page.goto("/pack-definition");
-  expect(await menu(page)).toEqual(["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의", "감사 기록"]);
+  expect(await menu(page)).toEqual(["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의", "감사 기록", "사용자"]);
+  await expect(page.getByRole("link", { name: "비밀번호 바꾸기" }), "위 띠의 비밀번호 바꾸기").toBeVisible();
 
   // 7절. Pack 을 적재한다: 서버에 둔 Pack, 적재, 틀린 Pack 은 문제를 모두 보인다, 다시 적재는 확인을 받는다.
   const loader = page.getByRole("region", { name: "Pack 적재" });
@@ -218,6 +219,23 @@ baseTest("관리자: 설명서 7절 ~ 10절을 차례대로 따라간다", async
   await page.getByRole("button", { name: "다시 처리" }).click();
   await baseExpect(page.getByTestId("reprocess-result")).toContainText("다시 처리했습니다");
   await expect(page.getByTestId("reprocess-result")).toContainText(/처리됨 \d+건, 다시 실패 \d+건/);
+
+  // "사용자를 관리한다": 만들기의 칸 (아이디, 임시 비밀번호, 역할, 만들기)과 목록. 나 자신의 줄에는 단추가 없다.
+  await go(page, "사용자");
+  const creating = page.getByRole("form", { name: "사용자 만들기" });
+  for (const label of ["아이디", "임시 비밀번호", "역할"]) {
+    await expect(creating.getByLabel(label), `사용자 만들기의 칸: ${label}`).toBeVisible();
+  }
+  await expect(creating.getByRole("button", { name: "만들기" })).toBeVisible();
+  const users = page.getByRole("table", { name: "사용자 목록" });
+  await baseExpect(users).toBeVisible();
+  const mine = users.locator(`tr[data-user-id="${E2E_OTHER_USER.loginId}"]`);
+  await expect(mine.getByRole("button"), "나 자신의 줄의 단추").toHaveCount(0);
+  // 다른 사람의 줄에는 설명서가 적은 일의 단추가 있다.
+  const other = users.locator('tr[data-user-id="e2e-officer"]');
+  for (const name of ["관리자(으)로 바꾸기", "비밀번호 다시 정하기", "쓰지 않음으로"]) {
+    await expect(other.getByRole("button", { name }), `사용자의 줄의 단추: ${name}`).toBeVisible();
+  }
 
   // 10절. 감사 기록: 누가, 무엇을, 결과, 시작 날짜, 끝 날짜. 막힌 시도는 accessDenied 로 찾는다.
   await go(page, "감사 기록");

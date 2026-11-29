@@ -347,4 +347,165 @@ class UserAccountsTest {
         assertThat(accounts.authenticate("u-keep", PASSWORD, T0.plusSeconds(1)).outcome())
             .isEqualTo(LoginAttempt.Outcome.SUCCEEDED);
     }
+
+    // ── E-28: 사용자 관리 (D2 AD-459) ───────────────────────────────────
+
+    private static final String NEW_PASSWORD = "새로-정한-시험용-비밀번호-2";
+
+    @Test
+    void 관리자가_만든_계정은_처음_로그인한_뒤_비밀번호를_바꿔야_하고_스스로_바꾸면_풀린다() {
+        UserAccount created = accounts.createByAdmin("m-temp", PASSWORD, Role.OFFICER, T0);
+        assertThat(created).isEqualTo(new UserAccount("m-temp", Role.OFFICER));
+        UserAccountState state = accounts.state("m-temp").orElseThrow();
+        assertThat(state.mustChangePassword()).isTrue();
+        assertThat(state.active()).isTrue();
+        // 임시 비밀번호로 로그인은 된다. 바꿔야 하는지는 상태에 있다.
+        assertThat(accounts.authenticate("m-temp", PASSWORD, T0).outcome()).isEqualTo(LoginAttempt.Outcome.SUCCEEDED);
+
+        // 지금의 비밀번호가 틀리면, 새 비밀번호가 지금 것과 같으면, 규칙에 맞지 않으면 바꾸지 않는다.
+        assertThatThrownBy(() -> accounts.changeOwnPassword("m-temp", WRONG, NEW_PASSWORD, T0))
+            .isInstanceOf(UserAccountRejectedException.class).hasMessageContaining("지금의 비밀번호");
+        assertThatThrownBy(() -> accounts.changeOwnPassword("m-temp", PASSWORD, PASSWORD, T0))
+            .isInstanceOf(UserAccountRejectedException.class).hasMessageContaining("다른");
+        assertThatThrownBy(() -> accounts.changeOwnPassword("m-temp", PASSWORD, "짧다", T0))
+            .isInstanceOf(UserAccountRejectedException.class);
+        assertThat(accounts.state("m-temp").orElseThrow()).isEqualTo(state);
+
+        int newEpoch = accounts.changeOwnPassword("m-temp", PASSWORD, NEW_PASSWORD, T0.plusSeconds(1));
+        // 바꾼 그 로그인이 이어 갈 세대를 돌려준다: 바꾼 것과 함께 읽은 값이다.
+        assertThat(newEpoch).isEqualTo(state.sessionEpoch() + 1);
+        // 로그인도 그때의 세대를 함께 준다.
+        assertThat(accounts.authenticate("m-temp", NEW_PASSWORD, T0.plusSeconds(1)).sessionEpoch()).isEqualTo(newEpoch);
+
+        UserAccountState changed = accounts.state("m-temp").orElseThrow();
+        assertThat(changed.mustChangePassword()).isFalse();
+        // 비밀번호가 바뀌면 앞서 열린 로그인은 끝난다: 로그인의 세대가 오른다.
+        assertThat(changed.sessionEpoch()).isEqualTo(state.sessionEpoch() + 1);
+        assertThat(accounts.authenticate("m-temp", PASSWORD, T0.plusSeconds(2)).outcome()).isEqualTo(LoginAttempt.Outcome.FAILED);
+        assertThat(accounts.authenticate("m-temp", NEW_PASSWORD, T0.plusSeconds(3)).outcome())
+            .isEqualTo(LoginAttempt.Outcome.SUCCEEDED);
+        // 예외의 문구에 비밀번호가 없다.
+        assertThatThrownBy(() -> accounts.changeOwnPassword("m-temp", WRONG, PASSWORD, T0))
+            .hasMessageNotContaining(WRONG).hasMessageNotContaining(PASSWORD);
+        // 명령으로 만든 계정은 바꾸라고 하지 않는다.
+        accounts.create("m-command", PASSWORD, Role.ADMIN, T0);
+        assertThat(accounts.state("m-command").orElseThrow().mustChangePassword()).isFalse();
+    }
+
+    @Test
+    void 지금의_비밀번호를_잇달아_틀리면_로그인처럼_막힌다() {
+        accounts.createByAdmin("m-own-lock", PASSWORD, Role.OFFICER, T0);
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> accounts.changeOwnPassword("m-own-lock", WRONG, NEW_PASSWORD, T0))
+                .isInstanceOf(UserAccountRejectedException.class);
+        }
+        // 막힌 뒤에는 맞는 비밀번호로도 바꾸지 못한다.
+        assertThatThrownBy(() -> accounts.changeOwnPassword("m-own-lock", PASSWORD, NEW_PASSWORD, T0.plusSeconds(1)))
+            .isInstanceOf(UserAccountRejectedException.class);
+        assertThat(accounts.authenticate("m-own-lock", PASSWORD, T0.plusSeconds(2)).outcome())
+            .isEqualTo(LoginAttempt.Outcome.LOCKED);
+    }
+
+    @Test
+    void 관리자가_비밀번호를_다시_정하면_그_사람은_다시_바꿔야_하고_막힘이_풀리고_열린_로그인이_끝난다() {
+        accounts.create("m-reset", PASSWORD, Role.OFFICER, T0);
+        for (int i = 0; i < 5; i++) {
+            accounts.authenticate("m-reset", WRONG, T0);
+        }
+        int before = accounts.state("m-reset").orElseThrow().sessionEpoch();
+
+        accounts.resetPassword("m-reset", NEW_PASSWORD);
+
+        UserAccountState state = accounts.state("m-reset").orElseThrow();
+        assertThat(state.mustChangePassword()).isTrue();
+        assertThat(state.sessionEpoch()).isEqualTo(before + 1);
+        assertThat(accounts.authenticate("m-reset", NEW_PASSWORD, T0.plusSeconds(1)).outcome())
+            .isEqualTo(LoginAttempt.Outcome.SUCCEEDED);
+        assertThatThrownBy(() -> accounts.resetPassword("m-없는-사람", NEW_PASSWORD)).isInstanceOf(UserAccountRejectedException.class);
+        assertThatThrownBy(() -> accounts.resetPassword("m-reset", "짧다")).isInstanceOf(UserAccountRejectedException.class);
+    }
+
+    @Test
+    void 역할을_바꾸면_열린_로그인이_끝나고_같은_역할로_바꾸는_것은_아무것도_바꾸지_않는다() {
+        accounts.create("m-role-admin", PASSWORD, Role.ADMIN, T0);
+        accounts.create("m-role", PASSWORD, Role.OFFICER, T0);
+        int before = accounts.state("m-role").orElseThrow().sessionEpoch();
+
+        assertThat(accounts.changeRole("m-role", Role.ADMIN)).isTrue();
+
+        assertThat(accounts.find("m-role").orElseThrow().role()).isEqualTo(Role.ADMIN);
+        assertThat(accounts.state("m-role").orElseThrow().sessionEpoch()).isEqualTo(before + 1);
+        assertThat(accounts.changeRole("m-role", Role.ADMIN)).isFalse();
+        assertThat(accounts.state("m-role").orElseThrow().sessionEpoch()).isEqualTo(before + 1);
+        assertThatThrownBy(() -> accounts.changeRole("m-없는-사람", Role.ADMIN)).isInstanceOf(UserAccountRejectedException.class);
+    }
+
+    @Test
+    void 쓰지_않음으로_바꾼_계정은_로그인하지_못하고_아이디의_목록에서_빠지며_되돌릴_수_있다() {
+        accounts.create("m-off-admin", PASSWORD, Role.ADMIN, T0);
+        accounts.create("m-off", PASSWORD, Role.OFFICER, T0);
+        int before = accounts.state("m-off").orElseThrow().sessionEpoch();
+
+        assertThat(accounts.setActive("m-off", false)).isTrue();
+
+        // 틀린 비밀번호와 같은 결과다: 계정이 있는지, 쓰지 않는지를 알려 주지 않는다.
+        assertThat(accounts.authenticate("m-off", PASSWORD, T0)).isEqualTo(accounts.authenticate("m-없는-사람", PASSWORD, T0));
+        assertThat(accounts.state("m-off").orElseThrow().active()).isFalse();
+        assertThat(accounts.state("m-off").orElseThrow().sessionEpoch()).isEqualTo(before + 1);
+        // 담당자로 고를 사람의 목록에서 빠진다. 계정은 남아 있다 (이력의 아이디가 가리킨다).
+        assertThat(accounts.loginIds()).doesNotContain("m-off").contains("m-off-admin");
+        assertThat(accounts.find("m-off")).isPresent();
+        assertThat(accounts.setActive("m-off", false)).isFalse();
+        // 쓰지 않는 계정의 비밀번호를 스스로 바꾸지 못한다.
+        assertThatThrownBy(() -> accounts.changeOwnPassword("m-off", PASSWORD, NEW_PASSWORD, T0))
+            .isInstanceOf(UserAccountRejectedException.class);
+
+        assertThat(accounts.setActive("m-off", true)).isTrue();
+        assertThat(accounts.authenticate("m-off", PASSWORD, T0).outcome()).isEqualTo(LoginAttempt.Outcome.SUCCEEDED);
+        assertThat(accounts.loginIds()).contains("m-off");
+    }
+
+    @Test
+    void 쓰는_관리자가_한_사람뿐이면_그_사람의_역할을_내리거나_쓰지_않음으로_바꾸지_못한다() {
+        // 이 시험의 저장소에는 다른 시험이 만든 관리자가 있을 수 있다: 이 시험만의 저장소 대신, 다른 관리자를 모두
+        // 쓰지 않음으로 둔 뒤에 본다. 끝나면 되돌린다.
+        accounts.create("m-last-admin", PASSWORD, Role.ADMIN, T0);
+        List<String> others = jdbc.queryForList(
+                "select login_id from app_user where role = 'ADMIN' and active and login_id <> 'm-last-admin'", String.class);
+        others.forEach(other -> jdbc.update("update app_user set active = false where login_id = ?", other));
+        try {
+            assertThatThrownBy(() -> accounts.changeRole("m-last-admin", Role.OFFICER))
+                .isInstanceOf(UserAccountRejectedException.class).hasMessageContaining("관리자");
+            assertThatThrownBy(() -> accounts.setActive("m-last-admin", false))
+                .isInstanceOf(UserAccountRejectedException.class).hasMessageContaining("관리자");
+            assertThat(accounts.find("m-last-admin").orElseThrow().role()).isEqualTo(Role.ADMIN);
+            assertThat(accounts.state("m-last-admin").orElseThrow().active()).isTrue();
+            // 관리자가 하나 더 있으면 된다.
+            accounts.create("m-last-admin-2", PASSWORD, Role.ADMIN, T0);
+            assertThat(accounts.changeRole("m-last-admin", Role.OFFICER)).isTrue();
+            assertThatThrownBy(() -> accounts.setActive("m-last-admin-2", false)).isInstanceOf(UserAccountRejectedException.class);
+        }
+        finally {
+            others.forEach(other -> jdbc.update("update app_user set active = true where login_id = ?", other));
+        }
+    }
+
+    @Test
+    void 계정의_목록은_아이디의_글자_코드_순이고_비밀번호에_관한_것은_없다() {
+        accounts.create("m-list-b", PASSWORD, Role.OFFICER, T0);
+        accounts.createByAdmin("m-list-a", PASSWORD, Role.ADMIN, T0.plusSeconds(5));
+        accounts.setActive("m-list-b", false);
+        for (int i = 0; i < 5; i++) {
+            accounts.authenticate("m-list-a", WRONG, T0.plusSeconds(10));
+        }
+
+        List<UserAccountDetail> listed = accounts.list().stream().filter(one -> one.loginId().startsWith("m-list-")).toList();
+
+        assertThat(listed).containsExactly(
+                new UserAccountDetail("m-list-a", Role.ADMIN, true, true, T0.plusSeconds(10).plus(Duration.ofMinutes(15)),
+                        T0.plusSeconds(5)),
+                new UserAccountDetail("m-list-b", Role.OFFICER, false, false, null, T0));
+        assertThat(accounts.list()).extracting(UserAccountDetail::loginId).isSorted();
+        assertThat(listed.toString()).doesNotContain("bcrypt").doesNotContain(PASSWORD);
+    }
 }

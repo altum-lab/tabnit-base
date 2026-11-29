@@ -168,6 +168,11 @@ class AuditTrail {
 	 * @param csrf 위조 요청 방어에 걸린 것인가. 아니면 역할이 할 수 없는 일이다
 	 */
 	void denied(HttpServletRequest request, boolean csrf) {
+		denied(request, csrf ? "CSRF" : "ROLE");
+	}
+
+	/** 위와 같고, 까닭을 글자로 받는다 (예: 비밀번호를 먼저 바꿔야 한다, D2 AD-459). */
+	void denied(HttpServletRequest request, String reason) {
 		String actor = actor(request);
 		if (actor == null) {
 			return;
@@ -175,7 +180,7 @@ class AuditTrail {
 		// 본문은 읽지 않았다. 무엇을 부르려 했는지는 방식과 주소로 남긴다. 주소의 물음표 뒤는 남기지 않는다.
 		this.log.record(new AuditEntry(this.clock.instant(), actor, "accessDenied",
 				request.getMethod() + " " + request.getRequestURI(), null, AuditOutcome.DENIED, 403,
-				csrf ? "reason=CSRF" : "reason=ROLE", null));
+				"reason=" + reason, null));
 	}
 
 	/** 로그아웃을 한 줄로 남긴다. 남기지 못하면 예외가 나가고 로그아웃하지 않는다. */

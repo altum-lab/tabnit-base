@@ -209,6 +209,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/password-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 자기 비밀번호를 스스로 바꾼다
+         * @description 누구의 것인지는 요청에서 받지 않는다: 로그인한 사람이다. 지금의 비밀번호를 확인한다 (틀리면 로그인을 틀린 것과 같이 세고, 여러 번 틀리면 잠시 막힌다). 새 비밀번호는 12자 이상, 72바이트 이하이고 지금 것과 달라야 한다. 바꾸면 비밀번호를 바꿔야 한다는 표시가 풀리고, 다른 곳에 열린 로그인은 끝나고, 이 로그인은 이어진다. 비밀번호를 바꿔야 하는 사람도 부를 수 있다. 담당자와 관리자가 부른다
+         */
+        post: operations["changeOwnPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 사용자의 목록을 돌려준다
+         * @description 관리자만 부를 수 있다. 아이디의 글자 코드 순이다. 비밀번호에 관한 것은 주지 않는다
+         */
+        get: operations["listUsers"];
+        put?: never;
+        /**
+         * 사용자를 만든다
+         * @description 관리자만 부를 수 있다. 비밀번호는 관리자가 정해 그 사람에게 알려 주는 임시 비밀번호다: 그 사람은 처음 로그인한 뒤 비밀번호를 바꿔야 다른 일을 할 수 있다. 아이디는 영어 소문자나 숫자로 시작하고 영어 소문자, 숫자, 점, 밑줄, 붙임표만 써서 3자에서 50자다. 비밀번호는 12자 이상, 72바이트 이하다
+         */
+        post: operations["createUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/user-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 사용자의 역할을 바꾸거나, 로그인 막힘을 풀거나, 비밀번호를 다시 정하거나, 쓰지 않음으로 바꾼다
+         * @description 관리자만 부를 수 있다. change 로 무엇을 할지 고른다. ROLE 역할을 바꾼다 (role 이 있어야 한다). UNLOCK 로그인 막힘을 푼다. PASSWORD 임시 비밀번호로 다시 정한다 (password 가 있어야 한다. 그 사람은 다음에 로그인한 뒤 바꿔야 한다). DEACTIVATE 쓰지 않음으로 바꾼다 (로그인하지 못하고 담당자로 고를 사람의 목록에서 빠진다. 계정은 지우지 않는다). ACTIVATE 다시 쓴다. 역할이나 비밀번호나 쓰는지가 바뀌면 그 사람의 열린 로그인은 바로 끝난다 (막힘을 푸는 것은 끝내지 않는다). 쓰는 관리자가 한 사람뿐이면 그 사람의 역할을 내리거나 쓰지 않음으로 바꾸지 못한다. 자기 자신의 역할을 내리거나, 자기를 쓰지 않음으로 바꾸거나, 자기 비밀번호를 이 길로 다시 정하지 못한다
+         */
+        post: operations["updateUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/packs": {
         parameters: {
             query?: never;
@@ -1079,6 +1143,34 @@ export interface components {
              */
             startedId: number | null;
         };
+        UserList: {
+            /** @description 아이디의 글자 코드 순 */
+            users: components["schemas"]["User"][];
+        };
+        /** @description 사용자 하나. 비밀번호에 관한 것은 없다 */
+        User: {
+            loginId: string;
+            /** @enum {string} */
+            role: "ADMIN" | "OFFICER";
+            /** @description 쓰는 사용자인가. 거짓이면 로그인하지 못한다 */
+            active: boolean;
+            /** @description 지금 로그인이 막혀 있는가 (여러 번 틀려서). 서버의 시계로 본다 */
+            locked: boolean;
+            /**
+             * Format: date-time
+             * @description 막혀 있으면 언제까지인가. 아니면 null
+             */
+            lockedUntil: string | null;
+            /** @description 다음에 로그인하면 비밀번호를 바꿔야 하는가 (임시 비밀번호다) */
+            mustChangePassword: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        UserUpdate: {
+            user: components["schemas"]["User"];
+            /** @description 무엇이 바뀌었는가. 이미 그 상태였으면 (같은 역할, 이미 쓰지 않음) 거짓이고 그 사람의 로그인도 끝나지 않는다 */
+            changed: boolean;
+        };
         /** @description 로그인한 사람 */
         Session: {
             /** @description 아이디 */
@@ -1090,6 +1182,8 @@ export interface components {
             role: "ADMIN" | "OFFICER";
             /** @description 설치 설정의 시간대 (예. Asia/Seoul). 화면은 시각을 이 시간대로 바꿔 보여 준다. API 의 시각은 모두 협정 세계시 그대로다. 서버가 조회 시점의 "오늘"을 정할 때 쓰는 시간대와 같다 */
             timeZone: string;
+            /** @description 비밀번호를 바꿔야 하는가. 참이면 바꾸기 전에는 내 정보를 묻는 것, 로그아웃, changeOwnPassword 밖의 API 가 403 PASSWORD_CHANGE_REQUIRED 로 막힌다 */
+            mustChangePassword: boolean;
         };
         LoginRequest: {
             loginId: string;
@@ -2364,7 +2458,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -2755,6 +2849,138 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    changeOwnPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 지금의 비밀번호 */
+                    currentPassword: string;
+                    /** @description 새 비밀번호 */
+                    newPassword: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 로그인한 사람. mustChangePassword 가 거짓이다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 모든 사용자. 쓰지 않는 사용자도 있다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    loginId: string;
+                    /** @description 임시 비밀번호. 응답과 감사 기록에 담기지 않는다 */
+                    password: string;
+                    /** @enum {string} */
+                    role: "ADMIN" | "OFFICER";
+                };
+            };
+        };
+        responses: {
+            /** @description 만든 사용자 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    loginId: string;
+                    /** @enum {string} */
+                    change: "ROLE" | "UNLOCK" | "PASSWORD" | "DEACTIVATE" | "ACTIVATE";
+                    /**
+                     * @description change 가 ROLE 일 때
+                     * @enum {string}
+                     */
+                    role?: "ADMIN" | "OFFICER";
+                    /** @description change 가 PASSWORD 일 때. 임시 비밀번호. 응답과 감사 기록에 담기지 않는다 */
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 바꾼 뒤의 사용자와, 무엇이 바뀌었는지 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserUpdate"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

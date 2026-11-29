@@ -359,6 +359,28 @@ class PackSignatureTest {
     }
 
     @Test
+    void Pack_폴더를_나열하지_못하면_서명이_없는_Pack으로_넘기지_않고_거부한다() throws IOException {
+        Path dir = pack("sig-unlistable");
+        org.junit.jupiter.api.Assumptions.assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        try {
+            // 들어갈 수는 있고 나열할 수는 없는 폴더. 서명 파일이 있는지 알 수 없다.
+            Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("-wx------"));
+            // 관리자 권한으로 도는 환경에서는 권한이 없어도 읽힌다: 건너뛴다.
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(dir));
+
+            // 서명을 요구하지 않는 설치에서도 거부한다.
+            assertThat(reason(dir, PackSignaturePolicy.none())).isEqualTo(PackSignatureRejectedException.Reason.INCOMPLETE);
+            assertThat(PackSignature.check(dir, TRUSTING)).singleElement().satisfies(problem -> {
+                assertThat(problem.file()).isEmpty();
+                assertThat(problem.message()).contains("읽을 권한이 없습니다");
+            });
+        }
+        finally {
+            Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
     void 틀린_공개_열쇠의_오류는_까닭을_함께_담는다() {
         String notKey = Base64.getEncoder().encodeToString(new byte[] { 1, 2, 3 });
 

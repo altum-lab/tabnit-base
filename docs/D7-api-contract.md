@@ -1514,7 +1514,7 @@ X-XSRF-TOKEN: (XSRF-TOKEN 쿠키의 값)
   - 설치 설정 둘이다. `tabnit.pack-signature.public-keys`: Pack 을 만든 곳의 ECDSA P-256 공개 열쇠. PEM (`BEGIN PUBLIC KEY`)이나 그 안의 base64 로 적는다. 여럿이면 PEM 은 이어 적고 base64 는 쉼표로 나눈다. `tabnit.pack-signature.required`: 서명이 없는 Pack 을 거부하는가 (적지 않으면 받는다). 환경 변수로 준다 (`TABNIT_PACK_SIGNATURE_PUBLIC_KEYS`, `TABNIT_PACK_SIGNATURE_REQUIRED`): 코드와 저장소의 설정 파일에 열쇠를 적지 않는다.
   - 열쇠를 읽지 못하거나, P-256 의 열쇠가 아니거나, 열쇠 없이 서명을 요구하면 서버가 뜨지 않는다.
   - 서명 때문에 거부한 적재는 다른 검증의 거부와 같은 모양이다: 422 `PACK_INVALID` 이고 `problems` 에 무엇이 맞지 않는지가 온다 (고쳐진 파일의 이름, 목록의 줄, 서명 파일). 서명이 맞지 않으면 Pack 의 다른 문제는 보지 않는다. 적재된 Pack 은 그대로다.
-  - **감사 기록**: 서명한 Pack 을 검증해 받은 적재는 결과의 줄의 세부에 `signature=VERIFIED` 가 남는다 (이 항목이 없는 성공한 적재는 서명이 없는 Pack 을 받은 것이다). 거부한 적재는 세부에 `rejected=SIGNATURE` 와 까닭의 갈래 `signature=` 가 남는다. 갈래: `UNSIGNED` (요구하는데 없다), `INCOMPLETE` (서명 파일이 하나만 있다, 읽지 못한다, 너무 크다), `NO_TRUSTED_KEY` (설치에 공개 열쇠가 없다), `SIGNATURE_MISMATCH` (서명이 목록과 맞지 않는다), `MANIFEST_INVALID` (목록을 읽을 수 없다), `CONTENT_MISMATCH` (파일이 목록과 다르다).
+  - **감사 기록**: 서명한 Pack 을 검증해 받은 적재는 결과의 줄의 세부에 `signature=VERIFIED` 가 남는다 (이 항목이 없는 성공한 적재는 서명이 없는 Pack 을 받은 것이다). 거부한 적재는 세부에 `rejected=SIGNATURE` 와 까닭의 갈래 `signature=` 가 남는다. 갈래: `UNSIGNED` (요구하는데 없다), `INCOMPLETE` (서명 파일이 하나만 있다, 서명 파일이나 Pack 폴더를 읽지 못한다, 너무 크다), `NO_TRUSTED_KEY` (설치에 공개 열쇠가 없다), `SIGNATURE_MISMATCH` (서명이 목록과 맞지 않는다), `MANIFEST_INVALID` (목록을 읽을 수 없다), `CONTENT_MISMATCH` (파일이 목록과 다르다).
 
 `docs/api/openapi.yaml` 의 `loadPack` 이 이 API 의 규격이다.
 

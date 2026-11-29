@@ -15,7 +15,7 @@ public class PackSignatureRejectedException extends PackInvalidException {
     public enum Reason {
         /** 서명을 요구하는 설치인데 서명 파일이 없다. */
         UNSIGNED,
-        /** 서명 파일 둘 가운데 하나만 있다. */
+        /** 서명 파일 둘 가운데 하나만 있다, 서명 파일이나 Pack 폴더를 읽지 못한다, 서명 파일이 너무 크다. */
         INCOMPLETE,
         /** 서명한 Pack 인데 설치 설정에 공개 열쇠가 없다. */
         NO_TRUSTED_KEY,

@@ -115,9 +115,11 @@ final class PackSignature {
             manifestThere = names.contains(MANIFEST);
             signatureThere = names.contains(SIGNATURE);
         }
-        catch (IOException e) {
-            return Finding.of(PackSignatureRejectedException.Reason.CONTENT_MISMATCH, "", "Pack 폴더를 읽지 못해 서명을 보지 못했습니다 ("
-                    + why(e) + "). 서버가 이 폴더를 읽을 수 있는지 확인한 뒤 다시 적재하세요.");
+        catch (IOException | UncheckedIOException e) {
+            // 폴더를 열지 못했거나 훑다가 읽지 못했다. 서명 파일이 있는지 모른다: 서명이 없는 Pack 으로 넘기지 않고 거부한다.
+            IOException cause = e instanceof UncheckedIOException unchecked ? unchecked.getCause() : (IOException) e;
+            return Finding.of(PackSignatureRejectedException.Reason.INCOMPLETE, "", "Pack 폴더를 읽지 못해 서명 파일이 있는지 보지"
+                    + " 못했습니다 (" + why(cause) + "). 서버가 이 폴더를 읽을 수 있는지 확인한 뒤 다시 적재하세요.");
         }
         hasManifest = hasManifest && manifestThere;
         hasSignature = hasSignature && signatureThere;

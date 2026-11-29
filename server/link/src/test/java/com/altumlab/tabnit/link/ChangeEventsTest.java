@@ -458,6 +458,80 @@ class ChangeEventsTest {
         assertThat(events.unprocessedFailureDetails(pack.packId()).get("e-why-many|src|2|B-1")).isEqualTo(many);
     }
 
+    // ── B-31: 변동 이벤트의 철회와 그 되돌리기 (D2 AD-460) ─────────────────────────
+
+    @Test
+    void 처리된_변동을_철회하면_철회됨이_되고_되돌리면_처리됨으로_돌아오며_차례가_이력에_남는다() {
+        PackDefinition pack = twoEvents("e-wd");
+        String id = "e-wd|src|2|B-1";
+        events.markProcessed(id);
+
+        assertThat(events.withdraw(id, "wd-admin", AT.plusSeconds(10), "잘못 올린 판이다")).isEqualTo(ChangeEventStatus.PROCESSED);
+
+        assertThat(events.find(id).orElseThrow().status()).isEqualTo(ChangeEventStatus.WITHDRAWN);
+        // 목록에서 철회됨으로 걸러진다. 다른 변동은 그대로다.
+        assertThat(events.packChangeEvents(pack.packId(), ChangeEventStatus.WITHDRAWN, 0, 50).events())
+            .extracting(ChangeEventSummary::id).containsExactly(id);
+        assertThat(events.find("e-wd|src|2|B-2").orElseThrow().status()).isEqualTo(ChangeEventStatus.PENDING);
+        // 이미 철회된 것을 다시 철회하지 못한다. 철회된 것은 처리됨이나 실패로 표시하지 못한다.
+        assertThatThrownBy(() -> events.withdraw(id, "wd-admin", AT.plusSeconds(11), "또")).isInstanceOf(ChangeEventRejectedException.class);
+        assertThatThrownBy(() -> events.markProcessed(id)).isInstanceOf(ChangeEventRejectedException.class);
+        assertThatThrownBy(() -> events.markFailed(id, ChangeFailedStage.RULES, "X")).isInstanceOf(ChangeEventRejectedException.class);
+
+        assertThat(events.restore(id, "wd-other", AT.plusSeconds(20), "잘못 철회했다")).isEqualTo(ChangeEventStatus.PROCESSED);
+
+        assertThat(events.find(id).orElseThrow().status()).isEqualTo(ChangeEventStatus.PROCESSED);
+        // 철회되지 않은 것은 되돌리지 못한다.
+        assertThatThrownBy(() -> events.restore(id, "wd-other", AT.plusSeconds(21), "또")).isInstanceOf(ChangeEventRejectedException.class);
+        assertThat(events.withdrawals(id)).containsExactly(
+                new ChangeEventWithdrawal(id, 1, ChangeEventWithdrawal.Kind.WITHDRAWN, "wd-admin", AT.plusSeconds(10), "잘못 올린 판이다"),
+                new ChangeEventWithdrawal(id, 2, ChangeEventWithdrawal.Kind.RESTORED, "wd-other", AT.plusSeconds(20), "잘못 철회했다"));
+        assertThat(events.withdrawals("e-wd|src|2|B-2")).isEmpty();
+    }
+
+    @Test
+    void 처리되지_않은_변동을_철회하면_다시_처리할_것에서_빠지고_되돌리면_실패의_까닭과_함께_돌아온다() {
+        PackDefinition pack = twoEvents("e-wd-failed");
+        String failed = "e-wd-failed|src|2|B-1";
+        String pending = "e-wd-failed|src|2|B-2";
+        events.markFailed(failed, ChangeFailedStage.RULES, "RULE_FAILED",
+                List.of(new ChangeFailureDetail("0001", "UNSTORABLE_DUE_DATE", null, null, null)));
+
+        assertThat(events.withdraw(failed, "wd-admin", AT.plusSeconds(10), "처리할 필요가 없다")).isEqualTo(ChangeEventStatus.FAILED);
+        assertThat(events.withdraw(pending, "wd-admin", AT.plusSeconds(10), "처리할 필요가 없다")).isEqualTo(ChangeEventStatus.PENDING);
+
+        // 다시 처리할 것이 없다.
+        assertThat(events.unprocessed(pack.packId())).isEmpty();
+        assertThat(events.unprocessedFailureDetails(pack.packId())).isEmpty();
+
+        assertThat(events.restore(failed, "wd-admin", AT.plusSeconds(20), "다시 본다")).isEqualTo(ChangeEventStatus.FAILED);
+        assertThat(events.restore(pending, "wd-admin", AT.plusSeconds(20), "다시 본다")).isEqualTo(ChangeEventStatus.PENDING);
+
+        // 실패였던 것은 실패의 단계와 이유, 까닭과 함께 돌아온다.
+        assertThat(events.unprocessed(pack.packId())).extracting(ChangeEvent::itemKey, ChangeEvent::status, ChangeEvent::failedStage,
+                ChangeEvent::failureCode)
+            .containsExactly(tuple("B-1", ChangeEventStatus.FAILED, "RULES", "RULE_FAILED"),
+                    tuple("B-2", ChangeEventStatus.PENDING, null, null));
+        assertThat(events.unprocessedFailureDetails(pack.packId()).get(failed)).hasSize(1);
+        // 되돌린 뒤에는 다시 처리해 표시할 수 있다.
+        events.markProcessed(pending);
+        assertThat(events.find(pending).orElseThrow().status()).isEqualTo(ChangeEventStatus.PROCESSED);
+    }
+
+    @Test
+    void 철회의_틀린_입력은_받지_않고_아무것도_바꾸지_않는다() {
+        twoEvents("e-wd-bad");
+        String id = "e-wd-bad|src|2|B-1";
+        assertThatThrownBy(() -> events.withdraw("e-wd-bad|없는 변동", "wd-admin", AT, "없다")).isInstanceOf(ChangeEventRejectedException.class);
+        for (String note : new String[] { "", "   ", "가".repeat(1001), "a\u0000b" }) {
+            assertThatThrownBy(() -> events.withdraw(id, "wd-admin", AT, note)).as("사유 '" + note.length() + "'자")
+                .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> events.withdraw(id, " ", AT, "사유")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(events.find(id).orElseThrow().status()).isEqualTo(ChangeEventStatus.PENDING);
+        assertThat(events.withdrawals(id)).isEmpty();
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────
 
     /** 판을 둘 넣어 B-1 과 B-2 의 변경 이벤트 둘을 만든다. */

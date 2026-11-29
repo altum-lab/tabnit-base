@@ -481,6 +481,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/change-event-withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 변동 이벤트를 철회하고 되돌린 차례를 돌려준다
+         * @description 누가 언제 왜 철회했고 되돌렸는지를 차례대로 준다. 철회한 적이 없으면 빈 목록이다. 담당자와 관리자가 부를 수 있다
+         */
+        get: operations["listChangeEventWithdrawals"];
+        put?: never;
+        /**
+         * 변동 이벤트를 철회하거나 그 철회를 되돌린다
+         * @description 관리자만 부를 수 있다. 잘못 들어온 변동을 철회한다 (change 가 WITHDRAW): 변동 이벤트가 철회됨이 되고, 그 변동에서 나온 조치 가운데 대기와 보류인 것이 모두 철회된다. 확정한 조치와 끝난 조치 (완료, 반려, 철회)는 그대로다. 처리된 변동과 처리되지 않은 변동 (대기, 실패)을 모두 철회할 수 있다: 철회된 변동은 다시 처리할 것에 들지 않는다. 철회를 되돌리면 (RESTORE) 변동 이벤트는 철회하기 전의 상태로 돌아가고, 그 철회로 거둔 조치만 거두기 전의 상태 (대기 또는 보류)로 되살아난다. 사람이 조치에 직접 철회한 것은 되살아나지 않는다. 변동과 조치는 함께 바뀌거나 함께 안 바뀐다. 조치마다 이력이 한 줄 남고 담당자에게 알림이 간다. 올린 판의 자료 (관계, 속성 값)는 바뀌지 않는다: 자료를 바로잡으려면 고친 판을 올린다
+         */
+        post: operations["withdrawChangeEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/change-events": {
         parameters: {
             query?: never;
@@ -1782,7 +1806,7 @@ export interface components {
              * @description 무엇을 알리는가. ASSIGNED 조치의 담당자가 됐다, UNASSIGNED 내 조치의 담당자가 다른 사람으로 바뀌었다, CONFIRMED 확정됐다, DONE 완료됐다 (담당자와 그 조치를 확정한 사람이 받는다), ON_HOLD 보류됐다, REJECTED 반려됐다, WITHDRAWN 철회됐다
              * @enum {string}
              */
-            kind: "ASSIGNED" | "UNASSIGNED" | "CONFIRMED" | "DONE" | "ON_HOLD" | "REJECTED" | "WITHDRAWN";
+            kind: "ASSIGNED" | "UNASSIGNED" | "CONFIRMED" | "DONE" | "ON_HOLD" | "REJECTED" | "WITHDRAWN" | "RESTORED";
             /** @description 어느 조치의 알림인가. 조치의 id */
             actionId: string;
             /** @description 그 조치의 Pack 의 id */
@@ -1847,6 +1871,11 @@ export interface components {
             decidedAt: string;
             /** @description 사유. 없으면 null. 보류에는 반드시 있다 */
             note: string | null;
+            /**
+             * @description 사람이 조치에 직접 한 줄이면 null. CHANGE_WITHDRAWN 은 관리자가 변동을 철회해 이 조치가 거둬진 줄이고, CHANGE_RESTORED 는 그 철회를 되돌려 거두기 전의 상태로 되살아난 줄이다
+             * @enum {string|null}
+             */
+            cause: "CHANGE_WITHDRAWN" | "CHANGE_RESTORED" | null;
         };
         ActionDecisionRequest: {
             /** @description 조치의 id. 서버가 준 값을 그대로 보낸다 */
@@ -1931,7 +1960,7 @@ export interface components {
              * @description 그 변동 이벤트의 지금의 상태. 돌려 본다고 바뀌지 않는다
              * @enum {string}
              */
-            changeStatus: "PENDING" | "PROCESSED" | "FAILED";
+            changeStatus: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
             /**
              * @description 지금 처리한다면 조치를 만드는가 (0 개일 수 있다), 실패하는가
              * @enum {string}
@@ -2238,10 +2267,10 @@ export interface components {
         /** @description 변동 하나를 영향 범위 계산과 조치 생성까지 처리한 결과 */
         ChangeProcessing: {
             /**
-             * @description PROCESSED 는 조치까지 저장했다. FAILED 는 실패했고 뒤에 다시 시도된다 (다음에 받아들여진 판을 올릴 때, 또는 관리자가 다시 처리할 때). PENDING 은 아직 처리하지 못했다
+             * @description PROCESSED 는 조치까지 저장했다. FAILED 는 실패했고 뒤에 다시 시도된다 (다음에 받아들여진 판을 올릴 때, 또는 관리자가 다시 처리할 때). PENDING 은 아직 처리하지 못했다. WITHDRAWN 은 관리자가 철회했다: 처리하지 않고 다시 시도되지도 않는다. 처리됐다가 철회된 변동의 actionCount 는 철회된 조치까지 센 수다
              * @enum {string}
              */
-            status: "PROCESSED" | "FAILED" | "PENDING";
+            status: "PROCESSED" | "FAILED" | "PENDING" | "WITHDRAWN";
             /**
              * @description 실패했을 때 어느 단계인가. IMPACT 는 영향 범위 계산, RULES 는 규칙 실행. 아니면 null
              * @enum {string|null}
@@ -2302,6 +2331,44 @@ export interface components {
             /** @description 그 행에서 바뀐 속성 값의 앞뒤. before 는 from 의 값, after 는 to 의 값이다. 값을 남기기 전에 들어간 판과 견줬으면 null 이다 (모른다) */
             changedValues: components["schemas"]["ChangedValue"][] | null;
         };
+        ChangeEventWithdrawalResult: {
+            changeEventId: string;
+            /**
+             * @description 바꾼 뒤의 변동 이벤트의 상태. 철회했으면 WITHDRAWN, 되돌렸으면 철회하기 전의 상태다
+             * @enum {string}
+             */
+            status: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
+            /** @description 이번에 거두거나 되살린 조치의 수 */
+            changedActions: number;
+            /** @description 그 변동의 조치의 지금 상태마다의 수. 상태의 차례대로이고 0 인 상태는 없다 */
+            actionCounts: {
+                status: components["schemas"]["ActionStatus"];
+                count: number;
+            }[];
+        };
+        ChangeEventWithdrawalList: {
+            changeEventId: string;
+            /**
+             * @description 그 변동 이벤트의 지금의 상태
+             * @enum {string}
+             */
+            status: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
+            /** @description 철회하고 되돌린 차례 */
+            withdrawals: {
+                seq: number;
+                /**
+                 * @description WITHDRAWN 철회했다. RESTORED 철회를 되돌렸다
+                 * @enum {string}
+                 */
+                kind: "WITHDRAWN" | "RESTORED";
+                /** @description 누가 했는가 */
+                decidedBy: string;
+                /** Format: date-time */
+                decidedAt: string;
+                /** @description 사유 */
+                note: string;
+            }[];
+        };
         ChangeEventList: {
             packId: string;
             /** @description 답에 쓴 거르는 상태. 요청에 없었으면 null 이다 */
@@ -2333,7 +2400,7 @@ export interface components {
             /** @description 그 행의 주 개체. 표시 이름은 그 판의 적용일의 값이다 */
             primaryEntity: components["schemas"]["EntityRef"];
             /** @enum {string} */
-            status: "PENDING" | "PROCESSED" | "FAILED";
+            status: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
             /** @description 실패했을 때 어느 단계인가 (IMPACT, RULES). 아니면 null */
             failedStage: string | null;
             failureCode: string | null;
@@ -2458,7 +2525,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -3370,13 +3437,77 @@ export interface operations {
             500: components["responses"]["Problem"];
         };
     };
+    listChangeEventWithdrawals: {
+        parameters: {
+            query: {
+                /** @description 변동 이벤트의 id. 서버가 준 값을 그대로 보낸다 */
+                changeEventId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 변동 이벤트의 지금의 상태와 철회의 차례 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeEventWithdrawalList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    withdrawChangeEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    changeEventId: string;
+                    /** @enum {string} */
+                    change: "WITHDRAW" | "RESTORE";
+                    /** @description 사유. 반드시 적는다. 변동의 철회의 차례와 조치마다의 이력에 남는다 */
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 바꾼 뒤의 상태와 바뀐 조치의 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeEventWithdrawalResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
     listChangeEvents: {
         parameters: {
             query: {
                 /** @description Pack 의 식별자 */
                 packId: string;
                 /** @description 이 상태의 변동만. 없으면 모든 상태 */
-                status?: "PENDING" | "PROCESSED" | "FAILED";
+                status?: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
                 /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
                 offset?: components["parameters"]["Offset"];
                 /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */

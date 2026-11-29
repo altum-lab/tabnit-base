@@ -142,7 +142,7 @@ public class ActionRecords {
         ActionGenerator.requireStorable(actionId, "조치의 식별자");
         try {
             return jdbc.query("""
-                    select h.seq, h.from_status, h.to_status, h.decided_by, h.decided_at, h.note
+                    select h.seq, h.from_status, h.to_status, h.decided_by, h.decided_at, h.note, h.cause
                       from action_history h
                       join action a on a.id_hash = h.action_id_hash
                      where h.action_id_hash = ? and a.id = ?
@@ -150,7 +150,8 @@ public class ActionRecords {
                     """,
                     (rs, row) -> new ActionDecision(rs.getInt("seq"), ActionStatus.valueOf(rs.getString("from_status")),
                             ActionStatus.valueOf(rs.getString("to_status")), rs.getString("decided_by"),
-                            rs.getObject("decided_at", OffsetDateTime.class).toInstant(), rs.getString("note")),
+                            rs.getObject("decided_at", OffsetDateTime.class).toInstant(), rs.getString("note"),
+                            rs.getString("cause") == null ? null : ActionDecision.Cause.valueOf(rs.getString("cause"))),
                     RulesHash.sha256Hex(actionId), actionId);
         }
         catch (DataAccessException e) {

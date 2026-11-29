@@ -4,6 +4,7 @@ import { api, type ChangeEventList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
 import { Pager } from "./Pager";
+import { ChangeWithdrawal } from "./ChangeWithdrawal";
 import { RuleSimulation } from "./RuleSimulation";
 
 // Pack 의 변동 이벤트의 목록 (카드 C-15, D7 5절 "변동 이벤트의 목록", D2 AD-417). 변동 감지 화면에 들어간다.
@@ -15,12 +16,13 @@ import { RuleSimulation } from "./RuleSimulation";
 // - 영향 범위는 변동마다 하나라, 이 목록이 영향 범위의 이력이기도 하다. 줄에서 그 변동의 영향 범위와 조치로 간다.
 // - 줄에서 그 변동에 지금의 규칙을 저장하지 않고 돌려 본다 (카드 B-21). 결과는 표의 아래에 나온다.
 
-type Status = "" | "PENDING" | "PROCESSED" | "FAILED";
+type Status = "" | "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
 
 const STATUSES: { value: Exclude<Status, "">; label: string }[] = [
   { value: "PENDING", label: "대기" },
   { value: "PROCESSED", label: "처리됨" },
   { value: "FAILED", label: "실패" },
+  { value: "WITHDRAWN", label: "철회됨" },
 ];
 
 const KINDS: Record<string, string> = { ADDED: "추가", CHANGED: "변경", REMOVED: "삭제" };
@@ -41,6 +43,9 @@ export function ChangeEventsList({ packId, refreshKey }: Props) {
   const [offset, setOffset] = useState(0);
   // 규칙을 돌려 볼 변동. 누를 때마다 다시 받게 번호를 함께 둔다 (같은 줄을 다시 눌러도 새로 돌린다).
   const [simulated, setSimulated] = useState<{ changeEventId: string; turn: number } | null>(null);
+  // 철회를 볼 변동 (카드 B-31). 철회하거나 되돌리면 목록을 다시 받는다.
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
+  const [reloaded, setReloaded] = useState(0);
   const [seenRefresh, setSeenRefresh] = useState(refreshKey);
   const [view, setView] = useState<View>({ kind: "loading" });
   // 새 답을 기다리는 중인가. 앞의 목록을 화면에 둔 채로 받으므로 (깜빡이지 않게), 그 줄이 새 조건의 것처럼 보이지
@@ -75,7 +80,7 @@ export function ChangeEventsList({ packId, refreshKey }: Props) {
         }
       }
     })();
-  }, [packId, status, offset, refreshKey]);
+  }, [packId, status, offset, refreshKey, reloaded]);
 
   function filter(next: Status) {
     setStatus(next);
@@ -135,6 +140,7 @@ export function ChangeEventsList({ packId, refreshKey }: Props) {
                   <th scope="col">조치의 수</th>
                   <th scope="col">영향 대상의 수</th>
                   <th scope="col">규칙</th>
+                  <th scope="col">철회</th>
                 </tr>
               </thead>
               <tbody>
@@ -191,12 +197,31 @@ export function ChangeEventsList({ packId, refreshKey }: Props) {
                         규칙 돌려 보기
                       </button>
                     </td>
+                    <td>
+                      <button
+                        type="button"
+                        aria-expanded={withdrawing === change.changeEventId}
+                        onClick={() =>
+                          setWithdrawing((before) => (before === change.changeEventId ? null : change.changeEventId))
+                        }
+                      >
+                        {change.status === "WITHDRAWN" ? "철회 보기" : "철회"}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
         </>
+      )}
+      {withdrawing !== null && (
+        <ChangeWithdrawal
+          key={withdrawing}
+          packId={packId}
+          changeEventId={withdrawing}
+          onChanged={() => setReloaded((before) => before + 1)}
+        />
       )}
       {simulated !== null && (
         <RuleSimulation key={`${simulated.changeEventId}#${simulated.turn}`} changeEventId={simulated.changeEventId} />

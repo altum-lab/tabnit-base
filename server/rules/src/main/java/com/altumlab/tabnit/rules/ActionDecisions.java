@@ -21,7 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 조치의 상태를 바꾼다: 확정, 완료, 보류, 반려, 철회 (D8 5절, D2 AD-47, AD-447). 상태를 바꾸고 누가 언제 했는지를 이력에 남긴다. 둘은 트랜잭션 하나로 함께 된다.
  *
- * <p>상태는 전이의 표({@link ActionStatus#next})대로만 바뀐다. 완료, 반려, 철회는 끝이다: 되돌릴 수 없다.
+ * <p>상태는 전이의 표({@link ActionStatus#next})대로만 바뀐다. 완료, 반려, 철회는 끝이다: 사람이 되돌릴 수 없다.
+ * 하나만 다르다: 변동 이벤트의 철회로 거둔 조치는 그 철회를 되돌릴 때 되살아난다 (D2 AD-460).
  * 확정한 조치는 보류로 돌렸다가 다시 확정할 수 있다 (조치 하나가 여러 번 확정될 수 있다).
  * 지금의 상태로 바꾼 바로 그 사람이 같은 동작을 다시 보내면, 새 이력을 남기지 않고 지금의 조치를 돌려준다 (D2 AD-325).
  * 현재 시각을 읽지 않는다. 한 때는 밖에서 받는다. 누가 했는지는 아이디를 값으로 받는다: 그 아이디가 실제 사용자인지,
@@ -103,7 +104,7 @@ public class ActionDecisions {
     }
 
     /**
-     * 조치를 철회한다: 근거가 된 변동이 잘못됐다. 대기이거나 보류인 조치만 철회할 수 있다. 철회는 끝이다 (D2 AD-447).
+     * 조치를 철회한다: 근거가 된 변동이 잘못됐다. 대기이거나 보류인 조치만 철회할 수 있다. 사람이 조치에 한 철회는 끝이다 (D2 AD-447, AD-460).
      *
      * @param note 사유. 반드시 있어야 한다
      */
@@ -246,8 +247,10 @@ public class ActionDecisions {
         int revision = last == null ? 0 : last.seq();
         boolean stale = seenRevision != null && seenRevision != revision;
         boolean allowed = from.next().contains(to);
+        // 다시 보낸 것은 그 사람이 이 조치에 직접 한 줄일 때만이다. 변동의 철회로 생긴 줄은 그 사람이 이 조치에 한 일이
+        // 아니다: 그 조치를 낱개로 철회하려는 것을 "이미 했다"로 넘기면, 되돌릴 때 되살아난다 (D2 AD-460).
         boolean resend = (stale || !allowed) && from == to && last != null && last.toStatus() == to
-                && last.decidedBy().equals(decidedBy);
+                && last.decidedBy().equals(decidedBy) && last.cause() == null;
         return new Inspected(from, history, last, revision, resend, stale, allowed);
     }
 
@@ -264,13 +267,19 @@ public class ActionDecisions {
     /** 잠근 조치의 상태를 바꾸고 이력과 알림을 남긴다. 트랜잭션 안에서, {@link #inspect} 가 된다고 한 것에만 부른다. */
     private ActionWithHistory change(String actionId, String hash, Inspected now, ActionStatus to, String decidedBy, String note,
             OffsetDateTime when) {
+        return change(actionId, hash, now, to, decidedBy, note, when, null);
+    }
+
+    /** 위와 같고, 변동 이벤트에 한 일 때문에 바뀌는 것이면 그 까닭을 이력에 남긴다 (D2 AD-460). */
+    private ActionWithHistory change(String actionId, String hash, Inspected now, ActionStatus to, String decidedBy, String note,
+            OffsetDateTime when, ActionDecision.Cause cause) {
         jdbc.update("update action set status = ? where id_hash = ? and id = ?", to.name(), hash, actionId);
         jdbc.update("""
-                insert into action_history (action_id_hash, seq, from_status, to_status, decided_by, decided_at, note)
-                select ?, coalesce(max(seq), 0) + 1, ?, ?, ?, ?, ?
+                insert into action_history (action_id_hash, seq, from_status, to_status, decided_by, decided_at, note, cause)
+                select ?, coalesce(max(seq), 0) + 1, ?, ?, ?, ?, ?, ?
                   from action_history
                  where action_id_hash = ?
-                """, hash, now.from().name(), to.name(), decidedBy, when, note, hash);
+                """, hash, now.from().name(), to.name(), decidedBy, when, note, cause == null ? null : cause.name(), hash);
         // 바뀐 조치는 같은 트랜잭션에서 읽어 돌려준다. 끝난 뒤에 읽으면 그 사이에 다른 사람이 바꾼 상태가
         // 돌아올 수 있다 (보류한 사람이 확정된 조치를 돌려받는다).
         ActionWithHistory changed = records.detail(actionId)
@@ -282,8 +291,92 @@ public class ActionDecisions {
                 confirmedBy = earlier.decidedBy();
             }
         }
-        ActionNotifier.statusChanged(jdbc, changed.action(), to, confirmedBy, decidedBy, when);
+        if (cause == ActionDecision.Cause.CHANGE_RESTORED) {
+            ActionNotifier.restored(jdbc, changed.action(), decidedBy, when);
+        }
+        else {
+            ActionNotifier.statusChanged(jdbc, changed.action(), to, confirmedBy, decidedBy, when);
+        }
         return changed;
+    }
+
+    /**
+     * 변동 이벤트의 철회로 그 변동의 조치를 거둔다 (D2 AD-460): 대기와 보류인 조치를 모두 철회로 바꾼다. 확정한 조치와
+     * 끝난 조치 (완료, 반려, 철회)는 그대로 둔다. 모두 되거나 모두 안 된다.
+     *
+     * <p>조치마다 이력이 한 줄 남고 (까닭: {@link ActionDecision.Cause#CHANGE_WITHDRAWN}) 담당자에게 알림이 간다.
+     * 이렇게 거둔 조치는 {@link #restoreForChange} 로 되살릴 수 있다. 행은 조치의 식별자의 해시 순으로 잠근다.
+     * 변동 이벤트 자신의 표시는 이 모듈이 모른다: 부르는 쪽이 한 트랜잭션으로 묶는다.
+     *
+     * @param note 사유. 반드시 있어야 한다. 모든 조치의 이력에 같은 것이 남는다
+     * @return 거둔 수와, 그 변동의 조치의 지금 상태마다의 수. 그런 변동의 조치가 없으면 0
+     */
+    public ActionChangeWithdrawal withdrawForChange(String changeEventId, String decidedBy, String note, Instant decidedAt) {
+        return forChange(changeEventId, decidedBy, note, decidedAt, true);
+    }
+
+    /**
+     * 변동 이벤트의 철회를 되돌려, 그 철회로 거둔 조치를 거두기 전의 상태로 되살린다 (D2 AD-460): 대기였던 것은 대기로,
+     * 보류였던 것은 보류로. 사람이 조치에 직접 철회한 것은 되살리지 않는다. 모두 되거나 모두 안 된다.
+     *
+     * <p>조치마다 이력이 한 줄 남고 (까닭: {@link ActionDecision.Cause#CHANGE_RESTORED}) 담당자에게 알림이 간다.
+     * 바뀐 횟수가 는다: 철회하기 전에 본 조치로 보낸 요청은 늦은 요청이다 (D2 AD-449).
+     *
+     * @param note 사유. 반드시 있어야 한다
+     */
+    public ActionChangeWithdrawal restoreForChange(String changeEventId, String decidedBy, String note, Instant decidedAt) {
+        return forChange(changeEventId, decidedBy, note, decidedAt, false);
+    }
+
+    private ActionChangeWithdrawal forChange(String changeEventId, String decidedBy, String rawNote, Instant decidedAt,
+            boolean withdraw) {
+        Objects.requireNonNull(changeEventId, "변동 이벤트의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(decidedBy, "누가 했는지는 반드시 있어야 합니다");
+        Objects.requireNonNull(decidedAt, "언제 했는지는 반드시 있어야 합니다");
+        ActionGenerator.requireStorable(changeEventId, "변동 이벤트의 식별자");
+        // 누가, 왜, 언제의 규칙은 조치를 철회할 때와 같다. 되돌릴 때도 사유가 반드시 있어야 한다.
+        String note = acceptedNote(ActionStatus.WITHDRAWN, decidedBy, rawNote == null || blank(rawNote) ? null : rawNote,
+                decidedAt);
+        OffsetDateTime when = OffsetDateTime.ofInstant(decidedAt.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+        String eventHash = RulesHash.sha256Hex(changeEventId);
+        try {
+            return transaction.execute(status -> {
+                // 그 변동의 조치 가운데 바꿀 것을 해시 순으로 잠근다. 함께 온 다른 바뀜은 이것이 끝난 뒤의 상태를 본다.
+                record Row(String id, String hash, ActionStatus status) {
+                }
+                List<Row> rows = jdbc.query("select id, id_hash, status from action where change_event_hash = ? and status in ("
+                        + (withdraw ? "'PENDING', 'ON_HOLD'" : "'WITHDRAWN'") + ") order by id_hash for update",
+                        (rs, n) -> new Row(rs.getString("id"), rs.getString("id_hash"), ActionStatus.valueOf(rs.getString("status"))),
+                        eventHash);
+                int changed = 0;
+                for (Row row : rows) {
+                    List<ActionDecision> history = records.history(row.id());
+                    ActionDecision last = history.isEmpty() ? null : history.get(history.size() - 1);
+                    Inspected now = new Inspected(row.status(), history, last, last == null ? 0 : last.seq(), false, false, true);
+                    if (withdraw) {
+                        change(row.id(), row.hash(), now, ActionStatus.WITHDRAWN, decidedBy, note, when,
+                                ActionDecision.Cause.CHANGE_WITHDRAWN);
+                        changed++;
+                    }
+                    else if (last != null && last.cause() == ActionDecision.Cause.CHANGE_WITHDRAWN) {
+                        // 변동의 철회로 거둔 것만 되살린다. 거두기 전의 상태로 돌아간다.
+                        change(row.id(), row.hash(), now, last.fromStatus(), decidedBy, note, when,
+                                ActionDecision.Cause.CHANGE_RESTORED);
+                        changed++;
+                    }
+                }
+                Map<ActionStatus, Integer> counts = new java.util.EnumMap<>(ActionStatus.class);
+                jdbc.query("select status, count(*) as n from action where change_event_hash = ? group by status",
+                        rs -> {
+                            counts.put(ActionStatus.valueOf(rs.getString("status")), rs.getInt("n"));
+                        }, eventHash);
+                return new ActionChangeWithdrawal(changeEventId, changed, counts);
+            });
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new ActionStorageException("변동 이벤트 " + changeEventId + " 의 조치를 " + (withdraw ? "거두지" : "되살리지")
+                    + " 못했습니다. 모두 함께 바뀌거나 함께 안 바뀝니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
     }
 
     /** 한 번에 바꿀 수 있는 조치의 수 (D2 AD-457). */

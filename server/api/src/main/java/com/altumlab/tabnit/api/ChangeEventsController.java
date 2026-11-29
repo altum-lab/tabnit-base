@@ -107,6 +107,6 @@ class ChangeEventsController {
 			}
 		}
 		throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_STATUS", "status",
-				"상태의 값이 틀렸습니다. PENDING, PROCESSED, FAILED 가운데 하나를 넣어 다시 보내세요.");
+				"상태의 값이 틀렸습니다. PENDING, PROCESSED, FAILED, WITHDRAWN 가운데 하나를 넣어 다시 보내세요.");
 	}
 }

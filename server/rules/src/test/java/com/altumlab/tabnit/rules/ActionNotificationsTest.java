@@ -434,6 +434,171 @@ class ActionNotificationsTest {
         }
     }
 
+    // ── B-31: 변동의 철회로 조치를 거두고, 철회를 되돌려 되살린다 (D8 5절, D2 AD-460) ───────────────
+
+    @Test
+    void 변동을_철회하면_대기와_보류인_조치만_철회되고_확정과_끝난_조치는_그대로다() {
+        String p = "nt-wd";
+        String ga = p + "-ga";
+        ActionRecords records = new ActionRecords(RulesTestDatabase.dataSource());
+        List<Action> made = makeWith(p, 6, "할 일", ga, true);
+        decisions.confirm(made.get(0).id(), p + "-a", null, WHEN);
+        decisions.hold(made.get(1).id(), p + "-a", "미룬다", WHEN);
+        decisions.reject(made.get(2).id(), p + "-a", "할 필요가 없다", WHEN);
+        decisions.withdraw(made.get(3).id(), p + "-a", "이 조치만 잘못됐다", WHEN);
+        long before = notifications.inbox(ga, false, 0, 50).total();
+
+        ActionChangeWithdrawal result = decisions.withdrawForChange(p + "-ev", p + "-admin", "잘못 올린 판이다", WHEN.plusSeconds(10));
+
+        // 보류 하나와 대기 둘이 거둬졌다. 확정, 반려, 사람이 철회한 것은 그대로다.
+        assertThat(result.changed()).isEqualTo(3);
+        assertThat(result.countsByStatus()).containsExactly(Map.entry(ActionStatus.CONFIRMED, 1), Map.entry(ActionStatus.REJECTED, 1),
+                Map.entry(ActionStatus.WITHDRAWN, 4));
+        assertThat(records.find(made.get(0).id()).orElseThrow().status()).isEqualTo(ActionStatus.CONFIRMED);
+        for (int i : new int[] { 1, 4, 5 }) {
+            assertThat(records.find(made.get(i).id()).orElseThrow().status()).as("조치 " + i).isEqualTo(ActionStatus.WITHDRAWN);
+        }
+        // 이력: 무엇에서 철회로 갔는지, 누가, 왜, 그리고 변동의 철회 때문이라는 것.
+        List<ActionDecision> held = records.history(made.get(1).id());
+        assertThat(held.get(held.size() - 1)).isEqualTo(new ActionDecision(2, ActionStatus.ON_HOLD, ActionStatus.WITHDRAWN,
+                p + "-admin", WHEN.plusSeconds(10), "잘못 올린 판이다", ActionDecision.Cause.CHANGE_WITHDRAWN));
+        assertThat(records.history(made.get(4).id())).containsExactly(new ActionDecision(1, ActionStatus.PENDING,
+                ActionStatus.WITHDRAWN, p + "-admin", WHEN.plusSeconds(10), "잘못 올린 판이다", ActionDecision.Cause.CHANGE_WITHDRAWN));
+        // 사람이 철회한 조치의 이력에는 그 표시가 없다.
+        assertThat(records.history(made.get(3).id())).extracting(ActionDecision::cause).containsOnlyNulls();
+        // 담당자에게 조치마다 알린다.
+        assertThat(notifications.inbox(ga, false, 0, 50).total()).isEqualTo(before + 3);
+        assertThat(notifications.inbox(ga, false, 0, 3).items()).extracting(ActionNotification::kind)
+            .containsOnly(ActionNotification.Kind.WITHDRAWN);
+        // 다시 철회해도 더 거둘 것이 없다.
+        assertThat(decisions.withdrawForChange(p + "-ev", p + "-admin", "잘못 올린 판이다", WHEN.plusSeconds(11)).changed()).isZero();
+        // 사유는 반드시 있어야 한다. 조치가 없는 변동은 거둘 것이 없다.
+        assertThatThrownBy(() -> decisions.withdrawForChange(p + "-ev", p + "-admin", " ", WHEN))
+            .isInstanceOf(ActionDecisionInputException.class);
+        assertThat(decisions.withdrawForChange(p + "-없는 변동", p + "-admin", "없다", WHEN).changed()).isZero();
+    }
+
+    @Test
+    void 변동의_철회를_되돌리면_그_철회로_거둔_조치만_거두기_전의_상태로_되살아난다() {
+        String p = "nt-rs";
+        String ga = p + "-ga";
+        ActionRecords records = new ActionRecords(RulesTestDatabase.dataSource());
+        List<Action> made = makeWith(p, 4, "할 일", ga, true);
+        decisions.hold(made.get(0).id(), p + "-a", "미룬다", WHEN);
+        decisions.withdraw(made.get(1).id(), p + "-a", "이 조치만 잘못됐다", WHEN);
+        decisions.withdrawForChange(p + "-ev", p + "-admin", "잘못 올린 판이다", WHEN.plusSeconds(10));
+        long before = notifications.inbox(ga, false, 0, 50).total();
+
+        ActionChangeWithdrawal restored = decisions.restoreForChange(p + "-ev", p + "-admin", "잘못 철회했다", WHEN.plusSeconds(20));
+
+        assertThat(restored.changed()).isEqualTo(3);
+        // 보류였던 것은 보류로, 대기였던 것은 대기로 돌아온다. 사람이 철회한 것은 그대로 철회다.
+        assertThat(records.find(made.get(0).id()).orElseThrow().status()).isEqualTo(ActionStatus.ON_HOLD);
+        assertThat(records.find(made.get(1).id()).orElseThrow().status()).isEqualTo(ActionStatus.WITHDRAWN);
+        assertThat(records.find(made.get(2).id()).orElseThrow().status()).isEqualTo(ActionStatus.PENDING);
+        assertThat(records.find(made.get(3).id()).orElseThrow().status()).isEqualTo(ActionStatus.PENDING);
+        assertThat(records.history(made.get(2).id())).extracting(ActionDecision::fromStatus, ActionDecision::toStatus,
+                ActionDecision::cause, ActionDecision::note)
+            .containsExactly(
+                    tuple(ActionStatus.PENDING, ActionStatus.WITHDRAWN, ActionDecision.Cause.CHANGE_WITHDRAWN, "잘못 올린 판이다"),
+                    tuple(ActionStatus.WITHDRAWN, ActionStatus.PENDING, ActionDecision.Cause.CHANGE_RESTORED, "잘못 철회했다"));
+        // 바뀐 횟수가 는다: 철회하기 전에 본 조치로 보낸 요청은 늦은 요청이다.
+        assertThat(records.find(made.get(2).id()).orElseThrow().revision()).isEqualTo(2);
+        // 담당자에게 되살아났다고 알린다.
+        assertThat(notifications.inbox(ga, false, 0, 50).total()).isEqualTo(before + 3);
+        assertThat(notifications.inbox(ga, false, 0, 3).items()).extracting(ActionNotification::kind)
+            .containsOnly(ActionNotification.Kind.RESTORED);
+        // 다시 되돌려도 더 되살릴 것이 없다.
+        assertThat(decisions.restoreForChange(p + "-ev", p + "-admin", "잘못 철회했다", WHEN.plusSeconds(21)).changed()).isZero();
+
+        // 되살아난 조치는 다시 여느 조치다: 확정하고 완료할 수 있다 (끝나는 줄이 둘이 되어도 된다).
+        decisions.transition(made.get(2).id(), 2, ActionStatus.CONFIRMED, p + "-a", null, WHEN.plusSeconds(30));
+        decisions.transition(made.get(2).id(), 3, ActionStatus.DONE, p + "-a", null, WHEN.plusSeconds(31));
+        // 다시 변동을 철회하고 되돌릴 수 있다: 끝난 것과 사람이 철회한 것은 건드리지 않는다.
+        assertThat(decisions.withdrawForChange(p + "-ev", p + "-admin", "또 잘못됐다", WHEN.plusSeconds(40)).changed()).isEqualTo(2);
+        assertThat(decisions.restoreForChange(p + "-ev", p + "-admin", "아니다", WHEN.plusSeconds(50)).changed()).isEqualTo(2);
+        assertThat(records.find(made.get(2).id()).orElseThrow().status()).isEqualTo(ActionStatus.DONE);
+        assertThat(records.find(made.get(0).id()).orElseThrow().status()).isEqualTo(ActionStatus.ON_HOLD);
+        // 사람은 철회된 조치를 되살리지 못한다: 표에 없는 바뀜이다.
+        assertThatThrownBy(() -> decisions.transition(made.get(1).id(), 1, ActionStatus.PENDING, p + "-a", "되살린다", WHEN))
+            .isInstanceOf(ActionDecisionRejectedException.class);
+    }
+
+    @Test
+    void 변동의_철회로_거둔_조치를_사람이_다시_철회하려_하면_다시_보낸_요청으로_보지_않고_거부한다() {
+        String p = "nt-wd-again";
+        ActionRecords records = new ActionRecords(RulesTestDatabase.dataSource());
+        List<Action> made = makeWith(p, 2, "할 일", p + "-ga", true);
+        // 확정했다가 보류로 돌린 조치도 거두고, 되돌리면 보류로 돌아온다.
+        decisions.confirm(made.get(1).id(), p + "-a", null, WHEN);
+        decisions.hold(made.get(1).id(), p + "-a", "미룬다", WHEN.plusSeconds(1));
+        decisions.withdrawForChange(p + "-ev", p + "-admin", "잘못 올린 판이다", WHEN.plusSeconds(10));
+
+        // 변동을 철회한 바로 그 사람이 그 조치를 낱개로 철회한다: "응답을 못 받아 다시 보낸 것"이 아니다.
+        assertThatThrownBy(() -> decisions.withdraw(made.get(0).id(), p + "-admin", "이 조치는 되살리지 않는다", WHEN.plusSeconds(11)))
+            .isInstanceOf(ActionDecisionRejectedException.class);
+        assertThatThrownBy(() -> decisions.transitionAll(List.of(new ActionDecisions.Seen(made.get(0).id(), 1)),
+                ActionStatus.WITHDRAWN, p + "-admin", "이 조치는 되살리지 않는다", WHEN.plusSeconds(12)))
+            .isInstanceOf(ActionBulkRejectedException.class);
+        assertThat(records.history(made.get(0).id())).hasSize(1);
+
+        decisions.restoreForChange(p + "-ev", p + "-admin", "잘못 철회했다", WHEN.plusSeconds(20));
+        assertThat(records.find(made.get(0).id()).orElseThrow().status()).isEqualTo(ActionStatus.PENDING);
+        assertThat(records.find(made.get(1).id()).orElseThrow().status()).isEqualTo(ActionStatus.ON_HOLD);
+        // 되살아난 뒤에 사람이 철회한 조치는, 변동을 다시 철회하고 되돌려도 되살아나지 않는다.
+        decisions.transition(made.get(0).id(), 2, ActionStatus.WITHDRAWN, p + "-a", "이 조치만 잘못됐다", WHEN.plusSeconds(30));
+        assertThat(decisions.withdrawForChange(p + "-ev", p + "-admin", "또 잘못됐다", WHEN.plusSeconds(40)).changed()).isEqualTo(1);
+        assertThat(decisions.restoreForChange(p + "-ev", p + "-admin", "아니다", WHEN.plusSeconds(50)).changed()).isEqualTo(1);
+        assertThat(records.find(made.get(0).id()).orElseThrow().status()).isEqualTo(ActionStatus.WITHDRAWN);
+        // 되살아난 조치의 담당자를 바꿀 수 있고 한 번에 바꿀 수 있다.
+        Action back = records.find(made.get(1).id()).orElseThrow();
+        assignments.reassign(back.id(), back.assignmentRevision(), p + "-other", p + "-admin", "넘긴다", WHEN.plusSeconds(60));
+        assertThat(decisions.transitionAll(List.of(new ActionDecisions.Seen(back.id(), back.revision())), ActionStatus.CONFIRMED,
+                p + "-a", null, WHEN.plusSeconds(61))).hasSize(1);
+    }
+
+    @Test
+    void 저장소는_까닭이_없는_철회에서_대기로_가는_줄을_받지_않는다() {
+        String p = "nt-wd-ck";
+        org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(RulesTestDatabase.dataSource());
+        List<Action> made = makeWith(p, 1, "할 일", p + "-ga", true);
+        String hash = RulesHash.sha256Hex(made.get(0).id());
+        decisions.withdraw(made.get(0).id(), p + "-a", "이 조치만 잘못됐다", WHEN);
+        java.sql.Timestamp at = java.sql.Timestamp.from(WHEN);
+        for (String cause : new String[] { null, "CHANGE_WITHDRAWN" }) {
+            assertThatThrownBy(() -> jdbc.update("insert into action_history (action_id_hash, seq, from_status, to_status,"
+                    + " decided_by, decided_at, note, cause) values (?, 2, 'WITHDRAWN', 'PENDING', 'x', ?, '되살린다', ?)", hash,
+                    at, cause)).as("까닭 " + cause).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        }
+        // 까닭이 맞지 않는 줄도 받지 않는다: 되살린 줄의 까닭을 철회로 가는 줄에.
+        assertThatThrownBy(() -> jdbc.update("insert into action_history (action_id_hash, seq, from_status, to_status,"
+                + " decided_by, decided_at, note, cause) values (?, 2, 'PENDING', 'WITHDRAWN', 'x', ?, '철회', 'CHANGE_RESTORED')",
+                hash, at)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void 변동의_철회가_도중에_실패하면_아무_조치도_바뀌지_않는다() {
+        String p = "nt-wd-tx";
+        org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(RulesTestDatabase.dataSource());
+        ActionRecords records = new ActionRecords(RulesTestDatabase.dataSource());
+        List<Action> made = makeWith(p, 3, "할 일", p + "-ga", true);
+        assignments.reassign(made.get(2).id(), 1, "nt-wd-tx-ok-na", p + "-boss", "넘긴다", WHEN);
+        jdbc.execute("alter table action_notification add constraint nt_wd_tx_block check"
+                + " (recipient <> 'nt-wd-tx-ok-na' or kind <> 'WITHDRAWN')");
+        try {
+            assertThatThrownBy(() -> decisions.withdrawForChange(p + "-ev", p + "-admin", "잘못 올린 판이다", WHEN.plusSeconds(1)))
+                .isInstanceOf(ActionStorageException.class);
+            for (Action action : made) {
+                assertThat(records.find(action.id()).orElseThrow().status()).isEqualTo(ActionStatus.PENDING);
+                assertThat(records.history(action.id())).isEmpty();
+            }
+        }
+        finally {
+            jdbc.execute("alter table action_notification drop constraint nt_wd_tx_block");
+        }
+        assertThat(decisions.withdrawForChange(p + "-ev", p + "-admin", "잘못 올린 판이다", WHEN.plusSeconds(2)).changed()).isEqualTo(3);
+    }
+
     // ── 수신함: 읽음 표시와 나눠 받기 ────────────────────────────────────
 
     @Test

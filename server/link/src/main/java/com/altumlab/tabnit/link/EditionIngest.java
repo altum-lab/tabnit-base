@@ -83,7 +83,7 @@ public class EditionIngest {
     }
 
     /**
-     * 파일 하나를 전체 판이나 변경 묶음으로 투입한다 (카드 C-19, D3 6절 "변경 묶음", D2 AD-467, AD-489).
+     * 파일 하나를 전체 판이나 변경 묶음으로 투입한다 (카드 C-19, D3 6절 "변경 묶음", D2 AD-467, AD-492).
      *
      * <p>변경 묶음 ({@link EditionKind#PARTIAL})은 일부만 담은 판이다. 넣은 결과는 "앞 판의 항목 전체에서 지울 키를 빼고
      * 담긴 행으로 덮은 것"을 전체 판으로 넣은 결과와 같다: 담기지 않은 항목은 그대로 이어지고, 예약 열
@@ -270,7 +270,7 @@ public class EditionIngest {
                 return new IngestResult(IngestOutcome.UNCHANGED, previous.id(), null, null, null);
             }
             if (partial && attempt.effectiveDate().isBefore(previous.effectiveDate())) {
-                // 변경 묶음의 적용일은 바로 앞 판과 같아도 된다. 앞설 수는 없다 (D2 AD-489).
+                // 변경 묶음의 적용일은 바로 앞 판과 같아도 된다. 앞설 수는 없다 (D2 AD-492).
                 return reject(attempt, "EFFECTIVE_DATE_BEFORE_PREVIOUS", previous.effectiveDate().toString());
             }
             if (!partial && !attempt.effectiveDate().isAfter(previous.effectiveDate())) {

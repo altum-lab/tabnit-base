@@ -1240,7 +1240,7 @@ export interface components {
             changed: boolean;
         };
         /**
-         * @description 판의 종류 (D2 AD-467, AD-489). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음: 바뀐 행만 담는다. 담긴 행만 넣거나 고치고, 예약 열 tabnit_change 에 REMOVE 라고 적은 행만 지운다. 담기지 않은 행은 그대로다. 판을 올릴 때 주지 않으면 FULL 이다
+         * @description 판의 종류 (D2 AD-467, AD-492). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음: 바뀐 행만 담는다. 담긴 행만 넣거나 고치고, 예약 열 tabnit_change 에 REMOVE 라고 적은 행만 지운다. 담기지 않은 행은 그대로다. 판을 올릴 때 주지 않으면 FULL 이다
          * @enum {string}
          */
         EditionKind: "FULL" | "PARTIAL";

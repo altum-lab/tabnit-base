@@ -1090,7 +1090,7 @@ paths:
   /api/v1/mapping-tests:
     post:
       operationId: testMapping
-      x-tabnit-note: 전체 판으로만 돌려 본다. 변경 묶음 (kind=PARTIAL)을 돌려 보는 길은 없다 (D2 AD-489)
+      x-tabnit-note: 전체 판으로만 돌려 본다. 변경 묶음 (kind=PARTIAL)을 돌려 보는 길은 없다 (D2 AD-492)
       summary: 파일을 올리지 않고 매핑에 돌려, 지금 올리면 어떻게 되는가를 돌려준다
       description: >-
         판을 올릴 때와 같은 차례로 가린다 (크기, 바로 앞 판과 내용이 같은가, 적용일의 차례, 파일을 읽고 매핑을 돌린 결과).
@@ -2668,7 +2668,7 @@ components:
       type: string
       enum: [FULL, PARTIAL]
       description: >-
-        판의 종류 (D2 AD-467, AD-489). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음:
+        판의 종류 (D2 AD-467, AD-492). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음:
         바뀐 행만 담는다. 담긴 행만 넣거나 고치고, 예약 열 tabnit_change 에 REMOVE 라고 적은 행만 지운다. 담기지 않은
         행은 그대로다. 판을 올릴 때 주지 않으면 FULL 이다
     ApiTokenList:

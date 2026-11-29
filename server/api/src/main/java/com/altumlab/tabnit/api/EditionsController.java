@@ -223,7 +223,7 @@ class EditionsController {
 		LocalDate date = effectiveDate(packId, inputSourceId, effectiveDate);
 		com.altumlab.tabnit.link.EditionKind editionKind = editionKind(kind);
 		byte[] content = content(file);
-		// 변경 묶음이면 그렇다고 감사 기록에 남긴다 (D2 AD-489). 전체 판의 감사 기록은 앞과 같다.
+		// 변경 묶음이면 그렇다고 감사 기록에 남긴다 (D2 AD-492). 전체 판의 감사 기록은 앞과 같다.
 		if (editionKind == com.altumlab.tabnit.link.EditionKind.PARTIAL) {
 			AuditTrail.detail("kind", editionKind.name());
 		}

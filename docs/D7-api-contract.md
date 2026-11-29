@@ -509,10 +509,10 @@ Content-Type: multipart/form-data
 | `inputSourceId` | 예 | 입력 자료의 식별자. 그 Pack 의 매핑 가운데 하나 | [AD-41] |
 | `effectiveDate` | 예 | 판의 적용일. `2026-03-01` 모양 | [AD-42] |
 | `file` | 예 | 올리는 파일. 파일의 이름은 기록에 남긴다 (폴더 부분은 뗀다) | [AD-84] |
-| `kind` | 아니오 | 판의 종류. `FULL` (전체 판. 없으면 이것이다) 또는 `PARTIAL` (변경 묶음: 바뀐 행만 담은 파일. D3 6절, D6 7절 "변경 묶음"). 그 밖의 값은 400 `INVALID_EDITION` (`field` 는 `kind`). 큰 글자와 작은 글자를 가린다 | [AD-489] |
+| `kind` | 아니오 | 판의 종류. `FULL` (전체 판. 없으면 이것이다) 또는 `PARTIAL` (변경 묶음: 바뀐 행만 담은 파일. D3 6절, D6 7절 "변경 묶음"). 그 밖의 값은 400 `INVALID_EDITION` (`field` 는 `kind`). 큰 글자와 작은 글자를 가린다 | [AD-492] |
 
 - 식별자는 주소에 넣지 않고 폼의 항목으로 받는다. [AD-78]
-- **변경 묶음** (`kind=PARTIAL`)도 같은 주소, 같은 권한 (판 올리기 `EDITION_WRITE`), 같은 응답이다 [AD-489]. 받아들이면 판이 하나 생기고 (응답의 `kind` 가 `PARTIAL`) 그 판의 변동이 같은 차례로 처리된다. 전체 판과 다른 것:
+- **변경 묶음** (`kind=PARTIAL`)도 같은 주소, 같은 권한 (판 올리기 `EDITION_WRITE`), 같은 응답이다 [AD-492]. 받아들이면 판이 하나 생기고 (응답의 `kind` 가 `PARTIAL`) 그 판의 변동이 같은 차례로 처리된다. 전체 판과 다른 것:
   - 적용일은 바로 앞 판과 같아도 된다. 앞서면 422 `EDITION_REJECTED` (`reasonCode` 는 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `reasonDetail` 은 앞 판의 적용일)다.
   - 바꾸는 것이 없으면 판을 만들지 않는다: 앞 판이 있으면 200 이고 `outcome` 이 `UNCHANGED` (받아들인 묶음의 `itemCount` 는 그 판의 항목 전체의 수다: 담긴 행에 더해 앞 판에서 이어 둔 항목을 센다. 판을 만들지 않았으면 그 앞 판을 준다: `editionId`, `editionNo`, `kind`, `effectiveDate` 는 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. 묶음으로 올렸어도 앞 판이 전체 판이면 `kind` 는 `FULL` 이다. 건너뛴 행의 알림은 응답의 `notices` 에만 있고 저장하지 않는다), 앞 판이 없으면 422 `EDITION_REJECTED` (`NOTHING_TO_CHANGE`. 건너뛴 행이 있으면 `reasonDetail` 이 `skipped=건너뛴 행의 수; first=처음 건너뛴 행의 번호:이유의 코드` 다. 건너뛴 행만 센다: 다른 종류의 알림은 세지 않는다)다.
   - 같은 바이트의 파일이라도 종류가 다르면 내용이 같은 것으로 치지 않는다: 묶음으로 올린 파일을 전체 판으로 다시 올리면 전체 판으로 처리한다 (담기지 않은 행이 삭제다).
@@ -555,8 +555,8 @@ Content-Type: multipart/form-data
 
 항목의 이름과 묶음은 제안이다. 값은 지어낸 것이다.
 
-- `outcome`: `ACCEPTED` 는 새 판을 만들었다. `UNCHANGED` 는 판을 만들지 않았다: 내용이 바로 앞 판과 같거나 (같은 종류의 같은 파일 [AD-155]), 변경 묶음이 바꾸는 것이 없다 [AD-489]. 이때 `editionId`, `editionNo`, `kind`, `effectiveDate` 는 그 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. `notices` 는 내용이 같을 때는 비어 있고, 바꾸는 것이 없는 변경 묶음이면 그 묶음을 읽으며 나온 알림이 있다 (저장하지 않는다).
-- `changes`: 앞 판과 비교해 바뀐 항목. **순서**는 항목의 키의 글자 코드 순이다. 전체 판의 첫 판이면 비어 있다 [AD-148]. 변경 묶음은 앞 판이 없어도 담긴 행이 모두 추가로 나온다 [AD-489]. [AD-122]
+- `outcome`: `ACCEPTED` 는 새 판을 만들었다. `UNCHANGED` 는 판을 만들지 않았다: 내용이 바로 앞 판과 같거나 (같은 종류의 같은 파일 [AD-155]), 변경 묶음이 바꾸는 것이 없다 [AD-492]. 이때 `editionId`, `editionNo`, `kind`, `effectiveDate` 는 그 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. `notices` 는 내용이 같을 때는 비어 있고, 바꾸는 것이 없는 변경 묶음이면 그 묶음을 읽으며 나온 알림이 있다 (저장하지 않는다).
+- `changes`: 앞 판과 비교해 바뀐 항목. **순서**는 항목의 키의 글자 코드 순이다. 전체 판의 첫 판이면 비어 있다 [AD-148]. 변경 묶음은 앞 판이 없어도 담긴 행이 모두 추가로 나온다 [AD-492]. [AD-122]
 - `changes[].primaryEntity`, `changes[].targetEntities`, `changes[].changedValues[].entity`: 식별자 항목(`primaryEntityId`, `targetEntityIds`, `entityId`)과 같은 개체를 유형, 유형의 이름표, 키, 표시 이름과 함께 준다 (2절 "개체"). 차례는 식별자 항목과 같다. 표시 이름은 그 판의 적용일의 값이다: 그 판에서 없어진 개체는 값이 없어 null 이고 화면은 키를 보인다. 처리되지 않은 변동의 답의 `primaryEntity` 도 같고, 날짜는 그 변동이 나온 판의 적용일이다. [AD-381]
 - `changes[].changedValues[].beforeDisplay`, `afterDisplay`: 화면에 보일 글자다. 참·거짓 속성이면 true 는 "예", false 는 "아니오"이고 그 밖의 속성은 `before`, `after` 와 같다. 없던 값과 없어진 값은 null 이다. 화면은 이 글자를 그대로 보이고 값을 바꿔 적지 않는다. [AD-381]
 - `changes[].changedValues`: 그 행에서 바뀐 속성 값. 속성마다 이전 값(`before`)과 새 값(`after`)이다. 값은 저장한 글자 그대로다 (2절 "값의 표기"). 변경된 행은 두 판에서 그 행이 만든 것이 다른 속성 값이고 (값은 같고 유효기간만 달라진 것도 들어간다: 두 값이 같다), 추가된 행은 넣은 것 전부이며 `before` 가 null, 삭제된 행은 넣었던 것 전부이며 `after` 가 null 이다. `attributeLabel` 은 Pack 이 정한 속성의 이름표다: 없으면 속성의 이름이다. **순서**는 개체의 `id`, 속성의 이름의 글자 코드 순이다. **이전 값을 알 수 없으면 목록 전체가 null 이다** (바뀐 값을 남기기 전에 들어간 판과 견준 변동): 빈 목록은 바뀐 속성 값이 없다는 뜻이고 null 은 모른다는 뜻이다. 바뀐 관계는 여기에 없다. [AD-367] [AD-291]
@@ -616,7 +616,7 @@ POST /api/v1/mapping-tests      (multipart/form-data: packId, inputSourceId, eff
 
 올린 직후가 아니어도 지난 판의 바뀐 항목과 알림을 다시 본다. [AD-383] 규격은 `listEditions`, `getEdition` 이다. 보기 권한 (`READ`)이 있는 사람이 부른다. 감사 기록에 남는다 (대상은 `packId`, `editionId`).
 
-- **판의 목록** (`GET /api/v1/editions?packId=`): 그 Pack 에 받아들인 판을 나눠 준다 (2절 "나눠 주기"). **받아들인 판만 나온다**: 거부된 투입과 내용이 같아 판이 되지 않은 투입은 나오지 않는다. 판마다 입력 자료, 판 번호, 판의 종류 (`kind`: `FULL` 또는 `PARTIAL` [AD-489]), 적용일, 받은 때, 파일의 이름, 받아들인 항목의 수, 바뀐 항목(변동 이벤트)의 수, 알림의 수가 있다. 수는 저장된 것을 센 값이다.
+- **판의 목록** (`GET /api/v1/editions?packId=`): 그 Pack 에 받아들인 판을 나눠 준다 (2절 "나눠 주기"). **받아들인 판만 나온다**: 거부된 투입과 내용이 같아 판이 되지 않은 투입은 나오지 않는다. 판마다 입력 자료, 판 번호, 판의 종류 (`kind`: `FULL` 또는 `PARTIAL` [AD-492]), 적용일, 받은 때, 파일의 이름, 받아들인 항목의 수, 바뀐 항목(변동 이벤트)의 수, 알림의 수가 있다. 수는 저장된 것을 센 값이다.
 - **순서**는 받은 때가 늦은 것부터이고, 같으면 입력 자료의 id 의 글자 코드 순, 그 안에서 판 번호가 큰 것부터다. 나누는 일과 순서는 link 가 정한다.
 - 없는 Pack 이면 404 `PACK_NOT_FOUND`, 판이 없는 Pack 이면 빈 목록이다.
 - 전체 수와 목록은 한 시점의 것이다. 쪽을 넘기는 사이에 새 판이 들어오면 앞 쪽의 마지막 판이 다음 쪽에 다시 나올 수 있다 (건너뛰는 수로 나누는 방식이다).
@@ -1636,7 +1636,7 @@ GET /api/v1/verification-results?packId={Pack 의 id}
 8. (닫힘, AD-335. 알림과 거부의 문구와 위치: AD-326) **판 올리기에서 구현하면서 정한 것 (D-05 의 서버 쪽).** 맞는지 확인이 필요하다.
    - 응답의 항목 이름과 묶음 (5절). 오류의 `code` 이름.
    - 파일 크기의 한도는 `spring.servlet.multipart.max-file-size` 하나로 정하고 link 의 투입에도 같은 값을 넘긴다. 서버가 먼저 막으므로 한도를 넘는 파일은 보통 투입 기록에 남지 않는다. link 가 크기로 거부한 것(서버를 거치지 않고 부른 경우)도 413 으로 답한다.
-   - 거부한 이유의 문구는 api 가 코드마다 가진다. link 는 코드와 값만 돌려준다. 문구를 둔 것은 link 가 파일 전체를 거부할 때 내는 코드 열다섯이다 (`NOT_UTF8`, `NO_HEADER`, `INVALID_HEADER`, `BLANK_COLUMN_NAME`, `INVALID_COLUMN_NAME`, `DUPLICATE_COLUMN_NAME`, `UNCLOSED_QUOTE`, `MISSING_COLUMN`, `EFFECTIVE_DATE_NOT_AFTER_PREVIOUS`, `CANNOT_END`, `RECEIVED_BEFORE_PREVIOUS`, 엑셀의 `NOT_XLSX`, `NOT_CSV`, `SHEET_NOT_FOUND`, `XLSX_TOO_LARGE` [AD-376]). 건너뛴 행의 알림에는 엑셀의 `FORMULA_WITHOUT_RESULT`, `CELL_ERROR` 가 더해졌다 [AD-375]. 변경 묶음 (5절, AD-489)의 것도 문구를 둔다: 거부의 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `NOTHING_TO_CHANGE`, `RESERVED_COLUMN_IN_MAPPING`, 건너뛴 행의 `REMOVE_UNKNOWN_KEY`, `INVALID_CHANGE_MARK`. JSON 파일 (D6 7절 "JSON 파일", AD-482)의 것도 문구를 둔다: 거부의 `NOT_JSON`, `JSON_NOT_A_LIST`, `JSON_NO_ROWS`, 건너뛴 행의 `NOT_AN_OBJECT`, `DUPLICATE_NAME`, `BLANK_NAME`, `NESTED_VALUE`, `NUMBER_TOO_LONG`. 입력 자료의 파일의 종류 (`fileFormat`)는 `CSV`, `XLSX`, `JSON` 가운데 하나다. 알림 가운데 참조로만 만들어진 개체의 알림(`REFERENCE_ONLY_ENTITY`, 코드 `NO_ATTRIBUTE_VALUES`)은 판을 올린 답의 `notices` 에 판마다 나온다 [AD-378]. 알림의 수에는 한도가 없다. 그 밖의 코드가 오면 코드와 값을 그대로 넣은 문구로 나간다. link 에 거부의 코드가 늘면 여기도 함께 늘려야 한다.
+   - 거부한 이유의 문구는 api 가 코드마다 가진다. link 는 코드와 값만 돌려준다. 문구를 둔 것은 link 가 파일 전체를 거부할 때 내는 코드 열다섯이다 (`NOT_UTF8`, `NO_HEADER`, `INVALID_HEADER`, `BLANK_COLUMN_NAME`, `INVALID_COLUMN_NAME`, `DUPLICATE_COLUMN_NAME`, `UNCLOSED_QUOTE`, `MISSING_COLUMN`, `EFFECTIVE_DATE_NOT_AFTER_PREVIOUS`, `CANNOT_END`, `RECEIVED_BEFORE_PREVIOUS`, 엑셀의 `NOT_XLSX`, `NOT_CSV`, `SHEET_NOT_FOUND`, `XLSX_TOO_LARGE` [AD-376]). 건너뛴 행의 알림에는 엑셀의 `FORMULA_WITHOUT_RESULT`, `CELL_ERROR` 가 더해졌다 [AD-375]. 변경 묶음 (5절, AD-492)의 것도 문구를 둔다: 거부의 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `NOTHING_TO_CHANGE`, `RESERVED_COLUMN_IN_MAPPING`, 건너뛴 행의 `REMOVE_UNKNOWN_KEY`, `INVALID_CHANGE_MARK`. JSON 파일 (D6 7절 "JSON 파일", AD-482)의 것도 문구를 둔다: 거부의 `NOT_JSON`, `JSON_NOT_A_LIST`, `JSON_NO_ROWS`, 건너뛴 행의 `NOT_AN_OBJECT`, `DUPLICATE_NAME`, `BLANK_NAME`, `NESTED_VALUE`, `NUMBER_TOO_LONG`. 입력 자료의 파일의 종류 (`fileFormat`)는 `CSV`, `XLSX`, `JSON` 가운데 하나다. 알림 가운데 참조로만 만들어진 개체의 알림(`REFERENCE_ONLY_ENTITY`, 코드 `NO_ATTRIBUTE_VALUES`)은 판을 올린 답의 `notices` 에 판마다 나온다 [AD-378]. 알림의 수에는 한도가 없다. 그 밖의 코드가 오면 코드와 값을 그대로 넣은 문구로 나간다. link 에 거부의 코드가 늘면 여기도 함께 늘려야 한다.
    - **몇 번째 행인지, 어느 열인지를 문구에 넣지 못하는 거부가 있다.** link 는 `UNCLOSED_QUOTE`, `BLANK_COLUMN_NAME`, `DUPLICATE_COLUMN_NAME`, `INVALID_HEADER`, `INVALID_COLUMN_NAME` 의 위치를 예외의 문구에만 담고 이유의 값으로는 돌려주지 않는다. 투입 기록에도 남지 않는다. link 가 이유의 값을 채워야 한다 (link 의 변경).
    - 투입의 알림(`notices`)은 문구 없이 코드와 값으로 준다. 화면이 풀어 보여 줘야 한다.
    - 파일의 이름은 폴더 부분을 떼고 남긴다. 이름이 없으면 남기지 않는다.

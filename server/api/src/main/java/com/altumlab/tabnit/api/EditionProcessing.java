@@ -165,7 +165,7 @@ class EditionProcessing {
 	}
 
 	/**
-	 * 위와 같고, 전체 판인지 변경 묶음인지를 받는다 (카드 C-19, D3 6절 "변경 묶음", D2 AD-489). 변경 묶음도 판이다:
+	 * 위와 같고, 전체 판인지 변경 묶음인지를 받는다 (카드 C-19, D3 6절 "변경 묶음", D2 AD-492). 변경 묶음도 판이다:
 	 * 받아들이면 그 판의 변동을 같은 차례로 처리한다 (영향 범위, 규칙, 조치).
 	 */
 	EditionProcessingResult submit(String packId, String inputSourceId, String fileName, byte[] content,

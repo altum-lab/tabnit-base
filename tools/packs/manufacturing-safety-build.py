@@ -937,6 +937,8 @@ CONFIRMED = {
     # 묶음 ① (2026-11-29, D2 AD-462)
     "1-1-a": ("2026-11-29", "bd1cf8fb7b6eef87"), "1-2-a": ("2026-11-29", "ef8c81fd47000a88"), "1-3-a": ("2026-11-29", "4a7308c5a69c425d"),
     "1-5-a": ("2026-11-29", "2a07af4d876809a6"), "1-7-a": ("2026-11-29", "9f51dc6eff3ceff1"),
+    # 묶음 ② (2026-11-29, D2 AD-463)
+    "2-2-a": ("2026-11-29", "675b66d4e822d3cd"), "2-3-a": ("2026-11-29", "4d014b8e5a317d46"), "2-4-a": ("2026-11-29", "8718e01ddc5c12a1"), "2-4-b": ("2026-11-29", "6deb2c8d333bf12a"),
 }
 def answer_print(c):
     kept = {k: v for k, v in c.items() if k not in ("title", "sources", "confirmed", "status", "reason")}
@@ -1140,7 +1142,7 @@ feature("2-3", "경로 추적", "경로, 경로 수 일치 (2-1 과 한 줄)", [
 feature("2-5", "관계 API", "출발 개체와 조회 시점으로 영향을 묻는 호출: 응답 스키마 일치 (조회 시점과 근거 포함) (2-6 과 한 줄)", [
     check("2-5-a", "영향을 묻는 호출의 답이 규격 파일의 모양과 맞고 조회 시점과 대상마다의 근거 경로가 있다", "schema",
           ["docs/api/openapi.yaml 의 getImpactFromEntity 의 200 응답 (application/json)",
-           "출발 개체: %s (항목 %s). 조회 시점 %s" % (file_of("safety-sheet", 1), SDS_KEY, DA),
+           "출발 개체: %s %d행 (항목 %s). 조회 시점 %s" % (file_of("safety-sheet", 1), row_of("safety-sheet", 1, lambda row, cols: row[0] == SDS_KEY), SDS_KEY, DA),
            "대조하는 것: 형식, 필수 항목, 열거 값, 날짜의 꼴. 규격에 없는 항목이 답에 있는지는 보지 않는다 (D2 AD-461 의 (4))"],
           path="/api/v1/impact", operationId="getImpactFromEntity", query={"entityId": kref(eid(T_SDS, SDS_KEY)), "asOf": DA},
           present=["asOf"], equal={"asOf": DA}, each="targets", eachPresent=["path.steps"], atLeast=1),

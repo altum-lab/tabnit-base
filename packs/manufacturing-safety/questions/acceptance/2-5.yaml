@@ -39,7 +39,7 @@
       "atLeast": 1,
       "sources": [
         "docs/api/openapi.yaml 의 getImpactFromEntity 의 200 응답 (application/json)",
-        "출발 개체: data/safety-sheet-v1.csv (항목 SDS-01). 조회 시점 2026-09-02",
+        "출발 개체: data/safety-sheet-v1.csv 2행 (항목 SDS-01). 조회 시점 2026-09-02",
         "대조하는 것: 형식, 필수 항목, 열거 값, 날짜의 꼴. 규격에 없는 항목이 답에 있는지는 보지 않는다 (D2 AD-461 의 (4))"
       ]
     }

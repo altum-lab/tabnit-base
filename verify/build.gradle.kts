@@ -60,6 +60,16 @@ tasks.register<JavaExec>("verifyQuestions") {
     args(rootProject.file("../packs").absolutePath, layout.buildDirectory.file("verify-report.txt").get().asFile.absolutePath)
 }
 
+// 합격 기준의 시험을 돌린다 (카드 T-11, D2 AD-461). bash verify/acceptance.sh 가 부른다. Docker 가 켜져 있어야 한다.
+tasks.register<JavaExec>("acceptance") {
+    group = "verification"
+    description = "Pack 의 합격 기준의 정답으로 기능별 통과와 '아직 통과하지 않음'을 낸다"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.altumlab.tabnit.verify.AcceptanceMain")
+    args(rootProject.file("../packs").absolutePath, rootProject.file("../docs/api/openapi.yaml").absolutePath,
+            layout.buildDirectory.file("acceptance-report.txt").get().asFile.absolutePath)
+}
+
 // 큰 시험 자료를 만들고 제품에 넣어 수를 견준다 (보드 T-07). bash verify/large.sh 가 부른다.
 // 만든 것은 빌드 폴더 아래에 둔다: 저장소에 올리지 않는다.
 tasks.register<JavaExec>("largePack") {

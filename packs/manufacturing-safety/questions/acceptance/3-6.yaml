@@ -1,0 +1,300 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 3-6. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "3-6",
+  "title": "영향 목록·이력",
+  "criterion": "이력 조회 가능 (3-5 와 한 줄)",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "3-6-a",
+      "title": "변동 이벤트의 목록에 모든 변동이 있고 변동마다 영향 대상의 수가 정답과 같으며 그 영향 범위를 읽을 수 있다",
+      "kind": "impact-history",
+      "status": "pass",
+      "expect": {
+        "total": 33,
+        "changes": [
+          {
+            "step": 21,
+            "itemKey": [
+              "SDS-01"
+            ],
+            "targets": 56
+          },
+          {
+            "step": 21,
+            "itemKey": [
+              "SDS-04"
+            ],
+            "targets": 12
+          },
+          {
+            "step": 22,
+            "itemKey": [
+              "W-1003"
+            ],
+            "targets": 19
+          },
+          {
+            "step": 22,
+            "itemKey": [
+              "W-1024"
+            ],
+            "targets": 6
+          },
+          {
+            "step": 22,
+            "itemKey": [
+              "W-1038"
+            ],
+            "targets": 6
+          },
+          {
+            "step": 22,
+            "itemKey": [
+              "W-1039"
+            ],
+            "targets": 6
+          },
+          {
+            "step": 22,
+            "itemKey": [
+              "W-1052"
+            ],
+            "targets": 8
+          },
+          {
+            "step": 22,
+            "itemKey": [
+              "W-1061"
+            ],
+            "targets": 8
+          },
+          {
+            "step": 23,
+            "itemKey": [
+              "나-세정-03"
+            ],
+            "targets": 4
+          },
+          {
+            "step": 24,
+            "itemKey": [
+              "나-세정-03-E1"
+            ],
+            "targets": 3
+          },
+          {
+            "step": 24,
+            "itemKey": [
+              "나-세정-03-E2"
+            ],
+            "targets": 3
+          },
+          {
+            "step": 24,
+            "itemKey": [
+              "나-세정-03-E3"
+            ],
+            "targets": 3
+          },
+          {
+            "step": 24,
+            "itemKey": [
+              "나-세정-03-E4"
+            ],
+            "targets": 3
+          },
+          {
+            "step": 25,
+            "itemKey": [
+              "MAT-02"
+            ],
+            "targets": 24
+          },
+          {
+            "step": 26,
+            "itemKey": [
+              "다-세정-01",
+              "MAT-01"
+            ],
+            "targets": 54
+          },
+          {
+            "step": 27,
+            "itemKey": [
+              "SDS-01"
+            ],
+            "targets": 56
+          },
+          {
+            "step": 27,
+            "itemKey": [
+              "SDS-06"
+            ],
+            "targets": 16
+          },
+          {
+            "step": 28,
+            "itemKey": [
+              "SDS-13"
+            ],
+            "targets": 0
+          },
+          {
+            "step": 28,
+            "itemKey": [
+              "SDS-14"
+            ],
+            "targets": 0
+          },
+          {
+            "step": 29,
+            "itemKey": [
+              "MAT-13"
+            ],
+            "targets": 0
+          },
+          {
+            "step": 29,
+            "itemKey": [
+              "MAT-14"
+            ],
+            "targets": 0
+          },
+          {
+            "step": 30,
+            "itemKey": [
+              "다-세정-02"
+            ],
+            "targets": 0
+          },
+          {
+            "step": 31,
+            "itemKey": [
+              "다-세정-02-E1"
+            ],
+            "targets": 3
+          },
+          {
+            "step": 31,
+            "itemKey": [
+              "다-세정-02-E2"
+            ],
+            "targets": 3
+          },
+          {
+            "step": 31,
+            "itemKey": [
+              "다-세정-02-E3"
+            ],
+            "targets": 3
+          },
+          {
+            "step": 31,
+            "itemKey": [
+              "다-세정-02-E4"
+            ],
+            "targets": 3
+          },
+          {
+            "step": 32,
+            "itemKey": [
+              "W-1049"
+            ],
+            "targets": 9
+          },
+          {
+            "step": 32,
+            "itemKey": [
+              "W-1050"
+            ],
+            "targets": 9
+          },
+          {
+            "step": 32,
+            "itemKey": [
+              "W-1051"
+            ],
+            "targets": 9
+          },
+          {
+            "step": 33,
+            "itemKey": [
+              "다-세정-02",
+              "EMI-다-02"
+            ],
+            "targets": 8
+          },
+          {
+            "step": 34,
+            "itemKey": [
+              "다-세정-02",
+              "MAT-01"
+            ],
+            "targets": 53
+          },
+          {
+            "step": 34,
+            "itemKey": [
+              "다-세정-02",
+              "MAT-13"
+            ],
+            "targets": 7
+          },
+          {
+            "step": 34,
+            "itemKey": [
+              "다-세정-02",
+              "MAT-14"
+            ],
+            "targets": 7
+          }
+        ]
+      },
+      "sources": [
+        "시나리오의 둘째 판부터의 파일을 앞 판과 항목의 키로 견줘 나온 변동: 33건",
+        "변동마다의 영향 대상의 수는 전수 대조 X-I 의 계산이다. 변동이 나온 행:",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01): 영향 대상 56개",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04): 영향 대상 12개",
+        "data/worker-v2.csv 4행 (항목 W-1003): 영향 대상 19개",
+        "data/worker-v2.csv 25행 (항목 W-1024): 영향 대상 6개",
+        "data/worker-v2.csv 39행 (항목 W-1038): 영향 대상 6개",
+        "data/worker-v2.csv 40행 (항목 W-1039): 영향 대상 6개",
+        "data/worker-v2.csv 에는 없고 앞 판 data/worker-v1.csv 53행에 있던 항목 W-1052: 영향 대상 8개",
+        "data/worker-v2.csv 61행 (항목 W-1061): 영향 대상 8개",
+        "data/process-v2.csv 14행 (항목 나-세정-03): 영향 대상 4개",
+        "data/equipment-v2.csv 30행 (항목 나-세정-03-E1): 영향 대상 3개",
+        "data/equipment-v2.csv 31행 (항목 나-세정-03-E2): 영향 대상 3개",
+        "data/equipment-v2.csv 32행 (항목 나-세정-03-E3): 영향 대상 3개",
+        "data/equipment-v2.csv 33행 (항목 나-세정-03-E4): 영향 대상 3개",
+        "data/substance-v2.csv 3행 (항목 MAT-02): 영향 대상 24개",
+        "data/process-substance-v2.csv 에는 없고 앞 판 data/process-substance-v1.csv 20행에 있던 항목 다-세정-01|MAT-01: 영향 대상 54개",
+        "data/safety-sheet-v3.csv 2행 (항목 SDS-01): 영향 대상 56개",
+        "data/safety-sheet-v3.csv 7행 (항목 SDS-06): 영향 대상 16개",
+        "data/safety-sheet-v4.csv 14행 (항목 SDS-13): 영향 대상 0개",
+        "data/safety-sheet-v4.csv 15행 (항목 SDS-14): 영향 대상 0개",
+        "data/substance-v3.csv 14행 (항목 MAT-13): 영향 대상 0개",
+        "data/substance-v3.csv 15행 (항목 MAT-14): 영향 대상 0개",
+        "data/process-v3.csv 15행 (항목 다-세정-02): 영향 대상 0개",
+        "data/equipment-v3.csv 34행 (항목 다-세정-02-E1): 영향 대상 3개",
+        "data/equipment-v3.csv 35행 (항목 다-세정-02-E2): 영향 대상 3개",
+        "data/equipment-v3.csv 36행 (항목 다-세정-02-E3): 영향 대상 3개",
+        "data/equipment-v3.csv 37행 (항목 다-세정-02-E4): 영향 대상 3개",
+        "data/worker-v3.csv 50행 (항목 W-1049): 영향 대상 9개",
+        "data/worker-v3.csv 51행 (항목 W-1050): 영향 대상 9개",
+        "data/worker-v3.csv 52행 (항목 W-1051): 영향 대상 9개",
+        "data/process-emission-v2.csv 8행 (항목 다-세정-02|EMI-다-02): 영향 대상 8개",
+        "data/process-substance-v3.csv 24행 (항목 다-세정-02|MAT-01): 영향 대상 53개",
+        "data/process-substance-v3.csv 25행 (항목 다-세정-02|MAT-13): 영향 대상 7개",
+        "data/process-substance-v3.csv 26행 (항목 다-세정-02|MAT-14): 영향 대상 7개"
+      ]
+    }
+  ],
+  "unwritten": []
+}

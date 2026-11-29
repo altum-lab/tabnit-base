@@ -105,6 +105,22 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # GS 합격 기준(안)의 시험 (T-11, AD-461). 통과해야 하는 확인이 실패하거나, '아직 통과하지 않음'으로 표시한 확인이
+      # 통과하면 실패한다: 표시를 떼라는 뜻이다.
+      - name: 합격 기준의 시험
+        if: hashFiles('verify/acceptance.sh') != ''
+        run: bash verify/acceptance.sh
+
+      - name: 합격 기준의 시험 보고
+        if: always() && hashFiles('verify/build/acceptance-report.txt') != ''
+        run: |
+          {
+            echo "## 합격 기준의 시험"
+            echo '```'
+            cat verify/build/acceptance-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 시험 결과 올리기
         if: failure() && hashFiles('server/gradlew') != ''
         uses: actions/upload-artifact@v7

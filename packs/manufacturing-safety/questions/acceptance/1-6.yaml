@@ -1,0 +1,56 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 1-6. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "1-6",
+  "title": "데이터 계약 관리",
+  "criterion": "필드 추가(호환)는 통과, 제거는 경고와 영향 목록",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "1-6-a",
+      "title": "응답에 필드 하나를 더한 규격은 통과로 판정한다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "계약의 변경을 견줘 호환성을 판정하는 길이 제품에 없다. 범위 대조 문서의 카드 6-1",
+      "seam": "contract-compatibility",
+      "input": {
+        "change": "ADD_RESPONSE_FIELD"
+      },
+      "expect": {
+        "verdict": "PASS"
+      },
+      "sources": [
+        "이 확인이 만든 규격의 두 판: 뒤의 판이 응답의 항목 하나를 더했다"
+      ]
+    },
+    {
+      "id": "1-6-b",
+      "title": "응답에서 필드 하나를 뺀 규격은 경고로 판정한다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "계약의 변경을 견줘 호환성을 판정하는 길이 제품에 없다. 범위 대조 문서의 카드 6-1",
+      "seam": "contract-compatibility",
+      "input": {
+        "change": "REMOVE_RESPONSE_FIELD"
+      },
+      "expect": {
+        "verdict": "WARNING"
+      },
+      "sources": [
+        "이 확인이 만든 규격의 두 판: 뒤의 판이 응답의 항목 하나를 뺐다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "제거의 영향 목록",
+      "reason": "빠진 필드의 영향으로 무엇을 꼽는지 (부르는 쪽, 화면, Pack) 정해지지 않았다",
+      "questions": []
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 4-4. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "4-4",
+  "title": "알림",
+  "criterion": "관리 화면의 알림, 모의 메일 발송 기록 (4-5 와 한 줄)",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "ms-chemical",
+      "role": "OFFICER"
+    },
+    {
+      "loginId": "ms-env",
+      "role": "OFFICER"
+    },
+    {
+      "loginId": "ms-facility",
+      "role": "OFFICER"
+    },
+    {
+      "loginId": "ms-health",
+      "role": "OFFICER"
+    },
+    {
+      "loginId": "ms-process-da",
+      "role": "OFFICER"
+    },
+    {
+      "loginId": "ms-training",
+      "role": "OFFICER"
+    }
+  ],
+  "checks": [
+    {
+      "id": "4-4-a",
+      "title": "담당자의 수신함에 그 사람에게 배정된 조치마다 알림이 하나씩 있다",
+      "kind": "notifications",
+      "status": "pass",
+      "user": "ms-training",
+      "notificationKind": "ASSIGNED",
+      "expect": {
+        "count": 69
+      },
+      "sources": [
+        "모든 변동의 조치 가운데 담당자가 ms-training 인 것을 셌다 (전수 대조 X-A 의 계산): 69건",
+        "담당자는 rules/rules.ttl 의 역할과 assignments.ttl 의 배정 표로 정해진다. 조치가 만들어져 배정될 때 알림이 하나 생긴다 (docs/D8-rule-execution-spec.md 5절)",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01): 그 담당자의 조치 24건",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04): 그 담당자의 조치 5건",
+        "data/safety-sheet-v3.csv 2행 (항목 SDS-01): 그 담당자의 조치 24건",
+        "data/safety-sheet-v3.csv 7행 (항목 SDS-06): 그 담당자의 조치 7건",
+        "data/process-substance-v3.csv 24행 (항목 다-세정-02|MAT-01): 그 담당자의 조치 3건",
+        "data/process-substance-v3.csv 25행 (항목 다-세정-02|MAT-13): 그 담당자의 조치 3건",
+        "data/process-substance-v3.csv 26행 (항목 다-세정-02|MAT-14): 그 담당자의 조치 3건"
+      ]
+    },
+    {
+      "id": "4-4-b",
+      "title": "알림마다 메일을 보낸 기록이 있다",
+      "kind": "notification-mail",
+      "status": "not-yet",
+      "reason": "제품은 메일을 보내지 않고 보낼 내용과 '보내지 않았다'를 남긴다 (D2 AD-455, AD-456)",
+      "user": "ms-training",
+      "expect": {
+        "mailStatusIsNot": "NOT_SENT"
+      },
+      "sources": [
+        "기준의 '모의 메일 발송 기록': 알림마다 메일을 보낸 것으로 기록되어야 한다 (D2 AD-461 의 (5))",
+        "보낸 기록의 값의 이름은 정하지 않는다: 규격의 '보내지 않았다' (NOT_SENT)가 아니어야 한다는 것만 요구한다"
+      ]
+    }
+  ],
+  "unwritten": []
+}

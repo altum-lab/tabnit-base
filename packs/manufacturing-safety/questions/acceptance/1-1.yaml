@@ -1,0 +1,114 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 1-1. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "1-1",
+  "title": "소스 연결 (DB·파일·API)",
+  "criterion": "모의 DB, CSV·JSON 파일, 모의 REST API 의 3종 모두 등록 성공, 원본 해시 일치",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "1-1-a",
+      "title": "CSV 파일의 첫 판 스무 개를 올리면 모두 받아들인다",
+      "kind": "edition-accepted",
+      "status": "pass",
+      "steps": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "sources": [
+        "시나리오 1 ~ 20단계의 파일 (data/ 의 첫 판 스무 개): 파일이 있고 형식이 매핑과 맞으므로 받아들여야 한다"
+      ]
+    },
+    {
+      "id": "1-1-b",
+      "title": "올린 원본의 해시가 파일의 해시와 같다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "올린 원본의 해시를 읽는 길이 제품에 없다 (원본과 해시를 저장은 한다). 범위 대조 문서의 카드 4-5",
+      "seam": "original-hash",
+      "input": {
+        "step": 4,
+        "file": "data/substance-v1.csv"
+      },
+      "expect": {
+        "sha256": "a56c93c596af538c1f36096f1cc8bb1962f64addb1ef57632897185ca5e798ad"
+      },
+      "sources": [
+        "data/substance-v1.csv 의 바이트 전체의 SHA-256 (이 도구가 계산했다)"
+      ]
+    },
+    {
+      "id": "1-1-c",
+      "title": "데이터베이스의 표를 소스로 등록한다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "소스를 등록하는 길과 데이터베이스 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5, 4-6 (질문 13)",
+      "seam": "register-source",
+      "input": {
+        "kind": "database",
+        "rowsFrom": "data/substance-v1.csv"
+      },
+      "expect": {
+        "registered": true
+      },
+      "sources": [
+        "data/substance-v1.csv 의 행을 표로 옮긴 모의 데이터베이스: 등록이 되어야 한다"
+      ]
+    },
+    {
+      "id": "1-1-d",
+      "title": "REST API 를 소스로 등록한다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "소스를 등록하는 길과 API 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5 (질문 13)",
+      "seam": "register-source",
+      "input": {
+        "kind": "rest-api",
+        "rowsFrom": "data/substance-v1.csv"
+      },
+      "expect": {
+        "registered": true
+      },
+      "sources": [
+        "data/substance-v1.csv 의 행을 답하는 모의 REST API: 등록이 되어야 한다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "JSON 파일의 등록",
+      "reason": "받을 JSON 의 모양이 정해지지 않았다",
+      "questions": [
+        26
+      ]
+    },
+    {
+      "part": "데이터베이스와 API 소스의 원본 해시",
+      "reason": "파일이 아닌 소스에서 무엇의 해시를 원본 해시라 할지 정해지지 않았다",
+      "questions": []
+    }
+  ]
+}

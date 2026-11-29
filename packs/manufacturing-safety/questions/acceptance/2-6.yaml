@@ -1,0 +1,85 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 2-6. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "2-6",
+  "title": "내보내기",
+  "criterion": "파일 건수 = 화면 건수 (2-5 와 한 줄)",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "2-6-a",
+      "title": "조치의 목록의 전체 건수와 내보낸 파일의 행 수가 정답과 같다",
+      "kind": "export-count",
+      "status": "pass",
+      "list": "/api/v1/actions",
+      "export": "/api/v1/action-exports",
+      "query": {
+        "packId": "$packId"
+      },
+      "expect": {
+        "total": 168
+      },
+      "sources": [
+        "모든 변동의 조치의 수를 더했다 (전수 대조 X-A 의 계산): 168건",
+        "21단계 (data/safety-sheet-v2.csv): 70건",
+        "22단계 (data/worker-v2.csv): 2건",
+        "27단계 (data/safety-sheet-v3.csv): 56건",
+        "29단계 (data/substance-v3.csv): 3건",
+        "30단계 (data/process-v3.csv): 2건",
+        "31단계 (data/equipment-v3.csv): 7건",
+        "32단계 (data/worker-v3.csv): 3건",
+        "33단계 (data/process-emission-v2.csv): 1건",
+        "34단계 (data/process-substance-v3.csv): 24건",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01): 조치 64건",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04): 조치 6건",
+        "data/worker-v2.csv 4행 (항목 W-1003): 조치 1건",
+        "data/worker-v2.csv 61행 (항목 W-1061): 조치 1건",
+        "data/safety-sheet-v3.csv 2행 (항목 SDS-01): 조치 44건",
+        "data/safety-sheet-v3.csv 7행 (항목 SDS-06): 조치 12건",
+        "data/substance-v3.csv 14행 (항목 MAT-13): 조치 1건",
+        "data/substance-v3.csv 15행 (항목 MAT-14): 조치 2건",
+        "data/process-v3.csv 15행 (항목 다-세정-02): 조치 2건",
+        "data/equipment-v3.csv 34행 (항목 다-세정-02-E1): 조치 2건",
+        "data/equipment-v3.csv 35행 (항목 다-세정-02-E2): 조치 2건",
+        "data/equipment-v3.csv 36행 (항목 다-세정-02-E3): 조치 2건",
+        "data/equipment-v3.csv 37행 (항목 다-세정-02-E4): 조치 1건",
+        "data/worker-v3.csv 50행 (항목 W-1049): 조치 1건",
+        "data/worker-v3.csv 51행 (항목 W-1050): 조치 1건",
+        "data/worker-v3.csv 52행 (항목 W-1051): 조치 1건",
+        "data/process-emission-v2.csv 8행 (항목 다-세정-02|EMI-다-02): 조치 1건",
+        "data/process-substance-v3.csv 24행 (항목 다-세정-02|MAT-01): 조치 8건",
+        "data/process-substance-v3.csv 25행 (항목 다-세정-02|MAT-13): 조치 8건",
+        "data/process-substance-v3.csv 26행 (항목 다-세정-02|MAT-14): 조치 8건",
+        "화면에 적힌 건수는 목록 API 가 준 전체 수다. 화면에서 읽는 것은 web/tests/exports.spec.ts 가 지어낸 작은 Pack 으로 본다"
+      ]
+    },
+    {
+      "id": "2-6-b",
+      "title": "변동 하나의 영향 대상의 전체 건수와 내보낸 파일의 행 수가 정답과 같다",
+      "kind": "export-count",
+      "status": "pass",
+      "list": "/api/v1/impact-scopes",
+      "export": "/api/v1/impact-target-exports",
+      "query": {
+        "changeEventId": {
+          "step": 21,
+          "itemKey": [
+            "SDS-01"
+          ]
+        }
+      },
+      "expect": {
+        "total": 56
+      },
+      "sources": [
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 변동의 영향 대상의 수 (전수 대조 X-I-0001 의 계산): 56건"
+      ]
+    }
+  ],
+  "unwritten": []
+}

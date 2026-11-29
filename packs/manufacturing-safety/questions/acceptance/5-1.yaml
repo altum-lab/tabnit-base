@@ -1,0 +1,125 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 5-1. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "5-1",
+  "title": "로그인·사용자·권한",
+  "criterion": "읽기만 하는 토큰의 쓰기 호출, 권한 밖 역할의 건강정보 조회: 역할별 허용 표와 일치, 가린 필드 미노출",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "acceptance-officer",
+      "role": "OFFICER"
+    }
+  ],
+  "checks": [
+    {
+      "id": "5-1-a",
+      "title": "지금의 두 역할이 부를 수 있는 API 가 허용 표와 같다",
+      "kind": "role-table",
+      "status": "pass",
+      "usersByRole": {
+        "officer": "acceptance-officer",
+        "admin": "acceptance-admin"
+      },
+      "rows": [
+        {
+          "method": "GET",
+          "path": "/api/v1/packs",
+          "officer": "allowed",
+          "admin": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/actions?packId={packId}",
+          "officer": "allowed",
+          "admin": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/change-events?packId={packId}",
+          "officer": "allowed",
+          "admin": "allowed"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/action-decisions",
+          "body": "{}",
+          "officer": "allowed",
+          "admin": "allowed"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/pack-loads",
+          "body": "{\"packId\":\"{packId}\"}",
+          "officer": "forbidden",
+          "admin": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/audit-records",
+          "officer": "forbidden",
+          "admin": "allowed"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users",
+          "officer": "forbidden",
+          "admin": "allowed"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/change-reprocessings",
+          "body": "{\"packId\":\"{packId}\"}",
+          "officer": "forbidden",
+          "admin": "allowed"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/change-event-withdrawals",
+          "body": "{}",
+          "officer": "forbidden",
+          "admin": "allowed"
+        }
+      ],
+      "sources": [
+        "docs/D7-api-contract.md 2절 '역할': 담당자와 관리자는 보는 것 모두, 관리자만 Pack 적재",
+        "docs/D7-api-contract.md 3절 'API 목록'의 역할 칸: 감사 기록 보기, 사용자 관리, 다시 처리, 변동 이벤트의 철회는 관리자만",
+        "허용은 '권한 때문에 막히지 않는다'다: 처리했거나 (200), 권한을 지난 뒤에 입력이나 상태 때문에 거부한 것 (400, 409, 422). 거부는 403 이다",
+        "조치의 결정 (POST, 빈 본문)은 담당자도 허용이다: 담당자의 바꾸는 요청이 권한 말고 다른 까닭으로 막히는 것이 아님을 함께 본다"
+      ]
+    },
+    {
+      "id": "5-1-b",
+      "title": "읽기만 하는 토큰으로 쓰는 호출을 하면 거부한다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "밖의 시스템이 쓰는 토큰과 읽기만 하는 권한이 제품에 없다. 범위 대조 문서의 카드 3-1, 4-3 (질문 13)",
+      "seam": "read-only-token-write",
+      "input": {
+        "method": "POST",
+        "path": "/api/v1/pack-loads"
+      },
+      "expect": {
+        "status": 403
+      },
+      "sources": [
+        "기준의 글 그대로: 읽기만 하는 토큰의 쓰기 호출은 403 이어야 한다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "가린 필드의 미노출",
+      "reason": "어느 속성을 어느 권한에게 가리는지를 Pack 이 적는 방식과 역할이 정해지지 않았다",
+      "questions": [
+        13,
+        21,
+        23
+      ]
+    }
+  ]
+}

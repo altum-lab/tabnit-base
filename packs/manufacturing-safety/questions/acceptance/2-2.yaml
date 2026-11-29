@@ -1,0 +1,65 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 2-2. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "2-2",
+  "title": "검색·필터",
+  "criterion": "유형·속성 필터 결과가 정답 집합과 일치 (2-1 과 한 줄)",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "2-2-a",
+      "title": "유형으로 거른 개체의 집합이 정답과 같다",
+      "kind": "entity-search",
+      "status": "pass",
+      "entityType": "화학물질",
+      "asOf": "2026-12-31",
+      "expect": {
+        "keys": [
+          "MAT-01",
+          "MAT-02",
+          "MAT-03",
+          "MAT-04",
+          "MAT-05",
+          "MAT-06",
+          "MAT-07",
+          "MAT-08",
+          "MAT-09",
+          "MAT-10",
+          "MAT-11",
+          "MAT-12",
+          "MAT-13",
+          "MAT-14"
+        ]
+      },
+      "sources": [
+        "물질의 입력 자료의 모든 판에서 항목의 키 (물질번호)를 모았다: 14개",
+        "MAT-01 ← data/substance-v1.csv 2행",
+        "MAT-02 ← data/substance-v1.csv 3행",
+        "MAT-03 ← data/substance-v1.csv 4행",
+        "MAT-04 ← data/substance-v1.csv 5행",
+        "MAT-05 ← data/substance-v1.csv 6행",
+        "MAT-06 ← data/substance-v1.csv 7행",
+        "MAT-07 ← data/substance-v1.csv 8행",
+        "MAT-08 ← data/substance-v1.csv 9행",
+        "MAT-09 ← data/substance-v1.csv 10행",
+        "MAT-10 ← data/substance-v1.csv 11행",
+        "MAT-11 ← data/substance-v1.csv 12행",
+        "MAT-12 ← data/substance-v1.csv 13행",
+        "MAT-13 ← data/substance-v3.csv 14행",
+        "MAT-14 ← data/substance-v3.csv 15행"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "속성 필터",
+      "reason": "'어느 속성이 어느 값'으로 거르는 것인지, 값의 일부로 찾는 것인지 정해지지 않았다 (D2 AD-411 의 (바))",
+      "questions": []
+    }
+  ]
+}

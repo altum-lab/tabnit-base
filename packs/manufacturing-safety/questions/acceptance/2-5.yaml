@@ -1,0 +1,47 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 2-5. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "2-5",
+  "title": "관계 API",
+  "criterion": "출발 개체와 조회 시점으로 영향을 묻는 호출: 응답 스키마 일치 (조회 시점과 근거 포함) (2-6 과 한 줄)",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "2-5-a",
+      "title": "영향을 묻는 호출의 답이 규격 파일의 모양과 맞고 조회 시점과 대상마다의 근거 경로가 있다",
+      "kind": "schema",
+      "status": "pass",
+      "path": "/api/v1/impact",
+      "operationId": "getImpactFromEntity",
+      "query": {
+        "entityId": {
+          "type": "물질안전자료",
+          "key": "SDS-01"
+        },
+        "asOf": "2026-09-02"
+      },
+      "present": [
+        "asOf"
+      ],
+      "equal": {
+        "asOf": "2026-09-02"
+      },
+      "each": "targets",
+      "eachPresent": [
+        "path.steps"
+      ],
+      "atLeast": 1,
+      "sources": [
+        "docs/api/openapi.yaml 의 getImpactFromEntity 의 200 응답 (application/json)",
+        "출발 개체: data/safety-sheet-v1.csv (항목 SDS-01). 조회 시점 2026-09-02",
+        "대조하는 것: 형식, 필수 항목, 열거 값, 날짜의 꼴. 규격에 없는 항목이 답에 있는지는 보지 않는다 (D2 AD-461 의 (4))"
+      ]
+    }
+  ],
+  "unwritten": []
+}

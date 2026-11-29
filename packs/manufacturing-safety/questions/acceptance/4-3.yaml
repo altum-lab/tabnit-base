@@ -1,0 +1,34 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 4-3. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "4-3",
+  "title": "담당자 배정",
+  "criterion": "기대 담당자와 일치 (4-2 와 한 줄)",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "4-3-a",
+      "title": "불산 자료가 바뀐 변동의 조치마다 담당자가 정답과 같다",
+      "kind": "questions",
+      "status": "pass",
+      "ids": [
+        "Q-12",
+        "X-A-0001"
+      ],
+      "sources": [
+        "rules/rules.ttl 의 규칙마다의 tabnit:assigneeRole 과 assignments.ttl 의 배정 표로 정했다 (전수 대조 X-A-0001 가 조치마다 담당자를 견준다)",
+        "규칙 0001 → 역할 교육 → ms-training",
+        "규칙 0002 → 역할 설비 → ms-facility",
+        "규칙 0003 → 역할 물질 관리 → ms-chemical",
+        "규칙 0004 → 역할 물질 관리 → ms-chemical",
+        "규칙 0005 → 역할 보건 → ms-health"
+      ]
+    }
+  ],
+  "unwritten": []
+}

@@ -183,11 +183,13 @@ function Glossary({ definition, query }: { definition: PackDefinition; query: st
   const session = useContext(SessionContext);
   const terms = termsOf(definition);
   // 앞뒤의 빈칸은 떼고, 대문자와 소문자를 가리지 않는다. 화면에 보이는 네 칸의 글에서 찾는다.
-  const wanted = query.trim().toLowerCase();
+  // 글자를 담는 모양도 하나로 맞춘다 (NFC): 풀어 적은 한글을 붙여 넣어도 같은 글자로 찾는다.
+  const plain = (text: string) => text.normalize("NFC").toLowerCase();
+  const wanted = plain(query.trim());
   const shown =
     wanted === ""
       ? terms
-      : terms.filter((term) => [KINDS[term.kind], term.label, term.name, term.meaning].join("\n").toLowerCase().includes(wanted));
+      : terms.filter((term) => plain([KINDS[term.kind], term.label, term.name, term.meaning].join("\n")).includes(wanted));
 
   return (
     <div data-testid="glossary" data-pack-id={definition.packId}>

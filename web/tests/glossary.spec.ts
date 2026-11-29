@@ -116,6 +116,13 @@ test("글자로 찾으면 그 글자가 든 줄만, 차례는 그대로 남는�
     await expect(page.getByTestId("glossary-total")).toHaveText(String(all.length));
   }
 
+  // 풀어 적은 한글 (NFD)로 찾아도 같은 줄이 남는다.
+  const composed = label.normalize("NFC");
+  if (composed.normalize("NFD") !== composed) {
+    await page.getByLabel("찾을 글자").fill(composed.normalize("NFD"));
+    expect(await keys(page)).toEqual(all.filter((_, index) => texts[index]!.normalize("NFC").toLowerCase().includes(composed.toLowerCase())));
+  }
+
   // 없는 글자: 없다고 말한다. 빈 표로 두지 않는다.
   await page.getByLabel("찾을 글자").fill("이런-용어는-없다-zzz");
   await expect(page.getByRole("table", { name: "용어" })).toHaveCount(0);
@@ -135,7 +142,7 @@ test("메뉴에 용어 사전이 있고, Pack 을 바꾸면 찾던 글자는 그
   const other = await definitionOf(request, "retirement-pension");
   await page.getByLabel("Pack", { exact: true }).selectOption("e2e-actions");
   await expect(page.getByTestId("glossary")).toHaveAttribute("data-pack-id", "e2e-actions");
-  // 모든 줄의 종류 칸에 드는 글자로 찾아 둔다: 어느 Pack 에서나 관계 유형의 줄이 남는다.
+  // 어느 Pack 에서나 관계 유형의 줄의 종류 칸에 드는 글자로 찾아 둔다: 관계 유형의 줄이 남는다.
   await page.getByLabel("찾을 글자").fill("관계 유형");
   await page.getByLabel("Pack", { exact: true }).selectOption("retirement-pension");
   await expect(page.getByTestId("glossary")).toHaveAttribute("data-pack-id", "retirement-pension");

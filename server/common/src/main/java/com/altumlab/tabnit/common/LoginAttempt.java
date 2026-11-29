@@ -8,8 +8,10 @@ import java.time.Instant;
  * @param outcome 어떻게 끝났는가
  * @param account 로그인한 계정. 성공했을 때만 있다
  * @param lockedUntil 막혀 있을 때, 언제까지인가. 아니면 null
+ * @param sessionEpoch 로그인한 계정의 로그인의 세대. 역할과 같은 때에 (그 계정의 행을 잠그고) 읽은 값이다. 성공했을 때만
+ *        있다 (D2 AD-459)
  */
-public record LoginAttempt(Outcome outcome, UserAccount account, Instant lockedUntil) {
+public record LoginAttempt(Outcome outcome, UserAccount account, Instant lockedUntil, Integer sessionEpoch) {
 
     public enum Outcome {
         /** 아이디와 비밀번호가 맞다. */

@@ -12,6 +12,8 @@ import { SessionContext } from "./session";
 import { LoginPage } from "./pages/LoginPage";
 import { PackDefinitionPage } from "./pages/PackDefinitionPage";
 import { RelationsPage } from "./pages/RelationsPage";
+import { PasswordChangePage } from "./pages/PasswordChangePage";
+import { UsersPage } from "./pages/UsersPage";
 
 // 화면의 뼈대. 주소로 화면을 가른다 (D2 AD-257).
 //
@@ -30,6 +32,7 @@ const SCREENS = [
   { path: "/relations", label: "관계 지도", element: <RelationsPage />, adminOnly: false },
   { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, adminOnly: false },
   { path: "/audit", label: "감사 기록", element: <AuditPage />, adminOnly: true },
+  { path: "/users", label: "사용자", element: <UsersPage />, adminOnly: true },
 ];
 
 // 위 띠의 수신함 링크와 안 읽은 알림의 수 (카드 B-28, D2 AD-455). 수는 서버가 센 것이다 (getNotificationCount).
@@ -145,6 +148,29 @@ export function App() {
     return <LoginPage notice={state.notice} onLogin={(session) => setState({ kind: "signedIn", session })} />;
   }
 
+  // 임시 비밀번호로 로그인했다: 바꾸기 전에는 이 화면만 보인다 (서버도 다른 일을 막는다, D2 AD-459).
+  if (state.session.mustChangePassword) {
+    return (
+      <>
+        <header>
+          <Brand />
+          <p>
+            <span data-testid="session-user">
+              {state.session.loginId} ({ROLE_LABELS[state.session.role]})
+            </span>{" "}
+            <button type="button" onClick={() => void logout()}>
+              로그아웃
+            </button>
+          </p>
+          {logoutError && <p role="alert">{logoutError}</p>}
+        </header>
+        <main>
+          <PasswordChangePage forced onChanged={(session) => setState({ kind: "signedIn", session })} />
+        </main>
+      </>
+    );
+  }
+
   return (
     <>
       <header>
@@ -163,6 +189,7 @@ export function App() {
           <span data-testid="session-user">
             {state.session.loginId} ({ROLE_LABELS[state.session.role]})
           </span>{" "}
+          <NavLink to="/password">비밀번호 바꾸기</NavLink>{" "}
           <button type="button" onClick={() => void logout()}>
             로그아웃
           </button>
@@ -173,6 +200,10 @@ export function App() {
         <SessionContext.Provider value={state.session}>
         <Routes>
           <Route path="/inbox" element={<InboxPage />} />
+          <Route
+            path="/password"
+            element={<PasswordChangePage forced={false} onChanged={(session) => setState({ kind: "signedIn", session })} />}
+          />
           <Route path="/" element={<Navigate to="/changes" replace />} />
           {SCREENS.map((screen) => (
             <Route key={screen.path} path={screen.path} element={screen.element} />

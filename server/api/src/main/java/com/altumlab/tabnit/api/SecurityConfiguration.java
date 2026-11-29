@@ -78,8 +78,12 @@ class SecurityConfiguration {
 				throw new BadCredentialsException("로그인하지 못했습니다");
 			}
 			// 비밀번호는 담지 않는다.
-			return UsernamePasswordAuthenticationToken.authenticated(attempt.account().loginId(), null,
+			UsernamePasswordAuthenticationToken token = UsernamePasswordAuthenticationToken.authenticated(
+					attempt.account().loginId(), null,
 					List.of(new SimpleGrantedAuthority(SessionController.ROLE_PREFIX + attempt.account().role().name())));
+			// 역할과 같은 때에 읽은 로그인의 세대. 로그인 API 가 세션에 적는다 (D2 AD-459).
+			token.setDetails(attempt.sessionEpoch());
+			return token;
 		};
 	}
 
@@ -87,7 +91,8 @@ class SecurityConfiguration {
 	@Bean
 	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 	SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts,
-			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver problems, AuditTrail audit) throws Exception {
+			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver problems, AuditTrail audit, UserAccounts accounts)
+			throws Exception {
 		http.authorizeHttpRequests(requests -> requests
 			// 오류를 그리는 내부 전달.
 			.dispatcherTypeMatchers(DispatcherType.ERROR)
@@ -114,6 +119,9 @@ class SecurityConfiguration {
 			.hasRole(ADMIN)
 			// 검증 질문을 화면에서 돌리는 것 (D2 AD-422).
 			.requestMatchers(VerificationController.PATH)
+			.hasRole(ADMIN)
+			// 사용자를 보고, 만들고, 바꾸는 것 (D2 AD-459).
+			.requestMatchers(UsersController.PATH, UsersController.UPDATES_PATH)
 			.hasRole(ADMIN)
 			.requestMatchers("/actuator/**")
 			.hasRole(ADMIN)
@@ -157,6 +165,58 @@ class SecurityConfiguration {
 				}
 			}
 		}, LogoutFilter.class);
+		PathPatternRequestMatcher api = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
+		PathPatternRequestMatcher session_ = PathPatternRequestMatcher.withDefaults().matcher(SESSION_PATH);
+		PathPatternRequestMatcher passwordChanges = PathPatternRequestMatcher.withDefaults()
+			.matcher(HttpMethod.POST, SessionController.PASSWORD_CHANGES_PATH);
+		// 로그인해 있는 사람의 계정이 그 사이에 바뀌었는지를 요청마다 본다 (D2 AD-459).
+		http.addFilterBefore(new OncePerRequestFilter() {
+			@Override
+			protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+					throws ServletException, IOException {
+				jakarta.servlet.http.HttpSession session = request.getSession(false);
+				Object opened = session == null ? null : session.getAttribute(SessionController.SESSION_EPOCH);
+				org.springframework.security.core.Authentication who = org.springframework.security.core.context.SecurityContextHolder
+					.getContext()
+					.getAuthentication();
+				// 로그인 API 로 열린 로그인만 본다. 세대가 적혀 있지 않은 것은 이 서버가 연 로그인이 아니다.
+				if (opened instanceof Integer epoch && who != null && who.isAuthenticated()) {
+					java.util.Optional<com.altumlab.tabnit.common.UserAccountState> state = accounts.state(who.getName());
+					boolean sameRole = who.getAuthorities()
+						.stream()
+						.anyMatch(authority -> authority.getAuthority()
+							.equals(SessionController.ROLE_PREFIX + state.map(found -> found.role().name()).orElse("")));
+					// 세대가 같아도 역할이 다르면 끝낸다: 세대만으로 놓치는 틈이 있어도 옛 역할로 일하지 못한다.
+					if (state.isEmpty() || !state.get().active() || state.get().sessionEpoch() != epoch || !sameRole) {
+						// 역할이나 비밀번호가 바뀌었거나 쓰지 않음으로 바뀌었다. 이 로그인을 끝낸다.
+						session.invalidate();
+						org.springframework.security.core.context.SecurityContextHolder.clearContext();
+						problems.resolveException(request, response, null, new ApiProblemException(HttpStatus.UNAUTHORIZED,
+								"UNAUTHENTICATED", null, "로그인이 끝났습니다. 계정이 바뀌었을 수 있습니다. 다시 로그인하세요."));
+						return;
+					}
+					// 주소는 권한의 규칙과 같은 방법으로 견준다 (퍼센트로 적은 글자를 푼 뒤에). 글자 그대로 견주면
+					// "/%61pi/…" 처럼 적어 지나갈 수 있다.
+					if (state.get().mustChangePassword() && api.matches(request) && !session_.matches(request)
+							&& !passwordChanges.matches(request)) {
+						// 임시 비밀번호다. 바꾸기 전에는 내 정보를 묻는 것, 로그아웃, 비밀번호 바꾸기만 한다.
+						// 막은 것을 감사 기록에 남긴다.
+						try {
+							audit.denied(request, "PASSWORD_CHANGE_REQUIRED");
+						}
+						catch (AuditLogException e) {
+							log.error("거부한 요청을 감사 기록에 남기지 못했습니다: {} {} (아이디 {})", request.getMethod(),
+									request.getRequestURI(), who.getName(), e);
+						}
+						problems.resolveException(request, response, null, new ApiProblemException(HttpStatus.FORBIDDEN,
+								"PASSWORD_CHANGE_REQUIRED", null, "비밀번호를 먼저 바꿔야 합니다. 관리자가 정해 준 임시 비밀번호를 새"
+										+ " 비밀번호로 바꾼 뒤 다시 시도하세요."));
+						return;
+					}
+				}
+				chain.doFilter(request, response);
+			}
+		}, org.springframework.security.web.access.intercept.AuthorizationFilter.class);
 		// 로그인 화면으로 보내지 않는다. 공통 오류 형식으로 답한다 (D7 2절).
 		http.exceptionHandling(handling -> handling
 			.authenticationEntryPoint((request, response, e) -> problems.resolveException(request, response, null,

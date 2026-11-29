@@ -60,6 +60,7 @@ export type ActionDecision = components["schemas"]["ActionDecision"];
 export type ActionAssignment = components["schemas"]["ActionAssignment"];
 export type NotificationList = components["schemas"]["NotificationList"];
 export type ActionGroupList = components["schemas"]["ActionGroupList"];
+export type User = components["schemas"]["User"];
 export type PackLoadHistory = components["schemas"]["PackLoadHistory"];
 export type PackLoadChangeList = components["schemas"]["PackLoadChangeList"];
 export type ChangeImpactScope = components["schemas"]["ChangeImpactScope"];

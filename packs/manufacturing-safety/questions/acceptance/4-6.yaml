@@ -26,6 +26,7 @@
       ],
       "expectFrom": "X-A-0001",
       "ruleNo": "0005",
+      "confirmed": "2026-11-29",
       "sources": [
         "rules/rules.ttl 의 규칙 0005 에 tabnit:enabled false 를 더한 사본으로 시나리오를 처음부터 넣는다",
         "정답은 켜 둔 규칙으로 계산한 그 변동의 조치다 (전수 대조 X-A-0001, 4-2 와 같은 계산): 64건",

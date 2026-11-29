@@ -21,6 +21,7 @@
         "Q-12",
         "X-A-0001"
       ],
+      "confirmed": "2026-11-29",
       "sources": [
         "rules/rules.ttl 의 규칙마다의 tabnit:assigneeRole 과 assignments.ttl 의 배정 표로 정했다 (전수 대조 X-A-0001 가 조치마다 담당자를 견준다)",
         "규칙 0001 → 역할 교육 → ms-training",

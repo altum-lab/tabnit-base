@@ -11,15 +11,60 @@
   "criterion": "서명 훼손 파일은 거부, 정상 파일은 이벤트 건수 일치",
   "scenario": "S-01",
   "users": [],
-  "checks": [],
-  "unwritten": [
+  "checks": [
     {
-      "part": "서명이 훼손된 피드의 거부와 정상인 피드의 이벤트 건수",
-      "reason": "피드의 모양 (변경 묶음)과 서명의 방식이 정해지지 않았다",
-      "questions": [
-        8,
-        15
+      "id": "3-3-a",
+      "title": "서명이 맞는 변동 피드를 넣으면 담긴 변동의 수만큼 변동 이벤트가 생긴다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
+      "seam": "ingest-feed",
+      "input": {
+        "inputSource": "worker",
+        "before": "data/worker-v1.csv",
+        "after": "data/worker-v2.csv",
+        "signature": "VALID"
+      },
+      "expect": {
+        "accepted": true,
+        "eventCount": 6
+      },
+      "confirmed": "2026-11-29",
+      "sources": [
+        "피드에 담는 것: data/worker-v1.csv 와 data/worker-v2.csv 사이에 바뀐 항목 (1-2-a 와 같은 계산): 6건",
+        "data/worker-v2.csv 4행 (항목 W-1003): 변경",
+        "data/worker-v2.csv 25행 (항목 W-1024): 변경",
+        "data/worker-v2.csv 39행 (항목 W-1038): 변경",
+        "data/worker-v2.csv 40행 (항목 W-1039): 변경",
+        "data/worker-v2.csv 에는 없고 앞 판 data/worker-v1.csv 53행에 있던 항목 W-1052: 삭제",
+        "data/worker-v2.csv 61행 (항목 W-1061): 추가",
+        "피드는 일부만 담은 변경 묶음이다 (D2 AD-467). 서명은 제품이 검증만 하고 공개 열쇠는 설치 설정에 둔다 (D2 AD-472)",
+        "피드의 파일의 모양과 서명의 방식은 이 정답이 정하지 않는다: 카드 C-19 와 B-32 가 정한다"
+      ]
+    },
+    {
+      "id": "3-3-b",
+      "title": "서명이 훼손된 변동 피드는 거부하고 변동 이벤트가 생기지 않는다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
+      "seam": "ingest-feed",
+      "input": {
+        "inputSource": "worker",
+        "before": "data/worker-v1.csv",
+        "after": "data/worker-v2.csv",
+        "signature": "TAMPERED"
+      },
+      "expect": {
+        "accepted": false,
+        "eventCount": 0
+      },
+      "confirmed": "2026-11-29",
+      "sources": [
+        "3-3-a 와 같은 피드의 내용을 한 글자 고친 것 (서명은 그대로): 서명이 맞지 않는다",
+        "정답: 거부하고 변동 이벤트는 0건이다 (기준의 글 그대로)"
       ]
     }
-  ]
+  ],
+  "unwritten": []
 }

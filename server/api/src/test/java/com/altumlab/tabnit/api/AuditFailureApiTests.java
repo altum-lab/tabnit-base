@@ -180,6 +180,36 @@ class AuditFailureApiTests {
 			.content("{ \"loginId\": \"" + loginId + "\", \"password\": \"" + PASSWORD + "\" }"));
 	}
 
+	@Autowired
+	com.altumlab.tabnit.common.ApiTokens tokens;
+
+	/** E-30: 값을 보여 주지 못한 토큰이 쓸 수 있는 채로 남지 않는다 (D7 9절 "밖의 시스템이 쓰는 토큰"). */
+	@Test
+	void 토큰을_만드는_명령이_결과의_줄을_남기지_못하면_값을_내지_않고_그_토큰을_폐기한다() {
+		java.io.ByteArrayOutputStream printed = new java.io.ByteArrayOutputStream();
+		java.io.PrintStream out = new java.io.PrintStream(printed, true, java.nio.charset.StandardCharsets.UTF_8);
+		BROKEN.add(AuditOutcome.SUCCESS);
+
+		org.assertj.core.api.Assertions
+			.assertThatThrownBy(() -> new ApiTokenCreationCommand(this.tokens, new ApiTokenSecrets(), this.audit, this.clock,
+					"fail-token", "READ", "", out).run(null))
+			.isInstanceOf(IllegalStateException.class)
+			.hasMessageContaining("fail-token")
+			.hasMessageContaining("폐기했습니다");
+
+		// 값은 나오지 않았고, 만들어진 토큰은 폐기됐다.
+		org.assertj.core.api.Assertions.assertThat(printed.toString(java.nio.charset.StandardCharsets.UTF_8)).doesNotContain("tbn_");
+		org.assertj.core.api.Assertions.assertThat(this.tokens.find("fail-token").orElseThrow().revokedAt()).isNotNull();
+		// 하기 전의 줄을 남기지 못하면 만들지 않는다.
+		BROKEN.clear();
+		BROKEN.add(AuditOutcome.STARTED);
+		org.assertj.core.api.Assertions
+			.assertThatThrownBy(() -> new ApiTokenCreationCommand(this.tokens, new ApiTokenSecrets(), this.audit, this.clock,
+					"fail-token-2", "READ", "", out).run(null))
+			.isInstanceOf(AuditLogException.class);
+		org.assertj.core.api.Assertions.assertThat(this.tokens.find("fail-token-2")).isEmpty();
+	}
+
 	private static Path createPacksDirectory() {
 		try {
 			return Files.createTempDirectory("tabnit-audit-fail-packs").toRealPath();

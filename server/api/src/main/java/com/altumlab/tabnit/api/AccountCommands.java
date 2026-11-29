@@ -28,8 +28,13 @@ final class AccountCommands {
 	/** 감사 기록의 그 밖의 내용에 적는 표시: 서버에서 명령으로 했다. */
 	static final String VIA_COMMAND = "via=command";
 
+	/** 밖의 시스템이 쓰는 토큰을 만드는 명령과 폐기하는 명령 (D2 AD-488). 값은 토큰의 이름이다. */
+	static final String CREATE_TOKEN_PROPERTY = "tabnit.create-token.name";
+
+	static final String REVOKE_TOKEN_PROPERTY = "tabnit.revoke-token.name";
+
 	private static final List<String> PROPERTIES = List.of(CREATE_USER_PROPERTY, UNLOCK_USER_PROPERTY,
-			CHANGE_PASSWORD_PROPERTY, BackupCommands.ACTION_PROPERTY);
+			CHANGE_PASSWORD_PROPERTY, BackupCommands.ACTION_PROPERTY, CREATE_TOKEN_PROPERTY, REVOKE_TOKEN_PROPERTY);
 
 	private AccountCommands() {
 	}
@@ -58,8 +63,8 @@ final class AccountCommands {
 	 */
 	static void requireRan(org.springframework.beans.factory.ListableBeanFactory beans) {
 		if (beans.getBeansOfType(Command.class).isEmpty()) {
-			throw new IllegalStateException("명령을 실행하지 못했습니다. 아무것도 바뀌지 않았습니다. 아이디를 읽지 못했습니다:"
-					+ " 아이디가 비었거나 false 입니다. 아이디를 확인해 다시 실행하세요.");
+			throw new IllegalStateException("명령을 실행하지 못했습니다. 아무것도 바뀌지 않았습니다. 아이디(토큰의 명령이면 이름)를 읽지"
+					+ " 못했습니다: 비었거나 false 입니다. 아이디나 이름을 확인해 다시 실행하세요. false 는 이 명령으로 다룰 수 없습니다.");
 		}
 	}
 
@@ -72,7 +77,12 @@ final class AccountCommands {
 	 * @throws com.altumlab.tabnit.common.AuditLogException 시작의 줄을 남기지 못했을 때. 일은 하지 않는다
 	 */
 	static <T> T audited(AuditLog audit, Clock clock, String action, String loginId, String detail, Supplier<T> work) {
-		String target = "loginId=" + loginId;
+		return auditedTarget(audit, clock, action, "loginId=" + loginId, detail, work);
+	}
+
+	/** 위와 같고, 대상을 "항목=값"의 글로 받는다. 계정이 아닌 것 (토큰)을 다루는 명령이 쓴다. */
+	static <T> T auditedTarget(AuditLog audit, Clock clock, String action, String target, String detail,
+			Supplier<T> work) {
 		String note = detail == null ? VIA_COMMAND : VIA_COMMAND + "; " + detail;
 		long started = audit
 			.record(new AuditEntry(clock.instant(), null, action, target, null, AuditOutcome.STARTED, null, note, null));

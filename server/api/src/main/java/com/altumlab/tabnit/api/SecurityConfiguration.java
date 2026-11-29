@@ -64,9 +64,18 @@ class SecurityConfiguration {
 
 	private static final String ACTION_ASSIGNMENTS_PATH = "/api/v1/action-assignments";
 
-	/** 그 권한을 가진 역할의 이름. 권한의 규칙은 "이 역할들 가운데 하나를 가졌는가"로 적는다. */
+	/** 토큰이 가진 권한을 로그인에 적는 이름의 앞 글자. 사람의 역할 ({@link SessionController#ROLE_PREFIX})과 겹치지 않는다. */
+	static final String PERMISSION_PREFIX = "PERMISSION_";
+
+	/**
+	 * 그 권한으로 부를 수 있는 로그인의 이름들. 권한의 규칙은 "이 가운데 하나를 가졌는가"로 적는다: 사람은 그 권한을 가진
+	 * 역할로, 밖의 시스템의 토큰은 그 권한의 이름으로 지난다 (D2 AD-488).
+	 */
 	private static String[] holding(Permission permission) {
-		return Role.holding(permission).stream().map(Role::name).toArray(String[]::new);
+		return java.util.stream.Stream
+			.concat(Role.holding(permission).stream().map(role -> SessionController.ROLE_PREFIX + role.name()),
+					java.util.stream.Stream.of(PERMISSION_PREFIX + permission.name()))
+			.toArray(String[]::new);
 	}
 
 	private static final Logger log = LoggerFactory.getLogger(SecurityConfiguration.class);
@@ -106,8 +115,8 @@ class SecurityConfiguration {
 	@Bean
 	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 	SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts,
-			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver problems, AuditTrail audit, UserAccounts accounts)
-			throws Exception {
+			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver problems, AuditTrail audit, UserAccounts accounts,
+			com.altumlab.tabnit.common.ApiTokens tokens, Clock clock) throws Exception {
 		http.authorizeHttpRequests(requests -> requests
 			// 오류를 그리는 내부 전달.
 			.dispatcherTypeMatchers(DispatcherType.ERROR)
@@ -120,35 +129,36 @@ class SecurityConfiguration {
 			// 로그아웃은 로그아웃 필터가 맡아 여기까지 오지 않는다: 역할이 무엇이든 로그아웃한다.
 			// Pack 관리: 적재, 서버에 놓인 Pack 의 폴더 보기 (D2 AD-416), 검증 질문 돌리기 (D2 AD-422).
 			.requestMatchers(HttpMethod.POST, PackLoadsController.PATH)
-			.hasAnyRole(holding(Permission.PACK_MANAGE))
+			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			.requestMatchers(PackLoadsController.FOLDERS_PATH)
-			.hasAnyRole(holding(Permission.PACK_MANAGE))
+			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			.requestMatchers(VerificationController.PATH)
-			.hasAnyRole(holding(Permission.PACK_MANAGE))
+			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			// 변동 관리: 다시 처리, 변동 이벤트의 철회와 되돌리기 (D2 AD-460). 철회의 차례를 보는 것은 "보기"다.
 			.requestMatchers(HttpMethod.POST, UnprocessedChangesController.REPROCESS_PATH)
-			.hasAnyRole(holding(Permission.CHANGE_MANAGE))
+			.hasAnyAuthority(holding(Permission.CHANGE_MANAGE))
 			.requestMatchers(HttpMethod.POST, ChangeEventWithdrawalsController.PATH)
-			.hasAnyRole(holding(Permission.CHANGE_MANAGE))
+			.hasAnyAuthority(holding(Permission.CHANGE_MANAGE))
 			// 감사 보기: 감사 기록 (D2 AD-414), 해시 체인의 검증 (D2 AD-445). 방식을 가리지 않고 묶는다.
 			.requestMatchers(AuditRecordsController.PATH)
-			.hasAnyRole(holding(Permission.AUDIT_READ))
+			.hasAnyAuthority(holding(Permission.AUDIT_READ))
 			.requestMatchers(AuditChainController.PATH)
-			.hasAnyRole(holding(Permission.AUDIT_READ))
-			// 사용자 관리 (D2 AD-459).
-			.requestMatchers(UsersController.PATH, UsersController.UPDATES_PATH)
-			.hasAnyRole(holding(Permission.USER_MANAGE))
+			.hasAnyAuthority(holding(Permission.AUDIT_READ))
+			// 사용자 관리 (D2 AD-459). 밖의 시스템이 쓰는 토큰을 만들고 폐기하는 것도 여기다 (D2 AD-488).
+			.requestMatchers(UsersController.PATH, UsersController.UPDATES_PATH, ApiTokensController.PATH,
+					ApiTokensController.REVOCATIONS_PATH)
+			.hasAnyAuthority(holding(Permission.USER_MANAGE))
 			.requestMatchers("/actuator/**")
-			.hasAnyRole(holding(Permission.SYSTEM))
+			.hasAnyAuthority(holding(Permission.SYSTEM))
 			// 판 올리기: 판을 올린다, 올리지 않고 매핑에 돌려 본다.
 			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH)
-			.hasAnyRole(holding(Permission.EDITION_WRITE))
+			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.
 			.requestMatchers(HttpMethod.POST, ACTION_DECISIONS_PATH, ACTION_BULK_DECISIONS_PATH, ACTION_ASSIGNMENTS_PATH)
-			.hasAnyRole(holding(Permission.ACTION_DECIDE))
+			.hasAnyAuthority(holding(Permission.ACTION_DECIDE))
 			// 그 밖의 API 는 "보기"다 (자기 수신함의 읽음 표시 포함). 역할이 하나도 없는 사람은 아무것도 부르지 못한다.
 			.requestMatchers("/api/**")
-			.hasAnyRole(holding(Permission.READ))
+			.hasAnyAuthority(holding(Permission.READ))
 			// 화면의 파일. 화면이 떠야 로그인할 수 있다.
 			.requestMatchers(HttpMethod.GET, "/**")
 			.permitAll()
@@ -158,7 +168,11 @@ class SecurityConfiguration {
 			.denyAll());
 		http.securityContext(context -> context.securityContextRepository(contexts));
 		// 위조 요청 방어: 서버가 XSRF-TOKEN 쿠키로 준 값을 화면이 X-XSRF-TOKEN 헤더에 실어 보낸다 (D2 AD-267).
-		http.csrf(csrf -> csrf.spa());
+		// 이 제품의 토큰을 실은 요청에는 위조 요청 방어를 걸지 않는다 (D2 AD-488): 그 요청은 쿠키가 아니라 머리글의
+		// 토큰으로만 받고, 브라우저는 다른 곳의 화면이 그 머리글을 싣게 두지 않는다. 토큰이 틀리면 세션이 있어도 401 이다
+		// (아래의 필터). 앞 글자가 다른 Bearer 값은 토큰으로 보지 않는다: 세션의 길로 가고 방어가 그대로 걸린다.
+		http.csrf(csrf -> csrf.spa().ignoringRequestMatchers(ApiTokenFilter::carriesToken));
+		http.addFilterBefore(new ApiTokenFilter(tokens, clock, problems, audit), CsrfFilter.class);
 		http.addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class);
 		http.logout(logout -> logout
 			.logoutRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, SESSION_PATH))
@@ -201,7 +215,9 @@ class SecurityConfiguration {
 					.getContext()
 					.getAuthentication();
 				// 로그인 API 로 열린 로그인만 본다. 세대가 적혀 있지 않은 것은 이 서버가 연 로그인이 아니다.
-				if (opened instanceof Integer epoch && who != null && who.isAuthenticated()) {
+				// 토큰으로 온 요청은 사람의 로그인이 아니다: 함께 온 세션 쿠키가 있어도 그 세션을 보지도 끝내지도 않는다.
+				if (opened instanceof Integer epoch && who != null && who.isAuthenticated()
+						&& !(who instanceof ApiTokenFilter.TokenAuthentication)) {
 					java.util.Optional<com.altumlab.tabnit.common.UserAccountState> state = accounts.state(who.getName());
 					// 로그인할 때의 역할들과 지금의 역할들이 꼭 같은가.
 					java.util.Set<String> held = who.getAuthorities()

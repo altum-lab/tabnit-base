@@ -51,6 +51,21 @@ class AuditLogTest {
     }
 
     @Test
+    void 기준_날짜는_달력이_바뀐_때의_날짜여도_남긴_그대로_읽힌다() {
+        // 1582-10-05 부터 14 까지는 옛 달력과 지금 달력 사이에 빈 날이다. 옛 달력을 거쳐 읽으면 열흘 밀린다.
+        for (String date : new String[] { "1582-10-04", "1582-10-10", "1582-10-15", "0001-01-01", "9999-12-31" }) {
+            long before = log.lastId();
+            log.record(new AuditEntry(T0, "aud-calendar", "getRelationsAsOf", "entityId=e|T|a", LocalDate.parse(date),
+                    AuditOutcome.SUCCESS, 200, null, null));
+
+            assertThat(log.after(before)).as(date).extracting(AuditRecord::asOf).containsExactly(LocalDate.parse(date));
+            assertThat(log.page(new AuditFilter("aud-calendar", null, null, null, null, null), 0, 1).records()).as(date)
+                .extracting(AuditRecord::asOf)
+                .containsExactly(LocalDate.parse(date));
+        }
+    }
+
+    @Test
     void 누가인지_모르는_줄도_남고_언제와_무엇과_결과는_반드시_있어야_한다() {
         long id = log.record(new AuditEntry(T0, null, "login", null, null, AuditOutcome.DENIED, 401, null, null));
 

@@ -77,7 +77,7 @@ public class MappingExecutor {
         Objects.requireNonNull(recordedAt, "기록한 때는 반드시 있어야 합니다");
         EditionPlan plan;
         try {
-            plan = plan(pack, inputSourceId, content, editionNo, effectiveDate, null);
+            plan = plan(pack, inputSourceId, content, editionNo, effectiveDate, null, EditionKind.FULL);
         }
         catch (CoreStorageException e) {
             // 계획을 세우며 저장소에 이미 있는 값을 읽지 못했다.
@@ -99,10 +99,12 @@ public class MappingExecutor {
      * 가리려고 그 개체들의 값을 한 번 읽는다 (D2 AD-344).
      *
      * @param previousItems 바로 앞 판의 항목. 앞 판이 없으면 null
+     * @param kind 전체 판인가 변경 묶음인가. 변경 묶음이면 예약 열 ({@link EditionKind#CHANGE_COLUMN})을 읽는다
      * @throws TableFileRejectedException 파일 수준의 문제이거나, 앞 판의 것을 끝낼 수 없어 판을 거부할 때
      */
     EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
-            List<PreviousItem> previousItems) {
+            List<PreviousItem> previousItems, EditionKind kind) {
+        Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
         Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
         Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
@@ -120,7 +122,13 @@ public class MappingExecutor {
                 throw new IllegalArgumentException("Pack " + pack.packId() + " 의 입력 자료 " + inputSourceId
                         + " 은(는) 엑셀로 받는데 매핑에 읽을 시트의 이름이 없습니다. 매핑에 tabnit:sheetName 을 적고 Pack 을 다시 적재하세요.");
             }
-            file = XlsxTableReader.read(content, mapping.sheetName(), used);
+            // 변경 묶음이면 예약 열도 읽는다. 그 열은 없어도 된다: 있어야 하는 열에는 넣지 않는다.
+            TreeSet<String> read = new TreeSet<>(LinkOrder.STRINGS);
+            read.addAll(used);
+            if (kind == EditionKind.PARTIAL) {
+                read.add(EditionKind.CHANGE_COLUMN);
+            }
+            file = XlsxTableReader.read(content, mapping.sheetName(), read);
         }
         else if (mapping.fileFormat() == MappingFileFormat.JSON) {
             if (looksLikeZip(content)) {
@@ -138,7 +146,7 @@ public class MappingExecutor {
         }
         requireColumns(used, file);
         return new EditionPlanner(pack, mapping, file, new Provenance(inputSourceId, editionNo), effectiveDate,
-                previousItems, attributeValueQuery::valuesInEffectFrom).plan();
+                previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL).plan();
     }
 
     /**

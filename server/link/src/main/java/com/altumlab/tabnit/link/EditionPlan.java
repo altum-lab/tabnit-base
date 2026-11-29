@@ -29,8 +29,13 @@ final class EditionPlan {
             LocalDate validTo, String value) {
     }
 
-    /** 앞 판의 항목 하나. */
-    record PreviousItem(String itemKey, String contentHash, String primaryEntityId, List<OutputDetail> outputs) {
+    /**
+     * 앞 판의 항목 하나.
+     *
+     * @param rowNo 그 항목의 행 번호. 변경 묶음에 담기지 않아 이어 두는 항목은 이 번호를 그대로 옮겨 적는다
+     */
+    record PreviousItem(String itemKey, String contentHash, String primaryEntityId, List<OutputDetail> outputs,
+            int rowNo) {
 
         PreviousItem {
             outputs = List.copyOf(outputs);

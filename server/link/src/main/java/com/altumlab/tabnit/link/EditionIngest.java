@@ -79,6 +79,26 @@ public class EditionIngest {
      */
     public IngestResult ingest(PackDefinition pack, String inputSourceId, String fileName, byte[] content,
             LocalDate effectiveDate, Instant receivedAt) {
+        return ingest(pack, inputSourceId, fileName, content, effectiveDate, receivedAt, EditionKind.FULL);
+    }
+
+    /**
+     * 파일 하나를 전체 판이나 변경 묶음으로 투입한다 (카드 C-19, D3 6절 "변경 묶음", D2 AD-467, AD-489).
+     *
+     * <p>변경 묶음 ({@link EditionKind#PARTIAL})은 일부만 담은 판이다. 넣은 결과는 "앞 판의 항목 전체에서 지울 키를 빼고
+     * 담긴 행으로 덮은 것"을 전체 판으로 넣은 결과와 같다: 담기지 않은 항목은 그대로 이어지고, 예약 열
+     * ({@link EditionKind#CHANGE_COLUMN})에 지운다고 적은 행이 넣어 둔 것만 적용일로 끝난다. 전체 판과 다른 것:
+     * <ul>
+     * <li>적용일은 바로 앞 판과 같아도 된다 (앞서면 거부한다). 전체 판은 하루 이상 뒤여야 한다.
+     * <li>앞 판이 없으면 빈 판과 견준다: 담긴 행이 모두 추가의 변동이 된다. 전체 판의 첫 판은 변동을 만들지 않는다.
+     * <li>바꾸는 것이 하나도 없으면 판을 만들지 않는다 (앞 판이 있으면 {@link IngestOutcome#UNCHANGED}, 없으면 거부).
+     * </ul>
+     *
+     * @param kind 전체 판인가 변경 묶음인가
+     */
+    public IngestResult ingest(PackDefinition pack, String inputSourceId, String fileName, byte[] content,
+            LocalDate effectiveDate, Instant receivedAt, EditionKind kind) {
+        Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
         Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
         Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
@@ -92,7 +112,7 @@ public class EditionIngest {
         // 그대로 넣으면 저장하면서 반올림되어, 같은 때로 들어온 다음 판이 더 이른 것으로 보일 수 있다.
         Attempt attempt = new Attempt(pack.packId(), inputSourceId, fileName, effectiveDate,
                 receivedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS),
-                LinkHash.sha256Hex(content));
+                LinkHash.sha256Hex(content), kind);
         if (content.length > maxFileBytes) {
             return recordRejection(attempt, "FILE_TOO_LARGE", Integer.toString(content.length));
         }
@@ -171,7 +191,8 @@ public class EditionIngest {
                     previousItems = EditionRecords.previousItems(jdbc, previous.id());
                 }
                 // 계획까지만 세운다. 적용하지 않는다.
-                EditionPlan plan = executor.plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems);
+                EditionPlan plan = executor.plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems,
+                        EditionKind.FULL);
                 return new IngestPreview(IngestOutcome.ACCEPTED, editionNo, previousId[0], null, null, plan.outcome);
             });
         }
@@ -201,7 +222,8 @@ public class EditionIngest {
     /** 그 입력 자료의 가장 뒤의 판. 없으면 비어 있다. */
     private List<Edition> latestEdition(String packId, String inputSourceId) {
         return jdbc.query("""
-                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at
+                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at,
+                       kind
                   from edition
                  where pack_id = ? and input_source_id = ?
                  order by edition_no desc
@@ -228,14 +250,21 @@ public class EditionIngest {
         List<Edition> latest = latestEdition(attempt.packId(), attempt.inputSourceId());
         int editionNo = 1;
         List<EditionPlan.PreviousItem> previousItems = null;
+        boolean partial = attempt.kind() == EditionKind.PARTIAL;
+        Edition before = null;
         if (!latest.isEmpty()) {
             Edition previous = latest.get(0);
+            before = previous;
             if (previous.contentHash().equals(attempt.contentHash())) {
                 // 내용이 바로 앞 판과 같으면 적용일이 달라도 판을 만들지 않는다 (D2 AD-155).
                 record(attempt, IngestOutcome.UNCHANGED, previous.id(), null, null);
                 return new IngestResult(IngestOutcome.UNCHANGED, previous.id(), null, null, null);
             }
-            if (!attempt.effectiveDate().isAfter(previous.effectiveDate())) {
+            if (partial && attempt.effectiveDate().isBefore(previous.effectiveDate())) {
+                // 변경 묶음의 적용일은 바로 앞 판과 같아도 된다. 앞설 수는 없다 (D2 AD-489).
+                return reject(attempt, "EFFECTIVE_DATE_BEFORE_PREVIOUS", previous.effectiveDate().toString());
+            }
+            if (!partial && !attempt.effectiveDate().isAfter(previous.effectiveDate())) {
                 // 적용일은 바로 앞 판보다 하루 이상 뒤여야 한다 (D2 AD-149).
                 return reject(attempt, "EFFECTIVE_DATE_NOT_AFTER_PREVIOUS", previous.effectiveDate().toString());
             }
@@ -251,7 +280,18 @@ public class EditionIngest {
             .join(List.of(attempt.packId(), attempt.inputSourceId(), Integer.toString(editionNo)));
         // 계획: 앞 판과 견줘 이을 것, 끝낼 것, 새로 넣을 것을 가린다. 파일이 틀렸거나 끝낼 수 없는 것이 있으면 예외가 나간다.
         EditionPlan plan = executor.plan(pack, attempt.inputSourceId(), content, editionNo, attempt.effectiveDate(),
-                previousItems);
+                previousItems, attempt.kind());
+        if (partial && plan.outcome.changes().isEmpty()) {
+            // 바꾸는 것이 하나도 없는 변경 묶음은 판을 만들지 않는다: 같은 묶음을 두 번 넣은 결과가 한 번 넣은 것과 같다.
+            // 저장소에 쓸 것이 있으면 그 항목이 만든 것이 달라져 변동이 있다: 변동이 없으면 쓸 것도 없다.
+            if (before == null) {
+                // 가리킬 앞 판이 없다. 아무것도 넣지 않는 첫 묶음은 받지 않는다.
+                return reject(attempt, "NOTHING_TO_CHANGE", null);
+            }
+            record(attempt, IngestOutcome.UNCHANGED, before.id(), null, null);
+            // 건너뛴 행의 알림은 판이 없어 저장하지 않는다. 결과로만 돌려준다.
+            return new IngestResult(IngestOutcome.UNCHANGED, before.id(), null, null, plan.outcome);
+        }
         // 적용: 이 트랜잭션에 함께 든다. 저장소가 받지 않으면 예외가 나가고 모두 되돌려진다.
         executor.apply(plan, attempt.inputSourceId(), editionNo, attempt.receivedAt());
         store(attempt, editionId, editionNo, content, plan);
@@ -263,10 +303,10 @@ public class EditionIngest {
         MappingOutcome outcome = plan.outcome;
         jdbc.update("""
                 insert into edition (id, pack_id, input_source_id, edition_no, effective_date, content_hash, content,
-                                     file_name, received_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     file_name, received_at, kind)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, editionId, attempt.packId(), attempt.inputSourceId(), editionNo, attempt.effectiveDate(),
-                attempt.contentHash(), content, attempt.fileName(), utc(attempt.receivedAt()));
+                attempt.contentHash(), content, attempt.fileName(), utc(attempt.receivedAt()), attempt.kind().name());
         List<Object[]> items = new ArrayList<>();
         List<Object[]> outputs = new ArrayList<>();
         for (EditionPlan.PlannedItem planned : plan.items) {
@@ -356,10 +396,11 @@ public class EditionIngest {
             String reasonDetail) {
         jdbc.update("""
                 insert into ingest_record (pack_id, input_source_id, effective_date, content_hash, file_name,
-                                           received_at, outcome, edition_id, reason_code, reason_detail)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                           received_at, outcome, edition_id, reason_code, reason_detail, kind)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, attempt.packId(), attempt.inputSourceId(), attempt.effectiveDate(), attempt.contentHash(),
-                attempt.fileName(), utc(attempt.receivedAt()), outcome.name(), editionId, reasonCode, reasonDetail);
+                attempt.fileName(), utc(attempt.receivedAt()), outcome.name(), editionId, reasonCode, reasonDetail,
+                attempt.kind().name());
     }
 
     static OffsetDateTime utc(Instant instant) {
@@ -368,6 +409,6 @@ public class EditionIngest {
 
     /** 투입 하나에서 받은 것. */
     private record Attempt(String packId, String inputSourceId, String fileName, LocalDate effectiveDate,
-            Instant receivedAt, String contentHash) {
+            Instant receivedAt, String contentHash, EditionKind kind) {
     }
 }

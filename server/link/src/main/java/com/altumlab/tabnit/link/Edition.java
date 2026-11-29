@@ -13,5 +13,5 @@ import java.time.LocalDate;
  * @param receivedAt 받은 때
  */
 public record Edition(String id, String packId, String inputSourceId, int editionNo, LocalDate effectiveDate,
-        String contentHash, String fileName, Instant receivedAt) {
+        String contentHash, String fileName, Instant receivedAt, EditionKind kind) {
 }

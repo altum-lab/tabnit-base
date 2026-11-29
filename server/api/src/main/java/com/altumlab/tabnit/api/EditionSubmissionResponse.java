@@ -24,7 +24,7 @@ import java.util.TreeMap;
  * <p>목록의 순서는 link 와 처리 서비스가 준 순서 그대로다. 여기서 바꾸지 않는다.
  */
 record EditionSubmissionResponse(String outcome, String editionId, String packId, String inputSourceId,
-		String inputSourceLabel, int editionNo,
+		String inputSourceLabel, int editionNo, String kind,
 		LocalDate effectiveDate, int itemCount, List<Change> changes, List<Notice> notices, List<Retried> retriedChanges,
 		boolean processingNotStarted) {
 
@@ -134,7 +134,8 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 					EditionNotices.message(notice)))
 			.toList();
 		return new EditionSubmissionResponse(IngestOutcome.ACCEPTED.name(), edition.id(), edition.packId(),
-				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.effectiveDate(), itemCount, changes, shown, List.of(),
+				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.kind().name(),
+				edition.effectiveDate(), itemCount, changes, shown, List.of(),
 				false);
 	}
 
@@ -206,7 +207,8 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 			}
 		}
 		return new EditionSubmissionResponse(result.ingest().outcome().name(), edition.id(), edition.packId(),
-				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.effectiveDate(),
-				mapping == null ? 0 : mapping.items().size(), changes, notices, retried, result.processingNotStarted());
+				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.kind().name(),
+				edition.effectiveDate(), mapping == null ? 0 : mapping.items().size(), changes, notices, retried,
+				result.processingNotStarted());
 	}
 }

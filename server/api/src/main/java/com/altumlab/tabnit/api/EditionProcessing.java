@@ -161,6 +161,16 @@ class EditionProcessing {
 	 */
 	EditionProcessingResult submit(String packId, String inputSourceId, String fileName, byte[] content,
 			LocalDate effectiveDate) {
+		return submit(packId, inputSourceId, fileName, content, effectiveDate, com.altumlab.tabnit.link.EditionKind.FULL);
+	}
+
+	/**
+	 * 위와 같고, 전체 판인지 변경 묶음인지를 받는다 (카드 C-19, D3 6절 "변경 묶음", D2 AD-489). 변경 묶음도 판이다:
+	 * 받아들이면 그 판의 변동을 같은 차례로 처리한다 (영향 범위, 규칙, 조치).
+	 */
+	EditionProcessingResult submit(String packId, String inputSourceId, String fileName, byte[] content,
+			LocalDate effectiveDate, com.altumlab.tabnit.link.EditionKind kind) {
+		Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
 		Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
 		Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
 		Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
@@ -182,7 +192,7 @@ class EditionProcessing {
 			}
 			// 받은 때는 잠금을 잡은 뒤에 읽는다. 받은 차례와 처리하는 차례가 같아진다.
 			IngestResult result = this.ingest.ingest(pack, inputSourceId, fileName, content, effectiveDate,
-					this.clock.instant());
+					this.clock.instant(), kind);
 			if (result.outcome() != IngestOutcome.ACCEPTED) {
 				// 판이 생기지 않았다 (내용이 같거나 거부). 새로 처리할 변동이 없다.
 				return new EditionProcessingResult(result, List.of(), false, List.of());

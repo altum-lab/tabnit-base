@@ -1196,6 +1196,11 @@ export interface components {
             changed: boolean;
         };
         /**
+         * @description 판의 종류 (D2 AD-467, AD-489). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음: 바뀐 행만 담는다. 담긴 행만 넣거나 고치고, 예약 열 tabnit_change 에 REMOVE 라고 적은 행만 지운다. 담기지 않은 행은 그대로다. 판을 올릴 때 주지 않으면 FULL 이다
+         * @enum {string}
+         */
+        EditionKind: "FULL" | "PARTIAL";
+        /**
          * @description 역할: 권한의 묶음 (D2 AD-470, AD-486). DATA_MANAGER 데이터 관리자 (READ, EDITION_WRITE), RULE_MANAGER 규칙 관리자 (READ, PACK_MANAGE), FIELD_OFFICER 현업 담당자 (READ, ACTION_DECIDE), SYSTEM_OPERATOR 시스템 운영자 (READ, CHANGE_MANAGE, USER_MANAGE, AUDIT_READ, SYSTEM). 한 사람이 여럿을 가질 수 있다
          * @enum {string}
          */
@@ -2183,6 +2188,7 @@ export interface components {
             inputSourceLabel: string;
             /** @description 그 입력 자료 안에서의 판 번호. 1 부터 */
             editionNo: number;
+            kind: components["schemas"]["EditionKind"];
             /**
              * Format: date
              * @description 판의 적용일
@@ -2216,6 +2222,7 @@ export interface components {
             inputSourceLabel: string;
             /** @description 그 입력 자료 안에서의 판 번호 */
             editionNo: number;
+            kind: components["schemas"]["EditionKind"];
             /**
              * Format: date
              * @description 그 판의 적용일. UNCHANGED 면 앞 판의 것이다
@@ -3311,6 +3318,7 @@ export interface operations {
                      * @description 올리는 파일. 파일의 이름은 기록에 남긴다
                      */
                     file: string;
+                    kind?: components["schemas"]["EditionKind"];
                 };
             };
         };

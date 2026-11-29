@@ -67,8 +67,14 @@ final class EditionPlanner {
 
     private final LocalDate effectiveDate;
 
-    /** 앞 판의 항목. 항목의 키 순. 앞 판이 없으면 null 이다 (항목이 없는 앞 판은 빈 모음이다). */
+    /**
+     * 앞 판의 항목. 항목의 키 순. 앞 판이 없으면 null 이다 (항목이 없는 앞 판은 빈 모음이다). 변경 묶음은 앞 판이 없어도
+     * 빈 모음이다: 빈 판과 견준다 (D3 6절 "변경 묶음").
+     */
     private final TreeMap<String, PreviousItem> previous;
+
+    /** 변경 묶음인가. 담기지 않은 항목을 이어 두고, 예약 열에 지운다고 적은 행만 지운다. */
+    private final boolean partial;
 
     private final ValueParser parser = new ValueParser();
 
@@ -93,19 +99,28 @@ final class EditionPlanner {
 
     EditionPlanner(PackDefinition pack, MappingDefinition mapping, TableFile file, Provenance provenance,
             LocalDate effectiveDate, List<PreviousItem> previousItems, StoredValues storedValues) {
+        this(pack, mapping, file, provenance, effectiveDate, previousItems, storedValues, false);
+    }
+
+    EditionPlanner(PackDefinition pack, MappingDefinition mapping, TableFile file, Provenance provenance,
+            LocalDate effectiveDate, List<PreviousItem> previousItems, StoredValues storedValues, boolean partial) {
         this.pack = pack;
+        this.partial = partial;
         this.storedValues = storedValues;
         this.mapping = mapping;
         this.file = file;
         this.provenance = provenance;
         this.effectiveDate = effectiveDate;
         this.plan = new EditionPlan(effectiveDate);
-        if (previousItems == null) {
+        if (previousItems == null && !partial) {
             this.previous = null;
         }
         else {
+            // 변경 묶음은 앞 판이 없으면 빈 판과 견준다: 담긴 행이 모두 추가의 변동이 된다.
             this.previous = new TreeMap<>(LinkOrder.STRINGS);
-            previousItems.forEach(item -> this.previous.put(item.itemKey(), item));
+            if (previousItems != null) {
+                previousItems.forEach(item -> this.previous.put(item.itemKey(), item));
+            }
         }
         for (AttributeDefinition attribute : pack.attributes()) {
             formats.put(attribute.name(), attribute.valueFormat());
@@ -197,10 +212,22 @@ final class EditionPlanner {
         // (D2 AD-181).
         TreeMap<String, List<Integer>> rowNosByItemKey = new TreeMap<>(LinkOrder.STRINGS);
         TreeMap<String, RowPlan> readByItemKey = new TreeMap<>(LinkOrder.STRINGS);
+        // 변경 묶음에서 지운다고 적은 행: 항목의 키에서 그 행의 번호. 키 열만 읽는다 (D6 7절 "변경 묶음").
+        TreeMap<String, Integer> removeRowNo = new TreeMap<>(LinkOrder.STRINGS);
+        boolean marked = partial && file.hasColumn(EditionKind.CHANGE_COLUMN);
         for (TableRow row : file.rows()) {
             try {
                 String itemKey = itemKey(row);
                 rowNosByItemKey.computeIfAbsent(itemKey, k -> new ArrayList<>()).add(row.rowNo());
+                String mark = marked ? value(row, EditionKind.CHANGE_COLUMN) : "";
+                if (mark.equals(EditionKind.REMOVE)) {
+                    removeRowNo.put(itemKey, row.rowNo());
+                    continue;
+                }
+                if (!mark.isEmpty() && !mark.equals(EditionKind.UPSERT)) {
+                    // 모르는 표시다. 넣으라는 것인지 지우라는 것인지 짐작하지 않는다.
+                    throw new RowSkipped(row.rowNo(), "INVALID_CHANGE_MARK", EditionKind.CHANGE_COLUMN, shorten(mark));
+                }
                 readByItemKey.put(itemKey, read(row, itemKey));
             }
             catch (RowSkipped skipped) {
@@ -221,10 +248,27 @@ final class EditionPlanner {
                 rows.put(itemKey, readByItemKey.get(itemKey));
                 return;
             }
+            else if (removeRowNo.containsKey(itemKey)) {
+                // 지운다: 받아들인 행에도, 이어 둘 항목에도 넣지 않는다. 앞 판의 그 항목이 넣어 둔 것이 이 묶음의
+                // 적용일로 끝나고 삭제의 변동이 된다 (전체 판에서 그 행이 없어진 것과 같다).
+                if (!previous.containsKey(itemKey)) {
+                    notices.add(new IngestNotice("SKIPPED_ROW", removeRowNo.get(itemKey), "REMOVE_UNKNOWN_KEY", null,
+                            itemKey));
+                }
+                return;
+            }
             if (previous != null && previous.containsKey(itemKey)) {
                 carriedRowNo.put(itemKey, rowNos.stream().min(Integer::compare).orElseThrow());
             }
         });
+        if (partial) {
+            // 변경 묶음에 담기지 않은 항목은 앞 판의 것을 그대로 이어 둔다. 행 번호도 앞 판의 것이다 (이 파일에는 그 행이 없다).
+            for (PreviousItem item : previous.values()) {
+                if (!rowNosByItemKey.containsKey(item.itemKey())) {
+                    carriedRowNo.put(item.itemKey(), item.rowNo());
+                }
+            }
+        }
 
         settle(rows, carriedRowNo);
         if (!cannotEnd.isEmpty()) {
@@ -637,7 +681,7 @@ final class EditionPlanner {
         List<PreviousItem> planned = new ArrayList<>();
         for (PlannedItem item : items.values()) {
             planned.add(new PreviousItem(item.item().itemKey(), item.item().contentHash(), item.item().primaryEntityId(),
-                    item.outputs()));
+                    item.outputs(), item.item().rowNo()));
         }
         return compareStored(pack.packId(), List.copyOf(previous.values()), planned);
     }
@@ -784,6 +828,12 @@ final class EditionPlanner {
     }
 
     // ── 행 읽기 ─────────────────────────────────────────────────
+
+    /** 알림에 적는 값을 항목의 키와 같은 길이까지로 줄인다. 저장소가 받지 못해 투입 전체가 실패하지 않게 한다. */
+    private static String shorten(String value) {
+        return value.codePointCount(0, value.length()) <= MAX_KEY_LENGTH ? value
+                : value.substring(0, value.offsetByCodePoints(0, MAX_KEY_LENGTH));
+    }
 
     /** 항목의 키를 읽는다. 키 열이 비면 그 행을 건너뛴다 (D2 AD-94). */
     private String itemKey(TableRow row) {

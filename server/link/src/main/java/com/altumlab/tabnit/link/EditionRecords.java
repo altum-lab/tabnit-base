@@ -25,7 +25,8 @@ public class EditionRecords {
     static final RowMapper<Edition> EDITION = (rs, n) -> new Edition(rs.getString("id"), rs.getString("pack_id"),
             rs.getString("input_source_id"), rs.getInt("edition_no"),
             rs.getObject("effective_date", java.time.LocalDate.class), rs.getString("content_hash"),
-            rs.getString("file_name"), rs.getObject("received_at", OffsetDateTime.class).toInstant());
+            rs.getString("file_name"), rs.getObject("received_at", OffsetDateTime.class).toInstant(),
+            EditionKind.valueOf(rs.getString("kind")));
 
     private static final Comparator<ItemOutput> OUTPUT_ORDER = Comparator.comparing(ItemOutput::kind)
         .thenComparing(ItemOutput::objectId, LinkOrder.STRINGS);
@@ -47,7 +48,8 @@ public class EditionRecords {
     public Optional<Edition> findEdition(String editionId) {
         Objects.requireNonNull(editionId, "판의 식별자는 반드시 있어야 합니다");
         return jdbc.query("""
-                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at
+                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at,
+                       kind
                   from edition
                  where id = ?
                 """, EDITION, editionId).stream().findFirst();
@@ -62,7 +64,8 @@ public class EditionRecords {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
         return jdbc.query("""
-                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at
+                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at,
+                       kind
                   from edition
                  where pack_id = ? and input_source_id = ?
                  order by edition_no desc
@@ -99,12 +102,12 @@ public class EditionRecords {
         // 그 쪽의 판을 먼저 고르고, 고른 판에만 수를 센다. 한 문장에서 세면 건너뛴 판에도 센다 (C-14 에서 쟀다).
         List<EditionListEntry> editions = jdbc.query("""
                 select e.id, e.pack_id, e.input_source_id, e.edition_no, e.effective_date, e.content_hash, e.file_name,
-                       e.received_at,
+                       e.received_at, e.kind,
                        (select count(*) from edition_item i where i.edition_id = e.id) as item_count,
                        (select count(*) from change_event c where c.edition_id = e.id) as change_count,
                        (select count(*) from edition_notice n where n.edition_id = e.id) as notice_count
                   from (select p.id, p.pack_id, p.input_source_id, p.edition_no, p.effective_date, p.content_hash,
-                               p.file_name, p.received_at
+                               p.file_name, p.received_at, p.kind
                           from edition p
                          where p.pack_id = ?
                          order by p.received_at desc, p.input_source_id, p.edition_no desc
@@ -195,7 +198,7 @@ public class EditionRecords {
                         rs.getObject("valid_to", java.time.LocalDate.class), rs.getString("value")));
         }, editionId);
         return jdbc.query("""
-                select item_key, content_hash, primary_entity_id
+                select item_key, content_hash, primary_entity_id, row_no
                   from edition_item
                  where edition_id = ?
                  order by item_key
@@ -205,7 +208,7 @@ public class EditionRecords {
             made.sort(Comparator.comparing(EditionPlan.OutputDetail::kind)
                 .thenComparing(EditionPlan.OutputDetail::objectId, LinkOrder.STRINGS));
             return new EditionPlan.PreviousItem(rs.getString("item_key"), rs.getString("content_hash"),
-                    rs.getString("primary_entity_id"), made);
+                    rs.getString("primary_entity_id"), made, rs.getInt("row_no"));
         }, editionId);
     }
 
@@ -227,7 +230,7 @@ public class EditionRecords {
         Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
         return jdbc.query("""
                 select id, pack_id, input_source_id, effective_date, content_hash, file_name, received_at, outcome,
-                       edition_id, reason_code, reason_detail
+                       edition_id, reason_code, reason_detail, kind
                   from ingest_record
                  where pack_id = ? and input_source_id = ?
                  order by received_at, id
@@ -236,7 +239,8 @@ public class EditionRecords {
                 rs.getString("content_hash"), rs.getString("file_name"),
                 rs.getObject("received_at", OffsetDateTime.class).toInstant(),
                 IngestOutcome.valueOf(rs.getString("outcome")), rs.getString("edition_id"),
-                rs.getString("reason_code"), rs.getString("reason_detail")), packId, inputSourceId);
+                rs.getString("reason_code"), rs.getString("reason_detail"),
+                EditionKind.valueOf(rs.getString("kind"))), packId, inputSourceId);
     }
 
     /**

@@ -28,6 +28,10 @@ final class EditionRejections {
 			case "MISSING_COLUMN" -> "파일에 있어야 하는 열이 없습니다" + value + ". 파일의 열 이름을 확인해 고친 뒤 다시 올리세요.";
 			case "EFFECTIVE_DATE_NOT_AFTER_PREVIOUS" ->
 				"적용일이 바로 앞 판의 적용일보다 늦지 않습니다" + value + ". 앞 판보다 늦은 적용일로 다시 올리세요.";
+			case "EFFECTIVE_DATE_BEFORE_PREVIOUS" ->
+				"변경 묶음의 적용일이 바로 앞 판의 적용일보다 앞섭니다" + value + ". 앞 판과 같거나 늦은 적용일로 다시 올리세요.";
+			case "NOTHING_TO_CHANGE" -> "이 입력 자료에는 아직 판이 없는데, 올린 변경 묶음에 넣을 것이 없습니다. 넣을 행을 담아 다시"
+					+ " 올리거나, 입력 자료의 모든 행을 담은 전체 판을 먼저 올리세요.";
 			case "CANNOT_END" -> "앞 판이 넣은 것 가운데 이 적용일로 끝낼 수 없는 것이 있습니다" + value
 					+ ". 그것의 시작일이나 적힌 종료일보다 늦은 적용일로 다시 올리세요.";
 			case "NOT_XLSX" -> "이 입력 자료는 엑셀(xlsx) 파일로 받는데, 올린 파일을 엑셀로 읽을 수 없습니다. 옛 형식(xls), CSV,"

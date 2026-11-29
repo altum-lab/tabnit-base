@@ -947,6 +947,8 @@ paths:
                   type: string
                   format: binary
                   description: 올리는 파일. 파일의 이름은 기록에 남긴다
+                kind:
+                  $ref: '#/components/schemas/EditionKind'
       responses:
         '200':
           description: >-
@@ -2553,6 +2555,13 @@ components:
         changed:
           type: boolean
           description: 무엇이 바뀌었는가. 이미 그 상태였으면 (같은 역할, 이미 쓰지 않음) 거짓이고 그 사람의 로그인도 끝나지 않는다
+    EditionKind:
+      type: string
+      enum: [FULL, PARTIAL]
+      description: >-
+        판의 종류 (D2 AD-467, AD-489). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음:
+        바뀐 행만 담는다. 담긴 행만 넣거나 고치고, 예약 열 tabnit_change 에 REMOVE 라고 적은 행만 지운다. 담기지 않은
+        행은 그대로다. 판을 올릴 때 주지 않으면 FULL 이다
     Role:
       type: string
       enum: [DATA_MANAGER, RULE_MANAGER, FIELD_OFFICER, SYSTEM_OPERATOR]
@@ -4276,7 +4285,7 @@ components:
     EditionListItem:
       type: object
       description: 받아들인 판 하나. 수는 저장된 것을 센 값이다
-      required: [editionId, inputSourceId, inputSourceLabel, editionNo, effectiveDate, receivedAt, fileName, itemCount, changeCount, noticeCount]
+      required: [editionId, inputSourceId, inputSourceLabel, editionNo, kind, effectiveDate, receivedAt, fileName, itemCount, changeCount, noticeCount]
       properties:
         editionId:
           type: string
@@ -4291,6 +4300,8 @@ components:
         editionNo:
           type: integer
           description: 그 입력 자료 안에서의 판 번호. 1 부터
+        kind:
+          $ref: '#/components/schemas/EditionKind'
         effectiveDate:
           type: string
           format: date
@@ -4316,7 +4327,7 @@ components:
           description: 투입의 알림의 수
     EditionSubmission:
       type: object
-      required: [outcome, editionId, packId, inputSourceId, inputSourceLabel, editionNo, effectiveDate, itemCount, changes, notices, retriedChanges, processingNotStarted]
+      required: [outcome, editionId, packId, inputSourceId, inputSourceLabel, editionNo, kind, effectiveDate, itemCount, changes, notices, retriedChanges, processingNotStarted]
       properties:
         outcome:
           type: string
@@ -4338,6 +4349,8 @@ components:
           type: integer
           minimum: 1
           description: 그 입력 자료 안에서의 판 번호
+        kind:
+          $ref: '#/components/schemas/EditionKind'
         effectiveDate:
           type: string
           format: date

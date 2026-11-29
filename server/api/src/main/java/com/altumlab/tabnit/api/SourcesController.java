@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 소스를 보고, 등록하고, 고치고, 연결을 시험한다 (규격의 listSources, createSource, updateSource, testSourceConnection.
- * D7 "소스", D2 AD-485, AD-488, 카드 C-23). 등록, 고치기, 연결 테스트는 시스템 권한이 있는 사람만 부른다 (보안 구성이 막는다).
+ * D7 "소스", D2 AD-485, AD-489, 카드 C-23). 등록, 고치기, 연결 테스트는 시스템 권한이 있는 사람만 부른다 (보안 구성이 막는다).
  *
  * <p>받고, 확인하고, 넘기고, 돌려준다. 소스의 규칙과 밖의 시스템에 붙는 일은 connect 가 한다. 여기서는 connect 가 모르는
  * 것만 확인한다: 그 Pack 이 적재되어 있는가, 입력 자료가 그 Pack 의 매핑에 있는가. 비밀 값은 받지 않는다: 모르는 항목은

@@ -5,7 +5,7 @@ import { can } from "../roles";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 
-// 소스 (카드 C-23, D7 "소스", D2 AD-485, AD-488). 시스템 권한이 있는 사람이 밖의 시스템 (데이터베이스, REST API)에서 읽을
+// 소스 (카드 C-23, D7 "소스", D2 AD-485, AD-489). 시스템 권한이 있는 사람이 밖의 시스템 (데이터베이스, REST API)에서 읽을
 // 것을 등록하고, 연결을 시험하고, 쓰지 않음으로 바꾼다. 서버의 listSources, createSource, updateSource,
 // testSourceConnection 을 부른다.
 //

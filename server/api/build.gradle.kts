@@ -26,7 +26,7 @@ dependencies {
 	implementation(project(":rules"))
 	// 검증 질문을 읽고 견주는 부분. 화면에서 돌릴 때 쓴다 (카드 E-23, D2 AD-422). 제품의 모듈에 기대지 않는 모듈이다.
 	implementation(project(":verify-core"))
-	// 밖의 시스템에 붙는 코드: 소스의 등록과 연결 테스트 (카드 C-23, D2 AD-485, AD-488). 엔진에 기대지 않는 모듈이다.
+	// 밖의 시스템에 붙는 코드: 소스의 등록과 연결 테스트 (카드 C-23, D2 AD-485, AD-489). 엔진에 기대지 않는 모듈이다.
 	implementation(project(":connect"))
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")

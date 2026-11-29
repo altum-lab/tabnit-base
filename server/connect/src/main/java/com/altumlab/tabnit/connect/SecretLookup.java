@@ -3,7 +3,7 @@ package com.altumlab.tabnit.connect;
 import java.util.Optional;
 
 /**
- * 설치 설정에 둔 비밀 값을 이름으로 찾는다 (D2 AD-488). 어디서 읽는지는 부르는 쪽 (api)이 정한다.
+ * 설치 설정에 둔 비밀 값을 이름으로 찾는다 (D2 AD-489). 어디서 읽는지는 부르는 쪽 (api)이 정한다.
  * 이 모듈은 찾은 값을 저장하지 않고, 결과와 문구에 담지 않는다.
  */
 @FunctionalInterface

@@ -5,7 +5,7 @@ import java.net.URISyntaxException;
 import java.util.regex.Pattern;
 
 /**
- * 소스 하나의 정의 (D5 "소스", D7 "소스", D2 AD-488). 소스 하나는 읽을 것 하나 (표 또는 주소)와 그것이 들어갈 입력 자료
+ * 소스 하나의 정의 (D5 "소스", D7 "소스", D2 AD-489). 소스 하나는 읽을 것 하나 (표 또는 주소)와 그것이 들어갈 입력 자료
  * 하나다.
  *
  * <p>비밀 값은 없다: 설치 설정에 둔 값의 이름 ({@code secretName})만 적는다.

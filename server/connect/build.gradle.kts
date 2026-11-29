@@ -23,7 +23,7 @@ dependencyManagement {
     }
 }
 
-// 밖의 시스템에 붙는 코드 (카드 C-23, D2 AD-485, AD-488). 엔진 (pack, core, link, rules)에 기대지 않고, 엔진도 이 모듈을 모른다.
+// 밖의 시스템에 붙는 코드 (카드 C-23, D2 AD-485, AD-489). 엔진 (pack, core, link, rules)에 기대지 않고, 엔진도 이 모듈을 모른다.
 // 기대도 되는 모듈은 common 뿐이다. 읽어 온 것을 엔진에 넘기는 일은 api 가 잇는다.
 dependencies {
     implementation("org.springframework:spring-jdbc")

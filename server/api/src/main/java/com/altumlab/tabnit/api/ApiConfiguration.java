@@ -71,6 +71,36 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new UserCreationCommand(accounts, audit, clock, loginId, role, System::getenv);
 	}
 
+	/** 밖의 시스템이 쓰는 토큰 (D7 9절, D2 AD-488). */
+	@Bean
+	com.altumlab.tabnit.common.ApiTokens apiTokens(DataSource dataSource) {
+		return new com.altumlab.tabnit.common.ApiTokens(dataSource);
+	}
+
+	/** 토큰의 값을 만드는 곳. */
+	@Bean
+	ApiTokenSecrets apiTokenSecrets() {
+		return new ApiTokenSecrets();
+	}
+
+	/** 토큰을 만드는 명령. 실행 인자로 이름을 줬을 때만 있다 (D2 AD-488). 값은 표준 출력에 한 번만 낸다. */
+	@Bean
+	@ConditionalOnProperty(AccountCommands.CREATE_TOKEN_PROPERTY)
+	ApiTokenCreationCommand apiTokenCreationCommand(com.altumlab.tabnit.common.ApiTokens tokens, ApiTokenSecrets secrets,
+			AuditLog audit, Clock clock, @Value("${" + AccountCommands.CREATE_TOKEN_PROPERTY + "}") String name,
+			@Value("${tabnit.create-token.permissions:}") String permissions,
+			@Value("${tabnit.create-token.expires-at:}") String expiresAt) {
+		return new ApiTokenCreationCommand(tokens, secrets, audit, clock, name, permissions, expiresAt, System.out);
+	}
+
+	/** 토큰을 폐기하는 명령. 실행 인자로 이름을 줬을 때만 있다 (D2 AD-488). */
+	@Bean
+	@ConditionalOnProperty(AccountCommands.REVOKE_TOKEN_PROPERTY)
+	ApiTokenRevocationCommand apiTokenRevocationCommand(com.altumlab.tabnit.common.ApiTokens tokens, AuditLog audit,
+			Clock clock, @Value("${" + AccountCommands.REVOKE_TOKEN_PROPERTY + "}") String name) {
+		return new ApiTokenRevocationCommand(tokens, audit, clock, name);
+	}
+
 	/** 로그인 막힘을 푸는 명령. 실행 인자로 아이디를 줬을 때만 있다 (D2 AD-320). */
 	@Bean
 	@ConditionalOnProperty(AccountCommands.UNLOCK_USER_PROPERTY)
@@ -307,7 +337,7 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new com.altumlab.tabnit.pack.PackLoads(dataSource);
 	}
 
-	/** 등록한 소스의 저장 (카드 C-23, D2 AD-488). */
+	/** 등록한 소스의 저장 (카드 C-23, D2 AD-489). */
 	@Bean
 	com.altumlab.tabnit.connect.Sources sources(DataSource dataSource) {
 		return new com.altumlab.tabnit.connect.Sources(dataSource);
@@ -315,7 +345,7 @@ class ApiConfiguration implements WebMvcConfigurer {
 
 	/**
 	 * 소스의 연결 테스트. 비밀 값은 설치 설정에서 이름으로 찾는다: 환경 변수 {@code TABNIT_SOURCE_SECRET_} 뒤에 소스에 적은
-	 * 이름을 붙인 것이다 (D2 AD-488). 앞말을 붙여서만 찾으므로 소스에 적은 이름으로 다른 설정 값 (데이터베이스의 비밀번호
+	 * 이름을 붙인 것이다 (D2 AD-489). 앞말을 붙여서만 찾으므로 소스에 적은 이름으로 다른 설정 값 (데이터베이스의 비밀번호
 	 * 같은 것)을 읽지 못한다. 값은 저장하지도 기록하지도 않는다.
 	 */
 	@Bean

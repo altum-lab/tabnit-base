@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 /**
- * 등록한 소스를 저장하고 읽는다 (카드 C-23, D5 "소스", D2 AD-488).
+ * 등록한 소스를 저장하고 읽는다 (카드 C-23, D5 "소스", D2 AD-489).
  *
  * <p>비밀 값을 받지도 저장하지도 않는다. 소스를 지우는 길은 없다: 쓰지 않는 소스는 {@code enabled} 를 거짓으로 고친다.
  * 지금이 언제인지는 부르는 쪽이 준다.

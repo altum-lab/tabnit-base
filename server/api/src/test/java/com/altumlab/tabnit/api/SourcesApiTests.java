@@ -40,7 +40,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /**
  * 카드 C-23 수용 기준: 시스템 권한이 있는 사람이 소스 (데이터베이스, REST API)를 등록하고 연결을 시험한다. 실패하면 까닭을
  * 알린다 (늘 성공하는 시험이 아니다: 실패의 경우를 시험한다). 접속 정보의 비밀 값은 받지도 저장하지도 돌려주지도 않는다
- * (D7 "소스", D2 AD-485, AD-488). 규격은 docs/api/openapi.yaml 의 listSources, createSource, updateSource,
+ * (D7 "소스", D2 AD-485, AD-489). 규격은 docs/api/openapi.yaml 의 listSources, createSource, updateSource,
  * testSourceConnection 이다.
  *
  * <p>밖의 데이터베이스는 시험의 PostgreSQL 컨테이너이고, 밖의 REST API 는 이 시험이 띄운 작은 HTTP 서버다. 인터넷을 부르지

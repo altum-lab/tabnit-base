@@ -315,7 +315,8 @@ class VerificationRuns {
 		@Override
 		public Reply actions(String packId, String changeEventId) {
 			return PagedLists.whole(offset -> call(() -> VerificationRuns.this.actions.list(packId, null, changeEventId,
-					String.valueOf(offset), String.valueOf(PAGE_SIZE))), "actions", PAGE_SIZE, MAX_ATTEMPTS,
+					// 담당자로 거르지 않는다.
+					null, null, String.valueOf(offset), String.valueOf(PAGE_SIZE))), "actions", PAGE_SIZE, MAX_ATTEMPTS,
 					"조치 " + changeEventId);
 		}
 	}

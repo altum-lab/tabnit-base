@@ -9,15 +9,16 @@ import java.util.List;
  *
  * <p>목록의 순서는 rules 가 준 순서 그대로다. 여기서 바꾸지 않는다.
  */
-record ActionListResponse(String packId, String status, String changeEventId, int total, int offset, int limit,
-		List<Item> actions) {
+record ActionListResponse(String packId, String status, String changeEventId, String assignee, boolean unassigned,
+		int total, int offset, int limit, List<Item> actions) {
 
 	record Basis(EntityViews.Item entity, String inputSourceId, String inputSourceLabel, int editionNo,
 			LocalDate effectiveDate) {
 	}
 
 	record Item(String id, String changeEventId, String ruleNo, String ruleLabel, String actionText, int priority,
-			LocalDate dueDate, String status, int revision, List<String> allowedDecisions, String appliesTo, EntityViews.Item target, Basis basis,
+			LocalDate dueDate, String status, int revision, List<String> allowedDecisions, String assignee, String appliesTo,
+			EntityViews.Item target, Basis basis,
 			Instant createdAt) {
 	}
 
@@ -26,9 +27,9 @@ record ActionListResponse(String packId, String status, String changeEventId, in
 	 * @param page 답에 쓴 건너뛴 수와 한 번에 주는 수
 	 * @param items 응답의 모양으로 옮긴 이 쪽의 조치. rules 가 준 순서 그대로다
 	 */
-	static ActionListResponse of(String packId, String status, String changeEventId, int total, PageRequest page,
-			List<Item> items) {
-		return new ActionListResponse(packId, status, changeEventId, total, page.offset(), page.limit(),
+	static ActionListResponse of(String packId, String status, String changeEventId, String assignee, boolean unassigned,
+			int total, PageRequest page, List<Item> items) {
+		return new ActionListResponse(packId, status, changeEventId, assignee, unassigned, total, page.offset(), page.limit(),
 				List.copyOf(items));
 	}
 }

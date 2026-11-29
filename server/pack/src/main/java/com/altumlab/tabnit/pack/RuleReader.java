@@ -462,6 +462,58 @@ final class RuleReader {
                 }
             }
         }
+        // 담당자를 정하는 역할과, 배정 표의 범위 값과 견줄 대상의 속성 (D2 AD-450). 둘 다 없어도 된다.
+        int beforeRole = problems.size();
+        String assigneeRole = text(top, V + "assigneeRole", "tabnit:assigneeRole", item, false);
+        if (assigneeRole != null && (assigneeRole.isBlank() || assigneeRole.codePointCount(0, assigneeRole.length())
+                > AssignmentReader.MAX_ROLE_LENGTH)) {
+            problem(item, "tabnit:assigneeRole 의 값이 비었거나 너무 깁니다. 배정 표(assignments.ttl)의 tabnit:role 과 같은 이름을 "
+                    + AssignmentReader.MAX_ROLE_LENGTH + "자 안으로 적으세요.");
+            assigneeRole = null;
+        }
+        String assigneeScope = null;
+        List<Node> scopeProperties = top.take(V + "assigneeScopeProperty");
+        if (scopeProperties.size() > 1) {
+            problem(item, "tabnit:assigneeScopeProperty 는 하나만 적습니다 (지금 " + scopeProperties.size() + "개). 하나를 남기세요.");
+        }
+        else if (scopeProperties.size() == 1) {
+            String scopeName = localName(scopeProperties.get(0), "tabnit:assigneeScopeProperty", item);
+            if (assigneeRole == null && problems.size() > beforeRole) {
+                // 역할을 적었는데 그것이 틀렸다. 그 문제는 이미 알렸다: "함께 적으라"고 또 알리지 않는다.
+            }
+            else if (assigneeRole == null) {
+                problem(item, "tabnit:assigneeScopeProperty 는 tabnit:assigneeRole 과 함께 적습니다. 담당자를 정할 역할을"
+                        + " tabnit:assigneeRole 로 적거나 tabnit:assigneeScopeProperty 를 빼세요.");
+            }
+            else if (scopeName != null) {
+                AttributeDefinition scopeAttribute = attributes.get(scopeName);
+                if (scopeAttribute == null) {
+                    problem(item, "tabnit:assigneeScopeProperty 의 속성 " + scopeName
+                            + " 이(가) 정의되지 않았습니다. 그 속성을 정의하거나 이름을 고치세요.");
+                }
+                else {
+                    // 조치의 대상에서 읽는 속성이다: 대상 유형에 그 속성의 값이 있을 수 있어야 한다.
+                    boolean possible = false;
+                    for (String type : entityTypes.keySet()) {
+                        if (PackReader.isSameOrAncestor(scopeAttribute.entityType(), type, entityTypes)
+                                // 대상 유형이 없거나 정의되지 않았으면 (그 문제는 따로 알린다) 유형으로 거르지 않는다.
+                                && (targetType == null || !entityTypes.containsKey(targetType)
+                                        || PackReader.isSameOrAncestor(targetType, type, entityTypes))) {
+                            possible = true;
+                            break;
+                        }
+                    }
+                    if (possible) {
+                        assigneeScope = scopeName;
+                    }
+                    else {
+                        problem(item, "tabnit:assigneeScopeProperty 의 속성 " + scopeName + " 은(는) 유형 "
+                                + scopeAttribute.entityType() + " 의 속성인데 이 규칙의 대상 유형은 " + targetType
+                                + " 입니다. 그 대상에는 이 속성의 값이 있을 수 없습니다. 대상 유형의 속성을 적거나 대상 유형을 고치세요.");
+                    }
+                }
+            }
+        }
         top.rejectOthers(item);
         if (problems.size() > before) {
             return null;
@@ -469,7 +521,7 @@ final class RuleReader {
         return new RuleDefinition(number, label, priority, List.copyOf(kinds), appliesTo, targetType,
                 List.copyOf(conditions), actionText, dueInDays, List.copyOf(sources), List.copyOf(changedAttributes),
                 List.copyOf(changedRelationTypes), dueFromAttribute == null ? null : dueFromSubject,
-                dueFromSubject == null ? null : dueFromAttribute, enabled);
+                dueFromSubject == null ? null : dueFromAttribute, enabled, assigneeRole, assigneeScope);
     }
 
     /** 조건 하나를 읽는다. 문제가 있으면 알리고 null. */

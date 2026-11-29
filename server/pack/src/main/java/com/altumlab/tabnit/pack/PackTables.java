@@ -54,11 +54,19 @@ final class PackTables {
                 packId);
         List<MappingDefinition> mappings = readMappings(packId);
         List<RuleDefinition> rules = readRules(packId);
+        // 담당자 배정 표. 역할, 범위 값 순이고 "그 밖"의 줄(범위 값 없음)이 그 역할의 맨 앞이다 (D2 AD-450).
+        List<AssignmentDefinition> assignments = jdbc.query("""
+                select role, scope_value, assignee from pack_assignment
+                where pack_id = ? order by role, scope_value nulls first""",
+                (rs, n) -> new AssignmentDefinition(rs.getString("role"), rs.getString("scope_value"),
+                        rs.getString("assignee")),
+                packId);
         List<PackDefinition> found = jdbc.query(
                 "select pack_id, label, default_max_depth, loaded_at, constraints from pack_definition where pack_id = ?",
                 (rs, n) -> new PackDefinition(rs.getString("pack_id"), rs.getString("label"),
                         rs.getInt("default_max_depth"), rs.getTimestamp("loaded_at").toInstant(), entityTypes,
-                        relationTypes, attributes, localizedLabels, mappings, rules, rs.getString("constraints")),
+                        relationTypes, attributes, localizedLabels, mappings, rules, rs.getString("constraints"),
+                        assignments),
                 packId);
         return found.stream().findFirst();
     }
@@ -213,12 +221,17 @@ final class PackTables {
         for (RuleDefinition rule : pack.rules()) {
             insertRule(pack.packId(), rule);
         }
+        for (AssignmentDefinition assignment : pack.assignments()) {
+            jdbc.update("insert into pack_assignment (pack_id, role, scope_value, assignee) values (?, ?, ?, ?)",
+                    pack.packId(), assignment.role(), assignment.scopeValue(), assignment.assignee());
+        }
     }
 
     /** 규칙 한 행. 조건은 이 목록을 다 읽은 뒤에 채운다. 결과를 읽는 도중에 다른 질의를 보내지 않는다. */
     private record RuleRow(String ruleNo, String label, int priority, boolean onAdded, boolean onChanged,
             boolean onRemoved, RuleSubject appliesTo, String targetType, String actionText, int dueInDays,
-            RuleSubject dueFromSubject, String dueFromAttribute, boolean enabled) {
+            RuleSubject dueFromSubject, String dueFromAttribute, boolean enabled, String assigneeRole,
+            String assigneeScopeAttribute) {
     }
 
     private record ConditionRow(String ruleNo, int position, RuleSubject subject, String typeName,
@@ -229,7 +242,8 @@ final class PackTables {
     private List<RuleDefinition> readRules(String packId) {
         List<RuleRow> rows = jdbc.query("""
                 select rule_no, label, priority, on_added, on_changed, on_removed, applies_to, target_type,
-                       action_text, due_in_days, due_from_subject, due_from_attribute, enabled
+                       action_text, due_in_days, due_from_subject, due_from_attribute, enabled, assignee_role,
+                       assignee_scope_attribute
                 from pack_rule where pack_id = ? order by rule_no""",
                 (rs, n) -> new RuleRow(rs.getString("rule_no"), rs.getString("label"), rs.getInt("priority"),
                         rs.getBoolean("on_added"), rs.getBoolean("on_changed"), rs.getBoolean("on_removed"),
@@ -237,7 +251,8 @@ final class PackTables {
                         rs.getString("action_text"), rs.getInt("due_in_days"),
                         rs.getString("due_from_subject") == null ? null
                                 : RuleSubject.valueOf(rs.getString("due_from_subject")),
-                        rs.getString("due_from_attribute"), rs.getBoolean("enabled")),
+                        rs.getString("due_from_attribute"), rs.getBoolean("enabled"), rs.getString("assignee_role"),
+                        rs.getString("assignee_scope_attribute")),
                 packId);
         List<ConditionRow> conditionRows = jdbc.query("""
                 select rule_no, position, subject, type_name, attribute_name, operator, compare_to, compare_subject,
@@ -289,7 +304,7 @@ final class PackTables {
                     row.dueInDays(), sources.getOrDefault(row.ruleNo(), List.of()),
                     changedAttributes.getOrDefault(row.ruleNo(), List.of()),
                     changedRelationTypes.getOrDefault(row.ruleNo(), List.of()), row.dueFromSubject(),
-                    row.dueFromAttribute(), row.enabled()));
+                    row.dueFromAttribute(), row.enabled(), row.assigneeRole(), row.assigneeScopeAttribute()));
         }
         return rules;
     }
@@ -308,13 +323,13 @@ final class PackTables {
         jdbc.update("""
                 insert into pack_rule (pack_id, rule_no, label, priority, on_added, on_changed, on_removed, applies_to,
                                        target_type, action_text, due_in_days, due_from_subject, due_from_attribute,
-                                       enabled)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", packId, rule.ruleNo(), rule.label(), rule.priority(),
+                                       enabled, assignee_role, assignee_scope_attribute)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", packId, rule.ruleNo(), rule.label(), rule.priority(),
                 rule.changeKinds().contains(RuleChangeKind.ADDED), rule.changeKinds().contains(RuleChangeKind.CHANGED),
                 rule.changeKinds().contains(RuleChangeKind.REMOVED), rule.appliesTo().name(), rule.targetType(),
                 rule.actionText(), rule.dueInDays(),
                 rule.dueFromSubject() == null ? null : rule.dueFromSubject().name(), rule.dueFromAttribute(),
-                rule.enabled());
+                rule.enabled(), rule.assigneeRole(), rule.assigneeScopeAttribute());
         for (int i = 0; i < rule.conditions().size(); i++) {
             RuleCondition condition = rule.conditions().get(i);
             jdbc.update("""
@@ -349,6 +364,7 @@ final class PackTables {
 
     void delete(String packId) {
         // 규칙도 온톨로지의 정의를 가리키므로 먼저 지운다.
+        jdbc.update("delete from pack_assignment where pack_id = ?", packId);
         jdbc.update("delete from pack_rule_input_source where pack_id = ?", packId);
         jdbc.update("delete from pack_rule_changed_attribute where pack_id = ?", packId);
         jdbc.update("delete from pack_rule_changed_relation_type where pack_id = ?", packId);

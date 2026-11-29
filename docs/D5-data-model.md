@@ -112,6 +112,7 @@
 | `impact_target` | 영향 범위의 영향 대상 | rules | [AD-210] |
 | `impact_path_step` | 영향 대상의 근거 경로의 단계 | rules | [AD-210] [AD-212] |
 | `action` | 조치 | rules | [D3 8절] |
+| `pack_assignment` | 담당자 배정 표 (`pack_id`, `role`, `scope_value` 없을 수 있음, `assignee`). (Pack, 역할, 범위 값)이 겹치지 않는다: 범위 값이 없는 "그 밖"의 줄도 역할마다 하나다. Pack 을 다시 적재하면 지우고 다시 넣는다 (V26) | pack | [AD-450] |
 | `action_history` | 조치의 상태가 바뀐 이력 | rules | [AD-47] [AD-447] |
 | `app_user` | 사용자와 역할 | common | [common] |
 | `audit_log` | 감사 기록 | common | [AD-05] |
@@ -433,6 +434,8 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `due_from_subject` | text, 없을 수 있다 | 기한을 어느 대상의 날짜에서 세는가: `CHANGE_TARGET`, `IMPACT_TARGET`. `due_from_attribute` 와 함께 있거나 함께 없다 | [AD-437] |
 | `due_from_attribute` | text, 없을 수 있다 | 기한을 세는 날짜 속성. 그 Pack 의 속성이어야 한다 (참조). 날짜 속성인 것은 pack 의 검증이 지킨다 | [AD-437] |
 | `enabled` | boolean | 켜져 있는가. 꺼 둔 규칙은 조치를 만들지 않는다. 기본값은 참이다: 이 열이 생기기 전에 적재된 규칙은 켜져 있다 (V23) | [AD-443] |
+| `assignee_role` | text, 없을 수 있음 | 조치의 담당자를 정하는 역할. 100자까지 (V26) | [AD-450] |
+| `assignee_scope_attribute` | text, 없을 수 있음 | 배정 표의 범위 값과 견줄, 조치의 대상의 속성의 이름. 역할 없이 있을 수 없다. 그 속성이 정의돼 있는지는 pack 의 검증이 지킨다 (데이터베이스의 참조는 없다) (V26) | [AD-450] |
 
 - 유일: (`pack_id`, `rule_no`). 규칙 번호의 자릿수가 모두 같은 것은 pack 의 검증이 지킨다. [AD-215]
 
@@ -768,6 +771,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `due_date` | date | 기한. 적용일에 규칙이 적은 일수를 더한 날짜. 규칙이 날짜 속성에서 세면 그 값에 일수를 더한 날짜이고 **적용일보다 앞설 수 있다** (앞에는 앞설 수 없다는 제약이 있었다. V22 에서 풀었다) | [AD-99] [AD-437] |
 | 근거 경로 | 열이 없다 | 조치에 따로 적지 않는다. (변동 이벤트, 대상 개체)로 `impact_target` 과 `impact_path_step` 에서 찾는다. 대상이 변동 대상 자신이면 경로가 없다 | [AD-04] [AD-100] [AD-102] [AD-211] |
 | `status` | text | `PENDING`, `CONFIRMED`, `DONE`, `ON_HOLD`, `REJECTED`, `WITHDRAWN` 가운데 하나. `PENDING` 으로 만들어진다 | [AD-47] [AD-447] |
+| `assignee` | text, 없을 수 있음 | 담당자. 사용자의 아이디를 값으로 담는다 (사용자의 테이블을 가리키지 않는다). 미배정이면 비어 있다. 만들 때 배정 표로 정해진다. 200자까지 (V26). 담당자로 거르는 목록을 위한 색인은 더하지 않았다: 재어 보고 정한다 | [AD-450] |
 | `created_at` | timestamptz | 만든 때. 밖에서 받아 넘긴 시각. 영향 범위의 저장한 때와 같다 | 구현하면서 정한 것 |
 
 - 키: (`change_event_hash`, `rule_no`, `target_entity_hash`). (변동 이벤트, 규칙, 대상)이 같으면 같은 조치다. [AD-60]

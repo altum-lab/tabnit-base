@@ -1044,6 +1044,17 @@ export interface components {
             rules: components["schemas"]["PackRule"][];
             /** @description 제약 파일(constraints.ttl)의 글 그대로 (SHACL). 제약이 없으면 빈 글자다 */
             constraints: string;
+            /** @description 담당자 배정 표 (assignments.ttl). 역할, 범위 값 순이고 그 역할의 "그 밖"의 줄이 맨 앞이다. 없으면 비어 있다 */
+            assignments: components["schemas"]["PackAssignment"][];
+        };
+        /** @description 담당자 배정 표의 한 줄. 역할과 범위 값에 담당자를 짝짓는다 */
+        PackAssignment: {
+            /** @description 역할. 규칙의 assigneeRole 과 글자 그대로 같아야 걸린다 */
+            role: string;
+            /** @description 범위 값. 조치의 대상에서 규칙이 정한 속성으로 읽은 값과 글자 그대로 견준다. null 이면 그 역할의 "그 밖"의 줄이다 */
+            scopeValue: string | null;
+            /** @description 담당자. 사용자의 아이디 */
+            assignee: string;
         };
         PackEntityType: {
             name: string;
@@ -1167,6 +1178,10 @@ export interface components {
             dueFromProperty: string | null;
             /** @description 켜져 있는가. 꺼 둔 규칙은 조치를 만들지 않는다. 규칙의 파일에 적지 않으면 켜짐이다 */
             enabled: boolean;
+            /** @description 조치의 담당자를 정하는 역할. 배정 표에서 이 역할의 줄을 찾는다. 적지 않았으면 null 이고 그 규칙의 조치는 미배정이다 */
+            assigneeRole: string | null;
+            /** @description 배정 표의 범위 값과 견줄, 조치의 대상의 속성의 이름. 적지 않았으면 null 이고 그 역할의 "그 밖"의 줄만 쓴다 */
+            assigneeScopeProperty: string | null;
             /** @description 어느 입력 자료의 변동에 걸리는가. 비어 있으면 모든 입력 자료다 */
             inputSources: string[];
             changedAttributes: string[];
@@ -1235,6 +1250,10 @@ export interface components {
             status: components["schemas"]["ActionStatus"] | null;
             /** @description 거르는 데 쓴 변동 이벤트의 id. 가리지 않았으면 null */
             changeEventId: string | null;
+            /** @description 거르는 데 쓴 담당자의 아이디. 가리지 않았으면 null */
+            assignee: string | null;
+            /** @description 미배정인 조치만 걸렀는가 */
+            unassigned: boolean;
             /** @description 거른 조치의 전체 수. 나누기 전의 수다. 화면은 다시 세지 않는다 */
             total: number;
             /** @description 답에 쓴 건너뛴 수 */
@@ -1267,6 +1286,8 @@ export interface components {
             revision: number;
             /** @description 지금의 상태에서 할 수 있는 일. 서버의 전이의 표에서 온다: 화면은 이 값대로 단추를 보인다. 끝난 조치 (완료, 반려, 철회)면 비어 있다. 차례가 정해져 있다 */
             allowedDecisions: components["schemas"]["ActionDecisionKind"][];
+            /** @description 담당자. 사용자의 아이디다. 미배정이면 null 이다. 조치가 만들어질 때 Pack 의 배정 표에서 규칙의 역할과 대상의 속성 값으로 정해진다. 그 뒤에 표가 바뀌어도 그대로다 */
+            assignee: string | null;
             /**
              * @description 대상이 영향 대상인가(IMPACT_TARGET), 바뀐 개체 자신인가(CHANGE_TARGET). IMPACT_TARGET 이면 그 변동의 영향 범위에 대상의 근거 경로가 있다. CHANGE_TARGET 이면 근거 경로가 없다
              * @enum {string}
@@ -1417,7 +1438,7 @@ export interface components {
                 fromDisabledRule: boolean;
                 action: components["schemas"]["Action"];
                 /**
-                 * @description 저장된 조치와 견준 것. NEW: 같은 식별자의 조치가 저장되어 있지 않다. SAME: 저장되어 있고 규칙의 이름, 문구, 우선순위, 기한, 대상, 근거가 같다. DIFFERENT: 저장되어 있는데 그 가운데 다른 것이 있다. action 의 상태(PENDING)와 만든 때(돌려 본 때)는 저장된 것이 아니다
+                 * @description 저장된 조치와 견준 것. NEW: 같은 식별자의 조치가 저장되어 있지 않다. SAME: 저장되어 있고 규칙의 이름, 문구, 우선순위, 기한, 대상, 근거가 같다. DIFFERENT: 저장되어 있는데 그 가운데 다른 것이 있다. action 의 상태(PENDING)와 만든 때(돌려 본 때)는 저장된 것이 아니다. action 의 담당자(assignee)도 지금의 배정 표로 새로 만든다면 정해질 값이다: 저장된 조치의 담당자는 만들 때의 것 그대로이고 견주지 않는다
                  * @enum {string}
                  */
                 storedState: "NEW" | "SAME" | "DIFFERENT";
@@ -1911,7 +1932,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -2724,6 +2745,10 @@ export interface operations {
                 status?: components["schemas"]["ActionStatus"];
                 /** @description 이 변동 이벤트에서 나온 조치만. 서버가 준 id 를 그대로 보낸다. 없으면 가리지 않는다 */
                 changeEventId?: string;
+                /** @description 이 사람이 담당자인 조치만. 사용자의 아이디를 글자 그대로 견준다. 없으면 가리지 않는다. unassigned 와 함께 줄 수 없다 */
+                assignee?: string;
+                /** @description true 이면 담당자가 없는 (미배정) 조치만. false 이거나 없으면 가리지 않는다. assignee 와 함께 줄 수 없다 */
+                unassigned?: boolean;
                 /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
                 offset?: components["parameters"]["Offset"];
                 /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
@@ -2868,6 +2893,10 @@ export interface operations {
                 status?: components["schemas"]["ActionStatus"];
                 /** @description 이 변동 이벤트의 조치만 */
                 changeEventId?: string;
+                /** @description 이 사람이 담당자인 조치만. 사용자의 아이디를 글자 그대로 견준다. 없으면 가리지 않는다. unassigned 와 함께 줄 수 없다 */
+                assignee?: string;
+                /** @description true 이면 담당자가 없는 (미배정) 조치만. false 이거나 없으면 가리지 않는다. assignee 와 함께 줄 수 없다 */
+                unassigned?: boolean;
                 /** @description 파일의 형식. csv 또는 json */
                 format: "csv" | "json";
             };

@@ -41,7 +41,7 @@ public class ActionRecords {
             rs.getString("target_entity_id"), rs.getString("target_entity_type"), rs.getString("basis_entity_id"),
             rs.getString("basis_input_source_id"), rs.getInt("basis_edition_no"), rs.getObject("as_of", LocalDate.class),
             rs.getObject("due_date", LocalDate.class), ActionStatus.valueOf(rs.getString("status")),
-            rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getInt("revision"));
+            rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getInt("revision"), rs.getString("assignee"));
 
     private final JdbcTemplate jdbc;
 
@@ -70,7 +70,7 @@ public class ActionRecords {
             return jdbc.query("""
                     select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                            a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
-                           a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at,
+                           a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at, a.assignee,
                            (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
                       from action a
                       join impact_scope s on s.change_event_hash = a.change_event_hash
@@ -97,7 +97,7 @@ public class ActionRecords {
             return jdbc.query("""
                     select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                            a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
-                           a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at,
+                           a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at, a.assignee,
                            (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
                       from action a
                       join impact_scope s on s.change_event_hash = a.change_event_hash
@@ -180,7 +180,17 @@ public class ActionRecords {
      *         해당하는 것이 없으면 (없는 Pack, 다른 Pack 의 변동 포함) 빈 목록
      */
     public List<Action> packActions(String packId, ActionStatus status, String changeEventId) {
+        return packActions(packId, status, changeEventId, ActionAssigneeFilter.ANY);
+    }
+
+    /**
+     * 위와 같고, 담당자로도 거른다 (D2 AD-450).
+     *
+     * @param assignee 담당자로 거르는 조건. 거르지 않으려면 {@link ActionAssigneeFilter#ANY}
+     */
+    public List<Action> packActions(String packId, ActionStatus status, String changeEventId, ActionAssigneeFilter assignee) {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(assignee, "담당자로 거르는 조건은 반드시 있어야 합니다. 거르지 않으려면 ANY 를 넘깁니다");
         if (changeEventId != null) {
             ActionGenerator.requireStorable(changeEventId, "변동 이벤트의 식별자");
         }
@@ -188,7 +198,7 @@ public class ActionRecords {
         StringBuilder sql = new StringBuilder("""
                 select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                        a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
-                       a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at,
+                       a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at, a.assignee,
                        (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
                   from action a
                   join impact_scope s on s.change_event_hash = a.change_event_hash
@@ -203,6 +213,13 @@ public class ActionRecords {
         if (changeEventId != null) {
             sql.append(" and a.change_event_hash = ?\n");
             arguments.add(RulesHash.sha256Hex(changeEventId));
+        }
+        if (assignee.unassigned()) {
+            sql.append(" and a.assignee is null\n");
+        }
+        else if (assignee.assignee() != null) {
+            sql.append(" and a.assignee = ?\n");
+            arguments.add(assignee.assignee());
         }
         sql.append(" order by a.due_date, a.priority, a.rule_no, a.target_entity_id, a.id");
         try {
@@ -222,7 +239,14 @@ public class ActionRecords {
      * @return 그 쪽의 조치와, 거른 조치의 전체 수
      */
     public ActionPage packActions(String packId, ActionStatus status, String changeEventId, int offset, int limit) {
+        return packActions(packId, status, changeEventId, ActionAssigneeFilter.ANY, offset, limit);
+    }
+
+    /** 위와 같고, 담당자로도 거른다 (D2 AD-450). */
+    public ActionPage packActions(String packId, ActionStatus status, String changeEventId, ActionAssigneeFilter assignee,
+            int offset, int limit) {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(assignee, "담당자로 거르는 조건은 반드시 있어야 합니다. 거르지 않으려면 ANY 를 넘깁니다");
         requirePage(offset, limit);
         if (changeEventId != null) {
             ActionGenerator.requireStorable(changeEventId, "변동 이벤트의 식별자");
@@ -238,6 +262,13 @@ public class ActionRecords {
             where.append(" and a.change_event_hash = ?\n");
             arguments.add(RulesHash.sha256Hex(changeEventId));
         }
+        if (assignee.unassigned()) {
+            where.append(" and a.assignee is null\n");
+        }
+        else if (assignee.assignee() != null) {
+            where.append(" and a.assignee = ?\n");
+            arguments.add(assignee.assignee());
+        }
         List<Object> paged = new ArrayList<>(arguments);
         paged.add(limit);
         paged.add(offset);
@@ -249,7 +280,7 @@ public class ActionRecords {
                 List<Action> actions = jdbc.query("""
                         select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                                a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
-                               a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at,
+                               a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at, a.assignee,
                                (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
                           from action a
                           join impact_scope s on s.change_event_hash = a.change_event_hash

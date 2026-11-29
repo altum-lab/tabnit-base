@@ -335,7 +335,8 @@ public class ActionGenerator {
             actions.add(new Action(join(change.changeEventId(), rule.ruleNo(), match.targetEntityId()), pack.packId(),
                     change.changeEventId(), rule.ruleNo(), rule.label(), rule.actionText(), match.priority(),
                     match.appliesTo(), match.targetEntityId(), match.targetEntityType(), change.primaryEntityId(),
-                    edition.inputSourceId(), edition.editionNo(), change.effectiveDate(), due, ActionStatus.PENDING, at, 0));
+                    edition.inputSourceId(), edition.editionNo(), change.effectiveDate(), due, ActionStatus.PENDING, at, 0,
+                    match.assignee()));
         }
         return actions;
     }
@@ -385,14 +386,15 @@ public class ActionGenerator {
                     action.appliesTo() == RuleSubject.IMPACT_TARGET ? targetHash : null, action.packId(), action.ruleLabel(), action.actionText(), action.priority(), action.appliesTo().name(),
                     action.targetEntityId(), action.targetEntityType(), action.basisEntityId(),
                     action.basisInputSourceId(), action.basisEditionNo(), action.effectiveDate(), action.dueDate(),
-                    action.status().name(), when});
+                    action.status().name(), when, action.assignee()});
         }
         jdbc.batchUpdate("""
                 insert into action (change_event_hash, rule_no, target_entity_hash, id, id_hash, impact_entity_hash,
                                     pack_id, rule_label, action_text,
                                     priority, applies_to, target_entity_id, target_entity_type, basis_entity_id,
-                                    basis_input_source_id, basis_edition_no, as_of, due_date, status, created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    basis_input_source_id, basis_edition_no, as_of, due_date, status, created_at,
+                                    assignee)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, rows);
         return true;
     }

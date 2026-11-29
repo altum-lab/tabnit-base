@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { E2E_OTHER_USER, E2E_USER, apiAs, expect, test } from "./fixtures";
+import { E2E_OTHER_USER, E2E_USER, apiAs, expect, login, test } from "./fixtures";
 
 // D-06 수용 기준: 조치 목록과 근거가 실제 API 에서 온다.
 // D-07 수용 기준: 화면에서 확정하면 상태와 이력이 바뀐다.
@@ -672,4 +672,83 @@ test("담당자를 손으로 바꾸면 목록과 배정 이력에 남고, 본 �
   await expect(section.getByTestId("assignee-final")).toContainText("끝난 조치의 담당자는 바꿀 수 없습니다");
   await expect(section.getByRole("button")).toHaveCount(0);
   await expect(section.getByTestId("current-assignee")).toHaveText(E2E_USER.loginId);
+});
+
+// B-28 수용 기준: 조치의 배정, 확정, 완료 때 받는 사람의 수신함에 알림이 생긴다. 내 알림만 보이고, 읽음으로 표시하면
+// 위 띠의 안 읽은 수가 준다. 메일은 보내지 않고 보낼 내용만 보인다 (D7 7절 "수신함", D2 AD-455).
+// 수는 서버가 센 것과 견준다: 앞의 시험들이 같은 사람에게 알림을 남겨 두었다.
+test("조치를 맡기고 확정하면 담당자의 수신함에 알림이 생기고 읽음으로 표시하면 안 읽은 수가 준다", async ({ request, browser, baseURL }) => {
+  const action = await freshAction(request);
+  // 담당자(e2e-officer)가 관리자(e2e-admin)에게 맡기고 확정한다: 관리자에게 알림 둘이 생긴다. 한 사람 자신에게는 없다.
+  const mineBefore = (await (await request.get("/api/v1/notifications", { params: { limit: "1" } })).json()) as { total: number };
+  const assigned = await request.post("/api/v1/action-assignments", {
+    data: { actionId: action.id, assignee: E2E_OTHER_USER.loginId, expectedAssignmentRevision: 0, note: "맡긴다" },
+  });
+  expect(assigned.ok()).toBe(true);
+  const confirmed = await request.post("/api/v1/action-decisions", {
+    data: { actionId: action.id, decision: "CONFIRM", expectedRevision: 0, note: null },
+  });
+  expect(confirmed.ok()).toBe(true);
+  const mineAfter = (await (await request.get("/api/v1/notifications", { params: { limit: "1" } })).json()) as { total: number };
+  expect(mineAfter.total).toBe(mineBefore.total);
+
+  // 관리자로 본다.
+  const context = await browser.newContext({ baseURL });
+  await login(context, E2E_OTHER_USER);
+  const admin = await apiAs(baseURL, E2E_OTHER_USER);
+  type Inbox = { total: number; unread: number; notifications: { id: number; kind: string; actionId: string; readAt: string | null }[] };
+  const before = (await (await admin.get("/api/v1/notifications", { params: { limit: "200" } })).json()) as Inbox;
+  const ours = before.notifications.filter((item) => item.actionId === action.id);
+  // 가장 최근 것부터: 확정, 배정.
+  expect(ours.map((item) => item.kind)).toEqual(["CONFIRMED", "ASSIGNED"]);
+  expect(before.unread).toBeGreaterThanOrEqual(2);
+
+  const page = await context.newPage();
+  await page.goto("/");
+  // 위 띠에 안 읽은 수가 보인다 (서버가 센 수).
+  await expect(page.getByTestId("inbox-badge")).toHaveText(`(${before.unread})`);
+  await page.getByRole("link", { name: /수신함/ }).click();
+  await expect(page.getByRole("heading", { name: "수신함" })).toBeVisible();
+  await expect(page.getByTestId("inbox-unread")).toHaveText(`안 읽은 알림 ${before.unread}건`);
+  const table = page.getByRole("table", { name: "알림" });
+  // 서버가 준 차례 그대로다.
+  const shown = await table.locator("tbody tr[data-notification-id]").evaluateAll((rows) =>
+    rows.map((row) => Number(row.getAttribute("data-notification-id"))),
+  );
+  expect(shown).toEqual(before.notifications.slice(0, shown.length).map((item) => item.id));
+  const confirmRow = table.locator(`tbody tr[data-notification-id="${ours[0]!.id}"]`);
+  await expect(confirmRow).toContainText("확정");
+  await expect(confirmRow).toContainText("조치가 확정되었습니다");
+  await expect(confirmRow).toContainText(E2E_USER.loginId);
+  // 내용을 펼치면 메일로 보낼 내용이고 보내지 않았다고 알린다.
+  await confirmRow.getByRole("button", { name: "내용 보기" }).click();
+  const body = table.locator(`td[data-body-of="${ours[0]!.id}"]`);
+  await expect(body).toContainText("할 일:");
+  await expect(body).toContainText("기한:");
+  await expect(body.getByTestId("mail-status")).toHaveText("메일로 보낼 내용입니다. 메일은 보내지 않았습니다.");
+  // 알림에서 그 변동의 조치로 간다.
+  await expect(confirmRow.getByRole("link", { name: "그 변동의 조치 보기" })).toHaveAttribute(
+    "href",
+    `/actions?${new URLSearchParams({ packId: WRITE_PACK, status: "ALL", changeEventId: action.changeEventId })}`,
+  );
+
+  // 하나를 읽음으로 표시한다: 그 줄이 읽음이 되고 위 띠의 수가 하나 준다.
+  await confirmRow.getByRole("button", { name: "읽음으로 표시" }).click();
+  await expect(confirmRow.getByTestId("read-state")).toHaveText("읽음");
+  await expect(page.getByTestId("inbox-unread")).toHaveText(`안 읽은 알림 ${before.unread - 1}건`);
+  await expect(page.getByTestId("inbox-badge")).toHaveText(`(${before.unread - 1})`);
+  // 안 읽은 것만: 방금 읽은 것은 빠진다.
+  await page.getByLabel("안 읽은 것만").check();
+  await expect(table.locator(`tbody tr[data-notification-id="${ours[0]!.id}"]`)).toHaveCount(0);
+  await expect(table.locator(`tbody tr[data-notification-id="${ours[1]!.id}"]`)).toHaveCount(1);
+  // 모두 읽음: 안 읽은 것이 없고 위 띠의 수가 사라진다.
+  await page.getByRole("button", { name: "모두 읽음으로 표시" }).click();
+  await expect(page.getByText("안 읽은 알림이 없습니다.")).toBeVisible();
+  await expect(page.getByTestId("inbox-unread")).toHaveText("안 읽은 알림 0건");
+  await expect(page.getByTestId("inbox-badge")).toHaveCount(0);
+  const after = (await (await admin.get("/api/v1/notifications", { params: { limit: "200" } })).json()) as Inbox;
+  expect(after.unread).toBe(0);
+  expect(after.total).toBe(before.total);
+  await admin.dispose();
+  await context.close();
 });

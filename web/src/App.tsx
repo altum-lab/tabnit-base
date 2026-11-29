@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Navigate, NavLink, Route, Routes } from "react-router";
+import { Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 import { api, SESSION_ENDED, type Session } from "./api/client";
 import { CONNECTION_FAILED, messageOf } from "./api/problem";
 import { ActionsPage } from "./pages/ActionsPage";
@@ -7,6 +7,7 @@ import { AuditPage } from "./pages/AuditPage";
 import { ChangesPage } from "./pages/ChangesPage";
 import { Brand } from "./Brand";
 import { ImpactPage } from "./pages/ImpactPage";
+import { InboxPage, INBOX_CHANGED } from "./pages/InboxPage";
 import { SessionContext } from "./session";
 import { LoginPage } from "./pages/LoginPage";
 import { PackDefinitionPage } from "./pages/PackDefinitionPage";
@@ -30,6 +31,39 @@ const SCREENS = [
   { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, adminOnly: false },
   { path: "/audit", label: "감사 기록", element: <AuditPage />, adminOnly: true },
 ];
+
+// 위 띠의 수신함 링크와 안 읽은 알림의 수 (카드 B-28, D2 AD-455). 수는 서버가 센 것이다 (getNotificationCount).
+// 화면을 옮길 때와, 수신함에서 읽음으로 표시했을 때 다시 묻는다. 받지 못하면 수 없이 링크만 보인다.
+function InboxLink() {
+  const location = useLocation();
+  const [unread, setUnread] = useState<number | null>(null);
+
+  const ask = useCallback(async () => {
+    try {
+      // 수만 주는 길이다. 화면을 옮길 때마다 묻는 것이라 서버가 감사 기록에 남기지 않는다 (D2 AD-455).
+      const { data } = await api.GET("/api/v1/notification-count");
+      setUnread(data ? data.unread : null);
+    } catch {
+      setUnread(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void ask();
+  }, [ask, location.pathname]);
+
+  useEffect(() => {
+    const changed = () => void ask();
+    window.addEventListener(INBOX_CHANGED, changed);
+    return () => window.removeEventListener(INBOX_CHANGED, changed);
+  }, [ask]);
+
+  return (
+    <NavLink to="/inbox">
+      수신함{unread !== null && unread > 0 && <span data-testid="inbox-badge"> ({unread})</span>}
+    </NavLink>
+  );
+}
 
 const ROLE_LABELS: Record<Session["role"], string> = { ADMIN: "관리자", OFFICER: "담당자" };
 
@@ -125,6 +159,7 @@ export function App() {
           </ul>
         </nav>
         <p>
+          <InboxLink />{" "}
           <span data-testid="session-user">
             {state.session.loginId} ({ROLE_LABELS[state.session.role]})
           </span>{" "}
@@ -137,6 +172,7 @@ export function App() {
       <main>
         <SessionContext.Provider value={state.session}>
         <Routes>
+          <Route path="/inbox" element={<InboxPage />} />
           <Route path="/" element={<Navigate to="/changes" replace />} />
           {SCREENS.map((screen) => (
             <Route key={screen.path} path={screen.path} element={screen.element} />

@@ -400,7 +400,7 @@ class AuditApiTests {
 					"getAction",
 					"decideAction", "getChangeImpactScope", "loadPack", "login", "listUnprocessedChanges",
 					"reprocessChanges", "getRelationMap", "listEditions", "getEdition", "searchEntities",
-					"exportRelations", "exportActions", "exportImpactTargets", "getRelationPath", "listAuditRecords", "verifyAuditChain", "assignAction", "listAssignableUsers", "getPackDefinition", "listPackFolders", "listChangeEvents", "compareEditions", "getPackRelationMap", "getAttributeValuesAsOf", "getVerificationResults", "getImpactFromEntity",
+					"exportRelations", "exportActions", "exportImpactTargets", "getRelationPath", "listAuditRecords", "verifyAuditChain", "assignAction", "listAssignableUsers", "listNotifications", "markNotificationsRead", "getPackDefinition", "listPackFolders", "listChangeEvents", "compareEditions", "getPackRelationMap", "getAttributeValuesAsOf", "getVerificationResults", "getImpactFromEntity",
 					"listConstraintViolations");
 	}
 

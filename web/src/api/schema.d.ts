@@ -493,6 +493,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 수신함의 알림을 본다
+         * @description 로그인한 사람이 받은 알림이다. 남의 알림은 볼 수 없다 (관리자도 같다). 가장 최근 것부터다: 일어난 때의 내림차순, 같으면 번호의 내림차순. 알림은 조치가 배정되거나, 담당자가 바뀌거나, 상태가 바뀔 때 생긴다. 그 일을 한 사람 자신에게는 생기지 않는다. 메일은 보내지 않는다: 알림의 제목과 본문이 메일로 보낼 내용이고 mailStatus 는 늘 NOT_SENT 다. 보는 것으로 읽음이 되지는 않는다
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notification-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 안 읽은 알림의 수를 돌려준다
+         * @description 로그인한 사람의 안 읽은 알림의 수 하나만 준다. 알림의 내용은 주지 않는다. 화면의 위 띠가 화면을 옮길 때마다 묻는다. 이 요청은 감사 기록에 남기지 않는다 (내 정보를 묻는 요청과 같다). 알림을 보는 것 (listNotifications)과 읽음으로 표시하는 것은 남는다
+         */
+        get: operations["getNotificationCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notification-reads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 내 알림을 읽음으로 표시한다
+         * @description 로그인한 사람의 알림 가운데 아직 읽지 않은 것을 읽음으로 표시한다. ids 에 적은 번호의 것, 또는 all 이 true 면 모두. 남의 알림, 없는 번호, 이미 읽은 알림은 그대로 두고 세지 않는다 (오류가 아니다). 읽은 때는 서버가 채운다
+         */
+        post: operations["markNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assignable-users": {
         parameters: {
             query?: never;
@@ -1383,6 +1443,74 @@ export interface components {
             /** @description 사유. 반드시 적는다. 눈에 보이는 글자가 없으면 없는 것으로 본다 */
             note: string;
         };
+        NotificationList: {
+            /** @description 안 읽은 것만 걸렀는가 */
+            unreadOnly: boolean;
+            /** @description 거른 알림의 전체 수. 나누기 전의 수다 */
+            total: number;
+            /** @description 내 안 읽은 알림의 수. 거르는 것과 무관하다. 화면의 위 띠가 이 수를 보인다 */
+            unread: number;
+            offset: number;
+            limit: number;
+            notifications: components["schemas"]["Notification"][];
+        };
+        /** @description 알림 하나. 조치에 일어난 일을 받는 사람에게 알린다 */
+        Notification: {
+            /**
+             * Format: int64
+             * @description 알림의 번호
+             */
+            id: number;
+            /**
+             * @description 무엇을 알리는가. ASSIGNED 조치의 담당자가 됐다, UNASSIGNED 내 조치의 담당자가 다른 사람으로 바뀌었다, CONFIRMED 확정됐다, DONE 완료됐다 (담당자와 그 조치를 확정한 사람이 받는다), ON_HOLD 보류됐다, REJECTED 반려됐다, WITHDRAWN 철회됐다
+             * @enum {string}
+             */
+            kind: "ASSIGNED" | "UNASSIGNED" | "CONFIRMED" | "DONE" | "ON_HOLD" | "REJECTED" | "WITHDRAWN";
+            /** @description 어느 조치의 알림인가. 조치의 id */
+            actionId: string;
+            /** @description 그 조치의 Pack 의 id */
+            packId: string;
+            /** @description 그 조치를 낳은 변동 이벤트의 id. 조치의 목록에서 그 조치를 찾아가는 데 쓴다 (listActions 의 changeEventId) */
+            changeEventId: string;
+            /** @description 누가 그 일을 했는가. Pack 의 배정 표가 정한 배정이면 null */
+            actor: string | null;
+            /**
+             * Format: date-time
+             * @description 그 일이 일어난 때 (협정 세계시)
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description 읽음으로 표시한 때. 아직 읽지 않았으면 null
+             */
+            readAt: string | null;
+            /** @description 알림의 제목. 메일로 보낸다면 제목이 될 글이다 */
+            title: string;
+            /** @description 알림의 본문 (여러 줄). 메일로 보낸다면 본문이 될 글이다. 사유는 들어 있지 않다 */
+            body: string;
+            /**
+             * @description 메일을 보냈는가. 제품은 메일을 보내지 않는다 (밖의 네트워크를 부르지 않는다). 늘 NOT_SENT 다
+             * @enum {string}
+             */
+            mailStatus: "NOT_SENT";
+        };
+        NotificationCount: {
+            /** @description 내 안 읽은 알림의 수 */
+            unread: number;
+        };
+        /** @description ids 와 all 가운데 하나를 준다 */
+        NotificationReadRequest: {
+            /** @description 읽음으로 표시할 알림의 번호 */
+            ids?: number[];
+            /** @description true 면 내 안 읽은 알림을 모두 읽음으로 표시한다 */
+            all?: boolean;
+        };
+        NotificationReadResult: {
+            /** @description 이번에 읽음으로 바뀐 알림의 수 */
+            marked: number;
+            /** @description 남은 안 읽은 알림의 수 */
+            unread: number;
+        };
         AssignableUsers: {
             /** @description 등록된 사용자의 아이디. 글자 코드 순 */
             users: string[];
@@ -2013,7 +2141,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -2882,6 +3010,85 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                /** @description true 이면 안 읽은 알림만. false 이거나 없으면 가리지 않는다 */
+                unreadOnly?: boolean;
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 알림의 한 쪽 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getNotificationCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 안 읽은 알림의 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationCount"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    markNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationReadRequest"];
+            };
+        };
+        responses: {
+            /** @description 읽음으로 바뀐 수와 남은 안 읽은 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationReadResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

@@ -409,6 +409,8 @@ public class ActionGenerator {
                                                assigned_at, note)
                 values (?, 1, null, ?, 'AUTO', null, ?, null)
                 """, assigned);
+        // 담당자가 된 사람들에게 알린다 (D2 AD-455). 조치와 같은 트랜잭션이다.
+        ActionNotifier.assignedOnCreation(jdbc, actions, when);
         return true;
     }
 

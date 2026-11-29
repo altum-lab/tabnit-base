@@ -47,6 +47,7 @@
       "expect": {
         "count": 69
       },
+      "confirmed": "2026-11-29",
       "sources": [
         "모든 변동의 조치 가운데 담당자가 ms-training 인 것을 셌다 (전수 대조 X-A 의 계산): 69건",
         "담당자는 rules/rules.ttl 의 역할과 assignments.ttl 의 배정 표로 정해진다. 조치가 만들어져 배정될 때 알림이 하나 생긴다 (docs/D8-rule-execution-spec.md 5절)",

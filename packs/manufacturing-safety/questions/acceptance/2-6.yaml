@@ -25,6 +25,7 @@
       "expect": {
         "total": 168
       },
+      "confirmed": "2026-11-29",
       "sources": [
         "모든 변동의 조치의 수를 더했다 (전수 대조 X-A 의 계산): 168건",
         "21단계 (data/safety-sheet-v2.csv): 70건",
@@ -77,6 +78,7 @@
       "expect": {
         "total": 56
       },
+      "confirmed": "2026-11-29",
       "sources": [
         "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 변동의 영향 대상의 수 (전수 대조 X-I-0001 의 계산): 56건"
       ]

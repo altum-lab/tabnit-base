@@ -7,5 +7,8 @@ public enum MappingFileFormat {
     CSV,
 
     /** 엑셀. `tabnit:Xlsx` */
-    XLSX
+    XLSX,
+
+    /** 표 모양의 JSON: 행마다 객체 하나인 목록. `tabnit:Json` (D2 AD-478) */
+    JSON
 }

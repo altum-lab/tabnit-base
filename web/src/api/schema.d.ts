@@ -1472,7 +1472,7 @@ export interface components {
             /** @description 이름표. Pack 이 적지 않았으면 식별자다 */
             label: string;
             /** @enum {string} */
-            fileFormat: "CSV" | "XLSX";
+            fileFormat: "CSV" | "XLSX" | "JSON";
             sheetName: string | null;
             defaultDatePattern: string | null;
             requiredColumns: string[];
@@ -1560,7 +1560,7 @@ export interface components {
              * @description 받는 파일의 형식
              * @enum {string}
              */
-            fileFormat: "CSV" | "XLSX";
+            fileFormat: "CSV" | "XLSX" | "JSON";
             /** @description 지금의 가장 새 판. 아직 판이 없으면 null */
             latestEdition: components["schemas"]["EditionSummary"] | null;
         };

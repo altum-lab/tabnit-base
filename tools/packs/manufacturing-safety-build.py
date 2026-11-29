@@ -946,6 +946,8 @@ CONFIRMED = {
     # 펼쳐서 다시 보인 것 (2026-11-29, D2 AD-466)
     "2-6-a": ("2026-11-29", "bdc406e12757ac9d"), "2-6-b": ("2026-11-29", "b20851f44daae7cd"), "3-4-a": ("2026-11-29", "42f46115135de5c1"), "3-5-a": ("2026-11-29", "3bbed1f61e2ab6c3"),
     "3-6-a": ("2026-11-29", "5aaa79e67cf38e0d"), "4-4-a": ("2026-11-29", "71009bf78dcad91f"),
+    # JSON 입력의 정답 (2026-11-29, 카드 C-18, D2 AD-483)
+    "1-1-e": ("2026-11-29", "5f63f452027e12ef"), "3-2-a": ("2026-11-29", "262801374d4e7842"), "3-4-b": ("2026-11-29", "3612727f93a69f16"),
 }
 def answer_print(c):
     kept = {k: v for k, v in c.items() if k not in ("title", "sources", "confirmed", "status", "reason")}
@@ -974,6 +976,32 @@ EV_ACTIONS = ACTIONS[(STEP_A, SDS_KEY)]
 MOVED = eid(T_WRK, "W-1003")             # 2026-10-01 에 다른 공정으로 옮기는 인원
 OFFICER, AUDITEE, ADMIN = "acceptance-officer", "acceptance-auditee", "acceptance-admin"
 
+# 표 모양의 JSON 으로 옮긴 물질안전자료 (카드 C-18, D2 AD-482). 판마다 같은 내용의 JSON 파일을 questions/acceptance/data/ 에
+# 쓴다. 수는 수로, 참·거짓은 true 와 false 로 적는다 (CSV 의 "예", "아니오"): 형식을 아는 칸으로 읽히는 것까지 본다.
+# 이 파일들은 매핑을 JSON 으로 고친 사본의 실행 (variant)에서 CSV 대신 올린다. Pack 의 정의와 시나리오는 그대로다.
+JSON_STEPS = [n for n, (source, idx) in enumerate(STEPS, start=1) if source == "safety-sheet"]
+JSON_FILES = {}
+for n in JSON_STEPS:
+    name, _, cols, rows = SOURCES["safety-sheet"][STEPS[n - 1][1]]
+    def as_json(col, v):
+        if col in ("자료판번호", "노출기준값"): return v
+        if col == "자료특별관리": return {"예": "true", "아니오": "false"}[v]
+        return json.dumps(v, ensure_ascii=False)
+    body = ",\n".join("  { " + ", ".join("%s: %s" % (json.dumps(c, ensure_ascii=False), as_json(c, v)) for c, v in zip(cols, r)) + " }" for r in rows)
+    out_name = name.replace(".csv", ".json")
+    open(os.path.join(ACC, "data", out_name), "w", encoding="utf-8").write("[\n" + body + "\n]\n")
+    JSON_FILES[str(n)] = "questions/acceptance/data/" + out_name
+sheet_mapping = open(os.path.join(OUT, "mappings", "safety-sheet.ttl"), encoding="utf-8").read()
+csv_format = "tabnit:fileFormat tabnit:Csv ;"
+assert sheet_mapping.count(csv_format) == 1, "물질안전자료의 매핑에 파일의 종류를 적은 줄이 하나여야 한다"
+JSON_VARIANT = {"edits": [{"file": "mappings/safety-sheet.ttl", "find": csv_format, "replace": "tabnit:fileFormat tabnit:Json ;"}],
+                "stepFiles": JSON_FILES}
+JSON_SOURCES = ["mappings/safety-sheet.ttl 의 파일의 종류를 JSON 으로 고친 사본으로 시나리오를 처음부터 넣는다. 물질안전자료의 단계 (%s)에는 CSV 대신 같은 내용의 JSON 을 올린다"
+                % ", ".join(map(str, JSON_STEPS)),
+                "JSON 파일은 이 도구가 CSV 와 같은 행에서 만든다: %s" % ", ".join("%s ← %s" % (JSON_FILES[str(n)], file_of("safety-sheet", STEPS[n - 1][1] + 1)) for n in JSON_STEPS),
+                "행마다 객체 하나다. 판번호와 노출기준값은 수로, 특별관리는 true 와 false 로 적었다 (CSV 의 예, 아니오)",
+                "정답: 받아들이고, 입력 자료의 첫 판과 둘째 판이므로 판의 번호가 1 과 2 다"]
+
 # 1-1
 first_steps = list(range(1, len(ORDER) + 1))
 sub_file = SOURCES["substance"][0][0]
@@ -990,8 +1018,9 @@ feature("1-1", "소스 연결 (DB·파일·API)", "모의 DB, CSV·JSON 파일, 
     check("1-1-d", "REST API 를 소스로 등록한다", "seam", ["data/%s 의 행을 답하는 모의 REST API: 등록이 되어야 한다" % sub_file],
           status="not-yet", reason="소스를 등록하는 길과 API 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5 (질문 13)",
           seam="register-source", input={"kind": "rest-api", "rowsFrom": "data/" + sub_file}, expect={"registered": True}),
-], [unwritten("JSON 파일의 등록", "받을 JSON 의 모양이 정해지지 않았다", [26]),
-    unwritten("데이터베이스와 API 소스의 원본 해시", "파일이 아닌 소스에서 무엇의 해시를 원본 해시라 할지 정해지지 않았다")])
+    check("1-1-e", "JSON 파일의 첫 판을 올리면 받아들인다", "editions-registered", JSON_SOURCES[:3],
+          variant=JSON_VARIANT, steps=JSON_STEPS[:1], expect={"editionNos": [1]}),
+], [unwritten("데이터베이스와 API 소스의 원본 해시", "파일이 아닌 소스에서 무엇의 해시를 원본 해시라 할지 정해지지 않았다")])
 
 # 1-2
 wrk_events = EVENTS[STEP_B]
@@ -1175,8 +1204,11 @@ feature("2-6", "내보내기", "파일 건수 = 화면 건수 (2-5 와 한 줄)"
 feature("3-1", "데이터 변동 이벤트", None, note="GS 사전상담 자료 11쪽에 이 기능의 합격 기준의 줄이 없다. 기능 리스트를 낼 때 채운다")
 
 # 3-2, 3-3
-feature("3-2", "구조화 문서 반입·버전 등록", "구조화 문서 두 판 (JSON, 16항목): 버전 등록 (3-4 와 한 줄)", [], [
-    unwritten("JSON 문서 두 판의 등록", "받을 JSON 의 모양 (표 모양만인지, 겹쳐 들어간 모양까지인지)이 정해지지 않았다. 제품은 CSV 와 엑셀을 받는다", [26])])
+feature("3-2", "구조화 문서 반입·버전 등록", "구조화 문서 두 판 (JSON, 16항목): 버전 등록 (3-4 와 한 줄)", [
+    check("3-2-a", "물질안전자료를 JSON 으로 두 판 올리면 받아들이고 판의 번호가 1 과 2 다", "editions-registered",
+          JSON_SOURCES + ["기준의 '16항목'은 자료의 숫자다: 이 Pack 의 물질안전자료는 판마다 자료 %d건, 자료마다 항목 여섯이다 (D2 AD-480, AD-482)" % len(SOURCES["safety-sheet"][0][3])],
+          variant=JSON_VARIANT, steps=JSON_STEPS[:2], expect={"editionNos": [1, 2]}),
+])
 feature("3-3", "오프라인 변동 피드 반입", "서명 훼손 파일은 거부, 정상 파일은 이벤트 건수 일치", [], [
     unwritten("서명이 훼손된 피드의 거부와 정상인 피드의 이벤트 건수", "피드의 모양 (변경 묶음)과 서명의 방식이 정해지지 않았다", [8, 15])])
 
@@ -1190,7 +1222,10 @@ for e in EVENTS[STEP_A]:
 feature("3-4", "버전 비교", "변경 항목(항목 번호, 변경 전후)이 정답과 100% 일치 (3-2 와 한 줄)", [
     check("3-4-a", "물질안전자료의 두 판에서 바뀐 항목과 값의 앞뒤가 정답과 같다", "questions",
           ["%s 와 %s 를 항목의 키로 짝지어 칸마다 견줬다 (질문 Q-06, 전수 대조 %s)" % (file_of("safety-sheet", 1), file_of("safety-sheet", 2), XC[STEP_A])] + changed_rows
-          + ["기준의 입력은 JSON 문서다. 이 확인의 입력은 CSV 두 판이다: JSON 은 3-2 와 함께 남는다 (질문 26)"], ids=["Q-06", XC[STEP_A]]),
+          + ["기준의 입력은 JSON 문서다. 이 확인의 입력은 CSV 두 판이다: JSON 두 판은 3-4-b 가 본다"], ids=["Q-06", XC[STEP_A]]),
+    check("3-4-b", "같은 두 판을 JSON 으로 올려도 바뀐 항목과 값의 앞뒤가 같은 정답과 같다", "questions",
+          JSON_SOURCES[:3] + ["정답은 3-4-a 와 같다 (질문 Q-06, 전수 대조 %s): 같은 행을 JSON 으로 적었을 뿐이다" % XC[STEP_A]] + changed_rows,
+          variant=JSON_VARIANT, ids=["Q-06", XC[STEP_A]]),
 ])
 
 # 3-5

@@ -355,7 +355,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | 열 | 형식 | 뜻 | 근거 |
 |---|---|---|---|
 | `pack_id`, `input_source_id` | text | 기본 키. 입력 자료의 식별자는 출처의 `input_source_id` 가 된다 | [AD-41] |
-| `file_format` | text | `CSV` 또는 `XLSX` | [AD-84] |
+| `file_format` | text | `CSV`, `XLSX`, `JSON` 가운데 하나 | [AD-84] [AD-478] |
 | `sheet_name` | text, 없을 수 있다 | 엑셀일 때 읽을 시트. CSV 이면 없다 | [AD-93] |
 | `label` | text, 없을 수 있다 | 화면에 보일 입력 자료의 이름표. 적지 않았으면 없다. 빈 글자는 아니다 (스키마 변경 V20) | [AD-384] |
 | `default_date_pattern` | text, 없을 수 있다 | 날짜의 기본 모양. 변경 파일 `V6__pack_mapping_default_date_pattern.sql` 에서 더했다 | [AD-143] |
@@ -550,7 +550,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 |---|---|---|---|
 | `edition_id` | text | 어느 판의 항목인가 | [AD-57] |
 | `item_key` | text | 항목의 키. 매핑이 정한 키 열의 값을 식별자와 같은 규칙으로 이은 글자. 200자까지 | [AD-57] [AD-122] [AD-187] |
-| `row_no` | integer | 원본 파일에서의 행 번호 | [link] |
+| `row_no` | integer | 원본 파일에서의 행 번호. 1 이상이다: CSV 와 엑셀은 열 이름의 줄이 1 이라 2 부터이고, JSON 은 첫 객체가 1 이다 (D6 7절 "JSON 파일") | [link] [AD-482] |
 | `content_hash` | text | 매핑이 쓰는 열의 값들의 해시. 값은 읽은 뒤의 표기로 넣는다. 만드는 법은 아래 | [AD-57] [AD-156] [AD-188] |
 | `primary_entity_id` | text | 그 행의 주 개체의 `id`. 다음 판에서 그 행이 없어지면 삭제 변동의 주 개체가 된다 | [AD-120] [AD-195] |
 

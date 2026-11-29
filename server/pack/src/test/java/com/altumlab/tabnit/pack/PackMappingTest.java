@@ -175,7 +175,7 @@ class PackMappingTest {
         Path noSheet = pack("m-xlsx-nosheet", "m.ttl", MINIMAL.replace("tabnit:Csv", "tabnit:Xlsx"));
         Path csvSheet = pack("m-csv-sheet", "m.ttl",
                 MINIMAL.replace("tabnit:Csv ;", "tabnit:Csv ; tabnit:sheetName \"자료\" ;"));
-        Path unknown = pack("m-format", "m.ttl", MINIMAL.replace("tabnit:Csv", "tabnit:Json"));
+        Path unknown = pack("m-format", "m.ttl", MINIMAL.replace("tabnit:Csv", "tabnit:Yaml"));
 
         loader.load(xlsx, LOADED_AT);
 
@@ -185,6 +185,21 @@ class PackMappingTest {
         assertThat(problemsOf(noSheet)).singleElement().satisfies(p -> assertThat(p.message()).contains("sheetName"));
         assertThat(problemsOf(csvSheet)).singleElement().satisfies(p -> assertThat(p.message()).contains("sheetName"));
         assertThat(problemsOf(unknown)).singleElement().satisfies(p -> assertThat(p.message()).contains("fileFormat"));
+    }
+
+    @Test
+    void JSON_매핑이_적재되고_시트를_적으면_거부한다() throws IOException {
+        // C-18 (D2 AD-478): 표 모양의 JSON 을 받는 입력 자료.
+        Path json = pack("m-json", "m.ttl", MINIMAL.replace("tabnit:Csv", "tabnit:Json"));
+        Path jsonSheet = pack("m-json-sheet", "m.ttl",
+                MINIMAL.replace("tabnit:Csv ;", "tabnit:Json ; tabnit:sheetName \"자료\" ;"));
+
+        loader.load(json, LOADED_AT);
+
+        MappingDefinition found = definitions.find("m-json").orElseThrow().mappings().get(0);
+        assertThat(found.fileFormat()).isEqualTo(MappingFileFormat.JSON);
+        assertThat(found.sheetName()).isNull();
+        assertThat(problemsOf(jsonSheet)).singleElement().satisfies(p -> assertThat(p.message()).contains("sheetName"));
     }
 
     // ── 틀린 매핑 ───────────────────────────────────────────────

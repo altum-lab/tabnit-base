@@ -96,6 +96,7 @@ final class AcceptanceChecks {
             return switch (check.kind()) {
                 case "questions" -> questions(check, context);
                 case "edition-accepted" -> editionAccepted(check, context);
+                case "editions-registered" -> editionsRegistered(check, context);
                 case "seam" -> seam(check, context);
                 case "mapping-test" -> mappingTest(check, context);
                 case "pack-loaded" -> packLoaded(check, context);
@@ -149,6 +150,26 @@ final class AcceptanceChecks {
             Product.Reply reply = context.steps().get(number(step));
             if (reply == null || reply.status() != 200 || !"ACCEPTED".equals(field(reply.body(), "outcome"))) {
                 return Outcome.fail(step + "단계의 판을 받아들이지 않았습니다: " + (reply == null ? "올리지 않았다" : "HTTP " + reply.status()));
+            }
+        }
+        return Outcome.pass();
+    }
+
+    /** 그 단계들의 판이 받아들여졌고 판의 번호가 정답과 같다. */
+    private static Outcome editionsRegistered(AcceptanceFile.Check check, Context context) {
+        List<?> steps = list(check.body().get("steps"));
+        List<?> wanted = list(map(check.body().get("expect")).get("editionNos"));
+        if (steps.size() != wanted.size()) {
+            throw new IllegalStateException(check.id() + " 의 단계의 수와 판의 번호의 수가 다릅니다.");
+        }
+        for (int i = 0; i < steps.size(); i++) {
+            Product.Reply reply = context.steps().get(number(steps.get(i)));
+            if (reply == null || reply.status() != 200 || !"ACCEPTED".equals(field(reply.body(), "outcome"))) {
+                return Outcome.fail(steps.get(i) + "단계의 판을 받아들이지 않았습니다: "
+                        + (reply == null ? "올리지 않았다" : "HTTP " + reply.status() + " " + reply.body()));
+            }
+            if (number(field(reply.body(), "editionNo")) != number(wanted.get(i))) {
+                return Outcome.fail(steps.get(i) + "단계의 판의 번호: 정답 " + wanted.get(i) + " / 제품 " + field(reply.body(), "editionNo"));
             }
         }
         return Outcome.pass();

@@ -31,7 +31,46 @@
         "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 노출기준값: 0.2 → 0.1 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)",
         "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 자료개정일: 2025-04-15 → 2026-09-02 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)",
         "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 자료판번호: 6 → 7 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)",
-        "기준의 입력은 JSON 문서다. 이 확인의 입력은 CSV 두 판이다: JSON 은 3-2 와 함께 남는다 (질문 26)"
+        "기준의 입력은 JSON 문서다. 이 확인의 입력은 CSV 두 판이다: JSON 두 판은 3-4-b 가 본다"
+      ]
+    },
+    {
+      "id": "3-4-b",
+      "title": "같은 두 판을 JSON 으로 올려도 바뀐 항목과 값의 앞뒤가 같은 정답과 같다",
+      "kind": "questions",
+      "status": "pass",
+      "variant": {
+        "edits": [
+          {
+            "file": "mappings/safety-sheet.ttl",
+            "find": "tabnit:fileFormat tabnit:Csv ;",
+            "replace": "tabnit:fileFormat tabnit:Json ;"
+          }
+        ],
+        "stepFiles": {
+          "3": "questions/acceptance/data/safety-sheet-v1.json",
+          "21": "questions/acceptance/data/safety-sheet-v2.json",
+          "27": "questions/acceptance/data/safety-sheet-v3.json",
+          "28": "questions/acceptance/data/safety-sheet-v4.json"
+        }
+      },
+      "ids": [
+        "Q-06",
+        "X-C-0021"
+      ],
+      "confirmed": "2026-11-29",
+      "sources": [
+        "mappings/safety-sheet.ttl 의 파일의 종류를 JSON 으로 고친 사본으로 시나리오를 처음부터 넣는다. 물질안전자료의 단계 (3, 21, 27, 28)에는 CSV 대신 같은 내용의 JSON 을 올린다",
+        "JSON 파일은 이 도구가 CSV 와 같은 행에서 만든다: questions/acceptance/data/safety-sheet-v1.json ← data/safety-sheet-v1.csv, questions/acceptance/data/safety-sheet-v2.json ← data/safety-sheet-v2.csv, questions/acceptance/data/safety-sheet-v3.json ← data/safety-sheet-v3.csv, questions/acceptance/data/safety-sheet-v4.json ← data/safety-sheet-v4.csv",
+        "행마다 객체 하나다. 판번호와 노출기준값은 수로, 특별관리는 true 와 false 로 적었다 (CSV 의 예, 아니오)",
+        "정답은 3-4-a 와 같다 (질문 Q-06, 전수 대조 X-C-0021): 같은 행을 JSON 으로 적었을 뿐이다",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 유해성구분: 급성독성 구분3 → 급성독성 구분2 (변경, 앞의 값은 data/safety-sheet-v1.csv 2행)",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료개정일: 2025-01-15 → 2026-09-02 (변경, 앞의 값은 data/safety-sheet-v1.csv 2행)",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료특별관리: 아니오 → 예 (변경, 앞의 값은 data/safety-sheet-v1.csv 2행)",
+        "data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 자료판번호: 6 → 7 (변경, 앞의 값은 data/safety-sheet-v1.csv 2행)",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 노출기준값: 0.2 → 0.1 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 자료개정일: 2025-04-15 → 2026-09-02 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)",
+        "data/safety-sheet-v2.csv 5행 (항목 SDS-04) 의 자료판번호: 6 → 7 (변경, 앞의 값은 data/safety-sheet-v1.csv 5행)"
       ]
     }
   ],

@@ -47,6 +47,16 @@ final class EditionNotices {
 			case "CELL_ERROR" -> row + "을 건너뛰었습니다." + column + "의 칸이 오류 값입니다" + value
 					+ ". 그 칸의 수식이나 값을 고치고" + FIX_ROW;
 			case "INVALID_CHARACTER" -> row + "을 건너뛰었습니다. 쓸 수 없는 글자가 들어 있습니다. 그 글자를 빼고" + FIX_ROW;
+			// JSON 파일 (D6 7절 "JSON 파일", D2 AD-482). 행은 목록에서 그 객체가 몇째인가다.
+			case "NOT_AN_OBJECT" -> row + "을 건너뛰었습니다. 목록의 그 자리가 객체 ({ ... })가 아닙니다. 행마다 객체 하나로 적고"
+					+ FIX_ROW;
+			case "DUPLICATE_NAME" -> row + "을 건너뛰었습니다. 한 객체에 같은 이름이 두 번 나옵니다" + value
+					+ ". 이름을 하나만 남기고" + FIX_ROW;
+			case "BLANK_NAME" -> row + "을 건너뛰었습니다. 이름이 빈 항목이 있습니다. 이름을 적거나 그 항목을 빼고" + FIX_ROW;
+			case "NESTED_VALUE" -> row + "을 건너뛰었습니다." + column + "의 값이 객체나 목록입니다. 값은 글자, 수, 참·거짓 가운데"
+					+ " 하나로 적고" + FIX_ROW;
+			case "NUMBER_TOO_LONG" -> row + "을 건너뛰었습니다." + column + "의 수가 너무 깁니다 (지수를 풀어 64자까지 받습니다)."
+					+ " 수를 고치고" + FIX_ROW;
 			// 참조로만 만들어진 개체: 넣었다. 확인해 달라는 알림이다 (D2 AD-138, AD-378).
 			case "NO_ATTRIBUTE_VALUES" -> row + "이 가리키는 개체" + target(subject) + " 에 속성 값이 하나도 없습니다."
 					+ " 식별자를 잘못 적은 것이 아닌지 확인하세요. 그 개체의 자료를 아직 올리지 않았으면 올리세요:"

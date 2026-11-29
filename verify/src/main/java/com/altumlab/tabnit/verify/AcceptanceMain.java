@@ -182,14 +182,16 @@ public final class AcceptanceMain {
             for (AcceptanceFile.Check check : file.checks()) {
                 AcceptanceChecks.Outcome outcome = outcomes.getOrDefault(check.id(),
                         AcceptanceChecks.Outcome.broken("돌리지 못했습니다."));
+                // 대표가 확정한 정답인지, 초안인지를 줄마다 보인다 (D4 4절).
+                String mark = check.confirmed() == null ? "  [초안]" : "  [확정 " + check.confirmed() + "]";
                 switch (AcceptanceChecks.verdict(check.status(), outcome)) {
                     case OK -> {
                         ok++;
-                        lines.add("    통과                " + check.id() + "  " + check.title());
+                        lines.add("    통과                " + check.id() + "  " + check.title() + mark);
                     }
                     case NOT_YET -> {
                         notYet++;
-                        lines.add("    아직 통과하지 않음  " + check.id() + "  " + check.title() + "\n        까닭: " + check.reason()
+                        lines.add("    아직 통과하지 않음  " + check.id() + "  " + check.title() + mark + "\n        까닭: " + check.reason()
                                 + "\n        지금: " + outcome.detail());
                     }
                     case UNEXPECTED_PASS -> {
@@ -225,6 +227,10 @@ public final class AcceptanceMain {
                     .append('\n');
             }
         }
+        long all = files.stream().mapToLong(file -> file.checks().size()).sum();
+        long confirmed = files.stream().flatMap(file -> file.checks().stream()).filter(check -> check.confirmed() != null).count();
+        report.append("확인 ").append(all).append("개 가운데 대표가 정답을 확정한 것 ").append(confirmed).append("개, 초안 ").append(all - confirmed)
+            .append("개\n");
         if (!waiting.isEmpty()) {
             report.append("정해지지 않아 쓰지 못한 것 ").append(waiting.size()).append("건:\n");
             waiting.forEach(line -> report.append("  ").append(line).append('\n'));

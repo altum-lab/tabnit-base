@@ -16,6 +16,7 @@ import com.altumlab.tabnit.core.EntityQuery;
 import java.time.Duration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.altumlab.tabnit.pack.PackDefinitions;
+import com.altumlab.tabnit.pack.PackSignaturePolicy;
 import com.altumlab.tabnit.rules.ActionDecisions;
 import com.altumlab.tabnit.rules.ActionRecords;
 import com.altumlab.tabnit.link.EditionRecords;
@@ -133,8 +134,19 @@ class ApiConfiguration implements WebMvcConfigurer {
 	/** 서버의 Pack 폴더에서 Pack 을 적재한다. 폴더는 설치 설정에서 받는다. 정하지 않으면 적재할 수 없다 (D2 AD-272). */
 	@Bean
 	PackLoading packLoading(DataSource dataSource, Clock clock, @Value("${tabnit.packs-dir:}") String packsDirectory,
-			EditionProcessing processing) {
-		return new PackLoading(dataSource, clock, packsDirectory, processing);
+			EditionProcessing processing, @Value("${tabnit.pack-signature.public-keys:}") String signatureKeys,
+			@Value("${tabnit.pack-signature.required:false}") boolean signatureRequired) {
+		// Pack 의 서명을 검증할 공개 열쇠와, 서명이 없는 Pack 을 거부할지는 설치 설정에서 받는다 (D2 AD-472, AD-490).
+		// 열쇠를 읽지 못하면 서버가 뜨지 않는다: 틀린 설정으로 서명을 보지 않은 채 돌지 않는다.
+		PackSignaturePolicy signaturePolicy;
+		try {
+			signaturePolicy = PackSignaturePolicy.of(signatureKeys, signatureRequired);
+		}
+		catch (IllegalArgumentException e) {
+			throw new IllegalStateException("설치 설정 tabnit.pack-signature.public-keys 와 tabnit.pack-signature.required 를"
+					+ " 확인하세요. " + e.getMessage(), e);
+		}
+		return new PackLoading(dataSource, clock, packsDirectory, processing, signaturePolicy);
 	}
 
 	/** 감사 기록의 저장 (common). */

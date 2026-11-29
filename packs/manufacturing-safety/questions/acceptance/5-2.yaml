@@ -1,0 +1,61 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 5-2. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "5-2",
+  "title": "감사 로그",
+  "criterion": "감사 로그의 조회 결과: 감사 로그 100% 기록 (5-3 과 한 줄)",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "acceptance-auditee",
+      "role": "OFFICER"
+    }
+  ],
+  "checks": [
+    {
+      "id": "5-2-a",
+      "title": "보낸 요청이 하나도 빠지지 않고 감사 기록의 조회 결과에 있다",
+      "kind": "audit-complete",
+      "status": "pass",
+      "user": "acceptance-auditee",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/v1/packs",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relations",
+          "status": 400
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/actions?packId={packId}",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/pack-loads",
+          "body": "{\"packId\":\"없는-Pack\"}",
+          "status": 403
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/audit-records",
+          "status": 403
+        }
+      ],
+      "sources": [
+        "정답은 이 확인이 보낸 요청의 목록이다: 성공 (200) 둘, 틀린 입력 (개체를 적지 않은 조회: 400) 하나, 담당자가 못 하는 일 (403) 둘",
+        "결과의 줄과 거부의 줄에 적힌 응답의 상태가 보낸 요청이 받은 응답과 하나씩 짝이 맞아야 한다",
+        "요청 하나는 시작과 결과의 두 줄이거나, 권한이 없어 거부된 한 줄이다 (docs/D7-api-contract.md 9절)"
+      ]
+    }
+  ],
+  "unwritten": []
+}

@@ -1,0 +1,73 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 4-5. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "4-5",
+  "title": "확정·처리 상태 추적",
+  "criterion": "확정, 보류, 완료의 조작: 전이 순서와 이력(누가, 언제, 앞뒤) 일치 (4-4 와 한 줄)",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "acceptance-officer",
+      "role": "OFFICER"
+    }
+  ],
+  "checks": [
+    {
+      "id": "4-5-a",
+      "title": "조치 하나를 보류, 확정, 완료하면 이력에 그 차례대로 누가, 언제, 앞뒤가 남는다",
+      "kind": "transitions",
+      "status": "pass",
+      "user": "acceptance-officer",
+      "change": {
+        "step": 21,
+        "itemKey": [
+          "SDS-01"
+        ]
+      },
+      "ruleNo": "0004",
+      "target": {
+        "type": "물질안전자료",
+        "key": "SDS-01"
+      },
+      "decisions": [
+        {
+          "decision": "HOLD",
+          "note": "합격 기준의 시험: 보류한다"
+        },
+        {
+          "decision": "CONFIRM",
+          "note": null
+        },
+        {
+          "decision": "COMPLETE",
+          "note": null
+        }
+      ],
+      "expect": {
+        "history": [
+          {
+            "from": "PENDING",
+            "to": "ON_HOLD"
+          },
+          {
+            "from": "ON_HOLD",
+            "to": "CONFIRMED"
+          },
+          {
+            "from": "CONFIRMED",
+            "to": "DONE"
+          }
+        ]
+      },
+      "sources": [
+        "조치: data/safety-sheet-v2.csv 2행 (항목 SDS-01) 의 변동에서 규칙 0004 이(가) 대상 물질안전자료|SDS-01 (data/safety-sheet-v2.csv 2행)에 만든 것",
+        "정답은 이 확인이 한 조작의 차례 그대로다: 대기 → 보류 → 확정 → 완료. 누가는 조작한 사용자, 언제는 있고 뒤로 가지 않는 것을 본다"
+      ]
+    }
+  ],
+  "unwritten": []
+}

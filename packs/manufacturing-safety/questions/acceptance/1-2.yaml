@@ -1,0 +1,41 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 1-2. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "1-2",
+  "title": "수집 스케줄·증분",
+  "criterion": "원천을 고친 뒤 예약 실행: 증분 건수 = 변경 건수",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "1-2-a",
+      "title": "인원 목록의 첫 판과 둘째 판 사이의 증분 건수가 바뀐 행의 수와 같다",
+      "kind": "seam",
+      "status": "not-yet",
+      "reason": "예약해 수집하고 바뀐 것만 넣는 길이 제품에 없다. 범위 대조 문서의 카드 4-7 (질문 8)",
+      "seam": "incremental-ingest",
+      "input": {
+        "inputSource": "worker",
+        "before": "data/worker-v1.csv",
+        "after": "data/worker-v2.csv"
+      },
+      "expect": {
+        "incrementCount": 6
+      },
+      "sources": [
+        "data/worker-v1.csv 와 data/worker-v2.csv 를 항목의 키 (사번)로 견줘 추가, 변경, 삭제된 행을 셌다: 6건",
+        "data/worker-v2.csv 4행 (항목 W-1003): 변경",
+        "data/worker-v2.csv 25행 (항목 W-1024): 변경",
+        "data/worker-v2.csv 39행 (항목 W-1038): 변경",
+        "data/worker-v2.csv 40행 (항목 W-1039): 변경",
+        "data/worker-v2.csv 에는 없고 앞 판 data/worker-v1.csv 53행에 있던 항목 W-1052: 삭제",
+        "data/worker-v2.csv 61행 (항목 W-1061): 추가"
+      ]
+    }
+  ],
+  "unwritten": []
+}

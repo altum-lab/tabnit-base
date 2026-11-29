@@ -878,3 +878,456 @@ os.makedirs(os.path.join(OUT, "questions", "crosscheck"), exist_ok=True)
 open(os.path.join(OUT, "questions", "crosscheck", "S-01.yaml"), "w", encoding="utf-8").write("\n".join(x) + "\n")
 print("전수 대조: 변동", n_c, "단계", sum(len(v) for v in CHANGED_VALUES.values()), "값 | 영향 범위", n_i, "조치", n_a, sum(len(v) for v in ACTIONS.values()), "건", "시점 조회", n_r, "관계 지도", n_m, "| 얕은 데서 멈춘 지도", cut_short)
 
+
+# ── 합격 기준의 정답 (카드 T-11, D2 AD-461, D4 3절 "합격 기준의 정답") ─────────────────
+# 기능마다 파일 하나를 questions/acceptance/ 에 쓴다. 정답은 위의 계산 (엔진과 따로 구현한 것)에서 나오고, 확인마다
+# 어느 입력 파일의 어느 행에서 어떻게 나왔는지 (sources)를 적는다. 손으로 고치지 않는다.
+# 기준의 글은 GS 사전상담 자료 11쪽의 합격 기준(안)을 docs/scope-crosscheck.md 1절에 옮겨 적은 것이다.
+import json, hashlib, shutil
+
+ACC = os.path.join(OUT, "questions", "acceptance")
+shutil.rmtree(ACC, ignore_errors=True)
+os.makedirs(os.path.join(ACC, "data"))
+
+def file_of(source, edition_no): return "data/" + SOURCES[source][edition_no - 1][0]
+def row_of(source, edition_no, pred):
+    """그 판의 파일에서 pred 가 참인 첫 행의 번호 (머리 줄이 1행이다)."""
+    _, _, cols, rows = SOURCES[source][edition_no - 1]
+    for i, r in enumerate(rows):
+        if pred(r, cols): return i + 2
+    raise SystemExit("출처의 행을 찾지 못했다: %s %d판" % (source, edition_no))
+def rel_src(r):
+    """관계 하나가 나온 곳: 그 관계가 시작한 판의 파일과 행."""
+    n = row_of(r[5], r[6], lambda row, cols: (r[0], r[1], r[2]) in row_facts(r[5], row, cols)[3])
+    return "%s %d행" % (file_of(r[5], r[6]), n)
+def rel_text(r):
+    k = lambda e: e.split("|", 2)[2]
+    return "%s: %s --%s--> %s (%s 부터%s)" % (rel_src(r), k(r[1]), r[0], k(r[2]), r[3], (" " + r[4] + " 전까지") if r[4] else "")
+def event_src(step, key):
+    """변동이 나온 행. 삭제된 항목은 그 판에 행이 없다: 앞 판의 행을 적는다."""
+    source, idx = STEPS[step - 1]
+    here = lambda row, cols: key_of(source, row, cols) == key
+    if any(here(row, SOURCES[source][idx][2]) for row in SOURCES[source][idx][3]):
+        return "%s %d행 (항목 %s)" % (file_of(source, idx + 1), row_of(source, idx + 1, here), key)
+    return "%s 에는 없고 앞 판 %s %d행에 있던 항목 %s" % (file_of(source, idx + 1), file_of(source, idx), row_of(source, idx, here), key)
+def live_rel(rt, s, t, day):
+    for r in REL:
+        if (r[0], r[1], r[2]) == (rt, s, t) and valid(r[3], r[4], day): return r
+    raise SystemExit("그 날짜에 유효한 관계가 없다: %s %s %s %s" % (rt, s, t, day))
+def kref(entity):
+    _, t, k = entity.split("|")
+    return {"type": t, "key": k}
+
+# 전수 대조의 번호: 위에서 번호를 붙인 차례와 같다.
+XI, XA, XC, XM = {}, {}, {}, {}
+_n = 0
+for _step in sorted(EVENTS):
+    XC[_step] = "X-C-%04d" % (sorted(EVENTS).index(_step) + 1)
+    for _e in EVENTS[_step]:
+        _n += 1
+        XI[(_step, _e[0])] = "X-I-%04d" % _n
+        XA[(_step, _e[0])] = "X-A-%04d" % _n
+for _i, (_entity, _depth) in enumerate([(e, 1) for e in ALL_ENTITIES] + [(e, d) for e in deep for d in (2, 3)], start=1):
+    XM[(_entity, _depth)] = "X-M-%04d" % _i
+
+ACC_FILES = []
+def feature(no, title, criterion, checks=(), unwritten=(), users=(), note=None):
+    ACC_FILES.append((no, title, criterion, list(checks), list(unwritten), list(users), note))
+def check(cid, title, kind, sources, status="pass", reason=None, **body):
+    c = {"id": cid, "title": title, "kind": kind, "status": status}
+    if reason: c["reason"] = reason
+    c.update(body)
+    c["sources"] = list(sources)
+    return c
+def unwritten(part, reason, questions=()): return {"part": part, "reason": reason, "questions": list(questions)}
+
+SDS_KEY = "SDS-01"                       # 불산 자료: 7단계 뒤의 판에서 유해성 구분과 특별관리가 바뀐다
+EV = find(STEP_A, SDS_KEY)
+EV_TARGETS, _, EV_DAY, EV_PREV = IMPACTS[(STEP_A, SDS_KEY)]
+EV_ACTIONS = ACTIONS[(STEP_A, SDS_KEY)]
+MOVED = eid(T_WRK, "W-1003")             # 2026-10-01 에 다른 공정으로 옮기는 인원
+OFFICER, AUDITEE, ADMIN = "acceptance-officer", "acceptance-auditee", "acceptance-admin"
+
+# 1-1
+first_steps = list(range(1, len(ORDER) + 1))
+sub_file = SOURCES["substance"][0][0]
+sub_hash = hashlib.sha256(open(os.path.join(OUT, "data", sub_file), "rb").read()).hexdigest()
+feature("1-1", "소스 연결 (DB·파일·API)", "모의 DB, CSV·JSON 파일, 모의 REST API 의 3종 모두 등록 성공, 원본 해시 일치", [
+    check("1-1-a", "CSV 파일의 첫 판 스무 개를 올리면 모두 받아들인다", "edition-accepted",
+          ["시나리오 1 ~ %d단계의 파일 (data/ 의 첫 판 스무 개): 파일이 있고 형식이 매핑과 맞으므로 받아들여야 한다" % len(ORDER)], steps=first_steps),
+    check("1-1-b", "올린 원본의 해시가 파일의 해시와 같다", "seam", ["data/%s 의 바이트 전체의 SHA-256 (이 도구가 계산했다)" % sub_file],
+          status="not-yet", reason="올린 원본의 해시를 읽는 길이 제품에 없다 (원본과 해시를 저장은 한다). 범위 대조 문서의 카드 4-5",
+          seam="original-hash", input={"step": ORDER.index("substance") + 1, "file": "data/" + sub_file}, expect={"sha256": sub_hash}),
+    check("1-1-c", "데이터베이스의 표를 소스로 등록한다", "seam", ["data/%s 의 행을 표로 옮긴 모의 데이터베이스: 등록이 되어야 한다" % sub_file],
+          status="not-yet", reason="소스를 등록하는 길과 데이터베이스 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5, 4-6 (질문 13)",
+          seam="register-source", input={"kind": "database", "rowsFrom": "data/" + sub_file}, expect={"registered": True}),
+    check("1-1-d", "REST API 를 소스로 등록한다", "seam", ["data/%s 의 행을 답하는 모의 REST API: 등록이 되어야 한다" % sub_file],
+          status="not-yet", reason="소스를 등록하는 길과 API 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5 (질문 13)",
+          seam="register-source", input={"kind": "rest-api", "rowsFrom": "data/" + sub_file}, expect={"registered": True}),
+], [unwritten("JSON 파일의 등록", "받을 JSON 의 모양이 정해지지 않았다", [26]),
+    unwritten("데이터베이스와 API 소스의 원본 해시", "파일이 아닌 소스에서 무엇의 해시를 원본 해시라 할지 정해지지 않았다")])
+
+# 1-2
+wrk_events = EVENTS[STEP_B]
+feature("1-2", "수집 스케줄·증분", "원천을 고친 뒤 예약 실행: 증분 건수 = 변경 건수", [
+    check("1-2-a", "인원 목록의 첫 판과 둘째 판 사이의 증분 건수가 바뀐 행의 수와 같다", "seam",
+          ["%s 와 %s 를 항목의 키 (사번)로 견줘 추가, 변경, 삭제된 행을 셌다: %d건" % (file_of("worker", 1), file_of("worker", 2), len(wrk_events))]
+          + ["%s: %s" % (event_src(STEP_B, e[0]), {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]]) for e in wrk_events],
+          status="not-yet", reason="예약해 수집하고 바뀐 것만 넣는 길이 제품에 없다. 범위 대조 문서의 카드 4-7 (질문 8)",
+          seam="incremental-ingest", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2)},
+          expect={"incrementCount": len(wrk_events)}),
+])
+
+# 1-3: 결함을 심은 인원 목록. 마지막 판의 행에서 하나를 빼고, 하나를 고치고, 새 행 하나와 틀린 행 넷을 더한다.
+w_name, w_date, w_cols, w_rows = SOURCES["worker"][-1]
+defect = [list(r) for r in w_rows]
+gone = defect.pop(5)
+defect[0][2] = "교대조장" if defect[0][2] != "교대조장" else "운전원"
+proc = defect[0][4]
+tail = [["W-9001", "새로 1", "운전원", "2026-11-01", proc],      # 맞는 새 행
+        ["W-9002", "새로 2", "운전원", "2026-13-45", proc],      # 날짜가 틀렸다
+        ["", "이름 없음", "운전원", "2026-11-01", proc],          # 키가 비었다
+        ["W-9003", "겹침 1", "운전원", "2026-11-01", proc],      # 키가 겹친다
+        ["W-9003", "겹침 2", "운전원", "2026-11-02", proc]]
+skipped = [len(defect) + 2 + i for i in (1, 2, 3, 4)]
+defect += tail
+buf = io.StringIO()
+w = csv.writer(buf, lineterminator="\n")
+w.writerow(w_cols)
+w.writerows(defect)
+open(os.path.join(ACC, "data", "worker-defects.csv"), "w", encoding="utf-8").write(buf.getvalue())
+feature("1-3", "정제·식별자 매핑", "매핑 결과와 실패 건이 정답 집합과 일치", [
+    check("1-3-a", "결함을 심은 인원 목록을 매핑에 돌리면 받아들일 항목의 수, 바뀐 항목의 수, 건너뛴 행이 정답과 같다", "mapping-test",
+          ["questions/acceptance/data/worker-defects.csv: %s (마지막 판, 항목 %d개)에서 만들었다" % (file_of("worker", len(SOURCES["worker"])), len(w_rows)),
+           "뺀 행: 항목 %s (삭제 1)" % gone[0], "2행: 항목 %s 의 인원역할을 고쳤다 (변경 1)" % defect[0][0],
+           "%d행: 새 항목 W-9001, 값이 모두 맞다 (추가 1)" % (skipped[0] - 1),
+           "%d행: 교육이수일이 없는 날짜 2026-13-45 (건너뛴다)" % skipped[0], "%d행: 키 (사번)가 비었다 (건너뛴다)" % skipped[1],
+           "%d행, %d행: 키 W-9003 이 겹친다 (둘 다 건너뛴다. D5 5절, D2 AD-157)" % (skipped[2], skipped[3]),
+           "받아들일 항목의 수 = %d - 1 + 1" % len(w_rows),
+           "이 확인이 보지 않는 것: 받아들인 항목 하나하나의 값 (돌려 보는 길은 수와 알림을 준다)"],
+          inputSource="worker", effectiveDate="2026-12-20", file="questions/acceptance/data/worker-defects.csv",
+          expect={"outcome": "WOULD_ACCEPT", "itemCount": len(w_rows), "added": 1, "changed": 1, "removed": 1, "skippedRows": skipped}),
+])
+
+# 1-4
+feature("1-4", "품질 규칙 검사·리포트", "결함을 심은 레코드: 격리 대상 집합 일치 (누락·과잉 0), 점수 일치", [], [
+    unwritten("격리 대상의 집합과 점수", "점수의 산식과 격리의 기준이 정해지지 않았다. 기준에 못 미치는 행을 넣지 않을지도 정해지지 않았다", [14])])
+
+# 1-5
+pack_text = open(os.path.join(OUT, "pack.ttl"), encoding="utf-8").read()
+label_line = [l for l in pack_text.split("\n") if l.strip().startswith("rdfs:label ")]
+version_line = [l for l in pack_text.split("\n") if l.strip().startswith("tabnit:packVersion ")]
+format_line = [l for l in pack_text.split("\n") if l.strip().startswith("tabnit:formatVersion ")]
+assert len(label_line) == len(version_line) == len(format_line) == 1, "pack.ttl 의 이름표, 버전, 형식의 버전은 한 줄씩이어야 한다"
+old_label = label_line[0].split('"')[1]
+old_version = version_line[0].split('"')[1]
+major, minor, patch = old_version.split(".")
+new_version = "%s.%s.%d" % (major, minor, int(patch) + 1)
+new_label = old_label + " (고쳐 적재)"
+feature("1-5", "온톨로지 정의 관리", "제약 위반 입력은 거부(400), 정의의 버전 이력 보존", [
+    check("1-5-a", "정의를 고쳐 버전을 올려 적재하면 앞뒤의 버전과 바뀐 것의 앞뒤 값이 이력에 남는다", "load-history",
+          ["pack.ttl 의 rdfs:label 줄: 이 확인이 이름표의 끝에 글자를 더한다", "pack.ttl 의 tabnit:packVersion 줄: %s 을 %s 로 올린다" % (old_version, new_version),
+           "정답은 이 확인이 고친 것 그대로다: 바뀐 것은 Pack 의 이름표 하나, 앞의 값과 뒤의 값"],
+          edits=[{"file": "pack.ttl", "find": label_line[0], "replace": label_line[0].replace(old_label, new_label)},
+                 {"file": "pack.ttl", "find": version_line[0], "replace": version_line[0].replace(old_version, new_version)}],
+          expect={"packVersion": new_version, "previousVersion": old_version,
+                  "changes": [{"kind": "PACK", "change": "CHANGED", "before": old_label, "after": new_label}]}),
+], [unwritten("제약 위반 입력의 거부", "판으로 들어오는 자료를 거부할지, 한 건의 등록에서만 거부할지 정해지지 않았다. 지금은 받고 보고한다", [24])])
+
+# 1-6
+feature("1-6", "데이터 계약 관리", "필드 추가(호환)는 통과, 제거는 경고와 영향 목록", [
+    check("1-6-a", "응답에 필드 하나를 더한 규격은 통과로 판정한다", "seam", ["이 확인이 만든 규격의 두 판: 뒤의 판이 응답의 항목 하나를 더했다"],
+          status="not-yet", reason="계약의 변경을 견줘 호환성을 판정하는 길이 제품에 없다. 범위 대조 문서의 카드 6-1",
+          seam="contract-compatibility", input={"change": "ADD_RESPONSE_FIELD"}, expect={"verdict": "PASS"}),
+    check("1-6-b", "응답에서 필드 하나를 뺀 규격은 경고로 판정한다", "seam", ["이 확인이 만든 규격의 두 판: 뒤의 판이 응답의 항목 하나를 뺐다"],
+          status="not-yet", reason="계약의 변경을 견줘 호환성을 판정하는 길이 제품에 없다. 범위 대조 문서의 카드 6-1",
+          seam="contract-compatibility", input={"change": "REMOVE_RESPONSE_FIELD"}, expect={"verdict": "WARNING"}),
+], [unwritten("제거의 영향 목록", "빠진 필드의 영향으로 무엇을 꼽는지 (부르는 쪽, 화면, Pack) 정해지지 않았다")])
+
+# 1-7, 2-4
+moved_rels = [r for r in REL if r[0] == "인원배치" and r[2] == MOVED]
+as_of_sources = ["질문 Q-02, Q-03 의 정답: 그 개체가 끝인 관계 가운데 조회 시점에 유효한 것 (시작일 포함, 종료일 제외)"] + [rel_text(r) for r in moved_rels]
+feature("1-7", "시점 버전 관리", "같은 질의를 두 조회 시점으로: 시점별 유효 관계 집합이 정답과 100% 일치 (2-4 와 한 줄)", [
+    check("1-7-a", "옮긴 인원의 관계가 옮기기 전날과 옮긴 날에 정답과 같다", "questions", as_of_sources, ids=["Q-02", "Q-03"]),
+])
+sds_attr = [a for a in ATT if a[0] == eid(T_SDS, SDS_KEY)]
+feature("2-4", "시점 조회", "같은 질의를 두 조회 시점으로: 시점별 유효 관계 집합이 정답과 100% 일치 (1-7 과 한 줄)", [
+    check("2-4-a", "옮긴 인원의 관계가 두 조회 시점에서 정답과 같다", "questions", as_of_sources, ids=["Q-02", "Q-03"]),
+    check("2-4-b", "물질안전자료의 속성 값이 판이 바뀐 날과 그 전날에 정답과 같다", "questions",
+          ["질문 Q-42, Q-43 의 정답: 그 개체의 속성 값 가운데 조회 시점에 유효한 것. 이 두 질문의 정답은 이 도구의 계산이 아니라 아래의 행에서 손으로 적은 것이다 (대표가 확정했다, D2 AD-433)",
+           "%s %d행, %s %d행: 항목 %s (판마다의 적용일이 값의 시작일이다)" % (
+               file_of("safety-sheet", 1), row_of("safety-sheet", 1, lambda row, cols: row[0] == SDS_KEY),
+               file_of("safety-sheet", 2), row_of("safety-sheet", 2, lambda row, cols: row[0] == SDS_KEY), SDS_KEY)]
+          + ["%s = %s (%s 부터%s)" % (a[1], a[2], a[3], (" " + a[4] + " 전까지") if a[4] else "") for a in sds_attr][:12], ids=["Q-42", "Q-43"]),
+])
+
+# 2-1: 깊이 2 의 지도. 유형마다 한 개체 가운데 노드가 가장 적은 것 하나의 간선을 모두 적는다.
+centers = sorted(deep, key=lambda e: (relation_map(e, CURRENT, 2)[2], e))
+center = centers[0]
+nodes2, edges2, total2, _, _ = relation_map(center, CURRENT, 2)
+feature("2-1", "관계 지도 (2D/3D)", "출발 노드와 깊이 2: 노드·관계 목록이 정답 집합과 일치 (2-1 ~ 2-3 이 한 줄이다. 그 줄의 필터는 2-2 가, 경로와 경로 수는 2-3 이 본다)", [
+    check("2-1-a", "유형마다 한 개체를 가운데 둔 깊이 2 의 지도의 노드와 관계가 정답과 같다", "questions",
+          ["전수 대조 X-M 의 깊이 2 (%d개): 조회 시점 %s 에 유효한 관계를 방향과 무관하게 두 걸음 따라간 노드와, 두 끝이 모두 그 안인 관계" % (len(deep), CURRENT),
+           "예: 가운데 %s 의 지도는 노드 %d개, 관계 %d개다. 그 관계가 나온 행:" % (center.split("|", 1)[1], total2, len(edges2))]
+          + [rel_text(r) for r in edges2], ids=[XM[(e, 2)] for e in deep]),
+])
+
+# 2-2
+subs = sorted(e for e in ALL_ENTITIES if type_of(e) == T_SUB)
+sub_rows = []
+for n_ed, (name, _, cols, rows) in enumerate(SOURCES["substance"], start=1):
+    for i, r in enumerate(rows):
+        if n_ed == 1 or r[0] not in [x[0] for x in SOURCES["substance"][0][3]]:
+            if not any(s.startswith("%s %s" % (r[0], "")) for s in sub_rows): sub_rows.append("%s ← data/%s %d행" % (r[0], name, i + 2))
+sub_rows = sorted(set(sub_rows))
+assert sorted(s.split(" ")[0] for s in sub_rows) == [e.split("|")[2] for e in subs], "화학물질의 출처가 개체와 맞지 않는다"
+feature("2-2", "검색·필터", "유형·속성 필터 결과가 정답 집합과 일치 (2-1 과 한 줄)", [
+    check("2-2-a", "유형으로 거른 개체의 집합이 정답과 같다", "entity-search",
+          ["물질의 입력 자료의 모든 판에서 항목의 키 (물질번호)를 모았다: %d개" % len(subs)] + sub_rows,
+          entityType=T_SUB, asOf=CURRENT, expect={"keys": [e.split("|")[2] for e in subs]}),
+], [unwritten("속성 필터", "'어느 속성이 어느 값'으로 거르는 것인지, 값의 일부로 찾는 것인지 정해지지 않았다 (D2 AD-411 의 (바))")])
+
+# 2-3: 두 개체 사이의 가장 짧은 경로. 그 날짜에 유효한 관계를 방향과 무관하게 너비 우선으로 넓힌다.
+def shortest(a, b, day):
+    live = [r for r in REL if valid(r[3], r[4], day)]
+    near = {}
+    for r in live:
+        near.setdefault(r[1], []).append((r[2], r))
+        near.setdefault(r[2], []).append((r[1], r))
+    came, frontier = {a: None}, [a]
+    while frontier and b not in came:
+        nxt = []
+        for n in frontier:
+            for o, r in sorted(near.get(n, []), key=lambda x: (x[0], rel_id(x[1]))):
+                if o not in came:
+                    came[o] = (n, r)
+                    nxt.append(o)
+        frontier = nxt
+    if b not in came: return None
+    path, at = [], b
+    while came[at] is not None:
+        path.append(came[at][1])
+        at = came[at][0]
+    return path[::-1]
+path_to = eid(T_REQ, "REQ-01")
+path_23 = shortest(MOVED, path_to, D0)
+assert path_23 and 2 <= len(path_23) <= 6, "경로의 예가 알맞지 않다"
+feature("2-3", "경로 추적", "경로, 경로 수 일치 (2-1 과 한 줄)", [
+    check("2-3-a", "두 개체 사이의 가장 짧은 경로의 길이가 정답과 같다", "relation-path",
+          ["조회 시점 %s 에 유효한 관계를 방향과 무관하게 너비 우선으로 넓혀 처음 닿은 걸음 수: %d" % (D0, len(path_23)), "그 길이의 경로 하나:"]
+          + [rel_text(r) for r in path_23], **{"from": kref(MOVED), "to": kref(path_to), "asOf": D0, "expect": {"found": True, "length": len(path_23)}}),
+], [unwritten("경로 수", "무엇의 경로를 세는지 (두 개체 사이의 가장 짧은 경로의 수인지, 출발 노드에서 깊이 2 까지의 경로인지) 정해지지 않았다 (D2 AD-413 의 (다))")])
+
+# 2-5
+feature("2-5", "관계 API", "출발 개체와 조회 시점으로 영향을 묻는 호출: 응답 스키마 일치 (조회 시점과 근거 포함) (2-6 과 한 줄)", [
+    check("2-5-a", "영향을 묻는 호출의 답이 규격 파일의 모양과 맞고 조회 시점과 대상마다의 근거 경로가 있다", "schema",
+          ["docs/api/openapi.yaml 의 getImpactFromEntity 의 200 응답 (application/json)",
+           "출발 개체: %s (항목 %s). 조회 시점 %s" % (file_of("safety-sheet", 1), SDS_KEY, DA),
+           "대조하는 것: 형식, 필수 항목, 열거 값, 날짜의 꼴. 규격에 없는 항목이 답에 있는지는 보지 않는다 (D2 AD-461 의 (4))"],
+          path="/api/v1/impact", operationId="getImpactFromEntity", query={"entityId": kref(eid(T_SDS, SDS_KEY)), "asOf": DA},
+          present=["asOf"], equal={"asOf": DA}, each="targets", eachPresent=["path.steps"], atLeast=1),
+])
+
+# 2-6
+total_actions = sum(len(v) for v in ACTIONS.values())
+feature("2-6", "내보내기", "파일 건수 = 화면 건수 (2-5 와 한 줄)", [
+    check("2-6-a", "조치의 목록의 전체 건수와 내보낸 파일의 행 수가 정답과 같다", "export-count",
+          ["모든 변동의 조치의 수를 더했다 (전수 대조 X-A 의 계산): %d건" % total_actions]
+          + ["%d단계 (%s): %d건" % (s, file_of(*[(src, i + 1) for src, i in [STEPS[s - 1]]][0]), sum(len(ACTIONS[(s, e[0])]) for e in EVENTS[s]))
+             for s in sorted(EVENTS) if sum(len(ACTIONS[(s, e[0])]) for e in EVENTS[s])]
+          + ["%s: 조치 %d건" % (event_src(s, e[0]), len(ACTIONS[(s, e[0])])) for s in sorted(EVENTS) for e in EVENTS[s] if ACTIONS[(s, e[0])]]
+          + ["화면에 적힌 건수는 목록 API 가 준 전체 수다. 화면에서 읽는 것은 web/tests/exports.spec.ts 가 지어낸 작은 Pack 으로 본다"],
+          list="/api/v1/actions", export="/api/v1/action-exports", query={"packId": "$packId"}, expect={"total": total_actions}),
+    check("2-6-b", "변동 하나의 영향 대상의 전체 건수와 내보낸 파일의 행 수가 정답과 같다", "export-count",
+          ["%s 의 변동의 영향 대상의 수 (전수 대조 %s 의 계산): %d건" % (event_src(STEP_A, SDS_KEY), XI[(STEP_A, SDS_KEY)], len(EV_TARGETS))],
+          list="/api/v1/impact-scopes", export="/api/v1/impact-target-exports",
+          query={"changeEventId": {"step": STEP_A, "itemKey": SDS_KEY.split("|")}}, expect={"total": len(EV_TARGETS)}),
+])
+
+# 3-1
+feature("3-1", "데이터 변동 이벤트", None, note="GS 사전상담 자료 11쪽에 이 기능의 합격 기준의 줄이 없다. 기능 리스트를 낼 때 채운다")
+
+# 3-2, 3-3
+feature("3-2", "구조화 문서 반입·버전 등록", "구조화 문서 두 판 (JSON, 16항목): 버전 등록 (3-4 와 한 줄)", [], [
+    unwritten("JSON 문서 두 판의 등록", "받을 JSON 의 모양 (표 모양만인지, 겹쳐 들어간 모양까지인지)이 정해지지 않았다. 제품은 CSV 와 엑셀을 받는다", [26])])
+feature("3-3", "오프라인 변동 피드 반입", "서명 훼손 파일은 거부, 정상 파일은 이벤트 건수 일치", [], [
+    unwritten("서명이 훼손된 피드의 거부와 정상인 피드의 이벤트 건수", "피드의 모양 (변경 묶음)과 서명의 방식이 정해지지 않았다", [8, 15])])
+
+# 3-4
+changed_rows = []
+for e in EVENTS[STEP_A]:
+    for entity, prop, before, after in CHANGED_VALUES[(STEP_A, e[0])]:
+        changed_rows.append("%s 의 %s: %s → %s (%s, 앞의 값은 %s 의 같은 항목의 행)" % (event_src(STEP_A, e[0]), prop, before, after,
+                                                                             {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]], file_of("safety-sheet", 1)))
+feature("3-4", "버전 비교", "변경 항목(항목 번호, 변경 전후)이 정답과 100% 일치 (3-2 와 한 줄)", [
+    check("3-4-a", "물질안전자료의 두 판에서 바뀐 항목과 값의 앞뒤가 정답과 같다", "questions",
+          ["%s 와 %s 를 항목의 키로 짝지어 칸마다 견줬다 (질문 Q-06, 전수 대조 %s)" % (file_of("safety-sheet", 1), file_of("safety-sheet", 2), XC[STEP_A])] + changed_rows
+          + ["기준의 입력은 JSON 문서다. 이 확인의 입력은 CSV 두 판이다: JSON 은 3-2 와 함께 남는다 (질문 26)"], ids=["Q-06", XC[STEP_A]]),
+])
+
+# 3-5
+edge_rows = []
+for o, (depth, path, start, used) in EV_TARGETS:
+    for p in path:
+        t = rel_text(live_rel(p[0], p[1], p[2], used))
+        if t not in edge_rows: edge_rows.append(t)
+feature("3-5", "영향 범위 산출", "누락·과잉 0건, 전파 경로 (3-6 과 한 줄)", [
+    check("3-5-a", "불산 자료가 바뀐 변동의 영향 대상 전부와 대상마다의 경로가 정답과 같다", "questions",
+          ["%s 의 변동. 변동 대상에서 적용일 %s 과 그 전날 %s 에 유효한 관계를 Pack 의 영향 방향대로 깊이 %d 까지 따라갔다 (질문 Q-09, 전수 대조 %s)"
+           % (event_src(STEP_A, SDS_KEY), EV_DAY, EV_PREV, MAX_DEPTH, XI[(STEP_A, SDS_KEY)]),
+           "영향 대상 %d개. 정답의 대상을 모두 견준다: 하나라도 빠지거나 남으면 실패다. 경로가 거친 관계가 나온 행 (%d개):" % (len(EV_TARGETS), len(edge_rows))]
+          + edge_rows, ids=["Q-09", XI[(STEP_A, SDS_KEY)]]),
+])
+
+# 3-6
+all_events = [(s, e) for s in sorted(EVENTS) for e in EVENTS[s]]
+feature("3-6", "영향 목록·이력", "이력 조회 가능 (3-5 와 한 줄)", [
+    check("3-6-a", "변동 이벤트의 목록에 모든 변동이 있고 변동마다 영향 대상의 수가 정답과 같으며 그 영향 범위를 읽을 수 있다", "impact-history",
+          ["시나리오의 둘째 판부터의 파일을 앞 판과 항목의 키로 견줘 나온 변동: %d건" % len(all_events),
+           "변동마다의 영향 대상의 수는 전수 대조 X-I 의 계산이다. 변동이 나온 행:"]
+          + ["%s: 영향 대상 %d개" % (event_src(s, e[0]), len(IMPACTS[(s, e[0])][0])) for s, e in all_events],
+          expect={"total": len(all_events),
+                  "changes": [{"step": s, "itemKey": e[0].split("|"), "targets": len(IMPACTS[(s, e[0])][0])} for s, e in all_events]}),
+])
+
+# 4-1
+feature("4-1", "규칙 팩 관리", None, note="GS 사전상담 자료 11쪽에 이 기능의 합격 기준의 줄이 없다 (5쪽: 등록, 수정, 활성화, 버전). 기능 리스트를 낼 때 채운다")
+
+# 4-2, 4-3
+def entity_src(entity, day=EV_DAY):
+    """그 개체의 행. 그 날짜까지 들어온 판 가운데 가장 뒤의 것에서 찾는다 (조건이 본 값이 그 행의 값이다)."""
+    for source in ORDER:
+        if MAPPING[source][1][0] != type_of(entity): continue
+        for n_ed in range(len(SOURCES[source]), 0, -1):
+            _, date, cols, rows = SOURCES[source][n_ed - 1]
+            if date > day: continue
+            for i, r in enumerate(rows):
+                if row_facts(source, r, cols)[0] == entity: return "%s %d행" % (file_of(source, n_ed), i + 2)
+    return "다른 행이 가리킨 개체"
+action_rows = ["규칙 %s (우선순위 %d) → 대상 %s (%s), 기한 %s, 담당자 %s" % (no, priority, target.split("|", 1)[1], entity_src(target), due, who or "미배정")
+               for due, priority, no, target, prim, source, edition_no, who in EV_ACTIONS]
+rules_used = sorted({a[2] for a in EV_ACTIONS})
+feature("4-2", "규칙 평가·조치 생성", "기대 조치(근거 조항, 기한, 우선순위)와 일치 (4-3 과 한 줄)", [
+    check("4-2-a", "불산 자료가 바뀐 변동의 조치 전부가 규칙, 우선순위, 대상, 기한, 근거까지 정답과 같다", "questions",
+          ["%s 의 변동에 rules/rules.ttl 의 규칙 %s 을(를) 걸었다 (질문 Q-12, 전수 대조 %s). 조치 %d건" % (event_src(STEP_A, SDS_KEY), ", ".join(rules_used), XA[(STEP_A, SDS_KEY)], len(EV_ACTIONS)),
+           "근거 조항: 변동이 생긴 개체 %s 와 그 판 (입력 자료 safety-sheet 의 %d판). 기한: 적용일 %s 에 규칙의 일수를 더했다" % (SDS_KEY, EV[6], EV_DAY)]
+          + action_rows, ids=["Q-12", XA[(STEP_A, SDS_KEY)]]),
+])
+feature("4-3", "담당자 배정", "기대 담당자와 일치 (4-2 와 한 줄)", [
+    check("4-3-a", "불산 자료가 바뀐 변동의 조치마다 담당자가 정답과 같다", "questions",
+          ["rules/rules.ttl 의 규칙마다의 tabnit:assigneeRole 과 assignments.ttl 의 배정 표로 정했다 (전수 대조 %s 가 조치마다 담당자를 견준다)" % XA[(STEP_A, SDS_KEY)]]
+          + sorted({"규칙 %s → 역할 %s → %s" % (a[2], ROLE_OF.get(a[2], "없음"), a[7] or "미배정") for a in EV_ACTIONS}), ids=["Q-12", XA[(STEP_A, SDS_KEY)]]),
+])
+
+# 4-4
+by_assignee = {}
+for (s, k), acts in ACTIONS.items():
+    for a in acts:
+        if a[7]: by_assignee[a[7]] = by_assignee.get(a[7], 0) + 1
+assignees = sorted(by_assignee)
+notified = max(assignees, key=lambda who: (by_assignee[who], who))
+feature("4-4", "알림", "관리 화면의 알림, 모의 메일 발송 기록 (4-5 와 한 줄)", [
+    check("4-4-a", "담당자의 수신함에 그 사람에게 배정된 조치마다 알림이 하나씩 있다", "notifications",
+          ["모든 변동의 조치 가운데 담당자가 %s 인 것을 셌다 (전수 대조 X-A 의 계산): %d건" % (notified, by_assignee[notified]),
+           "담당자는 rules/rules.ttl 의 역할과 assignments.ttl 의 배정 표로 정해진다. 조치가 만들어져 배정될 때 알림이 하나 생긴다 (docs/D8-rule-execution-spec.md 5절)"]
+          + ["%s: 그 담당자의 조치 %d건" % (event_src(s, e[0]), sum(1 for a in ACTIONS[(s, e[0])] if a[7] == notified))
+             for s in sorted(EVENTS) for e in EVENTS[s] if any(a[7] == notified for a in ACTIONS[(s, e[0])])],
+          user=notified, notificationKind="ASSIGNED", expect={"count": by_assignee[notified]}),
+    check("4-4-b", "알림마다 메일을 보낸 기록이 있다", "notification-mail",
+          ["기준의 '모의 메일 발송 기록': 알림마다 메일을 보낸 것으로 기록되어야 한다 (D2 AD-461 의 (5))",
+           "보낸 기록의 값의 이름은 정하지 않는다: 규격의 '보내지 않았다' (NOT_SENT)가 아니어야 한다는 것만 요구한다"],
+          status="not-yet", reason="제품은 메일을 보내지 않고 보낼 내용과 '보내지 않았다'를 남긴다 (D2 AD-455, AD-456)",
+          user=notified, expect={"mailStatusIsNot": "NOT_SENT"}),
+], users=[{"loginId": a, "role": "OFFICER"} for a in assignees])
+
+# 4-5
+t_due, t_priority, t_no, t_target, _, _, _, _ = EV_ACTIONS[0]
+feature("4-5", "확정·처리 상태 추적", "확정, 보류, 완료의 조작: 전이 순서와 이력(누가, 언제, 앞뒤) 일치 (4-4 와 한 줄)", [
+    check("4-5-a", "조치 하나를 보류, 확정, 완료하면 이력에 그 차례대로 누가, 언제, 앞뒤가 남는다", "transitions",
+          ["조치: %s 의 변동에서 규칙 %s 이(가) 대상 %s (%s)에 만든 것" % (event_src(STEP_A, SDS_KEY), t_no, t_target.split("|", 1)[1], entity_src(t_target)),
+           "정답은 이 확인이 한 조작의 차례 그대로다: 대기 → 보류 → 확정 → 완료. 누가는 조작한 사용자, 언제는 있고 뒤로 가지 않는 것을 본다"],
+          user=OFFICER, change={"step": STEP_A, "itemKey": SDS_KEY.split("|")}, ruleNo=t_no, target=kref(t_target),
+          decisions=[{"decision": "HOLD", "note": "합격 기준의 시험: 보류한다"}, {"decision": "CONFIRM", "note": None}, {"decision": "COMPLETE", "note": None}],
+          expect={"history": [{"from": "PENDING", "to": "ON_HOLD"}, {"from": "ON_HOLD", "to": "CONFIRMED"}, {"from": "CONFIRMED", "to": "DONE"}]}),
+], users=[{"loginId": OFFICER, "role": "OFFICER"}])
+
+# 4-6: 규칙 하나를 꺼 둔 Pack 의 사본으로 처음부터 넣는다.
+off_rule = rules_used[-1]
+rules_text = open(os.path.join(OUT, "rules", "rules.ttl"), encoding="utf-8").read()
+rule_line = '    tabnit:ruleNo "%s" ;' % off_rule
+assert rules_text.count(rule_line) == 1, "rules.ttl 에 그 규칙 번호의 줄이 하나여야 한다"
+feature("4-6", "규칙 시뮬레이션", "비활성 규칙으로 쓰기 없이: 활성화 후 실제 결과와 동일", [
+    check("4-6-a", "꺼 둔 규칙을 켠 것으로 돌려 본 조치가 정답과 같고, 그 정답은 켜 둔 Pack 이 실제로 만든 조치와 같다", "simulation",
+          ["rules/rules.ttl 의 규칙 %s 에 tabnit:enabled false 를 더한 사본으로 시나리오를 처음부터 넣는다" % off_rule,
+           "정답은 켜 둔 규칙으로 계산한 그 변동의 조치다 (전수 대조 %s, 4-2 와 같은 계산): %d건" % (XA[(STEP_A, SDS_KEY)], len(EV_ACTIONS)),
+           "기준의 '활성화 후 실제 결과'는 고치지 않은 Pack 의 실행에서 저장된 조치다: 그것도 같은 정답과 견준다"] + action_rows,
+          variant=[{"file": "rules/rules.ttl", "find": rule_line, "replace": rule_line + "\n    tabnit:enabled false ;"}],
+          expectFrom=XA[(STEP_A, SDS_KEY)], ruleNo=off_rule),
+])
+
+# 4-7
+feature("4-7", "조치 이력·근거", None, note="GS 사전상담 자료 11쪽에 이 기능의 합격 기준의 줄이 없다. 기능 리스트를 낼 때 채운다")
+
+# 5-1: 정답은 Pack 의 값이 아니라 D7 의 역할의 규칙이다.
+feature("5-1", "로그인·사용자·권한", "읽기만 하는 토큰의 쓰기 호출, 권한 밖 역할의 건강정보 조회: 역할별 허용 표와 일치, 가린 필드 미노출", [
+    check("5-1-a", "지금의 두 역할이 부를 수 있는 API 가 허용 표와 같다", "role-table",
+          ["docs/D7-api-contract.md 2절 '역할': 담당자와 관리자는 보는 것 모두, 관리자만 Pack 적재",
+           "docs/D7-api-contract.md 3절 'API 목록'의 역할 칸: 감사 기록 보기, 사용자 관리, 다시 처리, 변동 이벤트의 철회는 관리자만",
+           "허용은 '권한 때문에 막히지 않는다'다: 처리했거나 (200), 권한을 지난 뒤에 입력이나 상태 때문에 거부한 것 (400, 409, 422). 거부는 403 이다",
+           "조치의 결정 (POST, 빈 본문)은 담당자도 허용이다: 담당자의 바꾸는 요청이 권한 말고 다른 까닭으로 막히는 것이 아님을 함께 본다"],
+          usersByRole={"officer": OFFICER, "admin": ADMIN},
+          rows=[{"method": "GET", "path": "/api/v1/packs", "officer": "allowed", "admin": "allowed"},
+                {"method": "GET", "path": "/api/v1/actions?packId={packId}", "officer": "allowed", "admin": "allowed"},
+                {"method": "GET", "path": "/api/v1/change-events?packId={packId}", "officer": "allowed", "admin": "allowed"},
+                {"method": "POST", "path": "/api/v1/action-decisions", "body": "{}", "officer": "allowed", "admin": "allowed"},
+                {"method": "POST", "path": "/api/v1/pack-loads", "body": "{\"packId\":\"{packId}\"}", "officer": "forbidden", "admin": "allowed"},
+                {"method": "GET", "path": "/api/v1/audit-records", "officer": "forbidden", "admin": "allowed"},
+                {"method": "GET", "path": "/api/v1/users", "officer": "forbidden", "admin": "allowed"},
+                {"method": "POST", "path": "/api/v1/change-reprocessings", "body": "{\"packId\":\"{packId}\"}", "officer": "forbidden", "admin": "allowed"},
+                {"method": "POST", "path": "/api/v1/change-event-withdrawals", "body": "{}", "officer": "forbidden", "admin": "allowed"}]),
+    check("5-1-b", "읽기만 하는 토큰으로 쓰는 호출을 하면 거부한다", "seam", ["기준의 글 그대로: 읽기만 하는 토큰의 쓰기 호출은 403 이어야 한다"],
+          status="not-yet", reason="밖의 시스템이 쓰는 토큰과 읽기만 하는 권한이 제품에 없다. 범위 대조 문서의 카드 3-1, 4-3 (질문 13)",
+          seam="read-only-token-write", input={"method": "POST", "path": "/api/v1/pack-loads"}, expect={"status": 403}),
+], [unwritten("가린 필드의 미노출", "어느 속성을 어느 권한에게 가리는지를 Pack 이 적는 방식과 역할이 정해지지 않았다", [13, 21, 23])],
+    users=[{"loginId": OFFICER, "role": "OFFICER"}])
+
+# 5-2
+feature("5-2", "감사 로그", "감사 로그의 조회 결과: 감사 로그 100% 기록 (5-3 과 한 줄)", [
+    check("5-2-a", "보낸 요청이 하나도 빠지지 않고 감사 기록의 조회 결과에 있다", "audit-complete",
+          ["정답은 이 확인이 보낸 요청의 목록이다: 성공 (200) 둘, 틀린 입력 (개체를 적지 않은 조회: 400) 하나, 담당자가 못 하는 일 (403) 둘",
+           "결과의 줄과 거부의 줄에 적힌 응답의 상태가 보낸 요청이 받은 응답과 하나씩 짝이 맞아야 한다",
+           "요청 하나는 시작과 결과의 두 줄이거나, 권한이 없어 거부된 한 줄이다 (docs/D7-api-contract.md 9절)"],
+          user=AUDITEE,
+          requests=[{"method": "GET", "path": "/api/v1/packs", "status": 200},
+                    {"method": "GET", "path": "/api/v1/relations", "status": 400},
+                    {"method": "GET", "path": "/api/v1/actions?packId={packId}", "status": 200},
+                    {"method": "POST", "path": "/api/v1/pack-loads", "body": "{\"packId\":\"없는-Pack\"}", "status": 403},
+                    {"method": "GET", "path": "/api/v1/audit-records", "status": 403}]),
+], users=[{"loginId": AUDITEE, "role": "OFFICER"}])
+
+# 5-3
+feature("5-3", "백업·복원", "조작 → 백업 → 변경 → 복원: 복원 상태 = 백업 시점 (5-2 와 한 줄)", [], [
+    unwritten("백업한 뒤 바꾸고 복원한 상태가 백업한 때와 같다", "백업과 복원은 설치 스크립트의 명령이고 설치된 컨테이너에서만 돈다. 이 실행기 (제품을 띄워 HTTP 로 묻는다)로는 돌릴 수 없다: 어디서 어떻게 자동으로 돌릴지 정해야 한다")])
+
+# 5-4
+feature("5-4", "설정 관리 (Pack 설치·검증)", "정상, 호환 버전 불일치, 서명 훼손의 세 Pack: 불일치·훼손 Pack 은 거부, 정상 Pack 만 적용", [
+    check("5-4-a", "정상인 Pack 은 적재되고 적은 버전으로 읽힌다", "pack-loaded", ["pack.ttl 의 tabnit:packVersion 줄: %s" % old_version],
+          expect={"packVersion": old_version}),
+    check("5-4-b", "형식의 버전이 맞지 않는 Pack 은 거부하고 적재된 Pack 은 그대로다", "load-rejected",
+          ["pack.ttl 의 tabnit:formatVersion 줄: 이 확인이 제품이 읽지 못하는 값으로 고친다", "정답: 거부 (422)이고 적재된 Pack 의 버전이 고치기 전과 같다 (docs/D6-pack-spec.md 의 형식의 버전)"],
+          edits=[{"file": "pack.ttl", "find": format_line[0], "replace": format_line[0].replace(" 1 ", " 99 ")}], expect={"status": 422}),
+], [unwritten("서명이 훼손된 Pack 의 거부", "Pack 의 서명의 방식과 열쇠의 자리가 정해지지 않았다", [15])])
+
+HEAD_ACC = """# 제조 안전 Pack 의 합격 기준의 정답: 기능 %s. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+"""
+for no, title, criterion, checks_, unwritten_, users_, note in ACC_FILES:
+    doc = {"feature": no, "title": title, "criterion": criterion, "scenario": "S-01"}
+    if note: doc["note"] = note
+    doc["users"], doc["checks"], doc["unwritten"] = users_, checks_, unwritten_
+    open(os.path.join(ACC, no + ".yaml"), "w", encoding="utf-8").write(HEAD_ACC % no + json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+print("합격 기준의 정답: 기능", len(ACC_FILES), "개, 확인", sum(len(f[3]) for f in ACC_FILES), "개, 쓰지 못한 것", sum(len(f[4]) for f in ACC_FILES), "건")

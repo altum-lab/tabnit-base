@@ -1,0 +1,173 @@
+package com.altumlab.tabnit.verify;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+
+/**
+ * 합격 기준의 정답 파일 하나 (D4 3절 "합격 기준의 정답", D2 AD-461). Pack 의 {@code questions/acceptance/} 에 기능마다 하나씩 있다.
+ *
+ * <p>이 클래스는 형식만 본다. 값은 Pack 의 것이고 실행기의 코드에는 들어가지 않는다.
+ *
+ * @param fileName 파일의 이름
+ * @param feature 기능의 번호 (예: 2-6)
+ * @param title 기능의 이름
+ * @param criterion 합격 기준의 글. 기준의 줄이 없으면 null
+ * @param scenario 정답이 기대는 시나리오의 번호 (questions/ 의 질문 파일)
+ * @param users 확인이 쓰는 사용자. 실행기가 시나리오를 넣기 전에 만든다
+ * @param checks 확인. 적힌 차례
+ * @param unwritten 쓰지 못한 부분. 까닭과 기다리는 질문의 번호
+ */
+record AcceptanceFile(String fileName, String feature, String title, String criterion, String scenario, List<User> users,
+        List<Check> checks, List<Unwritten> unwritten) {
+
+    /** 통과해야 하는 확인. */
+    static final String PASS = "pass";
+
+    /** 아직 통과하지 않는 확인. 통과하게 되면 이 표시를 떼어야 한다. */
+    static final String NOT_YET = "not-yet";
+
+    /**
+     * 확인의 종류마다 반드시 있어야 하는 항목 (점으로 안쪽을 가리킨다). 없거나 비어 있으면 틀린 정답 파일이다: 빈 목록끼리
+     * 같다고 통과하는 확인을 받지 않는다.
+     */
+    static final Map<String, List<String>> REQUIRED = Map.ofEntries(
+            Map.entry("questions", List.of("ids")),
+            Map.entry("edition-accepted", List.of("steps")),
+            Map.entry("seam", List.of("seam", "input", "expect")),
+            Map.entry("mapping-test", List.of("inputSource", "effectiveDate", "file", "expect.outcome", "expect.itemCount",
+                    "expect.added", "expect.changed", "expect.removed", "expect.skippedRows")),
+            Map.entry("pack-loaded", List.of("expect.packVersion")),
+            Map.entry("load-history", List.of("edits", "expect.packVersion", "expect.previousVersion", "expect.changes")),
+            Map.entry("load-rejected", List.of("edits", "expect.status")),
+            Map.entry("entity-search", List.of("entityType", "asOf", "expect.keys")),
+            Map.entry("relation-path", List.of("from", "to", "asOf", "expect.found")),
+            Map.entry("schema", List.of("path", "operationId", "query")),
+            Map.entry("export-count", List.of("list", "export", "query", "expect.total")),
+            Map.entry("impact-history", List.of("expect.total", "expect.changes")),
+            Map.entry("notifications", List.of("user", "notificationKind", "expect.count")),
+            Map.entry("notification-mail", List.of("user", "expect.mailStatusIsNot")),
+            Map.entry("transitions", List.of("user", "change", "ruleNo", "target", "decisions", "expect.history")),
+            Map.entry("simulation", List.of("variant", "expectFrom", "ruleNo")),
+            Map.entry("role-table", List.of("usersByRole", "rows")),
+            Map.entry("audit-complete", List.of("user", "requests")));
+
+    /** @param role ADMIN 또는 OFFICER */
+    record User(String loginId, String role) {
+    }
+
+    /**
+     * 확인 하나.
+     *
+     * @param id 확인의 번호. 기능의 번호로 시작한다
+     * @param status {@link #PASS} 또는 {@link #NOT_YET}
+     * @param reason 아직 통과하지 않는 까닭. 통과해야 하는 확인은 null
+     * @param sources 정답의 출처: 어느 입력 파일의 어느 행에서 어떻게 나왔는가
+     * @param body 종류마다의 내용 (입력과 정답)
+     */
+    record Check(String id, String title, String kind, String status, String reason, List<String> sources,
+            Map<String, Object> body) {
+    }
+
+    /** @param questions 기다리는 질문의 번호 (범위 대조 문서 5절). 번호가 없는 것은 비어 있다 */
+    record Unwritten(String part, String reason, List<Object> questions) {
+    }
+
+    static AcceptanceFile read(Path path) {
+        String name = path.getFileName().toString();
+        Object loaded;
+        try {
+            loaded = new Yaml(new SafeConstructor(new LoaderOptions())).load(Files.readString(path, StandardCharsets.UTF_8));
+        }
+        catch (IOException | RuntimeException e) {
+            throw new QuestionFileException(name + ": 읽지 못했습니다: " + e.getMessage());
+        }
+        if (!(loaded instanceof Map<?, ?> top)) {
+            throw new QuestionFileException(name + ": 맨 위가 이름과 값의 묶음이 아닙니다.");
+        }
+        String feature = text(top.get("feature"), name, "feature");
+        if (!name.equals(feature + ".yaml")) {
+            throw new QuestionFileException(name + ": 파일의 이름이 기능의 번호 (" + feature + ".yaml)가 아닙니다.");
+        }
+        List<User> users = new ArrayList<>();
+        for (Object item : list(top.get("users"))) {
+            Map<?, ?> user = map(item, name, "users 의 항목");
+            users.add(new User(text(user.get("loginId"), name, "users 의 loginId"), text(user.get("role"), name, "users 의 role")));
+        }
+        List<Check> checks = new ArrayList<>();
+        for (Object item : list(top.get("checks"))) {
+            Map<String, Object> body = map(item, name, "checks 의 항목");
+            String id = text(body.get("id"), name, "checks 의 id");
+            if (!id.startsWith(feature + "-")) {
+                throw new QuestionFileException(name + ": 확인의 번호 " + id + " 이(가) 기능의 번호 " + feature + " 로 시작하지 않습니다.");
+            }
+            String status = text(body.get("status"), name, id + " 의 status");
+            if (!status.equals(PASS) && !status.equals(NOT_YET)) {
+                throw new QuestionFileException(name + ": " + id + " 의 status 는 " + PASS + " 나 " + NOT_YET + " 여야 합니다: " + status);
+            }
+            String reason = body.get("reason") == null ? null : String.valueOf(body.get("reason"));
+            if (status.equals(NOT_YET) && (reason == null || reason.isBlank())) {
+                throw new QuestionFileException(name + ": " + id + " 은(는) 아직 통과하지 않는 까닭(reason)을 적어야 합니다.");
+            }
+            List<String> sources = list(body.get("sources")).stream().map(String::valueOf).toList();
+            if (sources.isEmpty()) {
+                throw new QuestionFileException(name + ": " + id + " 에 정답의 출처(sources)가 없습니다. 어느 파일의 어느 행에서 나왔는지 적습니다.");
+            }
+            String kind = text(body.get("kind"), name, id + " 의 kind");
+            if (!REQUIRED.containsKey(kind)) {
+                throw new QuestionFileException(name + ": " + id + " 의 종류를 모릅니다: " + kind);
+            }
+            for (String needed : REQUIRED.get(kind)) {
+                Object at = body;
+                for (String part : needed.split("\\.")) {
+                    at = at instanceof Map<?, ?> inner ? inner.get(part) : null;
+                }
+                boolean empty = at == null || (at instanceof List<?> items && items.isEmpty())
+                        || (at instanceof Map<?, ?> inner && inner.isEmpty()) || (at instanceof String text && text.isBlank());
+                // 빈 목록이 정답인 항목이 하나 있다: 건너뛴 행이 없는 것.
+                if (empty && !(at instanceof List<?> && needed.equals("expect.skippedRows"))) {
+                    throw new QuestionFileException(name + ": " + id + " (" + kind + ")에 " + needed + " 이(가) 없거나 비어 있습니다.");
+                }
+            }
+            checks.add(new Check(id, text(body.get("title"), name, id + " 의 title"), kind, status, reason, sources, body));
+        }
+        List<Unwritten> unwritten = new ArrayList<>();
+        for (Object item : list(top.get("unwritten"))) {
+            Map<?, ?> entry = map(item, name, "unwritten 의 항목");
+            unwritten.add(new Unwritten(text(entry.get("part"), name, "unwritten 의 part"),
+                    text(entry.get("reason"), name, "unwritten 의 reason"), List.copyOf(list(entry.get("questions")))));
+        }
+        String criterion = top.get("criterion") == null ? null : String.valueOf(top.get("criterion"));
+        if (criterion == null && !checks.isEmpty()) {
+            throw new QuestionFileException(name + ": 합격 기준의 글(criterion)이 없는데 확인이 있습니다.");
+        }
+        return new AcceptanceFile(name, feature, text(top.get("title"), name, "title"), criterion,
+                text(top.get("scenario"), name, "scenario"), List.copyOf(users), List.copyOf(checks), List.copyOf(unwritten));
+    }
+
+    private static String text(Object value, String name, String what) {
+        if (value == null || String.valueOf(value).isBlank()) {
+            throw new QuestionFileException(name + ": " + what + " 이(가) 없습니다.");
+        }
+        return String.valueOf(value);
+    }
+
+    private static List<?> list(Object value) {
+        return value instanceof List<?> items ? items : List.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(Object value, String name, String what) {
+        if (!(value instanceof Map<?, ?> map)) {
+            throw new QuestionFileException(name + ": " + what + " 이(가) 이름과 값의 묶음이 아닙니다.");
+        }
+        return (Map<String, Object>) map;
+    }
+}

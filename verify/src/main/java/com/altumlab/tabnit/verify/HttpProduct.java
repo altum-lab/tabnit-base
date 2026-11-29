@@ -50,6 +50,16 @@ final class HttpProduct implements Product {
 
     /** 판을 올린다. */
     Reply submitEdition(String packId, String inputSourceId, LocalDate effectiveDate, String fileName, byte[] content) {
+        return postFile("/api/v1/editions", packId, inputSourceId, effectiveDate, fileName, content);
+    }
+
+    /** 파일을 올리지 않고 매핑에 돌려 본다 (D7 5절 "매핑에 돌려 보기"). 보내는 것은 판을 올릴 때와 같다. */
+    Reply testMapping(String packId, String inputSourceId, LocalDate effectiveDate, String fileName, byte[] content) {
+        return postFile("/api/v1/mapping-tests", packId, inputSourceId, effectiveDate, fileName, content);
+    }
+
+    private Reply postFile(String path, String packId, String inputSourceId, LocalDate effectiveDate, String fileName,
+            byte[] content) {
         String boundary = "----tabnit-verify-boundary";
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         Map<String, String> fields = new LinkedHashMap<>();
@@ -71,7 +81,7 @@ final class HttpProduct implements Product {
         catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return send("POST", "/api/v1/editions", "multipart/form-data; boundary=" + boundary, body.toByteArray());
+        return send("POST", path, "multipart/form-data; boundary=" + boundary, body.toByteArray());
     }
 
     @Override

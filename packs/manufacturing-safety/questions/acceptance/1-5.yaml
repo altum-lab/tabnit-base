@@ -1,0 +1,59 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 1-5. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "1-5",
+  "title": "온톨로지 정의 관리",
+  "criterion": "제약 위반 입력은 거부(400), 정의의 버전 이력 보존",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "1-5-a",
+      "title": "정의를 고쳐 버전을 올려 적재하면 앞뒤의 버전과 바뀐 것의 앞뒤 값이 이력에 남는다",
+      "kind": "load-history",
+      "status": "pass",
+      "edits": [
+        {
+          "file": "pack.ttl",
+          "find": "    rdfs:label \"제조 안전 Pack: 반도체 제조 현장의 안전·보건·환경 (지어낸 자료)\" ;",
+          "replace": "    rdfs:label \"제조 안전 Pack: 반도체 제조 현장의 안전·보건·환경 (지어낸 자료) (고쳐 적재)\" ;"
+        },
+        {
+          "file": "pack.ttl",
+          "find": "    tabnit:packVersion \"1.0.0\" ;",
+          "replace": "    tabnit:packVersion \"1.0.1\" ;"
+        }
+      ],
+      "expect": {
+        "packVersion": "1.0.1",
+        "previousVersion": "1.0.0",
+        "changes": [
+          {
+            "kind": "PACK",
+            "change": "CHANGED",
+            "before": "제조 안전 Pack: 반도체 제조 현장의 안전·보건·환경 (지어낸 자료)",
+            "after": "제조 안전 Pack: 반도체 제조 현장의 안전·보건·환경 (지어낸 자료) (고쳐 적재)"
+          }
+        ]
+      },
+      "sources": [
+        "pack.ttl 의 rdfs:label 줄: 이 확인이 이름표의 끝에 글자를 더한다",
+        "pack.ttl 의 tabnit:packVersion 줄: 1.0.0 을 1.0.1 로 올린다",
+        "정답은 이 확인이 고친 것 그대로다: 바뀐 것은 Pack 의 이름표 하나, 앞의 값과 뒤의 값"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "제약 위반 입력의 거부",
+      "reason": "판으로 들어오는 자료를 거부할지, 한 건의 등록에서만 거부할지 정해지지 않았다. 지금은 받고 보고한다",
+      "questions": [
+        24
+      ]
+    }
+  ]
+}

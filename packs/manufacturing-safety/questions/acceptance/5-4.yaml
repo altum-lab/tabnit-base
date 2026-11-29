@@ -1,0 +1,56 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 5-4. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "5-4",
+  "title": "설정 관리 (Pack 설치·검증)",
+  "criterion": "정상, 호환 버전 불일치, 서명 훼손의 세 Pack: 불일치·훼손 Pack 은 거부, 정상 Pack 만 적용",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "5-4-a",
+      "title": "정상인 Pack 은 적재되고 적은 버전으로 읽힌다",
+      "kind": "pack-loaded",
+      "status": "pass",
+      "expect": {
+        "packVersion": "1.0.0"
+      },
+      "sources": [
+        "pack.ttl 의 tabnit:packVersion 줄: 1.0.0"
+      ]
+    },
+    {
+      "id": "5-4-b",
+      "title": "형식의 버전이 맞지 않는 Pack 은 거부하고 적재된 Pack 은 그대로다",
+      "kind": "load-rejected",
+      "status": "pass",
+      "edits": [
+        {
+          "file": "pack.ttl",
+          "find": "    tabnit:formatVersion 1 ;",
+          "replace": "    tabnit:formatVersion 99 ;"
+        }
+      ],
+      "expect": {
+        "status": 422
+      },
+      "sources": [
+        "pack.ttl 의 tabnit:formatVersion 줄: 이 확인이 제품이 읽지 못하는 값으로 고친다",
+        "정답: 거부 (422)이고 적재된 Pack 의 버전이 고치기 전과 같다 (docs/D6-pack-spec.md 의 형식의 버전)"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "서명이 훼손된 Pack 의 거부",
+      "reason": "Pack 의 서명의 방식과 열쇠의 자리가 정해지지 않았다",
+      "questions": [
+        15
+      ]
+    }
+  ]
+}

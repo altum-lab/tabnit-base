@@ -1,0 +1,49 @@
+# 제조 안전 Pack 의 합격 기준의 정답: 기능 1-3. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
+#
+# 손으로 고치지 않는다: tools/packs/manufacturing-safety-build.py 가 만든다.
+# 정답은 예시 입력 파일에서 문서의 규칙을 엔진과 따로 구현한 계산으로 만든 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 확인마다 sources 에 어느 입력 파일의 어느 행에서 어떻게 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다 (통과하게 되면 pass 로 고쳐야 실행이 통과한다).
+{
+  "feature": "1-3",
+  "title": "정제·식별자 매핑",
+  "criterion": "매핑 결과와 실패 건이 정답 집합과 일치",
+  "scenario": "S-01",
+  "users": [],
+  "checks": [
+    {
+      "id": "1-3-a",
+      "title": "결함을 심은 인원 목록을 매핑에 돌리면 받아들일 항목의 수, 바뀐 항목의 수, 건너뛴 행이 정답과 같다",
+      "kind": "mapping-test",
+      "status": "pass",
+      "inputSource": "worker",
+      "effectiveDate": "2026-12-20",
+      "file": "questions/acceptance/data/worker-defects.csv",
+      "expect": {
+        "outcome": "WOULD_ACCEPT",
+        "itemCount": 60,
+        "added": 1,
+        "changed": 1,
+        "removed": 1,
+        "skippedRows": [
+          62,
+          63,
+          64,
+          65
+        ]
+      },
+      "sources": [
+        "questions/acceptance/data/worker-defects.csv: data/worker-v3.csv (마지막 판, 항목 60개)에서 만들었다",
+        "뺀 행: 항목 W-1006 (삭제 1)",
+        "2행: 항목 W-1001 의 인원역할을 고쳤다 (변경 1)",
+        "61행: 새 항목 W-9001, 값이 모두 맞다 (추가 1)",
+        "62행: 교육이수일이 없는 날짜 2026-13-45 (건너뛴다)",
+        "63행: 키 (사번)가 비었다 (건너뛴다)",
+        "64행, 65행: 키 W-9003 이 겹친다 (둘 다 건너뛴다. D5 5절, D2 AD-157)",
+        "받아들일 항목의 수 = 60 - 1 + 1",
+        "이 확인이 보지 않는 것: 받아들인 항목 하나하나의 값 (돌려 보는 길은 수와 알림을 준다)"
+      ]
+    }
+  ],
+  "unwritten": []
+}

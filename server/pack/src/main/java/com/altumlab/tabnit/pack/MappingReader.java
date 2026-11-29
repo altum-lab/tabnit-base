@@ -241,7 +241,7 @@ final class MappingReader {
         List<Node> formats = top.take(V + "fileFormat");
         if (formats.size() != 1) {
             problem(item, "tabnit:fileFormat 은(는) 반드시 하나 적습니다 (지금 " + formats.size()
-                    + "개). tabnit:Csv 또는 tabnit:Xlsx 를 적으세요.");
+                    + "개). tabnit:Csv, tabnit:Xlsx, tabnit:Json 가운데 하나를 적으세요.");
         }
         else if (isUri(formats.get(0), V + "Csv")) {
             format = MappingFileFormat.CSV;
@@ -249,9 +249,12 @@ final class MappingReader {
         else if (isUri(formats.get(0), V + "Xlsx")) {
             format = MappingFileFormat.XLSX;
         }
+        else if (isUri(formats.get(0), V + "Json")) {
+            format = MappingFileFormat.JSON;
+        }
         else {
             problem(item, "tabnit:fileFormat 의 값 " + PackReader.show(formats.get(0))
-                    + " 을(를) 모릅니다. tabnit:Csv 또는 tabnit:Xlsx 를 적으세요.");
+                    + " 을(를) 모릅니다. tabnit:Csv, tabnit:Xlsx, tabnit:Json 가운데 하나를 적으세요.");
         }
         String sheet = text(top, V + "sheetName", "tabnit:sheetName", item, "", false);
         if (format == MappingFileFormat.XLSX && sheet == null && top.count(V + "sheetName") == 0) {
@@ -259,6 +262,9 @@ final class MappingReader {
         }
         else if (format == MappingFileFormat.CSV && top.count(V + "sheetName") > 0) {
             problem(item, "tabnit:sheetName 은(는) 엑셀 매핑에만 적습니다. CSV 매핑에서는 빼세요.");
+        }
+        else if (format == MappingFileFormat.JSON && top.count(V + "sheetName") > 0) {
+            problem(item, "tabnit:sheetName 은(는) 엑셀 매핑에만 적습니다. JSON 매핑에서는 빼세요.");
         }
 
         // 날짜의 기본 모양 (D2 AD-143).

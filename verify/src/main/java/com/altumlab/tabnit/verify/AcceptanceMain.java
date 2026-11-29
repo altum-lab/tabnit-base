@@ -161,10 +161,14 @@ public final class AcceptanceMain {
         }
         // 저장된 것을 바꾸는 확인은 뒤에 돌린다. 그 안에서는 적힌 차례다.
         plain.sort(Comparator.comparing(check -> AcceptanceChecks.MUTATING.contains(check.kind())));
-        Map<String, Evaluator.Result> baseline = runOnce(pack, List.of(), users, questions, checks, plain, openApi, null, outcomes);
+        Map<String, Evaluator.Result> baseline = runOnce(pack, List.of(), Map.of(), users, questions, checks, plain, openApi, null,
+                outcomes);
         for (Map.Entry<String, List<AcceptanceFile.Check>> variant : variants.entrySet()) {
-            List<?> edits = AcceptanceChecks.list(variant.getValue().get(0).body().get("variant"));
-            runOnce(pack, edits, users, questions, checks, variant.getValue(), openApi, baseline, outcomes);
+            // 고침의 목록이거나, 고침 (edits)과 단계마다 올릴 파일 (stepFiles)을 적은 묶음이다.
+            Object spec = variant.getValue().get(0).body().get("variant");
+            List<?> edits = spec instanceof Map<?, ?> given ? AcceptanceChecks.list(given.get("edits")) : AcceptanceChecks.list(spec);
+            Map<String, Object> stepFiles = spec instanceof Map<?, ?> given ? AcceptanceChecks.map(given.get("stepFiles")) : Map.of();
+            runOnce(pack, edits, stepFiles, users, questions, checks, variant.getValue(), openApi, baseline, outcomes);
         }
 
         // 기능마다의 결과.
@@ -285,10 +289,12 @@ public final class AcceptanceMain {
      * 빈 저장소로 제품을 띄워 시나리오를 넣고 확인을 돌린다.
      *
      * @param edits Pack 의 사본에 먼저 할 고침. 없으면 고치지 않은 Pack 이다
+     * @param stepFiles 시나리오의 단계 (번호)마다 그 단계의 파일 대신 올릴 파일 (Pack 폴더 안의 경로). 없으면 시나리오의 파일이다
      * @param baseline 고치지 않은 Pack 의 실행에서 나온 질문의 결과. 이 실행이 그것이면 null
      * @return 이 실행의 질문과 대조의 결과
      */
-    private static Map<String, Evaluator.Result> runOnce(Path pack, List<?> edits, Map<String, AcceptanceFile.User> users,
+    private static Map<String, Evaluator.Result> runOnce(Path pack, List<?> edits, Map<String, Object> stepFiles,
+            Map<String, AcceptanceFile.User> users,
             QuestionFile questions, QuestionFile checks, List<AcceptanceFile.Check> toRun, OpenApiShape openApi,
             Map<String, Evaluator.Result> baseline, Map<String, AcceptanceChecks.Outcome> outcomes) {
         String packId = pack.getFileName().toString();
@@ -349,15 +355,30 @@ public final class AcceptanceMain {
                 }
                 Map<Integer, Product.Reply> steps = new LinkedHashMap<>();
                 for (QuestionFile.Step step : questions.steps()) {
-                    Path data = copy.resolve(step.file()).normalize();
+                    Object other = stepFiles.get(String.valueOf(step.step()));
+                    Path data = copy.resolve(other == null ? step.file() : String.valueOf(other)).normalize();
                     if (!data.startsWith(copy) || !Files.isRegularFile(data)) {
-                        throw new IllegalStateException("시나리오 " + step.step() + "단계의 파일이 Pack 폴더 안에 없습니다: " + step.file());
+                        throw new IllegalStateException("시나리오 " + step.step() + "단계의 파일이 Pack 폴더 안에 없습니다: "
+                                + (other == null ? step.file() : other));
                     }
                     steps.put(step.step(), http.submitEdition(packId, step.inputSource(), step.effectiveDate(),
                             data.getFileName().toString(), Files.readAllBytes(data)));
                 }
                 Map<String, Evaluator.Result> results = new LinkedHashMap<>();
-                // 고친 Pack 의 실행에서는 질문을 다시 묻지 않는다: 그 확인이 필요한 것만 스스로 묻는다.
+                // 고친 Pack 의 실행에서는 질문을 모두 다시 묻지 않는다: 확인이 가리킨 질문과 대조만 묻는다.
+                if (baseline != null) {
+                    List<String> asked = toRun.stream().filter(check -> check.kind().equals("questions"))
+                        .flatMap(check -> AcceptanceChecks.list(check.body().get("ids")).stream()).map(String::valueOf).distinct().toList();
+                    for (QuestionFile source : checks == null ? List.of(questions) : List.of(questions, checks)) {
+                        List<QuestionFile.Question> picked = source.questions().stream().filter(q -> asked.contains(q.id())).toList();
+                        if (!picked.isEmpty()) {
+                            new Evaluator(packId, http)
+                                .evaluate(new QuestionFile(source.fileName(), source.scenarioId(), source.title(), source.steps(), picked),
+                                        steps)
+                                .forEach(result -> results.put(result.id(), result));
+                        }
+                    }
+                }
                 if (baseline == null) {
                     Evaluator evaluator = new Evaluator(packId, http);
                     evaluator.evaluate(questions, steps).forEach(result -> results.put(result.id(), result));

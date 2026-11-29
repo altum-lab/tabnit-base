@@ -122,6 +122,13 @@ public class MappingExecutor {
             }
             file = XlsxTableReader.read(content, mapping.sheetName(), used);
         }
+        else if (mapping.fileFormat() == MappingFileFormat.JSON) {
+            if (looksLikeZip(content)) {
+                throw new TableFileRejectedException("NOT_JSON", null, "입력 자료 " + inputSourceId
+                        + " 은(는) JSON 파일로 받게 되어 있는데 엑셀 파일이 왔습니다. JSON 으로 저장해 다시 넣으세요.");
+            }
+            file = JsonTableReader.read(content);
+        }
         else {
             if (looksLikeZip(content)) {
                 throw new TableFileRejectedException("NOT_CSV", "입력 자료 " + inputSourceId

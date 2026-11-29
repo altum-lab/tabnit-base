@@ -3047,7 +3047,7 @@ components:
           description: 이름표. Pack 이 적지 않았으면 식별자다
         fileFormat:
           type: string
-          enum: [CSV, XLSX]
+          enum: [CSV, XLSX, JSON]
         sheetName:
           type: [string, 'null']
         defaultDatePattern:
@@ -3211,7 +3211,7 @@ components:
             적재되어 있지 않으면) 입력 자료의 id 와 같다
         fileFormat:
           type: string
-          enum: [CSV, XLSX]
+          enum: [CSV, XLSX, JSON]
           description: 받는 파일의 형식
         latestEdition:
           description: 지금의 가장 새 판. 아직 판이 없으면 null

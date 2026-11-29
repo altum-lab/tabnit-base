@@ -41,6 +41,7 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
     static final Map<String, List<String>> REQUIRED = Map.ofEntries(
             Map.entry("questions", List.of("ids")),
             Map.entry("edition-accepted", List.of("steps")),
+            Map.entry("editions-registered", List.of("steps", "expect.editionNos")),
             Map.entry("seam", List.of("seam", "input", "expect")),
             Map.entry("mapping-test", List.of("inputSource", "effectiveDate", "file", "expect.outcome", "expect.itemCount",
                     "expect.added", "expect.changed", "expect.removed", "expect.skippedRows")),

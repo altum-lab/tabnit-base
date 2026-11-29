@@ -33,6 +33,8 @@ dependencies {
     // XlsxTableReader 는 POI 를 따라온 commons-compress 의 ZipFile 도 직접 쓴다 (POI 가 압축 파일을 그 형으로 받는다).
     // POI 를 올릴 때 함께 본다.
     implementation("org.apache.poi:poi-ooxml:6.0.0")
+    // 표 모양의 JSON 파일을 읽는다. link 안에서만 쓴다 (D2 AD-482). Spring Boot 가 버전을 관리한다: api 가 쓰는 것과 같은 것이다.
+    implementation("tools.jackson.core:jackson-core")
     testImplementation("org.junit.jupiter:junit-jupiter")
     // 시험은 실제 PostgreSQL 에 api 모듈의 스키마 변경 파일을 적용해 돌린다 (D2 AD-10, AD-46).
     testImplementation("org.testcontainers:testcontainers-postgresql")

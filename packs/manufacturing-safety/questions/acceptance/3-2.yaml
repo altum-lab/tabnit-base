@@ -11,14 +11,46 @@
   "criterion": "구조화 문서 두 판 (JSON, 16항목): 버전 등록 (3-4 와 한 줄)",
   "scenario": "S-01",
   "users": [],
-  "checks": [],
-  "unwritten": [
+  "checks": [
     {
-      "part": "JSON 문서 두 판의 등록",
-      "reason": "받을 JSON 의 모양 (표 모양만인지, 겹쳐 들어간 모양까지인지)이 정해지지 않았다. 제품은 CSV 와 엑셀을 받는다",
-      "questions": [
-        26
+      "id": "3-2-a",
+      "title": "물질안전자료를 JSON 으로 두 판 올리면 받아들이고 판의 번호가 1 과 2 다",
+      "kind": "editions-registered",
+      "status": "pass",
+      "variant": {
+        "edits": [
+          {
+            "file": "mappings/safety-sheet.ttl",
+            "find": "tabnit:fileFormat tabnit:Csv ;",
+            "replace": "tabnit:fileFormat tabnit:Json ;"
+          }
+        ],
+        "stepFiles": {
+          "3": "questions/acceptance/data/safety-sheet-v1.json",
+          "21": "questions/acceptance/data/safety-sheet-v2.json",
+          "27": "questions/acceptance/data/safety-sheet-v3.json",
+          "28": "questions/acceptance/data/safety-sheet-v4.json"
+        }
+      },
+      "steps": [
+        3,
+        21
+      ],
+      "expect": {
+        "editionNos": [
+          1,
+          2
+        ]
+      },
+      "confirmed": "2026-11-29",
+      "sources": [
+        "mappings/safety-sheet.ttl 의 파일의 종류를 JSON 으로 고친 사본으로 시나리오를 처음부터 넣는다. 물질안전자료의 단계 (3, 21, 27, 28)에는 CSV 대신 같은 내용의 JSON 을 올린다",
+        "JSON 파일은 이 도구가 CSV 와 같은 행에서 만든다: questions/acceptance/data/safety-sheet-v1.json ← data/safety-sheet-v1.csv, questions/acceptance/data/safety-sheet-v2.json ← data/safety-sheet-v2.csv, questions/acceptance/data/safety-sheet-v3.json ← data/safety-sheet-v3.csv, questions/acceptance/data/safety-sheet-v4.json ← data/safety-sheet-v4.csv",
+        "행마다 객체 하나다. 판번호와 노출기준값은 수로, 특별관리는 true 와 false 로 적었다 (CSV 의 예, 아니오)",
+        "정답: 받아들이고, 입력 자료의 첫 판과 둘째 판이므로 판의 번호가 1 과 2 다",
+        "기준의 '16항목'은 자료의 숫자다: 이 Pack 의 물질안전자료는 판마다 자료 12건, 자료마다 항목 여섯이다 (D2 AD-480, AD-482)"
       ]
     }
-  ]
+  ],
+  "unwritten": []
 }

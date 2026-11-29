@@ -268,13 +268,14 @@ GS 합격 기준(안)을 기능마다 시험으로 확인하려고, Pack 은 **�
   - **`status` 는 `pass` 또는 `not-yet` 이다.** `pass` 는 통과해야 하는 확인이다: 실패하면 실행이 실패로 끝난다. `not-yet` 은 아직 통과하지 않는 확인이다 (까닭을 `reason` 에 반드시 적는다): **견줘서 정답과 달랐거나 제품에 그 길이 없을 때만** 실행이 통과하고, **통과하게 되면 실행이 실패로 끝난다** (표시를 떼라는 뜻이다. `pass` 로 고쳐야 통과한다). 건너뛰는 표시는 없다.
   - **견주지 못한 확인은 표시가 무엇이든 실패다**: 돌리다 멈췄다 (없는 사용자, 없는 변동, 읽지 못한 답), 제품을 띄우지 못했다. `not-yet` 이 다른 문제를 가리지 않게 한다.
   - 종류마다 반드시 있어야 하는 항목이 없거나 비어 있으면 틀린 정답 파일이다 (빈 것끼리 같다고 통과하지 않는다). 모르는 종류도 틀린 파일이다.
-  - `variant` 를 적은 확인은 Pack 의 사본을 그렇게 고친 뒤 빈 저장소에 시나리오를 처음부터 넣은 실행에서 돈다 (고칠 것의 목록: `file`, `find`, `replace`. 찾는 글은 그 파일에 꼭 한 번 있어야 한다).
+  - `variant` 를 적은 확인은 Pack 의 사본을 그렇게 고친 뒤 빈 저장소에 시나리오를 처음부터 넣은 실행에서 돈다 (고칠 것의 목록: `file`, `find`, `replace`. 찾는 글은 그 파일에 꼭 한 번 있어야 한다). 고침에 더해 시나리오의 단계마다 올릴 파일을 바꾸려면 묶음으로 적는다: `edits` (고칠 것의 목록)와 `stepFiles` (단계의 번호 → Pack 폴더 안의 파일). 같은 `variant` 를 적은 확인들은 한 실행에서 돈다. 그 실행에서 `questions` 는 가리킨 질문과 대조만 다시 묻는다. [카드 C-18]
 - 확인의 종류:
 
   | `kind` | 묻는 것 | 정답에 적는 것 |
   |---|---|---|
   | `questions` | 이미 있는 검증 질문과 전수 대조 (`ids`)가 모두 통과하는가. 그 정답을 다시 적지 않는다 | 없다 (가리킨 질문의 정답) |
   | `edition-accepted` | 시나리오의 그 단계들 (`steps`)의 판을 받아들였는가 | 없다 |
+  | `editions-registered` | 그 단계들 (`steps`)의 판을 받아들였고 판의 번호가 정답과 같은가 | `expect.editionNos` (단계와 같은 차례) |
   | `mapping-test` | 파일 (`file`)을 올리지 않고 매핑에 돌린 결과 (`inputSource`, `effectiveDate`) | `expect`: `outcome`, `itemCount`, `added`, `changed`, `removed`, `skippedRows` (건너뛴 행의 번호. 없으면 빈 목록) |
   | `pack-loaded` | 적재된 Pack 의 버전 | `expect.packVersion` |
   | `load-history` | Pack 의 사본을 고쳐 (`edits`) 다시 적재한 뒤의 적재 이력 | `expect`: `packVersion`, `previousVersion`, `changes` (적은 항목만 견준다: `kind`, `change`, `before`, `after`) |

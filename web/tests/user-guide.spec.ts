@@ -40,7 +40,7 @@ baseTest("담당자: 설명서 0절 ~ 6절을 차례대로 따라간다", async 
   await page.getByLabel("비밀번호").fill(E2E_USER.password);
   await page.getByRole("button", { name: "로그인" }).click();
   await baseExpect(page.getByTestId("session-user")).toContainText(E2E_USER.loginId);
-  expect(await menu(page)).toEqual(["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의"]);
+  expect(await menu(page)).toEqual(["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의", "용어 사전"]);
 
   // 2절. 변동 감지: Pack, 입력 자료, 적용일, 파일, 올리기.
   await page.getByLabel("Pack").selectOption("e2e-changes");
@@ -185,7 +185,7 @@ baseTest("관리자: 설명서 7절 ~ 10절을 차례대로 따라간다", async
 
   // 0절. 관리자에게는 감사 기록과 사용자의 메뉴가 더 보인다. 위 띠에 비밀번호 바꾸기가 있다.
   await page.goto("/pack-definition");
-  expect(await menu(page)).toEqual(["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의", "감사 기록", "사용자"]);
+  expect(await menu(page)).toEqual(["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의", "용어 사전", "감사 기록", "사용자"]);
   await expect(page.getByRole("link", { name: "비밀번호 바꾸기" }), "위 띠의 비밀번호 바꾸기").toBeVisible();
 
   // 7절. Pack 을 적재한다: 서버에 둔 Pack, 적재, 틀린 Pack 은 문제를 모두 보인다, 다시 적재는 확인을 받는다.

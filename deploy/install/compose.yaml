@@ -36,6 +36,10 @@ services:
       TABNIT_TIME_ZONE: ${TABNIT_TIME_ZONE:-Asia/Seoul}
       # 자체 서명 인증서를 담은 보관소의 비밀번호. 받은 인증서를 쓸 때는 쓰이지 않는다.
       SERVER_SSL_KEY_STORE_PASSWORD: ${TABNIT_TLS_PASSWORD:-}
+      # Pack 의 서명 (D7 10절 "Pack 의 서명", D2 AD-488). 공개 열쇠는 base64 한 줄로 적는다 (여럿이면 쉼표로 나눈다).
+      # 적지 않으면 서명한 Pack 을 받지 않고 서명이 없는 Pack 은 받는다. REQUIRED 를 true 로 하면 서명이 없는 Pack 을 거부한다.
+      TABNIT_PACK_SIGNATURE_PUBLIC_KEYS: ${TABNIT_PACK_SIGNATURE_PUBLIC_KEYS:-}
+      TABNIT_PACK_SIGNATURE_REQUIRED: ${TABNIT_PACK_SIGNATURE_REQUIRED:-false}
     # HTTPS 로 여는 설정. install.sh 가 인증서의 종류에 맞춰 .env 에 적는다 (자체 서명 또는 받은 인증서).
     command: ${TABNIT_APP_ARGS:?HTTPS 의 설정이 없습니다. bash install.sh 로 설치하세요}
     ports:

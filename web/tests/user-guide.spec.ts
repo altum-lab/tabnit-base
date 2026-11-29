@@ -198,10 +198,16 @@ baseTest("2부 데이터 관리자: 판을 올리고 영향 범위를 본다 (7�
   await baseExpect(row).toBeVisible();
   await row.getByRole("button", { name: "근거와 이력 보기" }).click();
   const panel = page.locator("[data-detail-of]").filter({ has: page.getByRole("region", { name: "이력" }) }).first();
+  const actionId = await row.getAttribute("data-action-id");
   await panel.getByRole("button", { name: "확정" }).click();
   await expect(panel.getByRole("alert")).toContainText(REFUSAL);
-  await expect(row.getByTestId("status")).toHaveText("대기");
   refused.push({ loginId, target: "POST /api/v1/action-decisions" });
+  // 아무것도 바뀌지 않았다: 화면의 줄도, 서버에 다시 물은 대기인 조치의 목록에도 그 조치가 그대로 있다.
+  await expect(row.getByTestId("status")).toHaveText("대기");
+  const pending = (await (
+    await page.request.get("/api/v1/actions", { params: { packId: "e2e-changes", status: "PENDING", limit: "200" } })
+  ).json()) as { actions: { id: string }[] };
+  expect(pending.actions.map((action) => action.id), "거부된 조치는 서버에서도 대기다").toContain(actionId);
 
   // 0절. 데이터 관리자에게 보이지 않는 것: 다시 처리의 단추, Pack 적재와 검증 질문의 칸.
   await seesNoReprocess(page);
@@ -292,11 +298,21 @@ baseTest("3부 현업 담당자: 조치를 보류하고 확정하고 완료한�
 
   // 0절과 8절의 끝. 판은 올리지 못한다: 단추는 보이는데 누르면 서버가 거부한다.
   await go(page, "변동 감지");
+  const latestEdition = async () => {
+    const packs = (await (await page.request.get("/api/v1/packs")).json()) as {
+      packs: { packId: string; inputSources: { inputSourceId: string; latestEdition: unknown }[] }[];
+    };
+    const source = packs.packs.find((pack) => pack.packId === "e2e-changes")!.inputSources.find((one) => one.inputSourceId === "guideline")!;
+    return JSON.stringify(source.latestEdition);
+  };
+  const editionBefore = await latestEdition();
   await fillUpload(page, "현업 담당자가 올려 본다", 7);
   await page.getByRole("button", { name: "올리기", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: REFUSAL })).toBeVisible();
   await expect(page.getByTestId("outcome")).toHaveCount(0);
   refused.push({ loginId, target: "POST /api/v1/editions" });
+  // 아무것도 올라가지 않았다: 서버에 다시 물어도 그 입력 자료의 가장 새 판이 그대로다.
+  expect(await latestEdition()).toBe(editionBefore);
 
   // 0절. 현업 담당자에게 보이지 않는 것: 다시 처리의 단추, Pack 적재와 검증 질문의 칸.
   await seesNoReprocess(page);
@@ -354,6 +370,14 @@ baseTest("4부 규칙 관리자: Pack 을 적재하고 검증 질문을 돌린�
   const events = page.getByRole("table", { name: "변동 이벤트" });
   await baseExpect(events).toBeVisible();
   await expect(events.locator("tbody tr").first().getByRole("button", { name: "규칙 돌려 보기" })).toBeVisible();
+  // 0절. 줄의 철회는 누구나 눌러 지금의 상태를 보지만, 사유의 칸과 철회하는 단추는 시스템 운영자에게만 보인다.
+  await events.locator("tbody tr").filter({ has: page.getByRole("button", { name: "철회", exact: true }) }).first()
+    .getByRole("button", { name: "철회", exact: true }).click();
+  const withdrawal = page.locator("[data-withdrawal-of]");
+  await baseExpect(withdrawal.getByTestId("withdrawal-status")).toBeVisible();
+  await expect(withdrawal.getByTestId("withdrawal-admin-only")).toHaveText("변동을 철회하거나 되돌리는 것은 시스템 운영자가 합니다.");
+  await expect(withdrawal.getByLabel("사유")).toHaveCount(0);
+  await expect(withdrawal.getByRole("button", { name: "이 변동을 철회하기" })).toHaveCount(0);
   // 0절. 규칙 관리자에게 보이지 않는 것: 다시 처리의 단추.
   await seesNoReprocess(page);
 

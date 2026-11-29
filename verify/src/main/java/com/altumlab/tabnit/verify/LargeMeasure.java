@@ -109,7 +109,7 @@ final class LargeMeasure {
      * @return 재지 못했거나 계산한 수가 셈한 수와 다른가
      */
     boolean after(List<String> lines, LargePack.Expected expected, Map<String, String> eventByKey, HttpProduct http,
-            DataSource dataSource, String jdbcUrl, String user, String password) {
+            HttpProduct assignee, DataSource dataSource, String jdbcUrl, String user, String password) {
         lines.add("── 재기 (변동 " + expected.changes().size() + "개 x " + this.rounds + "번) ──");
         if (expected.changes().isEmpty()) {
             lines.add("  변동이 없어 영향 범위를 재지 않았습니다. 변동의 수를 1 이상으로 주세요.");
@@ -201,6 +201,7 @@ final class LargeMeasure {
             lines.add("  같음  영향 범위 계산 (core) 의 영향 대상의 수: " + computed);
         }
         failed |= comparison(samples, lines, http, expected.packId());
+        failed |= actionsAndInbox(samples, lines, http, assignee, expected.packId());
         samples.forEach((what, taken) -> lines.add(summary(what, taken)));
         // 목표와 견준다. 넘어도 실패로 끝내지는 않는다: 걸린 시간은 기계와 그날의 사정에 따라 흔들린다 (D2 AD-355).
         for (Map.Entry<Long, List<Long>> entry : calculations.entrySet()) {
@@ -214,6 +215,74 @@ final class LargeMeasure {
         failed |= storage(lines, jdbcUrl, user, password);
         return failed;
     }
+
+    /**
+     * 조치를 Pack 전체에서, 담당자로 걸러, 묶어서 보는 것과 담당자의 수신함, 한 번에 바꾸기, 적재 이력을 잰다
+     * (카드 T-09. D2 AD-450, AD-455, AD-457, AD-458). 한 번에 바꾸기는 저장된 것을 바꾸므로 맨 뒤에 한 번만 한다.
+     */
+    private boolean actionsAndInbox(Map<String, List<Long>> samples, List<String> lines, HttpProduct http,
+            HttpProduct assignee, String packId) {
+        boolean failed = false;
+        String pack = "packId=" + HttpProduct.encoded(packId);
+        Product.Reply all = http.get("/api/v1/actions?" + pack + "&limit=1");
+        long actions = all.status() == 200 && all.body() instanceof Map<?, ?> body ? ((Number) body.get("total")).longValue() : -1;
+        Product.Reply count = assignee.get("/api/v1/notification-count");
+        long unread = count.status() == 200 && count.body() instanceof Map<?, ?> body ? ((Number) body.get("unread")).longValue() : -1;
+        lines.add("  조치 " + actions + "개, 담당자의 안 읽은 알림 " + unread + "개에서 잰다");
+        for (int round = 0; round < this.rounds; round++) {
+            failed |= get(samples, lines, http, "조치 조회: Pack 전체 (첫 쪽 " + PAGE + "개)", "/api/v1/actions?" + pack + "&limit=" + PAGE);
+            failed |= get(samples, lines, http, "조치 조회: Pack 전체 (마지막 쪽 " + PAGE + "개)",
+                    "/api/v1/actions?" + pack + "&limit=" + PAGE + "&offset=" + Math.max(0, actions - PAGE));
+            failed |= get(samples, lines, http, "조치 조회: 담당자로 거름 (첫 쪽 " + PAGE + "개)",
+                    "/api/v1/actions?" + pack + "&limit=" + PAGE + "&assignee=" + LargePack.ASSIGNEE);
+            failed |= get(samples, lines, http, "조치 조회: 미배정 (첫 쪽 " + PAGE + "개)",
+                    "/api/v1/actions?" + pack + "&limit=" + PAGE + "&unassigned=true");
+            failed |= get(samples, lines, http, "조치 조회: 대기만 (첫 쪽 " + PAGE + "개)",
+                    "/api/v1/actions?" + pack + "&limit=" + PAGE + "&status=PENDING");
+            failed |= get(samples, lines, http, "조치의 묶음: Pack 전체 (첫 쪽 " + PAGE + "개)",
+                    "/api/v1/action-groups?" + pack + "&limit=" + PAGE);
+            failed |= get(samples, lines, http, "조치의 묶음: 담당자로 거름", "/api/v1/action-groups?" + pack + "&limit=" + PAGE
+                    + "&assignee=" + LargePack.ASSIGNEE);
+            failed |= get(samples, lines, assignee, "수신함: 첫 쪽 " + PAGE + "개", "/api/v1/notifications?limit=" + PAGE);
+            failed |= get(samples, lines, assignee, "수신함: 안 읽은 것만 (첫 쪽 " + PAGE + "개)",
+                    "/api/v1/notifications?unreadOnly=true&limit=" + PAGE);
+            failed |= get(samples, lines, assignee, "수신함: 안 읽은 수", "/api/v1/notification-count");
+            failed |= get(samples, lines, http, "Pack 의 적재 이력", "/api/v1/pack-loads?" + pack);
+        }
+        // 한 번에 확정: 담당자가 있는 대기인 조치를 가장 많이 (500 개까지) 모아 한 번에 보낸다. 조치마다 이력과 알림이 남는다.
+        List<String> items = new ArrayList<>();
+        for (int offset = 0; items.size() < BULK && offset < BULK; offset += LARGEST_PAGE) {
+            Product.Reply page = http.get("/api/v1/actions?" + pack + "&status=PENDING&assignee=" + LargePack.ASSIGNEE
+                    + "&limit=" + LARGEST_PAGE + "&offset=" + offset);
+            if (page.status() != 200 || !(page.body() instanceof Map<?, ?> body) || !(body.get("actions") instanceof List<?> found)
+                    || found.isEmpty()) {
+                break;
+            }
+            for (Object item : found) {
+                if (items.size() < BULK) {
+                    Map<?, ?> action = (Map<?, ?>) item;
+                    items.add("{\"actionId\":" + HttpProduct.quoted(String.valueOf(action.get("id"))) + ",\"expectedRevision\":"
+                            + action.get("revision") + "}");
+                }
+            }
+        }
+        if (items.isEmpty()) {
+            lines.add("  한 번에 확정: 담당자가 있는 대기인 조치가 없어 재지 않았습니다.");
+            return failed;
+        }
+        String what = "한 번에 확정: 조치 " + items.size() + "개 (이력과 알림이 조치마다 남는다)";
+        Product.Reply changed = timed(samples, what,
+                () -> http.postJson("/api/v1/action-bulk-decisions", "{\"decision\":\"CONFIRM\",\"items\":[" + String.join(",", items) + "]}"));
+        if (changed.status() != 200) {
+            lines.add("  실패  " + what + ": HTTP " + changed.status() + " " + changed.body());
+            return true;
+        }
+        failed |= get(samples, lines, assignee, "수신함: 안 읽은 수 (한 번에 확정한 뒤)", "/api/v1/notification-count");
+        return failed;
+    }
+
+    /** 한 번에 바꾸는 조치의 수. 제품이 받는 가장 큰 값이다 (D7 7절 "묶어 보기"). */
+    private static final int BULK = 500;
 
     /**
      * 두 판의 비교를 잰다 (카드 A-16). 같은 입력 자료의 판이 둘 이상이면 가장 앞의 둘을 견준다 (HTTP).

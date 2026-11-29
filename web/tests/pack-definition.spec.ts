@@ -90,6 +90,8 @@ test("고치는 단추가 없고 Pack 을 고르기 전에는 정의가 없다",
 
   await page.getByLabel("Pack", { exact: true }).selectOption("e2e-actions");
   await expect(page.getByTestId("definition")).toBeVisible();
+  // 적재 이력이 다 뜬 뒤에 본다: 뜨기 전에 보면 그 안의 단추를 놓친다. 이 Pack 은 한 번 적재되어 바뀐 것이 없다.
+  await expect(page.getByRole("region", { name: "적재 이력" }).locator("tr[data-load-seq]")).toHaveCount(1);
   // 이 화면의 단추는 없다 (위 띠의 로그아웃은 화면의 것이 아니다).
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
@@ -255,4 +257,69 @@ test("배정 표가 없는 Pack 은 그렇게 알리고, 있으면 규칙의 역
   await expect(rows.nth(2)).toHaveText("지어낸 역할가user-a");
   await expect(page.getByTestId("assignments-empty")).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+// B-30 수용 기준: Pack 이 자기 버전과 형식의 버전을 적는다. 적재할 때마다 무엇이 바뀌었는지 남는다 (D2 AD-458).
+// 자료: e2e-history 는 처음 적재한 뒤 이름표와 규칙 하나의 기한을 고쳐 버전을 올려 다시 적재해 둔 Pack 이다.
+test("Pack 의 버전이 보이고, 적재 이력에 누가 어느 버전으로 무엇을 무엇에서 무엇으로 바꿨는지가 서버가 준 대로 보인다", async ({ page, request }) => {
+  const packId = "e2e-history";
+  const definition = (await (await request.get("/api/v1/pack-definition", { params: { packId } })).json()) as {
+    packVersion: string;
+    formatVersion: number;
+  };
+  const history = (await (await request.get("/api/v1/pack-loads", { params: { packId } })).json()) as {
+    total: number;
+    loads: { seq: number; outcome: string; packVersion: string; previousVersion: string | null; loadedBy: string | null; changeCount: number }[];
+  };
+  expect(history.total).toBe(2);
+  const changed = history.loads[0];
+  const initial = history.loads[1];
+  if (!changed || !initial) {
+    throw new Error("적재 이력이 둘이어야 합니다. 시험용 서버의 자료(E2eSeedData)를 확인하세요.");
+  }
+  const changes = (await (await request.get("/api/v1/pack-load-changes", { params: { packId, seq: String(changed.seq) } })).json()) as {
+    total: number;
+    changes: { position: number; kind: string; name: string; change: string; field: string | null; before: string | null; after: string | null }[];
+  };
+  expect(changes.total).toBe(changed.changeCount);
+  expect(changes.total).toBeGreaterThan(0);
+
+  await open(page, packId);
+  await expect(page.getByTestId("pack-version")).toHaveText(definition.packVersion);
+  await expect(page.getByTestId("pack-format-version")).toHaveText(String(definition.formatVersion));
+
+  const section = page.getByRole("region", { name: "적재 이력" });
+  const rows = section.locator("tr[data-load-seq]");
+  // 새것부터, 서버가 준 순서 그대로다.
+  expect(await rows.evaluateAll((found) => found.map((row) => row.getAttribute("data-load-seq")))).toEqual(
+    history.loads.map((load) => String(load.seq)),
+  );
+  const latest = section.locator(`tr[data-load-seq="${changed.seq}"]`);
+  await expect(latest.getByTestId("load-outcome")).toHaveText("고쳐 적재");
+  await expect(latest.getByTestId("load-version")).toContainText(`${changed.previousVersion} → ${changed.packVersion}`);
+  await expect(latest.getByTestId("load-by")).toHaveText(changed.loadedBy ?? "");
+  const first = section.locator(`tr[data-load-seq="${initial.seq}"]`);
+  await expect(first.getByTestId("load-outcome")).toHaveText("처음 적재");
+  await expect(first.getByTestId("load-no-changes")).toHaveText("정의 전체를 처음 넣었습니다");
+  await expect(first.getByRole("button")).toHaveCount(0);
+
+  // 펼치면 바뀐 것이 앞의 값과 뒤의 값과 함께, 서버가 준 순서로 나온다.
+  await latest.getByRole("button", { name: `바뀐 것 ${changed.changeCount}줄 보기` }).click();
+  const shown = section.locator(`[data-changes-of="${changed.seq}"] tr[data-change-position]`);
+  await expect(shown).toHaveCount(changes.total);
+  for (const [index, change] of changes.changes.entries()) {
+    const line = shown.nth(index);
+    await expect(line).toHaveAttribute("data-change-position", String(change.position));
+    await expect(line.getByTestId("change-before")).toHaveText(change.before ?? "(없음)");
+    await expect(line.getByTestId("change-after")).toHaveText(change.after ?? "(없음)");
+    if (change.field) {
+      await expect(line.getByTestId("change-field")).toContainText(change.field);
+    }
+  }
+  // 규칙의 기한이 14 에서 21 로 바뀐 줄이 사람이 읽는 말과 함께 보인다.
+  const due = shown.filter({ hasText: "dueInDays" });
+  await expect(due.getByTestId("change-field")).toContainText("기한의 일수");
+  await expect(due.getByTestId("change-kind")).toHaveText("바꿈");
+  await expect(due.getByTestId("change-before")).toHaveText("14");
+  await expect(due.getByTestId("change-after")).toHaveText("21");
 });

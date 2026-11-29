@@ -1,6 +1,10 @@
 package com.altumlab.tabnit.api;
 
 import com.altumlab.tabnit.pack.PackDefinitions;
+import com.altumlab.tabnit.pack.PackLoads;
+import com.altumlab.tabnit.pack.PackLoadPage;
+import com.altumlab.tabnit.pack.PackLoadChangePage;
+import org.springframework.web.bind.annotation.RequestParam;
 import com.altumlab.tabnit.pack.PackLoadResult;
 import java.util.List;
 import java.util.Map;
@@ -27,9 +31,12 @@ class PackLoadsController {
 
 	private final PackDefinitions packs;
 
-	PackLoadsController(PackLoading loading, PackDefinitions packs) {
+	private final PackLoads history;
+
+	PackLoadsController(PackLoading loading, PackDefinitions packs, PackLoads history) {
 		this.loading = loading;
 		this.packs = packs;
+		this.history = history;
 	}
 
 	/**
@@ -61,9 +68,86 @@ class PackLoadsController {
 		return new FolderList(snapshot.configured(), folders);
 	}
 
+	/** 규격의 PackLoadHistory. */
+	record History(String packId, int total, int offset, int limit, List<Load> loads) {
+	}
+
+	/** 규격의 PackLoadRecord. */
+	record Load(int seq, String outcome, String packVersion, String previousVersion, int formatVersion, String loadedAt,
+			String loadedBy, int changeCount) {
+	}
+
+	/** 규격의 PackLoadChangeList. */
+	record ChangeList(String packId, int seq, int total, int offset, int limit, List<Change> changes) {
+	}
+
+	/** 규격의 PackLoadChange. */
+	record Change(int position, String kind, String name, String change, String field, String before, String after) {
+	}
+
+	/**
+	 * Pack 의 적재 이력 (규격의 listPackLoads, D7 8절 "Pack 의 적재 이력", D2 AD-458). 무엇을 남기는지와 차례는 pack 이
+	 * 정한다. 담당자와 관리자가 읽는다.
+	 */
+	@GetMapping(PATH)
+	@Audited(action = "listPackLoads", params = "packId")
+	History history(@RequestParam(required = false) String packId, @RequestParam(required = false) String offset,
+			@RequestParam(required = false) String limit) {
+		requireLoaded(packId);
+		PageRequest page = PageRequest.of(offset, limit);
+		PackLoadPage found = this.history.history(packId, page.offset(), page.limit());
+		return new History(packId, found.total(), page.offset(), page.limit(),
+				found.loads()
+					.stream()
+					.map(load -> new Load(load.seq(), load.outcome().name(), load.packVersion(), load.previousVersion(),
+							load.formatVersion(), load.loadedAt().toString(), load.loadedBy(), load.changeCount()))
+					.toList());
+	}
+
+	/** 적재 하나에서 바뀐 것 (규격의 listPackLoadChanges). */
+	@GetMapping("/api/v1/pack-load-changes")
+	@Audited(action = "listPackLoadChanges", params = { "packId", "seq" })
+	ChangeList changes(@RequestParam(required = false) String packId, @RequestParam(required = false) String seq,
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
+		requireLoaded(packId);
+		if (seq == null || !seq.matches("[0-9]{1,100}") || seq.matches("0+")) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SEQ", "seq",
+					"적재의 차례(seq)가 없거나 틀렸습니다. 적재 이력이 준 seq (1 이상의 정수)를 그대로 넣어 다시 보내세요.");
+		}
+		// 아주 큰 수도 1 이상의 정수다: 그런 적재가 없는 것이다 (404).
+		String digits = seq.replaceFirst("^0+", "");
+		int number = digits.length() > 9 ? Integer.MAX_VALUE : Integer.parseInt(digits);
+		PageRequest page = PageRequest.of(offset, limit);
+		// 그런 적재가 있는지는 이력에서 본다: 바뀐 것이 없는 적재도 있다.
+		PackLoadPage one = this.history.history(packId, 0, 1);
+		if (number > one.total()) {
+			throw new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_LOAD_NOT_FOUND", "seq",
+					"그런 적재가 없습니다. 적재 이력을 다시 받아 seq 를 확인하세요.");
+		}
+		PackLoadChangePage found = this.history.changes(packId, number, page.offset(), page.limit());
+		return new ChangeList(packId, number, found.total(), page.offset(), page.limit(),
+				found.changes()
+					.stream()
+					.map(change -> new Change(change.position(), change.kind().name(), change.name(), change.change().name(),
+							change.field(), change.before(), change.after()))
+					.toList());
+	}
+
+	private void requireLoaded(String packId) {
+		if (packId == null || packId.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
+					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
+		}
+		// NUL 이 든 식별자의 Pack 은 있을 수 없다. 저장소에 묻지 않고 없는 것으로 답한다.
+		if (packId.indexOf('\u0000') >= 0 || this.packs.find(packId).isEmpty()) {
+			throw new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "packId",
+					"Pack " + packId + " 이 적재되어 있지 않습니다. Pack 의 식별자를 확인하세요.");
+		}
+	}
+
 	@PostMapping(PATH)
 	@Audited(action = "loadPack")
-	PackLoadResponse load(@RequestBody Map<String, Object> request) {
+	PackLoadResponse load(@RequestBody Map<String, Object> request, org.springframework.security.core.Authentication authentication) {
 		Object packId = request.get("packId");
 		if (packId == null || "".equals(packId)) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
@@ -72,7 +156,8 @@ class PackLoadsController {
 		// 글자가 아닌 값(수, 목록)은 글자로 바꿔 받지 않는다. 이름으로 받을 수 없는 값이다.
 		String name = packId instanceof String text ? text : null;
 		AuditTrail.target("packId", name);
-		PackLoadResult result = this.loading.load(name);
+		// 누가 적재했는지는 요청에서 받지 않는다: 로그인한 사람이다. 적재 이력에 남는다 (D2 AD-458).
+		PackLoadResult result = this.loading.load(name, authentication == null ? null : authentication.getName());
 		AuditTrail.detail("outcome", result.outcome().name());
 		if (!result.warnings().isEmpty()) {
 			// 감사 기록에는 경고의 수만 남긴다. 경고의 문구는 응답으로 간다.

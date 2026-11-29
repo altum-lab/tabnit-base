@@ -289,6 +289,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pack-load-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pack 의 적재 하나에서 바뀐 것을 앞뒤 값과 함께 돌려준다
+         * @description 적재 하나(listPackLoads 의 seq)에서 더한 항목, 뺀 항목, 값이 바뀐 항목을 준다. 값이 바뀐 것은 값마다 한 줄이고 앞의 값과 뒤의 값이 있다. 순서는 항목의 종류 (Pack 자신, 개체 유형, 관계 유형, 속성, 언어별 이름표, 제약, 매핑, 규칙, 배정 표), 항목의 이름의 글자 코드 순, 값의 차례다. 담당자와 관리자가 부를 수 있다
+         */
+        get: operations["listPackLoadChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pack-loads": {
         parameters: {
             query?: never;
@@ -296,11 +316,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Pack 의 적재 이력을 돌려준다
+         * @description 저장된 정의가 바뀐 적재마다 한 줄이다: 처음 적재한 것과 고친 것으로 바꾼 것. 같은 내용을 같은 버전으로 다시 적재한 것과 거부된 적재는 없다 (감사 기록에는 남는다). 새것부터 준다. 이 기능보다 먼저 적재된 Pack 은 그 뒤의 적재부터 있다. 담당자와 관리자가 부를 수 있다
+         */
+        get: operations["listPackLoads"];
         put?: never;
         /**
          * 서버의 Pack 폴더에 있는 Pack 하나를 적재한다
-         * @description 관리자만 부를 수 있다. 설치할 때 정한 Pack 폴더(설치 설정 tabnit.packs-dir) 바로 아래의 폴더를 이름으로 고른다. 폴더의 이름이 Pack 의 id 다. 서버가 그 폴더를 읽어 검증하고 정의를 적재한다. 문제가 하나라도 있으면 아무것도 적재하지 않는다. 같은 Pack 을 다시 적재하면 바뀐 것만 고친다
+         * @description 관리자만 부를 수 있다. 설치할 때 정한 Pack 폴더(설치 설정 tabnit.packs-dir) 바로 아래의 폴더를 이름으로 고른다. 폴더의 이름이 Pack 의 id 다. 서버가 그 폴더를 읽어 검증하고 정의를 적재한다. 문제가 하나라도 있으면 아무것도 적재하지 않는다. 같은 Pack 을 다시 적재하면 바뀐 것만 고친다. Pack 이 따른 형식의 버전이 이 제품이 읽는 것과 다르면 거부한다 (422). 내용을 고친 Pack 은 버전을 올려야 한다: 버전이 같거나 낮으면 거부한다 (409). 정의가 바뀐 적재는 누가 했는지와 함께 적재 이력에 남는다 (listPackLoads)
          */
         post: operations["loadPack"];
         delete?: never;
@@ -1132,6 +1156,71 @@ export interface components {
             /** @description 적재할 Pack 의 id. 서버의 Pack 폴더 바로 아래에 있는 폴더의 이름이다 */
             packId: string;
         };
+        PackLoadHistory: {
+            packId: string;
+            /** @description 적재 이력의 전체 수 */
+            total: number;
+            offset: number;
+            limit: number;
+            /** @description 새것부터다 (seq 가 큰 것부터) */
+            loads: components["schemas"]["PackLoadRecord"][];
+        };
+        /** @description 저장된 정의가 바뀐 적재 하나 */
+        PackLoadRecord: {
+            /** @description 그 Pack 의 적재의 차례 */
+            seq: number;
+            /**
+             * @description LOADED 처음 적재했다. UPDATED 고친 것으로 바꿨다
+             * @enum {string}
+             */
+            outcome: "LOADED" | "UPDATED";
+            /** @description 적재한 Pack 의 버전 */
+            packVersion: string;
+            /** @description 그 전에 적재되어 있던 버전. 처음 적재한 것이면 null */
+            previousVersion: string | null;
+            /** @description Pack 이 따른 형식의 버전 */
+            formatVersion: number;
+            /**
+             * Format: date-time
+             * @description 적재한 때. 협정 세계시다
+             */
+            loadedAt: string;
+            /** @description 누가 적재했는가 (사용자의 아이디). 화면이 아니라 명령으로 한 적재면 null */
+            loadedBy: string | null;
+            /** @description 바뀐 것의 줄 수 (listPackLoadChanges 의 total). 처음 적재한 것과 버전만 올린 것은 0 */
+            changeCount: number;
+        };
+        PackLoadChangeList: {
+            packId: string;
+            seq: number;
+            total: number;
+            offset: number;
+            limit: number;
+            changes: components["schemas"]["PackLoadChange"][];
+        };
+        /** @description 적재 하나에서 바뀐 것 한 줄 */
+        PackLoadChange: {
+            /** @description 그 적재 안에서의 차례 */
+            position: number;
+            /**
+             * @description 항목의 종류
+             * @enum {string}
+             */
+            kind: "PACK" | "ENTITY_TYPE" | "RELATION_TYPE" | "ATTRIBUTE" | "LOCALIZED_LABEL" | "CONSTRAINTS" | "MAPPING" | "RULE" | "ASSIGNMENT";
+            /** @description 항목의 이름. 유형의 이름, 규칙 번호, 입력 자료의 식별자다. 언어별 이름표는 "이름@언어", 배정 표의 줄은 "역할" 또는 "역할 / 범위 값", 제약은 constraints.ttl 이다 */
+            name: string;
+            /**
+             * @description ADDED 항목을 더했다. REMOVED 항목을 뺐다. CHANGED 항목의 값 하나가 바뀌었다
+             * @enum {string}
+             */
+            change: "ADDED" | "REMOVED" | "CHANGED";
+            /** @description 바뀐 값의 이름. Pack 의 정의의 값의 이름 그대로다 (getPackDefinition 의 이름과 같은 말이다. 안쪽의 값은 conditions[1].operator 처럼 적는다). CHANGED 일 때만 있다 */
+            field: string | null;
+            /** @description 앞의 값. CHANGED 면 그 값 (없었으면 null), REMOVED 면 그 항목의 값을 모은 한 줄, ADDED 면 null */
+            before: string | null;
+            /** @description 뒤의 값. CHANGED 면 그 값 (없어졌으면 null), ADDED 면 그 항목의 값을 모은 한 줄, REMOVED 면 null */
+            after: string | null;
+        };
         PackLoad: {
             packId: string;
             /**
@@ -1172,6 +1261,10 @@ export interface components {
              * @description 적재한 때. 협정 세계시다
              */
             loadedAt: string;
+            /** @description Pack 자신의 버전. Pack 에 적힌 글자 그대로다 (점으로 나눈 수 하나에서 셋까지) */
+            packVersion: string;
+            /** @description Pack 이 따른 형식의 버전 */
+            formatVersion: number;
             /** @description 개체 유형. 이름의 글자 코드 순 */
             entityTypes: components["schemas"]["PackEntityType"][];
             /** @description 속성. 이름의 글자 코드 순 */
@@ -1335,6 +1428,8 @@ export interface components {
             packId: string;
             /** @description Pack 의 이름 */
             label: string;
+            /** @description 적재된 Pack 의 버전 */
+            packVersion: string;
             /** @description 그 Pack 이 받는 입력 자료. 매핑이 하나도 없는 Pack 이면 비어 있다 */
             inputSources: components["schemas"]["InputSourceSummary"][];
         };
@@ -2269,7 +2364,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -2761,6 +2856,72 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listPackLoadChanges: {
+        parameters: {
+            query: {
+                /** @description Pack 의 식별자 */
+                packId: string;
+                /** @description 적재의 차례. listPackLoads 가 준 값 */
+                seq: number;
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 적재에서 바뀐 것을 나눠 준다. total 은 전체 줄 수다. 처음 적재한 것과 버전만 올린 것은 비어 있다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoadChangeList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listPackLoads: {
+        parameters: {
+            query: {
+                /** @description Pack 의 식별자 */
+                packId: string;
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 적재 이력을 나눠 준다. total 은 전체 수다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoadHistory"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

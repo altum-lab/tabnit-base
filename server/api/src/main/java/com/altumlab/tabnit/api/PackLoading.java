@@ -70,6 +70,15 @@ class PackLoading {
 	 * @throws PackLoadRejectedException pack 이 적재를 거부했을 때
 	 */
 	PackLoadResult load(String packId) {
+		return load(packId, null);
+	}
+
+	/**
+	 * 위와 같고, 누가 적재했는지를 적재 이력에 남긴다 (D2 AD-458).
+	 *
+	 * @param loadedBy 적재한 사람의 아이디. 모르면 null
+	 */
+	PackLoadResult load(String packId, String loadedBy) {
 		if (!isAcceptableName(packId)) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_PACK_ID", "packId",
 					"Pack 의 이름에 쓸 수 없는 글자가 있거나 너무 깁니다. 영어 소문자, 숫자, 붙임표(-)만 써서 100자 이하로 적어 다시 보내세요.");
@@ -84,7 +93,8 @@ class PackLoading {
 				try {
 					// 적재한 때는 차례를 잡은 뒤에 읽는다.
 					// 판이 들어온 입력 자료의 매핑만 막는다. 그 Pack 의 판 처리가 끝난 뒤에 묻는다 (D2 AD-142, AD-159).
-					return this.loader.load(folder, this.clock.instant(), this.editions.inputSourcesWithEditions(packId));
+					return this.loader.load(folder, this.clock.instant(), this.editions.inputSourcesWithEditions(packId),
+							loadedBy);
 				}
 				finally {
 					this.oneAtATime.unlock();

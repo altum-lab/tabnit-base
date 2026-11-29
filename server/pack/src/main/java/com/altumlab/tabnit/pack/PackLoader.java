@@ -59,6 +59,22 @@ public class PackLoader {
      *        물어 넘긴다. null 이면 어느 것에 판이 있는지 모르는 것이라, 매핑을 바꾸거나 지우는 것을 모두 거부한다
      */
     public PackLoadResult load(Path packDirectory, Instant loadedAt, Collection<String> inputSourcesWithEditions) {
+        return load(packDirectory, loadedAt, inputSourcesWithEditions, null);
+    }
+
+    /**
+     * 위와 같고, 누가 적재했는지를 적재 이력에 남긴다 (D2 AD-458).
+     *
+     * @param loadedBy 누가 적재했는가. 사용자의 아이디. 모르면 (명령으로 하는 적재) null
+     * @throws IllegalArgumentException 아이디가 비었거나 200자를 넘거나 저장할 수 없는 글자가 있을 때
+     */
+    public PackLoadResult load(Path packDirectory, Instant loadedAt, Collection<String> inputSourcesWithEditions,
+            String loadedBy) {
+        if (loadedBy != null && (loadedBy.isBlank() || loadedBy.codePointCount(0, loadedBy.length()) > 200
+                || loadedBy.indexOf('\u0000') >= 0)) {
+            throw new IllegalArgumentException("누가 적재했는지의 값이 틀렸습니다. 비어 있지 않은 200자 이하의 아이디를 넘기거나,"
+                    + " 모르면 넘기지 않습니다.");
+        }
         Objects.requireNonNull(packDirectory, "Pack 폴더는 반드시 있어야 합니다");
         Objects.requireNonNull(loadedAt, "적재한 때는 반드시 있어야 합니다");
         PackReader.Result read = PackReader.read(packDirectory, loadedAt);
@@ -67,7 +83,7 @@ public class PackLoader {
         }
         PackDefinition pack = read.definition();
         try {
-            return transaction.execute(status -> store(pack, read.warnings(), inputSourcesWithEditions));
+            return transaction.execute(status -> store(pack, read.warnings(), inputSourcesWithEditions, loadedBy));
         }
         catch (DataAccessException | TransactionException e) {
             throw new PackStorageException("Pack 을 저장하지 못했습니다. Pack: " + pack.packId()
@@ -76,24 +92,44 @@ public class PackLoader {
     }
 
     private PackLoadResult store(PackDefinition pack, List<PackWarning> warnings,
-            Collection<String> inputSourcesWithEditions) {
+            Collection<String> inputSourcesWithEditions, String loadedBy) {
         // 같은 Pack 을 동시에 적재하면 한쪽이 기다린다. 트랜잭션이 끝나면 풀린다.
         jdbc.query("select pg_advisory_xact_lock(hashtext(?))", rs -> {
         }, "tabnit-pack:" + pack.packId());
         Optional<PackDefinition> existing = tables.read(pack.packId());
         if (existing.isEmpty()) {
             tables.insert(pack);
+            // 처음 적재한 것은 바뀐 것이 없다: 정의 전체가 그 내용이다.
+            tables.insertLoad(pack, PackLoadResult.Outcome.LOADED, null, loadedBy, List.of());
             return new PackLoadResult(pack.packId(), PackLoadResult.Outcome.LOADED, warnings);
         }
-        if (existing.get().sameContentAs(pack)) {
+        PackDefinition stored = existing.get();
+        boolean same = stored.sameContentAs(pack);
+        // 버전은 수로 견준다: "1" 과 "1.0.0" 은 같다 (D2 AD-458).
+        int order = PackVersion.compare(pack.packVersion(), stored.packVersion());
+        if (same && order == 0) {
             return new PackLoadResult(pack.packId(), PackLoadResult.Outcome.UNCHANGED, warnings);
         }
-        List<String> reasons = rejectedChanges(existing.get(), pack, inputSourcesWithEditions);
-        if (!reasons.isEmpty()) {
-            throw new PackChangeRejectedException(pack.packId(), reasons);
+        if (order < 0) {
+            throw new PackChangeRejectedException(pack.packId(), List.of("Pack 의 버전이 낮아졌습니다: 지금 적재된 버전은 "
+                    + stored.packVersion() + " 이고 올린 Pack 의 버전은 " + pack.packVersion() + " 입니다. 앞의 버전으로 되돌리는"
+                    + " 것은 받지 않습니다. tabnit:packVersion 의 버전을 올려 다시 적재하세요."));
         }
+        if (order == 0) {
+            throw new PackChangeRejectedException(pack.packId(), List.of("Pack 의 내용이 바뀌었는데 버전이 그대로입니다: 지금"
+                    + " 적재된 버전은 " + stored.packVersion() + " 이고 올린 Pack 의 버전은 " + pack.packVersion() + " 입니다."
+                    + " 내용을 고쳤으면 tabnit:packVersion 의 버전을 올려 다시 적재하세요."));
+        }
+        if (!same) {
+            List<String> reasons = rejectedChanges(stored, pack, inputSourcesWithEditions);
+            if (!reasons.isEmpty()) {
+                throw new PackChangeRejectedException(pack.packId(), reasons);
+            }
+        }
+        List<PackLoadChange> changes = PackItems.diff(stored, pack);
         tables.delete(pack.packId());
         tables.insert(pack);
+        tables.insertLoad(pack, PackLoadResult.Outcome.UPDATED, stored.packVersion(), loadedBy, changes);
         return new PackLoadResult(pack.packId(), PackLoadResult.Outcome.UPDATED, warnings);
     }
 

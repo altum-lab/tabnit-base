@@ -10,7 +10,7 @@ import java.util.List;
  */
 record PackListResponse(List<Pack> packs) {
 
-	record Pack(String packId, String label, List<InputSource> inputSources) {
+	record Pack(String packId, String label, String packVersion, List<InputSource> inputSources) {
 	}
 
 	record InputSource(String inputSourceId, String inputSourceLabel, String fileFormat, Edition latestEdition) {

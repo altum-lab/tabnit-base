@@ -285,6 +285,105 @@ class RolesApiTests {
 		}
 	}
 
+	// ── B-30: Pack 의 버전과 적재 이력 (D7 8절 "Pack 의 적재 이력", 10절, D2 AD-458) ─────────────────
+
+	@Test
+	void 적재할_때마다_누가_무엇을_어떻게_바꿨는지가_적재_이력에_남고_담당자도_읽는다() throws Exception {
+		String packId = "role-history";
+		PackCopies.copyInto(PACKS, packId, text -> text);
+		loadAsAdmin("\"" + packId + "\"").andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("LOADED"));
+		// 같은 것을 다시 적재한다: 이력에 남지 않는다.
+		loadAsAdmin("\"" + packId + "\"").andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("UNCHANGED"));
+		PackCopies.copyInto(PACKS, packId, text -> text.replace("시험용 Pack: 공공의료", "고친 시험용 Pack: 공공의료")
+			.replace("tabnit:dueInDays 14 .", "tabnit:dueInDays 21 ."));
+		loadAsAdmin("\"" + packId + "\"").andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("UPDATED"));
+
+		// 정의와 Pack 의 목록에 버전이 온다.
+		this.mvc.perform(get("/api/v1/pack-definition").param("packId", packId).with(OFFICER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.packVersion").value("2"))
+			.andExpect(jsonPath("$.formatVersion").value(1));
+		this.mvc.perform(get("/api/v1/packs").with(OFFICER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.packs[?(@.packId == '" + packId + "')].packVersion").value("2"));
+
+		// 적재 이력: 새것부터. 누가 했는지와 앞의 버전이 있다.
+		this.mvc.perform(get("/api/v1/pack-loads").param("packId", packId).with(OFFICER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.packId").value(packId))
+			.andExpect(jsonPath("$.total").value(2))
+			.andExpect(jsonPath("$.loads[0].seq").value(2))
+			.andExpect(jsonPath("$.loads[0].outcome").value("UPDATED"))
+			.andExpect(jsonPath("$.loads[0].packVersion").value("2"))
+			.andExpect(jsonPath("$.loads[0].previousVersion").value("1"))
+			.andExpect(jsonPath("$.loads[0].loadedBy").value("role-admin"))
+			.andExpect(jsonPath("$.loads[0].changeCount").value(2))
+			.andExpect(jsonPath("$.loads[1].seq").value(1))
+			.andExpect(jsonPath("$.loads[1].outcome").value("LOADED"))
+			.andExpect(jsonPath("$.loads[1].previousVersion").value(org.hamcrest.Matchers.nullValue()))
+			.andExpect(jsonPath("$.loads[1].changeCount").value(0));
+		// 바뀐 것: 앞의 값과 뒤의 값.
+		this.mvc.perform(get("/api/v1/pack-load-changes").param("packId", packId).param("seq", "2").with(OFFICER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(2))
+			.andExpect(jsonPath("$.changes[0].kind").value("PACK"))
+			.andExpect(jsonPath("$.changes[0].change").value("CHANGED"))
+			.andExpect(jsonPath("$.changes[0].field").value("label"))
+			.andExpect(jsonPath("$.changes[0].before").value(org.hamcrest.Matchers.startsWith("시험용 Pack")))
+			.andExpect(jsonPath("$.changes[0].after").value(org.hamcrest.Matchers.startsWith("고친 시험용 Pack")))
+			.andExpect(jsonPath("$.changes[1].kind").value("RULE"))
+			.andExpect(jsonPath("$.changes[1].field").value("dueInDays"))
+			.andExpect(jsonPath("$.changes[1].before").value("14"))
+			.andExpect(jsonPath("$.changes[1].after").value("21"));
+		this.mvc.perform(get("/api/v1/pack-load-changes").param("packId", packId).param("seq", "1").with(OFFICER))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+
+		// 틀린 요청.
+		expectProblem(this.mvc.perform(get("/api/v1/pack-loads").with(OFFICER)), 400, "MISSING_PACK_ID", "packId");
+		expectProblem(this.mvc.perform(get("/api/v1/pack-loads").param("packId", "role-없는-pack").with(OFFICER)), 404,
+				"PACK_NOT_FOUND", "packId");
+		expectProblem(this.mvc.perform(get("/api/v1/pack-load-changes").param("packId", packId).with(OFFICER)), 400,
+				"INVALID_SEQ", "seq");
+		expectProblem(this.mvc.perform(get("/api/v1/pack-load-changes").param("packId", packId).param("seq", "0").with(OFFICER)),
+				400, "INVALID_SEQ", "seq");
+		expectProblem(this.mvc.perform(get("/api/v1/pack-load-changes").param("packId", packId).param("seq", "x").with(OFFICER)),
+				400, "INVALID_SEQ", "seq");
+		expectProblem(this.mvc.perform(get("/api/v1/pack-load-changes").param("packId", packId).param("seq", "9").with(OFFICER)),
+				404, "PACK_LOAD_NOT_FOUND", "seq");
+		// 아주 큰 수도 1 이상의 정수다: 그런 적재가 없다.
+		expectProblem(this.mvc.perform(get("/api/v1/pack-load-changes").param("packId", packId)
+			.param("seq", "12345678901234567890").with(OFFICER)), 404, "PACK_LOAD_NOT_FOUND", "seq");
+		this.mvc.perform(get("/api/v1/pack-loads").param("packId", packId)).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void 내용을_고치고_버전을_올리지_않은_Pack_과_형식이_맞지_않는_Pack_은_까닭을_알리며_거부한다() throws Exception {
+		String packId = "role-version";
+		Path folder = PackCopies.copyInto(PACKS, packId, text -> text);
+		loadAsAdmin("\"" + packId + "\"").andExpect(status().isOk());
+		Path packFile = folder.resolve("pack.ttl");
+
+		// 내용을 고쳤는데 버전이 그대로다.
+		PackCopies.copyInto(PACKS, packId, text -> text.replace("시험용 Pack: 공공의료", "고친 시험용 Pack: 공공의료"));
+		java.nio.file.Files.writeString(packFile,
+				java.nio.file.Files.readString(packFile).replace("tabnit:packVersion \"2\"", "tabnit:packVersion \"1\""));
+		loadAsAdmin("\"" + packId + "\"").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("PACK_CHANGE_REJECTED"))
+			.andExpect(jsonPath("$.reasons[0]").value(org.hamcrest.Matchers.containsString("버전을 올려")));
+		assertThat(this.definitions.find(packId).orElseThrow().label()).startsWith("시험용 Pack");
+
+		// 이 제품이 읽지 못하는 형식의 Pack.
+		java.nio.file.Files.writeString(packFile,
+				java.nio.file.Files.readString(packFile).replace("tabnit:formatVersion 1", "tabnit:formatVersion 2"));
+		loadAsAdmin("\"" + packId + "\"").andExpect(status().isUnprocessableEntity())
+			.andExpect(jsonPath("$.problems.length()").value(1))
+			.andExpect(jsonPath("$.problems[0].file").value("pack.ttl"))
+			.andExpect(jsonPath("$.problems[0].message").value(org.hamcrest.Matchers.containsString("형식의 버전 불일치")));
+		// 거부된 적재는 이력에 남지 않는다.
+		this.mvc.perform(get("/api/v1/pack-loads").param("packId", packId).with(OFFICER))
+			.andExpect(jsonPath("$.total").value(1));
+	}
+
 	@Test
 	void 적재된_Pack_을_받을_수_없게_고치면_409_로_까닭을_알리고_저장된_것은_그대로다() throws Exception {
 		PackCopies.copyInto(PACKS, "role-changed", text -> text);

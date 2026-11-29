@@ -4,6 +4,7 @@ import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { PackLoader } from "./PackLoader";
+import { PackLoadHistory } from "./PackLoadHistory";
 import { VerificationRunner } from "./VerificationRunner";
 
 // Pack 정의 화면 (카드 B-19, D7 8절 "Pack 의 정의", D2 AD-415). 적재된 Pack 의 정의를 본다.
@@ -174,7 +175,9 @@ function Definition({ definition }: { definition: PackDefinition }) {
         <small>이때 적재한 정의입니다. Pack 을 다시 적재하면 바뀝니다.</small>
       </p>
       <p>
-        <strong>{definition.label}</strong> <code>{definition.packId}</code> · 영향 범위의 최대 깊이의 기본값{" "}
+        <strong>{definition.label}</strong> <code>{definition.packId}</code> · 버전{" "}
+        <span data-testid="pack-version">{definition.packVersion}</span> (형식{" "}
+        <span data-testid="pack-format-version">{definition.formatVersion}</span>) · 영향 범위의 최대 깊이의 기본값{" "}
         {definition.defaultMaxDepth} · 개체 유형 <span data-testid="count-entity-types">{definition.entityTypes.length}</span>
         , 속성 {definition.attributes.length}, 관계 유형{" "}
         <span data-testid="count-relation-types">{definition.relationTypes.length}</span>, 입력 자료{" "}
@@ -419,6 +422,8 @@ function Definition({ definition }: { definition: PackDefinition }) {
           {definition.constraints}
         </pre>
       )}
+
+      <PackLoadHistory packId={definition.packId} loadedAt={definition.loadedAt} />
     </div>
   );
 }

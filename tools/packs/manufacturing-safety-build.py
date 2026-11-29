@@ -644,7 +644,93 @@ i39, t39 = q_impact("Q-39", "새 공정이 이미 있던 불산(MAT-01)을 쓰�
                     "변동 대상은 공정 다-세정-02 와 불산이다. 불산에서 불산을 쓰는 다른 공정 넷, 보관소 셋, 걸린 요건 일곱으로 퍼지고 그 공정의 설비와 인원까지 닿는다. 다-세정-01 은 2026-11-20 에 불산을 쓰지 않게 되어 들지 않는다.")
 a40 = q_actions("Q-40", "새 공정이 불산을 쓰게 되어 생긴 조치 (다른 공정의 인원에게는 걸리지 않는다)", STEP_H7, "다-세정-02|MAT-01",
                 "영향 범위에는 불산을 쓰는 다른 공정의 인원도 있지만, 0011 과 0013 은 근거 경로가 공정에서 시작한 인원에게만 건다 (변동 대상의 유형이 제조 공정일 때). 다른 공정의 인원은 근거 경로가 불산에서 시작해 빠진다. 그래서 Q-38 과 같은 대상에 같은 조치다.")
-open(os.path.join(OUT, "questions", "S-01.yaml"), "w", encoding="utf-8").write("\n".join(y) + "\n")
+# ── 손으로 적은 것 ──────────────────────────────────────────────────
+# 계산으로 만들지 않고 손으로 적어 대표가 확정한 것을 여기에 둔다. 다시 돌려도 저장소의 파일과 글자까지 같다.
+# - 머리의 상태와 골든셋의 대응 (카드 T-08, D2 AD-421), 대응하는 질문의 golden.
+# - 속성 값의 시점 조회를 묻는 Q-42, Q-43 (D2 AD-433): 정답을 예시 입력 파일에서 손으로 읽어 적었다.
+HEAD_GENERATED = """# 상태: Q-01 ~ Q-26 은 확정 (2026-11-22, D2 AD-315). Q-27 부터는 초안이다 (2026-11-26, D2 AD-400: 새 공정을 들이는 판을 더했다.
+# 대표가 확정하기 전이다). 자료나 규칙을 바꿔 정답이 달라지면 다시 확정한다 (D4 4절: 정답은 대표가 정한다)."""
+HEAD_CONFIRMED = """# 상태: Q-01 ~ Q-26 은 확정 (2026-11-22, D2 AD-315). Q-42, Q-43 은 확정 (2026-11-28, D2 AD-433: 속성 값의 시점 조회).
+# Q-27 ~ Q-41 은 초안이다 (2026-11-26, D2 AD-400: 새 공정을 들이는 판을 더했다. 대표가 확정하기 전이다). 자료나 규칙을 바꿔 정답이 달라지면 다시 확정한다 (D4 4절: 정답은 대표가 정한다)."""
+GOLDEN_NOTE = """# 골든셋 (시연의 CQ-01 ~ CQ-10) 과의 대응 (카드 T-08, D2 AD-421). 대응하는 질문에는 golden 으로 번호를 적었다.
+#   CQ-01, CQ-02 (어느 날짜에 유효한 문서의 판): Q-42, Q-43 (속성 값의 시점 조회)
+#   CQ-03 (한 인원의 두 날짜의 배치): Q-02, Q-03
+#   CQ-04 (두 판에서 바뀐 항목): Q-06     CQ-05 (영향 범위의 집계): Q-09     CQ-06 (조치와 근거): Q-12
+#   CQ-07 (결함 레코드의 격리와 신뢰도): 질문 없음. 기능 1-4 의 카드(범위 대조 문서의 4-9)에서 생긴다
+#   CQ-08 (권한 없는 역할에게 건강 정보를 가린다): 질문 없음. 기능 5-1 의 카드(범위 대조 문서의 3-3)에서 생긴다
+#   CQ-09 (읽기만 하는 토큰의 등록은 403): 부분. 서버 시험이 담당자의 Pack 적재가 403 인 것을 본다. 질문은 없다:
+#          읽기만 하는 역할과 등록 API 의 카드(범위 대조 문서의 3-1, 4-2)에서 생긴다
+#   CQ-10 (서명이 훼손된 피드의 거부): 질문 없음. 기능 3-3 의 카드(범위 대조 문서의 3-7, 4-4)에서 생긴다
+#"""
+GOLDEN = {"Q-02": "CQ-03", "Q-03": "CQ-03", "Q-06": "CQ-04", "Q-09": "CQ-05", "Q-12": "CQ-06"}
+DRAFT_GENERATED = "  # ── 새 공정을 들인다 (2026-12-10). 여기부터는 초안이다 (D2 AD-400) ──────────────"
+DRAFT_CONFIRMED = "  # ── 새 공정을 들인다 (2026-12-10). 여기부터 Q-41 까지는 초안이다 (D2 AD-400) ──────────────"
+ATTRIBUTE_QUESTIONS = """
+  # ── 속성 값의 시점 조회 (확정 2026-11-28, D2 AD-433. 카드 T-08, D2 AD-421) ─────────────
+  # 정답을 만든 방법: 물질안전자료의 파일 넷(data/safety-sheet-v1 ~ v4.csv)에서 SDS-01 의 행을 판마다 읽어 손으로 적었다.
+  # 판의 적용일은 시나리오의 3, 21, 27, 28단계다 (2026-01-01, 2026-09-02, 2026-11-20, 2026-12-10).
+  # 값의 시작일은 그 값이 처음 적힌 판의 적용일이고, 종료일은 다른 값이 적힌 다음 판의 적용일이다 (시작일 포함, 종료일 제외).
+  # 값이 그대로면 이어진다 (노출기준값 0.5 는 네 판 모두 같다). 참·거짓은 true, false 로 저장된다 (D6 5절).
+  # 순서는 속성의 이름의 글자 코드 순이다 (D7 4절 "속성 값의 시점 조회").
+
+  - id: Q-42
+    kind: attribute-values-as-of
+    title: 불산 자료 SDS-01 이 7판이 된 날의 속성 값 (새 시작일 당일)
+    golden: CQ-01
+    asOf: 2026-09-02
+    entity: { type: 물질안전자료, key: SDS-01 }
+    # 둘째 판(21단계)의 행: 7, 2026-09-02, 급성독성 구분2, 0.5, 예. 셋째 판(2026-11-20)에서 판번호, 개정일, 유해성구분이 다시 바뀐다.
+    # 자료특별관리는 셋째, 넷째 판에서도 예라 종료일이 없다.
+    expect:
+      values:
+        - { attribute: 노출기준값, value: "0.5", validFrom: 2026-01-01, validTo: null }
+        - { attribute: 유해성구분, value: 급성독성 구분2, validFrom: 2026-09-02, validTo: 2026-11-20 }
+        - { attribute: 자료개정일, value: "2026-09-02", validFrom: 2026-09-02, validTo: 2026-11-20 }
+        - { attribute: 자료특별관리, value: "true", validFrom: 2026-09-02, validTo: null }
+        - { attribute: 자료판번호, value: "7", validFrom: 2026-09-02, validTo: 2026-11-20 }
+
+  - id: Q-43
+    kind: attribute-values-as-of
+    title: 불산 자료 SDS-01 이 7판이 되기 전날의 속성 값 (종료일 전날)
+    golden: CQ-02
+    asOf: 2026-09-01
+    entity: { type: 물질안전자료, key: SDS-01 }
+    # 첫 판(3단계)의 행: 6, 2025-01-15, 급성독성 구분3, 0.5, 아니오. 2026-09-02 에 넷이 바뀌므로 그날이 종료일이다.
+    expect:
+      values:
+        - { attribute: 노출기준값, value: "0.5", validFrom: 2026-01-01, validTo: null }
+        - { attribute: 유해성구분, value: 급성독성 구분3, validFrom: 2026-01-01, validTo: 2026-09-02 }
+        - { attribute: 자료개정일, value: "2025-01-15", validFrom: 2026-01-01, validTo: 2026-09-02 }
+        - { attribute: 자료특별관리, value: "false", validFrom: 2026-01-01, validTo: 2026-09-02 }
+        - { attribute: 자료판번호, value: "6", validFrom: 2026-01-01, validTo: 2026-09-02 }
+"""
+
+def with_hand_written(text):
+    def once(old, new):
+        if text.count(old) != 1:
+            raise SystemExit("손으로 적은 것을 넣을 자리를 찾지 못했습니다: " + old[:60])
+        return text.replace(old, new)
+    text = once(HEAD_GENERATED, HEAD_CONFIRMED)
+    lines = text.split("\n")
+    # 골든셋의 대응은 머리의 열째 줄(빈 주석) 뒤에 둔다.
+    if lines[9] != "#":
+        raise SystemExit("머리의 모양이 바뀌었습니다. 골든셋의 대응을 넣을 자리를 다시 정하세요.")
+    lines[10:10] = GOLDEN_NOTE.split("\n")
+    out, pending = [], None
+    for line in lines:
+        out.append(line)
+        if line.startswith("  - id: "):
+            pending = GOLDEN.get(line[len("  - id: "):])
+        elif pending and line.startswith("    title: "):
+            out.append("    golden: " + pending)
+            pending = None
+    text = "\n".join(out)
+    if text.count("    golden: ") != len(GOLDEN):
+        raise SystemExit("golden 을 적을 질문을 찾지 못했습니다.")
+    text = text.replace(DRAFT_GENERATED, DRAFT_CONFIRMED) if text.count(DRAFT_GENERATED) == 1 else once(DRAFT_GENERATED, DRAFT_CONFIRMED)
+    return text + ATTRIBUTE_QUESTIONS
+
+open(os.path.join(OUT, "questions", "S-01.yaml"), "w", encoding="utf-8").write(with_hand_written("\n".join(y)))
 print("Q-29", len(a29), "| Q-30", len(a30), "| Q-31", len(a31), "| Q-32", len(a32), "| Q-33", len(a33), "| Q-34", len(a34), "| Q-35", len(a35), "| Q-36", len(a36), "| Q-37", len(i37), t37, "| Q-38", len(a38), "| Q-39", len(i39), t39, "| Q-40", len(a40))
 for s in (STEP_H1, STEP_H2, STEP_H3, STEP_H4, STEP_H5, STEP_H6, STEP_H7): print(s, [(e[0], e[1]) for e in EVENTS[s]])
 

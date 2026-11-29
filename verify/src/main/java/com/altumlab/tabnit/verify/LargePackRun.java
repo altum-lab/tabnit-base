@@ -83,10 +83,18 @@ final class LargePackRun {
                 if (http.login(loginId, password).status() != 200) {
                     return failed(lines, "제품에 로그인하지 못했습니다.");
                 }
+                // 조치의 담당자. 그 사람의 수신함을 잴 때 이 계정으로 묻는다 (D2 AD-455).
+                String assigneePassword = UUID.randomUUID().toString();
+                product.getBean(UserAccounts.class).create(LargePack.ASSIGNEE, assigneePassword, Role.OFFICER,
+                        Instant.parse("2026-07-01T00:00:00Z"));
+                HttpProduct assignee = new HttpProduct(port);
+                if (assignee.login(LargePack.ASSIGNEE, assigneePassword).status() != 200) {
+                    return failed(lines, "제품에 담당자로 로그인하지 못했습니다.");
+                }
                 Map<String, String> eventByKey = new LinkedHashMap<>();
                 boolean failed = check(expected, packsDir.resolve(expected.packId()), http, lines, eventByKey);
                 if (!failed && measure != null) {
-                    failed = measure.after(lines, expected, eventByKey, http, product.getBean(DataSource.class),
+                    failed = measure.after(lines, expected, eventByKey, http, assignee, product.getBean(DataSource.class),
                             database.getJdbcUrl(), database.getUsername(), database.getPassword());
                     measure.keepSlowStatements(database.getLogs());
                 }

@@ -442,6 +442,7 @@ class PackRuleTest {
 
         // 더한다.
         rules(dir, "rules.ttl", MINIMAL + second);
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         assertThat(definitions.find("r-change").orElseThrow().rules()).hasSize(2);
         // 고친다: 문구, 우선순위, 조건.
@@ -449,6 +450,7 @@ class PackRuleTest {
             .replace("tabnit:actionText",
                     "tabnit:condition [ tabnit:subject tabnit:ImpactTarget ; tabnit:typeIs ex:Sub ] ;\n    tabnit:actionText")
                 + second);
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         RuleDefinition changed = definitions.find("r-change").orElseThrow().rules().get(0);
         assertThat(changed.actionText()).isEqualTo("고친 할 일");
@@ -456,6 +458,7 @@ class PackRuleTest {
         assertThat(changed.conditions()).hasSize(1);
         // 뺀다.
         rules(dir, "rules.ttl", second);
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         assertThat(definitions.find("r-change").orElseThrow().rules()).extracting(RuleDefinition::ruleNo)
             .containsExactly("0002");
@@ -549,12 +552,27 @@ class PackRuleTest {
     // ── 도우미 ──────────────────────────────────────────────────
 
     /** 지어낸 작은 Pack 폴더를 만든다. 규칙 파일의 이름이 null 이면 규칙 폴더를 만들지 않는다. */
+    /**
+     * 이 시험이 그 Pack 에 적을 버전. 내용을 고친 Pack 은 버전을 올려야 다시 적재된다 (D2 AD-458): 앞에 만든 것과 내용이
+     * 다르면 하나 올리고, 같으면 그대로 둔다.
+     */
+    private String versionOf(String packId, String content) {
+        if (!content.equals(lastContent.put(packId, content))) {
+            lastVersion.merge(packId, 1, Integer::sum);
+        }
+        return String.valueOf(lastVersion.get(packId));
+    }
+
+    private final java.util.Map<String, String> lastContent = new java.util.HashMap<>();
+
+    private final java.util.Map<String, Integer> lastVersion = new java.util.HashMap<>();
+
     private Path pack(String packId, String ruleFile, String ruleBody) throws IOException {
         Path dir = Files.createTempDirectory(temp, "p").resolve(packId);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("pack.ttl"),
                 PREFIXES + "<urn:tabnit:pack:" + packId + ":> a tabnit:Pack ; tabnit:packId \"" + packId
-                        + "\" ; rdfs:label \"이름표\" ; tabnit:defaultMaxDepth 1 .\n",
+                        + "\" ; rdfs:label \"이름표\" ; tabnit:packVersion \"" + versionOf(packId, ruleFile + "\n" + ruleBody) + "\" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 1 .\n",
                 StandardCharsets.UTF_8);
         Files.writeString(dir.resolve("ontology.ttl"),
                 PREFIXES + "@prefix ex: <urn:tabnit:pack:" + packId + ":> .\n" + ONTOLOGY, StandardCharsets.UTF_8);

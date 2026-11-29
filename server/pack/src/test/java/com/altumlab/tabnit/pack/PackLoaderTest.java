@@ -3,6 +3,7 @@ package com.altumlab.tabnit.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -205,7 +206,7 @@ class PackLoaderTest {
         // 정수 형식에 담기지 않는 큰 수도 상한을 알린다.
         Path huge = pack("p-depth-huge", 1, "ex:A a owl:Class ; rdfs:label \"가\" .");
         write(huge, "pack.ttl", PREFIXES + "<urn:tabnit:pack:p-depth-huge:> a tabnit:Pack ; tabnit:packId \"p-depth-huge\" ; "
-                + "rdfs:label \"이름표\" ; tabnit:defaultMaxDepth 99999999999 .\n");
+                + "rdfs:label \"이름표\" ; tabnit:packVersion \"1\" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 99999999999 .\n");
         assertThat(problemsOf(huge)).singleElement()
             .satisfies(problem -> assertThat(problem.message()).contains("defaultMaxDepth").contains("20"));
     }
@@ -215,7 +216,7 @@ class PackLoaderTest {
         for (String depth : List.of("0", "-1", "2.5", "\"3\"", "99999999999")) {
             Path dir = pack("p-edge", 1, "ex:A a owl:Class ; rdfs:label \"가\" .");
             write(dir, "pack.ttl", PREFIXES + "<urn:tabnit:pack:p-edge:> a tabnit:Pack ; tabnit:packId \"p-edge\" ; "
-                    + "rdfs:label \"이름표\" ; tabnit:defaultMaxDepth " + depth + " .\n");
+                    + "rdfs:label \"이름표\" ; tabnit:packVersion \"1\" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth " + depth + " .\n");
             assertThat(problemsOf(dir)).as(depth).singleElement()
                 .satisfies(p -> assertThat(p.message()).contains("defaultMaxDepth"));
         }
@@ -260,7 +261,7 @@ class PackLoaderTest {
                 """);
         write(dir, "pack.ttl", PREFIXES + """
                 <urn:tabnit:pack:p-lang:> a tabnit:Pack ; tabnit:packId "p-lang" ;
-                    rdfs:label "언어 Pack" , "Language pack"@en ; tabnit:defaultMaxDepth 1 .
+                    rdfs:label "언어 Pack" , "Language pack"@en ; tabnit:packVersion "1" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 1 .
                 """);
 
         loader.load(dir, LOADED_AT);
@@ -291,7 +292,7 @@ class PackLoaderTest {
         Path dir = pack("p-lang-pack", 1, "ex:A a owl:Class ; rdfs:label \"가\" .");
         write(dir, "pack.ttl", PREFIXES + """
                 <urn:tabnit:pack:p-lang-pack:> a tabnit:Pack ; tabnit:packId "p-lang-pack" ;
-                    rdfs:label "Only English"@en ; tabnit:defaultMaxDepth 1 .
+                    rdfs:label "Only English"@en ; tabnit:packVersion "1" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 1 .
                 """);
 
         assertThat(problemsOf(dir)).singleElement().satisfies(p -> {
@@ -447,7 +448,7 @@ class PackLoaderTest {
                 ex:r a owl:ObjectProperty ; rdfs:label "관계" ; rdfs:domain ex:A ; rdfs:range ex:A ;
                     tabnit:impactDirection tabnit:None .
                 ex:n a owl:DatatypeProperty ; rdfs:label "이름" ; rdfs:domain ex:B ; rdfs:range xsd:string .
-                """), later);
+                """, "2"), later);
 
         PackDefinition found = definitions.find("p-grow").orElseThrow();
         assertThat(result.outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
@@ -468,7 +469,7 @@ class PackLoaderTest {
                 common + "ex:A a owl:Class ; rdfs:label \"가\" ; tabnit:displayNameProperty ex:first ."), LOADED_AT);
 
         PackLoadResult result = loader.load(pack("p-display-change", 1,
-                common + "ex:A a owl:Class ; rdfs:label \"가\" , \"A\"@en ; tabnit:displayNameProperty ex:second ."),
+                common + "ex:A a owl:Class ; rdfs:label \"가\" , \"A\"@en ; tabnit:displayNameProperty ex:second .", "2"),
                 LOADED_AT.plusSeconds(60));
 
         PackDefinition found = definitions.find("p-display-change").orElseThrow();
@@ -478,7 +479,7 @@ class PackLoaderTest {
 
         // 언어별 이름표를 지우는 것도 이름표를 바꾸는 것이다.
         PackLoadResult removed = loader.load(pack("p-display-change", 1,
-                common + "ex:A a owl:Class ; rdfs:label \"가\" ; tabnit:displayNameProperty ex:second ."),
+                common + "ex:A a owl:Class ; rdfs:label \"가\" ; tabnit:displayNameProperty ex:second .", "3"),
                 LOADED_AT.plusSeconds(120));
         assertThat(removed.outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         assertThat(definitions.find("p-display-change").orElseThrow().localizedLabels()).isEmpty();
@@ -500,7 +501,7 @@ class PackLoaderTest {
                 ex:r a owl:ObjectProperty ; rdfs:label "관계" ; rdfs:domain ex:B ; rdfs:range ex:B ;
                     tabnit:impactDirection tabnit:Both .
                 ex:n a owl:DatatypeProperty ; rdfs:label "이름" ; rdfs:domain ex:B ; rdfs:range xsd:string .
-                """), LOADED_AT.plusSeconds(60))).isInstanceOfSatisfying(PackChangeRejectedException.class,
+                """, "2"), LOADED_AT.plusSeconds(60))).isInstanceOfSatisfying(PackChangeRejectedException.class,
                         e -> assertThat(e.reasons()).hasSize(3));
     }
 
@@ -516,13 +517,184 @@ class PackLoaderTest {
         assertThatThrownBy(() -> loader.load(pack("p-shrink", 2, """
                 ex:A a owl:Class ; rdfs:label "가" .
                 ex:n a owl:DatatypeProperty ; rdfs:label "이름" ; rdfs:domain ex:A ; rdfs:range xsd:integer .
-                """), LOADED_AT.plusSeconds(60))).isInstanceOf(PackChangeRejectedException.class)
+                """, "2"), LOADED_AT.plusSeconds(60))).isInstanceOf(PackChangeRejectedException.class)
             .hasMessageContaining("B")
             .hasMessageContaining("n");
         assertThat(definitions.find("p-shrink").orElseThrow()).isEqualTo(before);
     }
 
     // ── 틀린 Pack: 파일과 항목을 알리고 아무것도 넣지 않는다 ───────────────────
+
+    // ── B-30: Pack 의 버전과 형식의 버전, 적재 이력 (D6 4절·9절, D2 AD-458) ─────────────────
+
+    private static final String ONE_TYPE = """
+            ex:A a owl:Class ; rdfs:label "가" .
+            """;
+
+    private Path packFile(String packId, String statements) throws IOException {
+        Path dir = pack(packId, 1, ONE_TYPE);
+        write(dir, "pack.ttl", PREFIXES + "<urn:tabnit:pack:" + packId + ":> a tabnit:Pack ; tabnit:packId \"" + packId
+                + "\" ; rdfs:label \"이름표\" ; tabnit:defaultMaxDepth 1" + statements + " .\n");
+        return dir;
+    }
+
+    @Test
+    void 버전과_형식의_버전을_적은_Pack이_적재되고_적은_대로_읽힌다() throws IOException {
+        loader.load(pack("p-version", 1, ONE_TYPE, "2.10.3"), LOADED_AT);
+
+        PackDefinition found = definitions.find("p-version").orElseThrow();
+        assertThat(found.packVersion()).isEqualTo("2.10.3");
+        assertThat(found.formatVersion()).isEqualTo(PackFormat.SUPPORTED);
+    }
+
+    @Test
+    void 버전이나_형식의_버전을_적지_않은_Pack은_무엇을_적어야_하는지_알리며_거부한다() throws IOException {
+        assertThat(problemsOf(packFile("p-nover", " ; tabnit:formatVersion 1"))).singleElement().satisfies(p -> {
+            assertThat(p.file()).isEqualTo("pack.ttl");
+            assertThat(p.message()).contains("tabnit:packVersion").contains("\"1.0.0\"");
+        });
+        assertThat(problemsOf(packFile("p-noformat", " ; tabnit:packVersion \"1\""))).singleElement().satisfies(p -> {
+            assertThat(p.file()).isEqualTo("pack.ttl");
+            assertThat(p.message()).contains("tabnit:formatVersion").contains(String.valueOf(PackFormat.SUPPORTED));
+        });
+        // 둘 다 없으면 둘 다 알린다.
+        assertThat(problemsOf(packFile("p-neither", ""))).hasSize(2);
+        assertThat(definitions.find("p-nover")).isEmpty();
+    }
+
+    @Test
+    void 이_제품이_읽지_못하는_형식의_Pack은_그것_하나만_알리며_거부하고_다른_파일은_읽지_않는다() throws IOException {
+        int newer = PackFormat.SUPPORTED + 1;
+        Path dir = packFile("p-newer", " ; tabnit:packVersion \"1\" ; tabnit:formatVersion " + newer);
+        // 새 형식의 Pack 은 이 제품이 모르는 문장을 담고 있을 수 있다: 그것을 틀렸다고 알리지 않는다.
+        write(dir, "ontology.ttl", "이 제품이 모르는 새 형식의 글");
+
+        assertThat(problemsOf(dir)).singleElement().satisfies(p -> {
+            assertThat(p.file()).isEqualTo("pack.ttl");
+            assertThat(p.message()).contains("형식 " + newer).contains("형식 " + PackFormat.SUPPORTED).contains("버전 불일치");
+        });
+        assertThat(definitions.find("p-newer")).isEmpty();
+        // 형식이 맞지 않으면서 pack.ttl 에 다른 문제가 있어도 그 하나만 알린다 (버전이 없다, 모르는 문장이 있다).
+        assertThat(problemsOf(packFile("p-newer-broken", " ; tabnit:formatVersion " + newer + " ; tabnit:newThing 1")))
+            .singleElement().satisfies(p -> assertThat(p.message()).contains("버전 불일치"));
+        assertThat(problemsOf(packFile("p-zero", " ; tabnit:packVersion \"1\" ; tabnit:formatVersion 0")))
+            .singleElement().satisfies(p -> assertThat(p.message()).contains("tabnit:formatVersion"));
+        assertThat(problemsOf(packFile("p-textformat", " ; tabnit:packVersion \"1\" ; tabnit:formatVersion \"1\"")))
+            .singleElement().satisfies(p -> assertThat(p.message()).contains("tabnit:formatVersion"));
+    }
+
+    @Test
+    void 버전은_점으로_나눈_수_셋까지이고_그_밖의_모양은_거부한다() throws IOException {
+        for (String good : List.of("0", "1", "1.0", "1.2.3", "10.20.30", "0.0.1")) {
+            String id = "p-good-" + good.replace('.', '-');
+            assertThat(loader.load(pack(id, 1, ONE_TYPE, good), LOADED_AT).outcome()).as(good)
+                .isEqualTo(PackLoadResult.Outcome.LOADED);
+        }
+        int n = 0;
+        for (String bad : List.of("", "v1", "1.", ".1", "1..2", "1.2.3.4", "01", "1.02", "1.0-rc1", "1 .0", "-1",
+                "1234567890")) {
+            assertThat(problemsOf(pack("p-bad-" + (n++), 1, ONE_TYPE, bad))).as("'" + bad + "'").singleElement()
+                .satisfies(p -> assertThat(p.message()).contains("tabnit:packVersion"));
+        }
+        // 따옴표 없이 수로 적은 것도 받지 않는다: 1.10 과 1.1 이 같은 수가 된다.
+        assertThat(problemsOf(packFile("p-number", " ; tabnit:packVersion 1.10 ; tabnit:formatVersion 1"))).singleElement()
+            .satisfies(p -> assertThat(p.message()).contains("tabnit:packVersion").contains("따옴표"));
+    }
+
+    @Test
+    void 내용을_고친_Pack은_버전을_올려야_다시_받고_같거나_낮으면_거부한다() throws IOException {
+        String grown = ONE_TYPE + """
+                ex:B a owl:Class ; rdfs:label "나" .
+                """;
+        loader.load(pack("p-bump", 1, ONE_TYPE, "1.2"), LOADED_AT);
+
+        // 내용이 바뀌었는데 버전이 같다, 낮다, 글자만 다르고 같은 수다.
+        for (String version : List.of("1.2", "1.1.9", "1.2.0", "0.9")) {
+            assertThatThrownBy(() -> loader.load(pack("p-bump", 1, grown, version), LOADED_AT.plusSeconds(1)))
+                .as(version).isInstanceOf(PackChangeRejectedException.class)
+                .satisfies(e -> assertThat(((PackChangeRejectedException) e).reasons()).singleElement().asString()
+                    .contains("1.2").contains(version).contains("버전을 올"));
+        }
+        assertThat(definitions.find("p-bump").orElseThrow().entityTypes()).hasSize(1);
+        // 수로 견준다: 1.10 은 1.2 보다 높다.
+        assertThat(loader.load(pack("p-bump", 1, grown, "1.10"), LOADED_AT.plusSeconds(2)).outcome())
+            .isEqualTo(PackLoadResult.Outcome.UPDATED);
+        assertThat(definitions.find("p-bump").orElseThrow().packVersion()).isEqualTo("1.10");
+        assertThat(definitions.find("p-bump").orElseThrow().entityTypes()).hasSize(2);
+
+        // 내용이 같으면: 같은 버전은 그대로 두고, 버전만 올린 것은 받고, 버전만 낮춘 것은 거부한다.
+        assertThat(loader.load(pack("p-bump", 1, grown, "1.10"), LOADED_AT.plusSeconds(3)).outcome())
+            .isEqualTo(PackLoadResult.Outcome.UNCHANGED);
+        assertThat(loader.load(pack("p-bump", 1, grown, "1.10.0"), LOADED_AT.plusSeconds(3)).outcome())
+            .isEqualTo(PackLoadResult.Outcome.UNCHANGED);
+        assertThat(definitions.find("p-bump").orElseThrow().packVersion()).isEqualTo("1.10");
+        assertThatThrownBy(() -> loader.load(pack("p-bump", 1, grown, "1.9"), LOADED_AT.plusSeconds(4)))
+            .isInstanceOf(PackChangeRejectedException.class);
+        assertThat(loader.load(pack("p-bump", 1, grown, "2"), LOADED_AT.plusSeconds(5)).outcome())
+            .isEqualTo(PackLoadResult.Outcome.UPDATED);
+        assertThat(definitions.find("p-bump").orElseThrow().packVersion()).isEqualTo("2");
+    }
+
+    @Test
+    void 적재할_때마다_무엇이_바뀌었는지가_앞뒤_값과_함께_남고_바뀐_것이_없는_적재는_남지_않는다() throws IOException {
+        PackLoads loads = new PackLoads(PackTestDatabase.dataSource());
+        String first = """
+                ex:A a owl:Class ; rdfs:label "가" .
+                ex:C a owl:Class ; rdfs:label "다" .
+                ex:r a owl:ObjectProperty ; rdfs:label "관계" ; rdfs:domain ex:A ; rdfs:range ex:A ;
+                    tabnit:impactDirection tabnit:Both .
+                """;
+        String second = """
+                ex:A a owl:Class ; rdfs:label "가 (고침)" .
+                ex:B a owl:Class ; rdfs:label "나" .
+                ex:C a owl:Class ; rdfs:label "다" .
+                ex:r a owl:ObjectProperty ; rdfs:label "관계" ; rdfs:domain ex:A ; rdfs:range ex:A ;
+                    tabnit:impactDirection tabnit:None .
+                """;
+        assertThat(loads.history("p-history", 0, 50).total()).isZero();
+
+        loader.load(pack("p-history", 2, first, "1.0"), LOADED_AT, null, "p-admin");
+        // 같은 것을 다시 넣는다: 남지 않는다.
+        loader.load(pack("p-history", 2, first, "1.0"), LOADED_AT.plusSeconds(1), null, "p-admin");
+        loader.load(pack("p-history", 3, second, "1.1"), LOADED_AT.plusSeconds(2), null, "p-other");
+        // 버전만 올린다: 남는다. 바뀐 항목은 없다. 누가 했는지 모르는 적재다 (명령으로 한 것).
+        loader.load(pack("p-history", 3, second, "2"), LOADED_AT.plusSeconds(3));
+
+        PackLoadPage history = loads.history("p-history", 0, 50);
+        assertThat(history.total()).isEqualTo(3);
+        // 새것부터다.
+        assertThat(history.loads()).extracting(PackLoad::seq, PackLoad::outcome, PackLoad::packVersion, PackLoad::previousVersion,
+                PackLoad::loadedBy, PackLoad::changeCount)
+            .containsExactly(tuple(3, PackLoadResult.Outcome.UPDATED, "2", "1.1", null, 0),
+                    tuple(2, PackLoadResult.Outcome.UPDATED, "1.1", "1.0", "p-other", 4),
+                    tuple(1, PackLoadResult.Outcome.LOADED, "1.0", null, "p-admin", 0));
+        assertThat(history.loads().get(1).loadedAt()).isEqualTo(LOADED_AT.plusSeconds(2));
+        assertThat(history.loads()).allSatisfy(load -> assertThat(load.formatVersion()).isEqualTo(PackFormat.SUPPORTED));
+
+        // 둘째 적재에서 바뀐 것: 종류의 차례, 이름의 글자 코드 순, 항목의 차례.
+        PackLoadChangePage changes = loads.changes("p-history", 2, 0, 50);
+        assertThat(changes.total()).isEqualTo(4);
+        assertThat(changes.changes()).extracting(PackLoadChange::kind, PackLoadChange::name, PackLoadChange::change,
+                PackLoadChange::field, PackLoadChange::before, PackLoadChange::after)
+            .containsExactly(
+                    tuple(PackItemKind.PACK, "p-history", PackLoadChange.Kind.CHANGED, "defaultMaxDepth", "2", "3"),
+                    tuple(PackItemKind.ENTITY_TYPE, "A", PackLoadChange.Kind.CHANGED, "label", "가", "가 (고침)"),
+                    tuple(PackItemKind.ENTITY_TYPE, "B", PackLoadChange.Kind.ADDED, null, null, "label=나"),
+                    tuple(PackItemKind.RELATION_TYPE, "r", PackLoadChange.Kind.CHANGED, "impactDirection", "BOTH", "NONE"));
+        // 나눠 받은 것을 이으면 같다. 없는 적재는 비어 있다.
+        assertThat(loads.changes("p-history", 2, 1, 2).changes()).isEqualTo(changes.changes().subList(1, 3));
+        assertThat(loads.changes("p-history", 9, 0, 50).total()).isZero();
+        assertThat(loads.history("p-history", 1, 1).loads()).extracting(PackLoad::seq).containsExactly(2);
+        // 누가 적재했는지의 값이 틀리면 받지 않는다. 모르면 넘기지 않는다.
+        for (String wrong : List.of("", "   ", "가".repeat(201), "a\u0000b")) {
+            assertThatThrownBy(() -> loader.load(pack("p-history", 3, second, "2"), LOADED_AT.plusSeconds(4), null, wrong))
+                .isInstanceOf(IllegalArgumentException.class);
+        }
+        // 거부된 적재는 남지 않는다.
+        assertThatThrownBy(() -> loader.load(pack("p-history", 3, first, "3"), LOADED_AT.plusSeconds(4)))
+            .isInstanceOf(PackChangeRejectedException.class);
+        assertThat(loads.history("p-history", 0, 50).total()).isEqualTo(3);
+    }
 
     @Test
     void 정의_파일이_없으면_어느_파일인지_알린다() throws IOException {
@@ -561,12 +733,12 @@ class PackLoaderTest {
         Path wrongId = pack("p-id", 1, "");
         write(wrongId, "pack.ttl", PREFIXES + """
                 <urn:tabnit:pack:p-id:> a tabnit:Pack ; tabnit:packId "other" ; rdfs:label "이름표" ;
-                    tabnit:defaultMaxDepth 1 .
+                    tabnit:packVersion "1" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 1 .
                 """);
         Path zeroDepth = pack("p-depth", 0, "");
         Path noLabel = pack("p-nolabel", 1, "");
         write(noLabel, "pack.ttl", PREFIXES + """
-                <urn:tabnit:pack:p-nolabel:> a tabnit:Pack ; tabnit:packId "p-nolabel" ; tabnit:defaultMaxDepth 1 .
+                <urn:tabnit:pack:p-nolabel:> a tabnit:Pack ; tabnit:packId "p-nolabel" ; tabnit:packVersion "1" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 1 .
                 """);
 
         assertThat(problemsOf(wrongId)).anySatisfy(p -> {
@@ -764,10 +936,16 @@ class PackLoaderTest {
 
     /** 지어낸 작은 Pack 폴더를 만든다. 폴더 이름이 Pack 식별자다. */
     private Path pack(String packId, int maxDepth, String ontologyBody) throws IOException {
-        Path dir = temp.resolve(packId + "-" + System.identityHashCode(ontologyBody)).resolve(packId);
+        return pack(packId, maxDepth, ontologyBody, "1");
+    }
+
+    /** 위와 같고, Pack 자신의 버전을 정해 적는다. */
+    private Path pack(String packId, int maxDepth, String ontologyBody, String version) throws IOException {
+        Path dir = temp.resolve(packId + "-" + System.identityHashCode(ontologyBody) + "-" + version.hashCode()).resolve(packId);
         Files.createDirectories(dir);
         write(dir, "pack.ttl", PREFIXES + "<urn:tabnit:pack:" + packId + ":> a tabnit:Pack ; tabnit:packId \"" + packId
-                + "\" ; rdfs:label \"이름표 " + packId + "\" ; tabnit:defaultMaxDepth " + maxDepth + " .\n");
+                + "\" ; rdfs:label \"이름표 " + packId + "\" ; tabnit:packVersion \"" + version
+                + "\" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth " + maxDepth + " .\n");
         write(dir, "ontology.ttl", PREFIXES + "@prefix ex: <urn:tabnit:pack:" + packId + ":> .\n" + ontologyBody);
         // 제약 파일은 반드시 있어야 한다 (D2 AD-393). 제약이 없는 Pack 은 빈 파일을 둔다.
         write(dir, "constraints.ttl", "");

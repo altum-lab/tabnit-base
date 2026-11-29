@@ -181,6 +181,7 @@
 | 조치의 담당자를 손으로 바꾼다, 담당자로 고를 사용자를 본다 [AD-451] | 조치 (펼친 곳의 "담당자") | RULE-03 (카드 B-26. 기능 리스트의 4-3) | 담당자, 관리자 | 7절 "담당자 바꾸기"와 규격 파일 (`assignAction`, `listAssignableUsers`). 구현했다 (B-26) |
 | 조치를 변동과 규칙으로 묶어 보고, 묶음을 한 번에 확정하거나 완료한다 [AD-457] | 조치 ("묶어 보기") | RULE-03 (카드 B-29. 기능 리스트의 4-2, 4-5) | 담당자, 관리자 | 7절 "묶어 보기"와 규격 파일 (`listActionGroups`, `decideActions`). 구현했다 (B-29) |
 | 내 수신함의 알림을 보고 읽음으로 표시한다 [AD-455] | 수신함 (위 띠의 "수신함"과 안 읽은 수) | RULE-03 (카드 B-28. 기능 리스트의 4-4) | 담당자, 관리자 (자기 것만) | 7절 "수신함"과 규격 파일 (`listNotifications`, `markNotificationsRead`). 구현했다 (B-28) |
+| Pack 의 적재 이력을 본다 (언제, 누가, 어느 버전으로, 무엇이 무엇에서 무엇으로) [AD-458] | Pack 정의 ("적재 이력") | PACK-03 (카드 B-30. 기능 리스트의 4-1, 5-4) | 담당자, 관리자 | 8절 "Pack 의 적재 이력"과 규격 파일 (`listPackLoads`, `listPackLoadChanges`). 구현했다 (B-30) |
 | 적재된 Pack 의 정의를 본다 (유형, 속성, 관계 유형, 매핑, 규칙, 제약) [AD-415] | Pack 정의 (여섯째 화면) | PACK-01 ~ PACK-03 의 결과를 본다 (카드 B-19) | 담당자, 관리자 | 8절 "Pack 의 정의"와 규격 파일 (`getPackDefinition`). 구현했다 (B-19) |
 | 적재된 Pack 의 검증 질문을 지금의 저장소에 물어 통과와 실패를 본다 [AD-422] | Pack 정의 화면의 "검증 질문 돌리기" 칸 (관리자에게만 보인다) | VER-01 (카드 E-23. 시연의 S7) | 관리자 | 10절 "검증 질문을 화면에서 돌린다"와 규격 파일 (`getVerificationResults`). 구현했다 (E-23) |
 | 서버의 Pack 폴더에 놓인 Pack 의 폴더를 본다 (적재할 것을 고른다) [AD-416] | Pack 정의 화면의 "Pack 적재" 칸 (관리자에게만 보인다) | PACK-03 (카드 D-22. 기능 리스트의 5-4) | 관리자 | 10절 "서버에 놓인 Pack 의 폴더"와 규격 파일 (`listPackFolders`). 구현했다 (D-22) |
@@ -1155,7 +1156,8 @@ GET /api/v1/pack-definition?packId={Pack 의 식별자}
   - 입력 자료와 매핑: 식별자, 이름표, 파일의 종류, 반드시 있어야 하는 열, 항목의 키 열, 행의 주 개체, 행이 만드는 개체(속성마다 읽는 열)와 관계.
   - 규칙: 번호, 이름, 우선순위, 걸리는 변동의 종류, 조치의 대상, 대상의 유형, 조건, 할 일, 기한의 일수, 걸리는 입력 자료와 바뀐 항목. 기한을 대상의 날짜 속성에서 세는 규칙은 세는 곳도 온다: `dueFromSubject` (`CHANGE_TARGET`, `IMPACT_TARGET`) 와 `dueFromProperty` (속성의 이름). 판의 적용일에서 세는 규칙은 둘 다 `null` 이다 (빠지지 않는다). 세는 곳이 있으면 `dueInDays` 가 음수일 수 있다 (-45 는 그 날짜의 45일 전) [AD-437]. 규칙마다 켜져 있는지(`enabled`)가 온다: 꺼 둔 규칙은 조치를 만들지 않는다 [AD-443].
   - 제약: 제약 파일의 글 그대로 (SHACL). 항목으로 나누지 않는다 [AD-393]. 제약이 없으면 빈 글자다.
-- 이름표는 지금 적재된 정의의 것이다. Pack 을 다시 적재하면 새 정의가 보인다. 정의의 지난 판은 없다.
+- 이름표는 지금 적재된 정의의 것이다. Pack 을 다시 적재하면 새 정의가 보인다. 정의의 지난 판은 없다 (무엇이 바뀌었는지는 아래 "Pack 의 적재 이력"에 있다).
+- **버전**: `packVersion` (Pack 자신의 버전. Pack 에 적힌 글자 그대로)과 `formatVersion` (Pack 이 따른 형식의 버전)이 온다 [AD-458]. Pack 의 목록 (`listPacks`)에도 `packVersion` 이 온다.
 
 | 상황 | HTTP 상태 | `code` |
 |---|---|---|
@@ -1333,6 +1335,37 @@ java -jar tabnit-api.jar --tabnit.backup-record.action=restore --tabnit.backup-r
 
 `docs/api/openapi.yaml` 의 `getSession`, `login`, `logout` 이 이 API 들의 규격이다.
 
+### Pack 의 적재 이력
+
+```
+GET /api/v1/pack-loads?packId={Pack 의 식별자}&offset=&limit=
+GET /api/v1/pack-load-changes?packId={Pack 의 식별자}&seq={적재의 차례}&offset=&limit=
+```
+
+적재할 때마다 무엇이 바뀌었는지를 읽는다. pack 의 `PackLoads` 를 연다. [AD-458]
+
+- **저장된 정의가 바뀐 적재마다 한 줄이다**: 처음 적재한 것 (`LOADED`)과 고친 것으로 바꾼 것 (`UPDATED`). 같은 내용을 같은 버전으로 다시 적재한 것과 거부된 적재는 없다 (감사 기록의 `loadPack` 에는 남는다).
+- 적재 하나: `seq` (그 Pack 의 적재의 차례), `outcome`, `packVersion`, `previousVersion` (그 전의 버전. 처음이면 null), `formatVersion`, `loadedAt`, `loadedBy` (적재한 사람의 아이디. 화면이 아니라 명령으로 한 적재면 null), `changeCount` (바뀐 것의 줄 수). **새것부터 준다.**
+- 바뀐 것 한 줄: `kind` (항목의 종류), `name` (항목의 이름), `change` (`ADDED`, `REMOVED`, `CHANGED`), `field`, `before`, `after`.
+  - 값이 바뀐 항목은 **값마다 한 줄**이다: `field` 가 값의 이름이고 `before`, `after` 가 앞의 값과 뒤의 값이다 (없던 값이면 `before` 가, 없어진 값이면 `after` 가 null).
+  - 더한 항목은 한 줄이고 `after` 에 그 항목의 값을 모은 한 줄이 온다 (`이름=값; 이름=값`). 뺀 항목은 `before` 에 온다.
+  - `field` 는 Pack 의 정의의 값의 이름 그대로다 (`label`, `dueInDays`. 안쪽의 값은 `conditions[1].operator` 처럼). 화면이 사람이 읽는 말을 붙인다. 글자나 수의 목록은 쉼표로 이어 값 하나로 준다 (`requiredColumns` 의 `지침번호, 제목`). 값에 쉼표가 있는 목록만 `이름[차례]` 로 펼친다.
+  - 순서: 항목의 종류 (Pack 자신, 개체 유형, 관계 유형, 속성, 언어별 이름표, 제약, 매핑, 규칙, 배정 표), 이름의 글자 코드 순, 값의 차례.
+- 처음 적재한 것과 버전만 올린 것은 바뀐 것이 없다 (`changeCount` 0).
+- 이 기능보다 먼저 적재된 Pack 은 그 뒤의 적재부터 있다.
+- 나눠 주기는 2절과 같다.
+
+| 상황 | HTTP 상태 | `code` |
+|---|---|---|
+| `packId` 가 없다 | 400 | `MISSING_PACK_ID` |
+| 적재되지 않은 Pack 이다 | 404 | `PACK_NOT_FOUND` |
+| `seq` 가 없거나 1 이상의 정수가 아니다 | 400 | `INVALID_SEQ` |
+| 그런 적재가 없다 | 404 | `PACK_LOAD_NOT_FOUND` |
+| `offset`, `limit` 이 틀림 | 400 | `INVALID_OFFSET`, `INVALID_LIMIT` (2절) |
+
+- 감사 기록: `listPackLoads`, `listPackLoadChanges` 로 남는다.
+- 화면: Pack 정의 화면의 위쪽에 버전과 형식이, 아래쪽에 "적재 이력"이 보인다. 줄마다 언제, 누가, 처음인지 고친 것인지, 어느 버전에서 어느 버전으로, "바뀐 것 N줄 보기".
+
 ## 10. Pack 적재
 
 관리자가 서버의 Pack 폴더에 있는 Pack 하나를 적재한다. pack 의 `PackLoader` 를 연다. [AD-271] [AD-272]
@@ -1370,6 +1403,8 @@ X-XSRF-TOKEN: (XSRF-TOKEN 쿠키의 값)
 | Pack 이 형식에 맞지 않거나 정의가 서로 맞지 않음 | 422 | `PACK_INVALID` |
 
 - 422 에는 찾은 문제 전부가 `problems` 에 담긴다 (`file`, `item`, `message`). 409 에는 맞지 않는 곳이 `reasons` 에 담긴다. 둘 다 pack 이 준 순서와 문구 그대로다.
+- **버전** [AD-458]: Pack 이 버전 (`tabnit:packVersion`)이나 형식의 버전 (`tabnit:formatVersion`)을 적지 않았으면 422 다. Pack 이 따른 형식이 이 제품이 읽는 것과 다르면 422 이고 `problems` 에 그 하나만 온다 ("적재 거부 — 형식의 버전 불일치". 다른 파일은 읽지 않는다). 내용을 고쳤는데 버전이 그대로이거나, 버전을 낮췄으면 409 이고 `reasons` 에 지금 적재된 버전과 올린 버전이 온다.
+- **누가 적재했는지**는 요청에서 받지 않는다: 로그인한 관리자다. 정의가 바뀐 적재는 그 아이디와 함께 적재 이력에 남는다 (8절 "Pack 의 적재 이력").
 - 응답에 서버의 폴더 경로를 담지 않는다.
 
 `docs/api/openapi.yaml` 의 `loadPack` 이 이 API 의 규격이다.

@@ -107,7 +107,8 @@ test("역할을 바꾸면 그 사람의 열린 로그인이 끝나고, 쓰지 �
   await row(admin, loginId).getByRole("button", { name: "관리자(으)로 바꾸기" }).click();
   await expect(admin.getByTestId("users-result")).toContainText("역할을 관리자(으)로 바꿨습니다");
   await expect(row(admin, loginId).getByTestId("user-role")).toHaveText("관리자");
-  await user.getByRole("link", { name: "조치" }).click();
+  // 그 사람의 화면이 이미 다른 요청으로 로그인 화면에 가 있을 수 있다: 메뉴를 누르지 않고 주소로 화면을 연다.
+  await user.goto("/actions");
   await expect(user.getByRole("heading", { name: "로그인" })).toBeVisible();
   // 다시 로그인하면 관리자의 메뉴가 보인다.
   await signIn(user, loginId, CHOSEN);

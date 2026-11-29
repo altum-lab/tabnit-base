@@ -278,7 +278,57 @@ final class LargeMeasure {
             return true;
         }
         failed |= get(samples, lines, assignee, "수신함: 안 읽은 수 (한 번에 확정한 뒤)", "/api/v1/notification-count");
+        failed |= changeWithdrawal(samples, lines, http, pack);
         return failed;
+    }
+
+    /**
+     * 변동 이벤트 하나를 철회하고 되돌리는 것을 잰다 (카드 T-10, D2 AD-460). 조치마다 이력과 알림이 남는다: 그 변동의
+     * 대기와 보류인 조치의 수만큼 걸린다. 저장된 것을 바꾸므로 한 번씩만 하고, 되돌려 처음의 상태로 둔다.
+     */
+    private boolean changeWithdrawal(Map<String, List<Long>> samples, List<String> lines, HttpProduct http, String pack) {
+        // 가장 최근의 변동 가운데 대기인 조치가 가장 많은 것을 고른다 (앞에서 한 번에 확정한 변동이 아닌 것).
+        Product.Reply events = http.get("/api/v1/change-events?" + pack + "&status=PROCESSED&limit=" + PAGE);
+        if (events.status() != 200 || !(events.body() instanceof Map<?, ?> body) || !(body.get("changes") instanceof List<?> changes)
+                || changes.isEmpty()) {
+            lines.add("  변동의 철회: 처리된 변동이 없어 재지 않았습니다.");
+            return false;
+        }
+        String chosen = null;
+        long most = -1;
+        for (Object item : changes) {
+            String id = String.valueOf(((Map<?, ?>) item).get("changeEventId"));
+            Product.Reply pending = http.get("/api/v1/actions?" + pack + "&status=PENDING&limit=1&changeEventId=" + HttpProduct.encoded(id));
+            long count = pending.status() == 200 && pending.body() instanceof Map<?, ?> found ? ((Number) found.get("total")).longValue() : -1;
+            if (count > most) {
+                most = count;
+                chosen = id;
+            }
+        }
+        String id = chosen;
+        String withdrawing = "변동의 철회: 대기인 조치 " + most + "개 (이력과 알림이 조치마다 남는다)";
+        Product.Reply withdrawn = timed(samples, withdrawing, () -> http.postJson("/api/v1/change-event-withdrawals",
+                "{\"changeEventId\":" + HttpProduct.quoted(id) + ",\"change\":\"WITHDRAW\",\"note\":\"재려고 철회한다\"}"));
+        if (withdrawn.status() != 200) {
+            lines.add("  실패  " + withdrawing + ": HTTP " + withdrawn.status() + " " + withdrawn.body());
+            return true;
+        }
+        String restoring = "변동의 철회를 되돌리기: 조치 " + most + "개";
+        Product.Reply restored = timed(samples, restoring, () -> http.postJson("/api/v1/change-event-withdrawals",
+                "{\"changeEventId\":" + HttpProduct.quoted(id) + ",\"change\":\"RESTORE\",\"note\":\"재고 되돌린다\"}"));
+        if (restored.status() != 200) {
+            lines.add("  실패  " + restoring + ": HTTP " + restored.status() + " " + restored.body());
+            return true;
+        }
+        // 되돌린 뒤의 수가 처음과 같은가.
+        Product.Reply after = http.get("/api/v1/actions?" + pack + "&status=PENDING&limit=1&changeEventId=" + HttpProduct.encoded(id));
+        long back = after.status() == 200 && after.body() instanceof Map<?, ?> found ? ((Number) found.get("total")).longValue() : -1;
+        if (back != most) {
+            lines.add("  실패  변동의 철회를 되돌린 뒤 대기인 조치의 수: 처음 " + most + ", 지금 " + back);
+            return true;
+        }
+        lines.add("  같음  변동의 철회를 되돌린 뒤 대기인 조치의 수: " + back);
+        return false;
     }
 
     /** 한 번에 바꾸는 조치의 수. 제품이 받는 가장 큰 값이다 (D7 7절 "묶어 보기"). */

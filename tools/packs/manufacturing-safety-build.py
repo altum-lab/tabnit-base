@@ -409,7 +409,7 @@ ROLE_OF = {"0001": "교육", "0011": "교육", "0005": "보건", "0006": "보건
            "0008": "공정 안전", "0009": "공정 안전", "0010": "공정 안전", "0016": "공정 안전"}
 ASSIGN = {"교육": (None, {}, "ms-training"), "보건": (None, {}, "ms-health"), "설비": (None, {}, "ms-facility"),
           "물질 관리": (None, {}, "ms-chemical"), "환경": (None, {}, "ms-env"),
-          "공정 안전": ("소속동", {"가동": "ms-process-ga", "나동": "ms-process-na"}, "ms-process")}
+          "공정 안전": ("소속동", {"가동": "ms-process-ga", "나동": "ms-process-na", "다동": "ms-process-da"}, "ms-process")}
 
 def assignee(no, target, day, prev):
     """조치의 담당자. 역할이 없는 규칙이면 None (미배정). 범위 속성의 값은 조건이 보는 값과 같은 날의 값이다."""

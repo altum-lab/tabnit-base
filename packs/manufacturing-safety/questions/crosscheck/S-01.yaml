@@ -1241,8 +1241,8 @@ checks:
     change: { step: 30, itemKey: [다-세정-02] }
     expect:
       actions:
-        - { rule: "0010", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2027-01-09, assignee: ms-process, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process, edition: 3 } }
-        - { rule: "0016", priority: 3, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2027-01-09, assignee: ms-process, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process, edition: 3 } }
+        - { rule: "0010", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2027-01-09, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process, edition: 3 } }
+        - { rule: "0016", priority: 3, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2027-01-09, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process, edition: 3 } }
   - id: X-A-0023
     kind: actions
     change: { step: 31, itemKey: [다-세정-02-E1] }
@@ -1299,8 +1299,8 @@ checks:
     change: { step: 34, itemKey: [다-세정-02, MAT-01] }
     expect:
       actions:
-        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
@@ -1312,8 +1312,8 @@ checks:
     change: { step: 34, itemKey: [다-세정-02, MAT-13] }
     expect:
       actions:
-        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
@@ -1325,8 +1325,8 @@ checks:
     change: { step: 34, itemKey: [다-세정-02, MAT-14] }
     expect:
       actions:
-        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
         - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }

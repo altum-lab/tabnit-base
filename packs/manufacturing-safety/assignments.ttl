@@ -15,4 +15,5 @@ ex:배정-환경 a tabnit:Assignment ; tabnit:role "환경" ; tabnit:assignee "m
 # 공정 안전은 공정의 소속 동으로 가른다 (규칙의 tabnit:assigneeScopeProperty ex:소속동).
 ex:배정-공정안전-가동 a tabnit:Assignment ; tabnit:role "공정 안전" ; tabnit:scopeValue "가동" ; tabnit:assignee "ms-process-ga" .
 ex:배정-공정안전-나동 a tabnit:Assignment ; tabnit:role "공정 안전" ; tabnit:scopeValue "나동" ; tabnit:assignee "ms-process-na" .
+ex:배정-공정안전-다동 a tabnit:Assignment ; tabnit:role "공정 안전" ; tabnit:scopeValue "다동" ; tabnit:assignee "ms-process-da" .
 ex:배정-공정안전-그밖 a tabnit:Assignment ; tabnit:role "공정 안전" ; tabnit:assignee "ms-process" .

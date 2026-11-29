@@ -1,6 +1,5 @@
 package com.altumlab.tabnit.common;
 
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -317,14 +316,15 @@ public class AuditLog {
     }
 
     private static AuditRecord toRecord(ResultSet rs, int rowNum) throws SQLException {
-        Date asOf = rs.getDate("as_of");
+        // 날짜는 저장소의 달력 그대로 읽는다. java.sql.Date 를 거치면 옛 달력으로 바뀌어 1582 년 10 월의 열흘이 밀린다.
+        LocalDate asOf = rs.getObject("as_of", LocalDate.class);
         int status = rs.getInt("http_status");
         Integer httpStatus = rs.wasNull() ? null : status;
         long started = rs.getLong("started_id");
         Long startedId = rs.wasNull() ? null : started;
         return new AuditRecord(rs.getLong("id"), rs.getObject("occurred_at", OffsetDateTime.class).toInstant(),
                 rs.getString("actor"), rs.getString("action"), rs.getString("target"),
-                asOf == null ? null : asOf.toLocalDate(), AuditOutcome.valueOf(rs.getString("outcome")), httpStatus,
+                asOf, AuditOutcome.valueOf(rs.getString("outcome")), httpStatus,
                 rs.getString("detail"), startedId);
     }
 

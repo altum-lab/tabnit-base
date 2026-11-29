@@ -167,6 +167,14 @@ public class UserAccounts {
         return new UserAccountRejectedException(shown + " 없습니다. 아이디를 확인하세요.");
     }
 
+    /**
+     * 모든 계정의 아이디. 글자 코드 순이다 (D2 AD-451). 조치의 담당자로 고를 사람의 목록에 쓴다: 아이디만 준다.
+     * 역할, 막힘, 비밀번호에 관한 것은 주지 않는다.
+     */
+    public List<String> loginIds() {
+        return jdbc.queryForList("select login_id from app_user order by login_id", String.class);
+    }
+
     /** 아이디로 계정을 읽는다. 없으면 비어 있다. */
     public Optional<UserAccount> find(String loginId) {
         Objects.requireNonNull(loginId, "아이디는 반드시 있어야 합니다");

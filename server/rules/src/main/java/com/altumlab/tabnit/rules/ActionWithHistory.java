@@ -7,9 +7,12 @@ import java.util.List;
  * (이력이 없으면 대기다).
  *
  * @param history 상태를 바꾼 차례다. 아직 아무도 바꾸지 않았으면 비어 있다
+ * @param assignments 담당자가 정해지거나 바뀐 차례다 (D2 AD-451). 미배정으로 만들어져 아무도 맡기지 않았으면 비어 있다.
+ *        조치의 담당자는 마지막 줄의 바뀐 뒤 담당자와 같다
  */
-public record ActionWithHistory(Action action, List<ActionDecision> history) {
+public record ActionWithHistory(Action action, List<ActionDecision> history, List<ActionAssignment> assignments) {
     public ActionWithHistory {
         history = List.copyOf(history);
+        assignments = List.copyOf(assignments);
     }
 }

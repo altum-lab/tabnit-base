@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   type Action,
+  type ActionAssignment,
   type ActionDecision,
   type ActionDetail,
   api,
@@ -440,6 +441,8 @@ type Loaded<T> = { kind: "loading" } | { kind: "loaded"; value: T } | { kind: "f
 // 목록의 상태 칸과 여기의 단추가 서로 다른 상태를 보지 않는다.
 function Detail({ action, onAction }: { action: Action; onAction: (changed: Action) => void }) {
   const [history, setHistory] = useState<Loaded<ActionDecision[]>>({ kind: "loading" });
+  // 배정의 이력. 조치 하나를 받을 때 이력과 함께 온다.
+  const [assignments, setAssignments] = useState<ActionAssignment[] | null>(null);
   const [scope, setScope] = useState<Loaded<ChangeImpactScope> | null>(null);
   const [note, setNote] = useState("");
   const [deciding, setDeciding] = useState(false);
@@ -450,6 +453,7 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
   const accept = useCallback(
     (detail: ActionDetail) => {
       setHistory({ kind: "loaded", value: detail.history });
+      setAssignments(detail.assignments);
       onAction(detail.action);
     },
     [onAction],
@@ -563,6 +567,8 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
         {history.kind === "loaded" && <History history={history.value} />}
       </section>
 
+      <AssigneeSection action={action} assignments={assignments} onChanged={accept} onRefused={() => void loadDetail()} />
+
       <section aria-label="상태 바꾸기">
         <h2>상태 바꾸기</h2>
         {refused && <p role="alert">{refused}</p>}
@@ -629,6 +635,158 @@ function Path({
     return <p role="alert">이 조치의 대상이 그 변동의 영향 범위에 없습니다. 관리자에게 알려 주세요.</p>;
   }
   return <ImpactPathView target={target} scope={scope.value} />;
+}
+
+// 조치의 담당자와 배정의 이력, 그리고 담당자 바꾸기 (카드 B-26, D7 7절 "담당자 바꾸기", D2 AD-451).
+//
+// 바꿀 수 있는지는 서버가 정한다: 끝난 조치인지는 서버가 준 allowedDecisions 가 비었는지로 알고 (화면은 상태의 표를
+// 갖지 않는다), 서버가 거부하면 그 문구를 보인다. 고를 사람은 서버가 준 사용자의 목록이다. 본 조치의 배정이 바뀐
+// 횟수를 함께 보낸다: 그 사이 배정이 바뀌었으면 서버가 거부하고, 화면은 지금의 것을 다시 받는다.
+function AssigneeSection({
+  action,
+  assignments,
+  onChanged,
+  onRefused,
+}: {
+  action: Action;
+  assignments: ActionAssignment[] | null;
+  onChanged: (detail: ActionDetail) => void;
+  onRefused: () => void;
+}) {
+  const timeZone = useContext(SessionContext)?.timeZone;
+  const [users, setUsers] = useState<Loaded<string[]>>({ kind: "loading" });
+  const [chosen, setChosen] = useState("");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const finished = action.allowedDecisions.length === 0;
+
+  useEffect(() => {
+    if (finished) {
+      return;
+    }
+    let live = true;
+    void (async () => {
+      try {
+        const { data, error, response } = await api.GET("/api/v1/assignable-users");
+        if (live) {
+          setUsers(data ? { kind: "loaded", value: data.users } : { kind: "failed", message: messageOf(error, response.status) });
+        }
+      } catch {
+        if (live) {
+          setUsers({ kind: "failed", message: CONNECTION_FAILED });
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [finished]);
+
+  async function change() {
+    setSaving(true);
+    setRefused(null);
+    try {
+      const { data, error, response } = await api.POST("/api/v1/action-assignments", {
+        // 본 조치의 배정이 바뀐 횟수를 함께 보낸다: 그 사이 배정이 바뀌었으면 서버가 거부한다 (D2 AD-451).
+        body: { actionId: action.id, assignee: chosen, expectedAssignmentRevision: action.assignmentRevision, note },
+      });
+      if (data) {
+        onChanged(data);
+        setChosen("");
+        setNote("");
+      } else {
+        setRefused(messageOf(error, response.status));
+        if (response.status === 409) {
+          // 그 사이에 다른 사람이 바꿨거나 조치가 끝났다. 지금의 것으로 고친다.
+          onRefused();
+        }
+      }
+    } catch {
+      setRefused(CONNECTION_FAILED);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section aria-label="담당자">
+      <h2>담당자</h2>
+      <p>
+        지금의 담당자: <strong data-testid="current-assignee">{action.assignee ?? "미배정"}</strong>
+      </p>
+      {assignments !== null && assignments.length > 0 && (
+        <table>
+          <caption className="same-as-heading">배정 이력</caption>
+          <thead>
+            <tr>
+              <th scope="col">차례</th>
+              <th scope="col">바뀜</th>
+              <th scope="col">어떻게</th>
+              <th scope="col">누가</th>
+              <th scope="col">언제</th>
+              <th scope="col">사유</th>
+            </tr>
+          </thead>
+          <tbody>
+            {assignments.map((row) => (
+              <tr key={row.seq}>
+                <td>{row.seq}</td>
+                <td>
+                  {row.fromAssignee ?? "미배정"} → {row.toAssignee}
+                </td>
+                <td>{row.kind === "AUTO" ? "배정 표" : "손으로"}</td>
+                <td>{row.assignedBy ?? ""}</td>
+                <td>
+                  <time dateTime={row.assignedAt} title={`협정 세계시 ${row.assignedAt}`}>
+                    {formatInstant(row.assignedAt, timeZone)}
+                  </time>
+                </td>
+                <td>{row.note ?? ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {refused && <p role="alert">{refused}</p>}
+      {finished ? (
+        <p data-testid="assignee-final">끝난 조치의 담당자는 바꿀 수 없습니다.</p>
+      ) : (
+        <form onSubmit={(event) => event.preventDefault()}>
+          {users.kind === "loading" && <p role="status">사용자의 목록을 불러오는 중입니다…</p>}
+          {users.kind === "failed" && <p role="alert">{users.message}</p>}
+          {users.kind === "loaded" && (
+            <p>
+              <label htmlFor={`assignee-${action.id}`}>새 담당자</label>{" "}
+              <select id={`assignee-${action.id}`} value={chosen} onChange={(e) => setChosen(e.target.value)}>
+                <option value="">고르세요</option>
+                {users.value
+                  // 지금의 담당자로는 바꿀 것이 없다. 서버도 거부한다.
+                  .filter((loginId) => loginId !== action.assignee)
+                  .map((loginId) => (
+                    <option key={loginId} value={loginId}>
+                      {loginId}
+                    </option>
+                  ))}
+              </select>{" "}
+              <label htmlFor={`assignee-note-${action.id}`}>바꾸는 까닭</label>{" "}
+              <input
+                id={`assignee-note-${action.id}`}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                size={40}
+              />{" "}
+              <button type="button" disabled={saving || chosen === ""} onClick={() => void change()}>
+                담당자 바꾸기
+              </button>
+              <br />
+              <small>등록된 사용자 가운데 고릅니다. 바꾸는 까닭을 반드시 적습니다. 미배정으로 되돌릴 수는 없습니다.</small>
+            </p>
+          )}
+        </form>
+      )}
+    </section>
+  );
 }
 
 function History({ history }: { history: ActionDecision[] }) {

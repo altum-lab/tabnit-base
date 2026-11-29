@@ -41,7 +41,8 @@ public class ActionRecords {
             rs.getString("target_entity_id"), rs.getString("target_entity_type"), rs.getString("basis_entity_id"),
             rs.getString("basis_input_source_id"), rs.getInt("basis_edition_no"), rs.getObject("as_of", LocalDate.class),
             rs.getObject("due_date", LocalDate.class), ActionStatus.valueOf(rs.getString("status")),
-            rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getInt("revision"), rs.getString("assignee"));
+            rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getInt("revision"), rs.getString("assignee"),
+            rs.getInt("assignment_revision"));
 
     private final JdbcTemplate jdbc;
 
@@ -71,7 +72,9 @@ public class ActionRecords {
                     select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                            a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
                            a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at, a.assignee,
-                           (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
+                           (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision,
+                           (select coalesce(max(g.seq), 0) from action_assignment g where g.action_id_hash = a.id_hash)
+                               as assignment_revision
                       from action a
                       join impact_scope s on s.change_event_hash = a.change_event_hash
                      where a.change_event_hash = ?
@@ -98,7 +101,9 @@ public class ActionRecords {
                     select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                            a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
                            a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at, a.assignee,
-                           (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
+                           (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision,
+                           (select coalesce(max(g.seq), 0) from action_assignment g where g.action_id_hash = a.id_hash)
+                               as assignment_revision
                       from action a
                       join impact_scope s on s.change_event_hash = a.change_event_hash
                      where a.id_hash = ? and a.id = ?
@@ -119,7 +124,8 @@ public class ActionRecords {
         Objects.requireNonNull(actionId, "조치의 식별자는 반드시 있어야 합니다");
         ActionGenerator.requireStorable(actionId, "조치의 식별자");
         try {
-            return snapshot.execute(status -> find(actionId).map(action -> new ActionWithHistory(action, history(actionId))));
+            return snapshot.execute(status -> find(actionId)
+                .map(action -> new ActionWithHistory(action, history(actionId), assignments(actionId))));
         }
         catch (TransactionException e) {
             throw new ActionStorageException("조치 " + actionId + " 을(를) 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
@@ -149,6 +155,33 @@ public class ActionRecords {
         }
         catch (DataAccessException e) {
             throw new ActionStorageException("조치 " + actionId + " 의 이력을 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
+    }
+
+    /**
+     * 조치 하나의 배정 이력. 담당자가 정해지거나 바뀐 차례다 (D2 AD-451).
+     *
+     * @return 미배정으로 만들어져 아무도 맡기지 않았거나 그런 조치가 없으면 빈 목록
+     */
+    public List<ActionAssignment> assignments(String actionId) {
+        Objects.requireNonNull(actionId, "조치의 식별자는 반드시 있어야 합니다");
+        ActionGenerator.requireStorable(actionId, "조치의 식별자");
+        try {
+            return jdbc.query("""
+                    select g.seq, g.from_assignee, g.to_assignee, g.kind, g.assigned_by, g.assigned_at, g.note
+                      from action_assignment g
+                      join action a on a.id_hash = g.action_id_hash
+                     where g.action_id_hash = ? and a.id = ?
+                     order by g.seq
+                    """,
+                    (rs, row) -> new ActionAssignment(rs.getInt("seq"), rs.getString("from_assignee"),
+                            rs.getString("to_assignee"), ActionAssignment.Kind.valueOf(rs.getString("kind")),
+                            rs.getString("assigned_by"), rs.getObject("assigned_at", OffsetDateTime.class).toInstant(),
+                            rs.getString("note")),
+                    RulesHash.sha256Hex(actionId), actionId);
+        }
+        catch (DataAccessException e) {
+            throw new ActionStorageException("조치 " + actionId + " 의 배정 이력을 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
         }
     }
 
@@ -199,7 +232,9 @@ public class ActionRecords {
                 select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                        a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
                        a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at, a.assignee,
-                       (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
+                       (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision,
+                       (select coalesce(max(g.seq), 0) from action_assignment g where g.action_id_hash = a.id_hash)
+                           as assignment_revision
                   from action a
                   join impact_scope s on s.change_event_hash = a.change_event_hash
                  where a.pack_id = ?
@@ -281,7 +316,9 @@ public class ActionRecords {
                         select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                                a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
                                a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at, a.assignee,
-                               (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
+                               (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision,
+                               (select coalesce(max(g.seq), 0) from action_assignment g where g.action_id_hash = a.id_hash)
+                                   as assignment_revision
                           from action a
                           join impact_scope s on s.change_event_hash = a.change_event_hash
                         """ + where + " order by a.due_date, a.priority, a.rule_no, a.target_entity_id, a.id limit ? offset ?",

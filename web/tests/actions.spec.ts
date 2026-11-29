@@ -251,7 +251,8 @@ test("확정한 조치를 보류로 돌렸다가 다시 확정해 완료하면 �
   await page.goto(`/actions?packId=${WRITE_PACK}&status=ALL&changeEventId=${encodeURIComponent(action.changeEventId)}`);
   await open(page, action.id);
   const panel = detail(page, action.id);
-  const names = () => panel.getByRole("button").allTextContents();
+  // 상태를 바꾸는 자리의 단추만 본다 (같은 펼친 곳에 담당자 바꾸기의 단추가 따로 있다).
+  const names = () => panel.getByRole("region", { name: "상태 바꾸기" }).getByRole("button").allTextContents();
 
   // 대기: 서버가 알려 준 일 넷이 그 차례로 보인다.
   expect(await names()).toEqual(["확정", "보류", "반려", "철회"]);
@@ -279,7 +280,7 @@ test("확정한 조치를 보류로 돌렸다가 다시 확정해 완료하면 �
   await expect(history.nth(3)).toContainText(E2E_USER.loginId);
   // 끝난 조치에는 단추가 없다.
   await expect(panel.getByTestId("action-final")).toContainText("완료 상태의 조치는 바꿀 수 없습니다");
-  await expect(panel.getByRole("button")).toHaveCount(0);
+  await expect(panel.getByRole("region", { name: "상태 바꾸기" }).getByRole("button")).toHaveCount(0);
   const stored = (await (await request.get("/api/v1/action", { params: { actionId: action.id } })).json()) as {
     action: { status: string; allowedDecisions: string[] };
     history: { toStatus: string }[];
@@ -317,7 +318,7 @@ test("반려와 철회는 사유를 적어야 하고 하고 나면 바꿀 수 �
     await expect(history.first()).toContainText(`대기 → ${label}`);
     await expect(history.first()).toContainText(reason);
     await expect(panel.getByTestId("action-final")).toContainText(`${label} 상태의 조치는 바꿀 수 없습니다`);
-    await expect(panel.getByRole("button")).toHaveCount(0);
+    await expect(panel.getByRole("region", { name: "상태 바꾸기" }).getByRole("button")).toHaveCount(0);
   }
 });
 
@@ -601,4 +602,74 @@ test("조치마다 담당자가 보이고 내 조치와 미배정으로 걸러 �
   await expect(page).not.toHaveURL(/assignee=/);
   await expect(table.locator("tbody tr[data-action-id]").first().getByTestId("assignee")).toHaveText("지어낸-담당자");
   await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+// B-26 수용 기준: 손으로 바꾸면 자동 배정의 이력이 남는다. 등록된 사용자로만, 사유를 적고 바꾼다. 끝난 조치는 바꾸지
+// 못한다 (D7 7절 "담당자 바꾸기", D2 AD-451). 시험용 서버의 사용자: e2e-officer (담당자), e2e-admin (관리자).
+test("담당자를 손으로 바꾸면 목록과 배정 이력에 남고, 본 뒤에 남이 바꿨으면 알리고, 끝난 조치는 바꾸지 못한다", async ({ page, request, baseURL }) => {
+  const action = await freshAction(request);
+  await page.goto(`/actions?packId=${WRITE_PACK}&status=ALL&changeEventId=${encodeURIComponent(action.changeEventId)}`);
+  await open(page, action.id);
+  const section = detail(page, action.id).getByRole("region", { name: "담당자" });
+  // 배정 표가 없는 Pack 의 조치는 미배정으로 만들어진다. 배정의 이력도 없다.
+  await expect(section.getByTestId("current-assignee")).toHaveText("미배정");
+  await expect(section.getByRole("table", { name: "배정 이력" })).toHaveCount(0);
+  // 고를 사람은 서버가 준 사용자의 목록이다.
+  const users = (await (await request.get("/api/v1/assignable-users")).json()) as { users: string[] };
+  expect(users.users).toEqual(expect.arrayContaining([E2E_USER.loginId, E2E_OTHER_USER.loginId]));
+  const choices = await section.getByLabel("새 담당자").locator("option").allTextContents();
+  expect(choices).toEqual(["고르세요", ...users.users]);
+  // 고르기 전에는 누를 수 없다.
+  await expect(section.getByRole("button", { name: "담당자 바꾸기" })).toBeDisabled();
+
+  // 까닭 없이 바꾸면 서버가 알리고 아무것도 바뀌지 않는다.
+  await section.getByLabel("새 담당자").selectOption(E2E_OTHER_USER.loginId);
+  await section.getByRole("button", { name: "담당자 바꾸기" }).click();
+  await expect(section.getByRole("alert")).toContainText("사유가 반드시 있어야 합니다");
+  await expect(section.getByTestId("current-assignee")).toHaveText("미배정");
+
+  await section.getByLabel("바꾸는 까닭").fill("맡을 사람을 정했다");
+  await section.getByRole("button", { name: "담당자 바꾸기" }).click();
+
+  await expect(section.getByTestId("current-assignee")).toHaveText(E2E_OTHER_USER.loginId);
+  // 목록의 그 줄도 같은 담당자를 보인다.
+  await expect(row(page, action.id).getByTestId("assignee")).toHaveText(E2E_OTHER_USER.loginId);
+  const history = section.getByRole("table", { name: "배정 이력" }).locator("tbody tr");
+  await expect(history).toHaveCount(1);
+  await expect(history.first()).toContainText(`미배정 → ${E2E_OTHER_USER.loginId}`);
+  await expect(history.first()).toContainText("손으로");
+  await expect(history.first()).toContainText(E2E_USER.loginId);
+  await expect(history.first()).toContainText("맡을 사람을 정했다");
+  // 상태는 그대로다.
+  await expect(row(page, action.id).getByTestId("status")).toHaveText("대기");
+  // 지금의 담당자는 고를 목록에서 빠진다.
+  expect(await section.getByLabel("새 담당자").locator("option").allTextContents()).not.toContain(E2E_OTHER_USER.loginId);
+
+  // 화면을 연 뒤에 다른 사람이 담당자를 바꾼다. 화면은 옛 담당자를 본 채 바꾸려 한다: 서버가 거부하고 지금의 것으로 고친다.
+  const other = await apiAs(baseURL, E2E_OTHER_USER);
+  const elsewhere = await other.post("/api/v1/action-assignments", {
+    data: { actionId: action.id, assignee: E2E_USER.loginId, expectedAssignmentRevision: 1, note: "다시 넘긴다" },
+  });
+  expect(elsewhere.ok()).toBe(true);
+  await other.dispose();
+  await section.getByLabel("새 담당자").selectOption(E2E_USER.loginId);
+  await section.getByLabel("바꾸는 까닭").fill("내가 맡는다");
+  await section.getByRole("button", { name: "담당자 바꾸기" }).click();
+  await expect(section.getByRole("alert")).toContainText("보신 뒤에 바뀌었습니다");
+  await expect(section.getByTestId("current-assignee")).toHaveText(E2E_USER.loginId);
+  await expect(history).toHaveCount(2);
+  await expect(history.nth(1)).toContainText(`${E2E_OTHER_USER.loginId} → ${E2E_USER.loginId}`);
+
+  // "내 조치"로 거르면 이 조치가 나온다 (서버가 거른다).
+  const mine = await listActions(request, { packId: WRITE_PACK, assignee: E2E_USER.loginId, changeEventId: action.changeEventId });
+  expect(mine.actions.map((found) => found.id)).toContain(action.id);
+
+  // 조치를 끝내면 (반려) 담당자를 바꿀 수 없다.
+  const panel = detail(page, action.id);
+  await panel.getByLabel("사유", { exact: true }).fill("할 필요가 없다");
+  await panel.getByRole("button", { name: "반려" }).click();
+  await expect(row(page, action.id).getByTestId("status")).toHaveText("반려");
+  await expect(section.getByTestId("assignee-final")).toContainText("끝난 조치의 담당자는 바꿀 수 없습니다");
+  await expect(section.getByRole("button")).toHaveCount(0);
+  await expect(section.getByTestId("current-assignee")).toHaveText(E2E_USER.loginId);
 });

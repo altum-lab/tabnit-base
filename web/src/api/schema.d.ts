@@ -493,6 +493,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assignable-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 조치의 담당자로 고를 수 있는 사용자의 아이디를 돌려준다
+         * @description 등록된 사용자의 아이디의 목록이다. 아이디만 준다: 역할, 계정이 막혔는지, 만든 때는 주지 않는다. 글자 코드 순이다. 담당자를 바꾸는 사람 (담당자와 관리자)이 부른다. 부른 것은 감사 기록에 남는다
+         */
+        get: operations["listAssignableUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/action-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 조치의 담당자를 손으로 바꾼다
+         * @description 조치의 담당자를 등록된 사용자로 바꾼다. 미배정인 조치를 누군가에게 맡기는 것도 이것이다. 미배정으로 되돌리지는 않는다. 끝난 조치 (완료, 반려, 철회)의 담당자는 바꾸지 못한다. 사유를 반드시 적는다. 누가 바꿨는지와 언제 바꿨는지는 요청에서 받지 않는다: 서버가 채워 배정의 이력에 남긴다. 요청은 보낸 사람이 본 조치의 배정이 바뀐 횟수(expectedAssignmentRevision)를 싣는다: 본 뒤에 배정이 바뀌었으면 거부한다. 바로 그 요청을 같은 사람이 다시 보낸 것은 성공이고 이력은 늘지 않는다. 조치의 상태와 상태의 이력, 바뀐 횟수(revision)는 바뀌지 않는다. 담당자와 관리자가 부른다
+         */
+        post: operations["assignAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/action-decisions": {
         parameters: {
             query?: never;
@@ -1288,6 +1328,8 @@ export interface components {
             allowedDecisions: components["schemas"]["ActionDecisionKind"][];
             /** @description 담당자. 사용자의 아이디다. 미배정이면 null 이다. 조치가 만들어질 때 Pack 의 배정 표에서 규칙의 역할과 대상의 속성 값으로 정해진다. 그 뒤에 표가 바뀌어도 그대로다 */
             assignee: string | null;
+            /** @description 담당자가 정해지거나 바뀐 횟수. 배정 이력의 마지막 줄의 차례(seq)와 같고, 미배정으로 만들어져 아무도 맡기지 않았으면 0 이다. 담당자를 바꾸는 요청의 expectedAssignmentRevision 에 그대로 싣는다 */
+            assignmentRevision: number;
             /**
              * @description 대상이 영향 대상인가(IMPACT_TARGET), 바뀐 개체 자신인가(CHANGE_TARGET). IMPACT_TARGET 이면 그 변동의 영향 범위에 대상의 근거 경로가 있다. CHANGE_TARGET 이면 근거 경로가 없다
              * @enum {string}
@@ -1305,6 +1347,45 @@ export interface components {
             action: components["schemas"]["Action"];
             /** @description 그 조치의 이력. 상태를 바꾼 차례다 */
             history: components["schemas"]["ActionDecision"][];
+            /** @description 그 조치의 배정 이력. 담당자가 정해지거나 바뀐 차례다. 조치를 만들 때 표가 정한 것이 첫 줄이다. 미배정으로 만들어져 아무도 맡기지 않았으면 비어 있다 */
+            assignments: components["schemas"]["ActionAssignment"][];
+        };
+        /** @description 조치의 배정 이력 한 줄. 담당자가 한 번 정해지거나 바뀐 것 */
+        ActionAssignment: {
+            /** @description 그 조치 안에서의 차례 */
+            seq: number;
+            /** @description 바뀌기 전의 담당자. 미배정이었으면 null */
+            fromAssignee: string | null;
+            /** @description 바뀐 뒤의 담당자 */
+            toAssignee: string;
+            /**
+             * @description AUTO 조치를 만들 때 Pack 의 배정 표가 정했다, MANUAL 사람이 손으로 바꿨다
+             * @enum {string}
+             */
+            kind: "AUTO" | "MANUAL";
+            /** @description 누가 바꿨는가. 표가 정한 것이면 null */
+            assignedBy: string | null;
+            /**
+             * Format: date-time
+             * @description 언제 (협정 세계시). 표가 정한 것이면 조치를 만든 때다
+             */
+            assignedAt: string;
+            /** @description 사유. 사람이 바꾼 것에는 반드시 있다. 표가 정한 것이면 null */
+            note: string | null;
+        };
+        ActionAssignmentRequest: {
+            /** @description 조치의 id. 서버가 준 값을 그대로 보낸다 */
+            actionId: string;
+            /** @description 새 담당자. 등록된 사용자의 아이디여야 한다 (listAssignableUsers 가 준 값) */
+            assignee: string;
+            /** @description 보낸 사람이 본 조치의 배정이 바뀐 횟수. 서버가 준 조치의 assignmentRevision 을 그대로 보낸다. 지금의 횟수가 이것과 다르면 (본 뒤에 배정이 바뀌었다. 갔다가 같은 사람으로 돌아왔어도 같다) 409 로 거부한다. 바로 그 요청을 같은 사람이 다시 보낸 것은 성공이다 */
+            expectedAssignmentRevision: number;
+            /** @description 사유. 반드시 적는다. 눈에 보이는 글자가 없으면 없는 것으로 본다 */
+            note: string;
+        };
+        AssignableUsers: {
+            /** @description 등록된 사용자의 아이디. 글자 코드 순 */
+            users: string[];
         };
         /** @description 조치의 이력 한 줄. 상태를 한 번 바꾼 것 */
         ActionDecision: {
@@ -1932,7 +2013,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -2801,6 +2882,65 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAssignableUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사용자의 아이디 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignableUsers"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    assignAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionAssignmentRequest"];
+            };
+        };
+        responses: {
+            /** @description 바뀐 조치와 그 이력들. 배정의 이력의 마지막 줄이 방금 한 것이다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionDetail"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description 지금은 그렇게 바꿀 수 없다: 끝난 조치다, 보낸 사람이 본 뒤에 배정이 바뀌었다 (expectedAssignmentRevision 이 지금의 assignmentRevision 과 다르다), 지금의 담당자와 같은 사람이다. 아무것도 바뀌지 않았다 (code 는 ACTION_ASSIGNMENT_CONFLICT) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
         };
     };

@@ -18,7 +18,9 @@ public class ActionDecisionInputException extends IllegalArgumentException {
         /** 사유. */
         NOTE,
         /** 언제 했는가. */
-        DECIDED_AT
+        DECIDED_AT,
+        /** 담당자. */
+        ASSIGNEE
     }
 
     private final Field field;

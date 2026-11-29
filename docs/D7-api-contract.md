@@ -178,6 +178,7 @@
 | 두 개체 사이의 가장 짧은 경로를 본다 [AD-413] | 관계 지도 (경로 찾기) | (보드에 기능이 없다. 카드 A-18. 기능 리스트의 2-3) | 담당자, 관리자 | 4절 "두 개체 사이의 경로"와 규격 파일 (`getRelationPath`). 구현했다 (A-18) |
 | 감사 기록을 걸러 본다 [AD-409] [AD-414] | 감사 기록 (관리자에게만 보이는 다섯째 화면) | COM-03 (카드 E-22. 기능 리스트의 5-2) | 관리자 | 9절 "감사 기록 보기"와 규격 파일 (`listAuditRecords`). 구현했다 (E-22) |
 | 감사 기록의 해시 체인을 검증한다 [AD-445] | 감사 기록 ("감사 기록 검증") | COM-03 (카드 E-27. 기능 리스트의 5-2) | 관리자 | 9절 "감사 기록의 검증"과 규격 파일 (`verifyAuditChain`). 구현했다 (E-27) |
+| 조치의 담당자를 손으로 바꾼다, 담당자로 고를 사용자를 본다 [AD-451] | 조치 (펼친 곳의 "담당자") | RULE-03 (카드 B-26. 기능 리스트의 4-3) | 담당자, 관리자 | 7절 "담당자 바꾸기"와 규격 파일 (`assignAction`, `listAssignableUsers`). 구현했다 (B-26) |
 | 적재된 Pack 의 정의를 본다 (유형, 속성, 관계 유형, 매핑, 규칙, 제약) [AD-415] | Pack 정의 (여섯째 화면) | PACK-01 ~ PACK-03 의 결과를 본다 (카드 B-19) | 담당자, 관리자 | 8절 "Pack 의 정의"와 규격 파일 (`getPackDefinition`). 구현했다 (B-19) |
 | 적재된 Pack 의 검증 질문을 지금의 저장소에 물어 통과와 실패를 본다 [AD-422] | Pack 정의 화면의 "검증 질문 돌리기" 칸 (관리자에게만 보인다) | VER-01 (카드 E-23. 시연의 S7) | 관리자 | 10절 "검증 질문을 화면에서 돌린다"와 규격 파일 (`getVerificationResults`). 구현했다 (E-23) |
 | 서버의 Pack 폴더에 놓인 Pack 의 폴더를 본다 (적재할 것을 고른다) [AD-416] | Pack 정의 화면의 "Pack 적재" 칸 (관리자에게만 보인다) | PACK-03 (카드 D-22. 기능 리스트의 5-4) | 관리자 | 10절 "서버에 놓인 Pack 의 폴더"와 규격 파일 (`listPackFolders`). 구현했다 (D-22) |
@@ -729,6 +730,7 @@ GET /api/v1/actions?packId={Pack 의 식별자}&status={상태}&changeEventId={�
       "revision": 0,
       "allowedDecisions": ["CONFIRM", "HOLD", "REJECT", "WITHDRAW"],
       "assignee": "user-ga",
+      "assignmentRevision": 1,
       "appliesTo": "IMPACT_TARGET",
       "target": { "entityId": "p|T|na", "entityType": "T" },
       "basis": {
@@ -905,7 +907,7 @@ GET /api/v1/impact-target-exports?changeEventId={변동 이벤트}&format={csv|j
 - 틀린 입력과 없는 대상의 오류는 그 목록의 API 와 같다 (`MISSING_ENTITY_ID`, `ENTITY_NOT_FOUND`, `PACK_NOT_FOUND`, `INVALID_STATUS`, `IMPACT_SCOPE_NOT_FOUND` 따위).
 - 내보내기도 감사 기록에 남는다 (기능 이름 `exportRelations`, `exportActions`, `exportImpactTargets`. 대상에 형식이 함께 적힌다).
 
-- **조치의 답에는 담당자가 온다** (`assignee`: 사용자의 아이디. 미배정이면 null). 조치가 만들어질 때 Pack 의 배정 표로 정해진 값이다 (D8 5절). 목록(`listActions`)과 내보내기(`exportActions`)를 `assignee` 와 `unassigned` 로 거른다: 거르는 조건은 답에 되돌려 준다. 내보낸 CSV 에 "담당자" 열이 있다 (미배정은 빈 칸). 화면의 "내 조치"는 로그인한 사람의 아이디를 `assignee` 로 보내는 것이다. Pack 의 정의(`getPackDefinition`)에 규칙의 `assigneeRole`, `assigneeScopeProperty` 와 배정 표 `assignments` 가 온다. 담당자를 손으로 바꾸는 API 는 아직 없다 (B-26). [AD-450]
+- **조치의 답에는 담당자가 온다** (`assignee`: 사용자의 아이디. 미배정이면 null). 조치가 만들어질 때 Pack 의 배정 표로 정해진 값이다 (D8 5절). 목록(`listActions`)과 내보내기(`exportActions`)를 `assignee` 와 `unassigned` 로 거른다: 거르는 조건은 답에 되돌려 준다. 내보낸 CSV 에 "담당자" 열이 있다 (미배정은 빈 칸). 화면의 "내 조치"는 로그인한 사람의 아이디를 `assignee` 로 보내는 것이다. Pack 의 정의(`getPackDefinition`)에 규칙의 `assigneeRole`, `assigneeScopeProperty` 와 배정 표 `assignments` 가 온다. 담당자를 손으로 바꾸는 것은 7절 "담당자 바꾸기"다. [AD-450]
 
 ## 7. 확정과 보류
 
@@ -983,6 +985,48 @@ Content-Type: application/json
 ### 규격
 
 `docs/api/openapi.yaml` 의 `getAction` 과 `decideAction` 이 이 API 들의 규격이다.
+
+### 담당자 바꾸기
+
+조치의 담당자를 손으로 바꾸고, 담당자로 고를 사용자의 아이디를 본다. rules 의 `ActionAssignments` 와 common 의 `UserAccounts.loginIds` 를 연다. [AD-451]
+
+```
+GET  /api/v1/assignable-users
+POST /api/v1/action-assignments
+Content-Type: application/json
+
+{ "actionId": "…", "assignee": "user-na", "expectedAssignmentRevision": 1, "note": "휴가라 넘긴다" }
+```
+
+| 항목 | 반드시 | 뜻 |
+|---|---|---|
+| `actionId` | 예 | 조치의 `id` |
+| `assignee` | 예 | 새 담당자. **등록된 사용자의 아이디**여야 한다 (`assignable-users` 가 준 값) |
+| `expectedAssignmentRevision` | 예 | 보낸 사람이 본 조치의 배정이 바뀐 횟수. 서버가 준 조치의 `assignmentRevision` 그대로 (0 이상의 정수) |
+| `note` | 예 | 사유. 1,000자까지 |
+
+- **담당자와 관리자가 한다** (조치의 상태를 바꾸는 사람들과 같다 [AD-270]).
+- **등록된 사용자로만 바꾼다.** 미배정인 조치를 누군가에게 맡기는 것도 이것이다. 미배정으로 되돌리지 않는다.
+- **끝난 조치 (완료, 반려, 철회)의 담당자는 바꾸지 못한다** (409).
+- **조치의 답에 배정이 바뀐 횟수가 온다** (`assignmentRevision`: 배정 이력의 마지막 줄의 차례. 미배정으로 만들어져 아무도 맡기지 않았으면 0, 표가 정했으면 1). **본 뒤에 배정이 바뀌었으면 거부한다** (409): 지금의 횟수가 `expectedAssignmentRevision` 과 다르면 아무것도 바꾸지 않는다. 그 사이에 갔다가 같은 사람으로 돌아왔어도 (을 → 병 → 을) 거부한다: 남이 되돌린 것을 늦게 온 요청이 다시 덮지 않는다. 바로 그 요청을 같은 사람이 다시 보낸 것 (본 것의 바로 다음 줄이 그 사람이 그 담당자로 바꾼 것이다)은 성공이고 이력은 늘지 않는다: 그 뒤에 조치가 끝났어도 같다.
+- 지금의 담당자와 같은 사람으로는 바꾸지 않는다 (409).
+- 응답(200)은 "조치 하나와 이력"과 같은 모양이다. **조치 하나의 답에 배정의 이력 `assignments` 가 온다**: 담당자가 정해지거나 바뀐 차례 (`seq`, `fromAssignee`, `toAssignee`, `kind` (`AUTO` 배정 표가 정했다, `MANUAL` 사람이 바꿨다), `assignedBy`, `assignedAt`, `note`). 조치를 만들 때 표가 정한 것이 첫 줄이다. 미배정으로 만들어져 아무도 맡기지 않았으면 비어 있다.
+- **담당자를 바꾸는 것은 상태를 바꾸는 것이 아니다**: `status`, `history`, `revision` 은 그대로다.
+- 누가 바꿨는지와 언제 바꿨는지는 요청에서 받지 않는다: 서버가 채운다. 감사 기록에 `assignAction` 으로 어느 조치(`target`)의 담당자를 누구로 바꾸려 했는지와 무엇을 보고 보냈는지가 남는다 (`detail` 의 `assignee=`, `expectedAssignmentRevision=`). **거부된 요청 (404, 409)에도 남는다**: 결과가 실패로 남는다. 등록되지 않은 사용자를 적은 요청은 그 아이디를 남기지 않는다. 사유는 남기지 않는다.
+- 확인하는 차례: `actionId`, `assignee` 의 모양, `expectedAssignmentRevision`, 사유의 모양(글자인가), 새 담당자가 등록된 사용자인가 (`UNKNOWN_ASSIGNEE`), 그 다음에 사유의 내용과 조치 (`INVALID_NOTE`, `ACTION_NOT_FOUND`, 409). 여러 가지가 틀린 요청은 앞의 것 하나를 알린다.
+- **`assignable-users`** 는 등록된 사용자의 아이디를 글자 코드 순으로 준다 (`{ "users": ["…"] }`). 아이디만 준다: 역할, 계정이 막혔는지, 만든 때는 주지 않는다. 담당자와 관리자가 부르고 감사 기록에 남는다 (`listAssignableUsers`).
+
+| 상황 | HTTP 상태 | `code` |
+|---|---|---|
+| `actionId` 가 없음, 틀림 | 400 | `MISSING_ACTION_ID`, `INVALID_ACTION_ID` |
+| `assignee` 가 없음, 글자가 아님 | 400 | `MISSING_ASSIGNEE`, `INVALID_ASSIGNEE` |
+| `assignee` 가 등록된 사용자가 아님 | 400 | `UNKNOWN_ASSIGNEE` |
+| `expectedAssignmentRevision` 이 없음, 0 이상의 정수가 아님 | 400 | `MISSING_EXPECTED_ASSIGNMENT_REVISION`, `INVALID_EXPECTED_ASSIGNMENT_REVISION` |
+| 사유가 없음, 너무 김, 쓸 수 없는 글자 | 400 | `INVALID_NOTE` |
+| 그런 조치가 없음 | 404 | `ACTION_NOT_FOUND` |
+| 끝난 조치, 본 뒤에 배정이 바뀜, 지금의 담당자와 같은 사람 | 409 | `ACTION_ASSIGNMENT_CONFLICT` |
+
+- 화면: 조치를 펼친 곳의 "담당자". 지금의 담당자와 배정 이력을 보이고, 서버가 준 사용자 가운데 골라 까닭을 적고 바꾼다. 서버가 거부하면 그 문구를 보이고 지금의 것을 다시 받는다. 끝난 조치면 바꾸는 자리가 없다.
 
 ## 8. Pack 과 입력 자료의 목록
 

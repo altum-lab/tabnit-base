@@ -336,7 +336,8 @@ public class ActionGenerator {
                     change.changeEventId(), rule.ruleNo(), rule.label(), rule.actionText(), match.priority(),
                     match.appliesTo(), match.targetEntityId(), match.targetEntityType(), change.primaryEntityId(),
                     edition.inputSourceId(), edition.editionNo(), change.effectiveDate(), due, ActionStatus.PENDING, at, 0,
-                    match.assignee()));
+                    // 표가 담당자를 정했으면 그것이 배정 이력의 첫 줄이다: 배정이 한 번 정해진 것이다 (D2 AD-451).
+                    match.assignee(), match.assignee() == null ? 0 : 1));
         }
         return actions;
     }
@@ -396,6 +397,18 @@ public class ActionGenerator {
                                     assignee)
                 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, rows);
+        // 표가 정한 담당자를 배정 이력의 첫 줄로 남긴다 (D2 AD-451). 미배정으로 만들어진 조치에는 줄이 없다.
+        List<Object[]> assigned = new ArrayList<>();
+        for (Action action : actions) {
+            if (action.assignee() != null) {
+                assigned.add(new Object[] {RulesHash.sha256Hex(action.id()), action.assignee(), when});
+            }
+        }
+        jdbc.batchUpdate("""
+                insert into action_assignment (action_id_hash, seq, from_assignee, to_assignee, kind, assigned_by,
+                                               assigned_at, note)
+                values (?, 1, null, ?, 'AUTO', null, ?, null)
+                """, assigned);
         return true;
     }
 

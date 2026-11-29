@@ -396,7 +396,7 @@ class AuditApiTests {
 		assertThat(undeclared).as("@Audited 나 @NotAudited 가 없는 API").isEmpty();
 		// 기능의 이름은 규격의 operationId 와 같고 겹치지 않는다.
 		assertThat(actions).doesNotHaveDuplicates()
-			.containsExactlyInAnyOrder("getRelationsAsOf", "listPacks", "submitEdition", "testMapping", "simulateRules", "listActions", "listActionGroups", "decideActions", "listPackLoads", "listPackLoadChanges", "listUsers", "createUser", "updateUser", "changeOwnPassword", "withdrawChangeEvent", "listChangeEventWithdrawals",
+			.containsExactlyInAnyOrder("getRelationsAsOf", "listPacks", "submitEdition", "testMapping", "simulateRules", "listActions", "listActionGroups", "decideActions", "listPackLoads", "listPackLoadChanges", "listUsers", "createUser", "updateUser", "changeOwnPassword", "listApiTokens", "createApiToken", "revokeApiToken", "withdrawChangeEvent", "listChangeEventWithdrawals",
 					"getAction",
 					"decideAction", "getChangeImpactScope", "loadPack", "login", "listUnprocessedChanges",
 					"reprocessChanges", "getRelationMap", "listEditions", "getEdition", "searchEntities",

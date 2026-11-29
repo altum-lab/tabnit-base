@@ -273,6 +273,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/api-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 밖의 시스템이 쓰는 토큰의 목록을 돌려준다
+         * @description 사용자 관리 권한 (USER_MANAGE)이 있어야 부른다. 이름의 글자 코드 순이다. 폐기했거나 만료된 것도 있다. 토큰의 값은 주지 않는다
+         */
+        get: operations["listApiTokens"];
+        put?: never;
+        /**
+         * 밖의 시스템이 쓰는 토큰을 만든다
+         * @description 사용자 관리 권한 (USER_MANAGE)이 있어야 부른다. 토큰의 값은 서버가 무작위로 만들어 이 답에 한 번만 준다: 서버는 값의 해시만 저장하므로 다시 볼 수 없다. 이름은 영어 소문자나 숫자로 시작하고 영어 소문자, 숫자, 점, 밑줄, 붙임표만 써서 3자에서 50자다. 폐기한 토큰의 이름도 다시 쓰지 않는다. 토큰에 줄 수 있는 권한은 READ, EDITION_WRITE, ACTION_DECIDE, PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ 다: USER_MANAGE 와 SYSTEM 은 주지 않는다. 토큰으로 한 일은 감사 기록에 "token:이름" 으로 남는다
+         */
+        post: operations["createApiToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-token-revocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 밖의 시스템이 쓰는 토큰을 폐기한다
+         * @description 사용자 관리 권한 (USER_MANAGE)이 있어야 부른다. 폐기하면 그 토큰은 바로 쓰지 못한다 (401). 되돌리지 못한다: 새 이름으로 다시 만든다. 토큰은 지우지 않는다: 목록에 폐기한 때와 함께 남는다
+         */
+        post: operations["revokeApiToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/packs": {
         parameters: {
             query?: never;
@@ -1195,6 +1239,57 @@ export interface components {
             /** @description 무엇이 바뀌었는가. 이미 그 상태였으면 (같은 역할, 이미 쓰지 않음) 거짓이고 그 사람의 로그인도 끝나지 않는다 */
             changed: boolean;
         };
+        ApiTokenList: {
+            /** @description 이름의 글자 코드 순 */
+            tokens: components["schemas"]["ApiToken"][];
+        };
+        /** @description 밖의 시스템이 쓰는 토큰 하나. 값은 없다 */
+        ApiToken: {
+            name: string;
+            /** @description 가진 권한. 권한을 선언한 차례다 */
+            permissions: components["schemas"]["ApiTokenPermission"][];
+            /** @description 지금 쓸 수 있는가 (폐기하지 않았고 만료일 전이다). 서버의 시계로 본다 */
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description 만든 사람의 아이디. 서버의 명령으로 만들었으면 null */
+            createdBy: string | null;
+            /**
+             * Format: date-time
+             * @description 만료일. 이때부터 쓰지 못한다 (그 때는 제외). 없으면 null
+             */
+            expiresAt: string | null;
+            /**
+             * Format: date-time
+             * @description 폐기한 때. 폐기하지 않았으면 null
+             */
+            revokedAt: string | null;
+        };
+        /** @description 방금 만든 토큰. 값(token)은 이 답에만 있다 */
+        ApiTokenIssued: {
+            name: string;
+            permissions: components["schemas"]["ApiTokenPermission"][];
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            createdBy: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** Format: date-time */
+            revokedAt: string | null;
+            /** @description 토큰의 값. "tbn_" 뒤에 무작위 256비트를 적은 43자다. Authorization 헤더에 "Bearer 값" 으로 싣는다. 다시 볼 수 없다: 받은 쪽이 안전한 곳에 둔다. 감사 기록에 남지 않는다 */
+            token: string;
+        };
+        ApiTokenRevocation: {
+            token: components["schemas"]["ApiToken"];
+            /** @description 이 요청으로 폐기했는가. 이미 폐기한 토큰이면 거짓이고 처음 폐기한 때가 남는다 */
+            changed: boolean;
+        };
+        /**
+         * @description 토큰에 줄 수 있는 권한. Permission 에서 USER_MANAGE 와 SYSTEM 을 뺀 것이다 (D2 AD-488)
+         * @enum {string}
+         */
+        ApiTokenPermission: "READ" | "EDITION_WRITE" | "ACTION_DECIDE" | "PACK_MANAGE" | "CHANGE_MANAGE" | "AUDIT_READ";
         /**
          * @description 역할: 권한의 묶음 (D2 AD-470, AD-486). DATA_MANAGER 데이터 관리자 (READ, EDITION_WRITE), RULE_MANAGER 규칙 관리자 (READ, PACK_MANAGE), FIELD_OFFICER 현업 담당자 (READ, ACTION_DECIDE), SYSTEM_OPERATOR 시스템 운영자 (READ, CHANGE_MANAGE, USER_MANAGE, AUDIT_READ, SYSTEM). 한 사람이 여럿을 가질 수 있다
          * @enum {string}
@@ -3054,6 +3149,98 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listApiTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 모든 토큰 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiTokenList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createApiToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    /** @description 줄 권한. 하나 이상 */
+                    permissions: components["schemas"]["ApiTokenPermission"][];
+                    /**
+                     * Format: date-time
+                     * @description 만료일. 이때부터 쓰지 못한다 (그 때는 제외). 지금보다 뒤이고 9999년까지여야 한다. 없으면 폐기할 때까지 쓴다
+                     */
+                    expiresAt?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 만든 토큰과 그 값. 값은 이 답에만 있다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiTokenIssued"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    revokeApiToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 폐기한 뒤의 토큰과, 이 요청으로 폐기했는지 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiTokenRevocation"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

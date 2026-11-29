@@ -29,6 +29,9 @@ class E2eSeedData {
 	/** 화면 시험(web/tests/changes.spec.ts)이 고르는 Pack 의 식별자. */
 	private static final String CHANGES_PACK = "e2e-changes";
 
+	/** 소스에서 읽어 오는 화면 시험이 쓰는 Pack (카드 C-24). */
+	private static final String COLLECT_PACK = "e2e-collect";
+
 	/** 화면 시험(web/tests/actions.spec.ts)이 조치를 읽는 Pack 의 식별자. */
 	private static final String ACTIONS_PACK = "e2e-actions";
 
@@ -102,6 +105,30 @@ class E2eSeedData {
 			}
 			// 변동 감지 화면의 시험이 판을 올릴 Pack: 시험용 Pack 의 사본이다. 판은 시험이 화면으로 올린다.
 			PackCopies.load(dataSource, java.nio.file.Files.createTempDirectory("tabnit-e2e-pack"), CHANGES_PACK, text -> text);
+			// 소스에서 읽어 오는 화면 시험 (카드 C-24)이 쓸 Pack 과 "밖의 데이터베이스". 밖의 데이터베이스는 이 시험용
+			// PostgreSQL 안의 다른 스키마이고, 읽기만 하는 사용자로 붙는다. 표는 시험용 Pack 의 예시 입력 파일과 같은 행이다.
+			// 비밀 값과 그것을 보낼 곳은 설치 설정에 두듯 시스템 속성으로 넣는다. 이름과 값은 모두 지어낸 것이다.
+			PackCopies.load(dataSource, java.nio.file.Files.createTempDirectory("tabnit-e2e-pack"), COLLECT_PACK, text -> text);
+			org.springframework.jdbc.core.JdbcTemplate external = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+			external.execute("create schema e2e_ext");
+			external.execute("create table e2e_ext.program (\"사업코드\" text, \"사업명\" text, \"운영여부\" text, \"연간목표인원\" text,"
+					+ " \"연계사업코드\" text)");
+			external.update("insert into e2e_ext.program values ('P-03', '검진 지원', '아니오', '500', 'P-01'),"
+					+ " ('P-01', '방문 건강 관리', '예', '1,200', 'P-02'), ('P-02', '감염병 대응 교육', '예', '300', '')");
+			external.execute("create role e2e_reader login password '지어낸-읽기-전용-비밀번호-24'");
+			external.execute("grant usage on schema e2e_ext to e2e_reader");
+			external.execute("grant select on e2e_ext.program to e2e_reader");
+			java.net.URI address;
+			try (java.sql.Connection connection = dataSource.getConnection()) {
+				// jdbc:postgresql://호스트:포트/데이터베이스
+				address = java.net.URI.create(connection.getMetaData().getURL().substring("jdbc:".length()).split("\\?")[0]);
+			}
+			System.setProperty("TABNIT_SOURCE_SECRET_E2E_EXT", "지어낸-읽기-전용-비밀번호-24");
+			System.setProperty("TABNIT_SOURCE_SECRET_E2E_EXT_TARGET", "postgresql://" + address.getHost() + ":" + address.getPort());
+			new com.altumlab.tabnit.connect.Sources(dataSource).register(com.altumlab.tabnit.connect.SourceDefinition
+				.database(COLLECT_PACK, "e2e-program-table", com.altumlab.tabnit.connect.DatabaseKind.POSTGRESQL, address.getHost(),
+						address.getPort(), address.getPath().substring(1), "e2e_ext.program", "e2e_reader", "E2E_EXT", "program")
+				.withOrderColumns(java.util.List.of("사업코드")), RECORDED_AT);
 			// 조치 화면의 시험이 읽을 Pack: 시험용 Pack 의 사본에 그 시나리오의 판을 차례로 올려 조치까지 만들어 둔다.
 			// 화면 시험은 이 Pack 의 조치를 읽기만 한다 (확정과 보류의 시험은 위의 Pack 에 새 판을 올려 만든 조치로 한다).
 			java.nio.file.Path actionsPack = PackCopies.load(dataSource,

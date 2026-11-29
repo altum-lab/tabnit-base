@@ -155,7 +155,7 @@ class SecurityConfiguration {
 					SourcesController.CONNECTION_TESTS_PATH)
 			.hasAnyAuthority(holding(Permission.SYSTEM))
 			// 판 올리기: 판을 올린다, 올리지 않고 매핑에 돌려 본다.
-			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH)
+			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH, SourceCollectionsController.PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.
 			.requestMatchers(HttpMethod.POST, ACTION_DECISIONS_PATH, ACTION_BULK_DECISIONS_PATH, ACTION_ASSIGNMENTS_PATH)

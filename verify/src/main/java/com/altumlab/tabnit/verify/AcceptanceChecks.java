@@ -177,7 +177,8 @@ final class AcceptanceChecks {
 
     private static Outcome seam(AcceptanceFile.Check check, Context context) {
         Map<String, Object> answer = ProductSeams.call(text(check, "seam"), map(check.body().get("input")),
-                context == null ? null : context.admin());
+                context == null ? null : context.admin(), context == null ? null : context.packId(),
+                context == null ? null : context.packDir());
         Map<String, Object> expect = map(check.body().get("expect"));
         return Objects.equals(answer, expect) ? Outcome.pass() : Outcome.fail("정답 " + expect + " / 제품 " + answer);
     }

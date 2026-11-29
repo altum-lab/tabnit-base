@@ -97,7 +97,7 @@ class ApiTokensController {
 				throw exists();
 			}
 			// 이름이 규칙에 맞지 않는다. 문구는 common 이 쓴 사용자 문구다: 토큰의 값은 담기지 않는다.
-			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "TOKEN_REJECTED", null, e.getMessage());
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "TOKEN_REJECTED", "name", e.getMessage());
 		}
 		Token made = token(issued, now);
 		return new Issued(made.name(), made.permissions(), made.active(), made.createdAt(), made.createdBy(),

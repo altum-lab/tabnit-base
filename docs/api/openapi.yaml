@@ -2756,7 +2756,8 @@ components:
       description: >-
         권한. READ 보기 (조회, 규칙 돌려 보기, 내보내기, 자기 수신함), EDITION_WRITE 판 올리기 (판 올리기, 매핑에 돌려 보기),
         ACTION_DECIDE 조치 결정 (상태를 바꾸기, 담당자 바꾸기), PACK_MANAGE Pack 관리 (적재, 서버의 Pack 폴더 보기, 검증 질문
-        돌리기), CHANGE_MANAGE 변동 관리 (다시 처리, 변동 이벤트의 철회), USER_MANAGE 사용자 관리, AUDIT_READ 감사 보기 (감사
+        돌리기), CHANGE_MANAGE 변동 관리 (다시 처리, 변동 이벤트의 철회), USER_MANAGE 사용자 관리 (사용자, 밖의 시스템이 쓰는
+        토큰), AUDIT_READ 감사 보기 (감사
         기록, 해시 체인의 검증), SYSTEM 시스템 (운영용 상태 주소)
     Session:
       type: object

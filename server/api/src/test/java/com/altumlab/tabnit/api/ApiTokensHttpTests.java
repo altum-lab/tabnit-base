@@ -114,7 +114,10 @@ class ApiTokensHttpTests {
 		}
 		assertThat(bearer("Bearer " + token, "GET", "/api/v1/audit-records", null).statusCode()).isEqualTo(403);
 		// 세션을 만들지 않는다.
+		// 세션의 쿠키를 주지 않는다: 보는 호출에도 거부한 호출에도. (위조 요청 방어의 쿠키 XSRF-TOKEN 은 다른 요청과 같이
+		// 실린다: 토큰으로 부르는 쪽은 쓰지 않는다. D7 9절)
 		assertThat(read.headers().allValues("Set-Cookie")).noneMatch(cookie -> cookie.startsWith("JSESSIONID"));
+		assertThat(write.headers().allValues("Set-Cookie")).noneMatch(cookie -> cookie.startsWith("JSESSIONID"));
 		// 토큰으로 한 일이 감사 기록에 남는다: 누가는 token:이름 이다. 값은 남지 않는다.
 		List<AuditRecord> rows = this.audit.after(before);
 		assertThat(rows).filteredOn(row -> "listPacks".equals(row.action()))
@@ -314,6 +317,9 @@ class ApiTokensHttpTests {
 			HttpResponse<String> refused = post(admin, "/api/v1/api-tokens", one[0]);
 			assertThat(refused.statusCode()).as(one[0] + ": " + refused.body()).isEqualTo(Integer.parseInt(one[1]));
 			assertThat(refused.body()).as(one[0]).contains("\"code\":\"" + one[2] + "\"").doesNotContain("\"token\":");
+			if (one[2].equals("TOKEN_REJECTED")) {
+				assertThat(refused.body()).contains("\"field\":\"name\"");
+			}
 		}
 		assertThat(this.tokens.find("tk-bad-1")).isEmpty();
 		assertThat(post(admin, "/api/v1/api-token-revocations", "{}").body()).contains("\"code\":\"MISSING_TOKEN_NAME\"");

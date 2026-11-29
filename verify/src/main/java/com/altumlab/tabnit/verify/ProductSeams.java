@@ -35,6 +35,16 @@ final class ProductSeams {
         throw new NoProductPath(seam);
     }
 
+    /** 보기만 가진 토큰이 통하는지 보는 호출: 보기 권한이 지키는 조회 하나 (Pack 의 목록). */
+    private static final String READ_PROBE = "/api/v1/packs";
+
+    private static void revoke(HttpProduct admin, String name) {
+        Product.Reply revoked = admin.postJson("/api/v1/api-token-revocations", "{\"name\":" + HttpProduct.quoted(name) + "}");
+        if (revoked.status() != 200) {
+            throw new IllegalStateException("확인에 쓴 토큰 " + name + " 을(를) 폐기하지 못했습니다: HTTP " + revoked.status() + " " + revoked.body());
+        }
+    }
+
     /** 이름이 이미 있을 때 번호를 올려 다시 만들어 보는 횟수. 같은 제품에 여러 번 돌려도 돈다. */
     private static final int MAX_TOKEN_NAMES = 50;
 
@@ -66,15 +76,27 @@ final class ProductSeams {
         String method = String.valueOf(input.get("method"));
         Product.Reply reply;
         try {
+            // 토큰이 통하는지 먼저 본다: 보는 호출이 되어야 한다. 토큰이 아예 통하지 않아 모든 호출이 거부되는 제품이
+            // 이 확인을 통과하지 않게 한다.
+            Product.Reply read = admin.withToken(token, "GET", READ_PROBE, null);
+            if (read.status() != 200) {
+                throw new IllegalStateException("보기만 가진 토큰으로 보는 호출 (GET " + READ_PROBE + ")이 되지 않습니다: HTTP "
+                        + read.status() + " " + read.body());
+            }
             reply = admin.withToken(token, method, String.valueOf(input.get("path")), "GET".equals(method) ? null : "{}");
         }
-        finally {
-            // 쓰고 난 토큰을 제품에 쓸 수 있는 채로 남겨 두지 않는다. 부르다 멈췄어도 폐기한다.
-            Product.Reply revoked = admin.postJson("/api/v1/api-token-revocations", "{\"name\":" + HttpProduct.quoted(name) + "}");
-            if (revoked.status() != 200) {
-                throw new IllegalStateException("확인에 쓴 토큰 " + name + " 을(를) 폐기하지 못했습니다: HTTP " + revoked.status() + " " + revoked.body());
+        catch (RuntimeException e) {
+            // 쓰고 난 토큰을 제품에 쓸 수 있는 채로 남겨 두지 않는다. 부르다 멈췄어도 폐기한다. 폐기하지 못한 것이
+            // 멈춘 까닭을 가리지 않게 한다: 처음의 까닭을 그대로 던지고 폐기의 실패는 거기에 붙인다.
+            try {
+                revoke(admin, name);
             }
+            catch (RuntimeException revokeFailure) {
+                e.addSuppressed(revokeFailure);
+            }
+            throw e;
         }
+        revoke(admin, name);
         return Map.of("status", reply.status());
     }
 }

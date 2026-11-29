@@ -415,6 +415,8 @@ case "${1:-install}" in
     # 밖의 시스템이 쓰는 토큰 (D2 AD-488). 값은 서버가 만들어 화면에 한 번만 낸다: 이 스크립트나 설정 파일에 적지 않는다.
     [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "쓰는 법: bash install.sh token 이름 권한 [만료일] (권한: READ, EDITION_WRITE, ACTION_DECIDE, PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ 가운데 하나 이상을 쉼표로 잇는다. 만료일: 2027-01-01T00:00:00Z 처럼)" >&2; exit 2; }
     require_installed
+    # 옛 버전의 앱은 이 명령을 모른다 (모르는 인자로 서버를 통째로 띄운다).
+    require_this_version
     if [ $# -eq 4 ]; then
       compose run --rm app "--tabnit.create-token.name=$2" "--tabnit.create-token.permissions=$3" "--tabnit.create-token.expires-at=$4"
     else
@@ -424,6 +426,7 @@ case "${1:-install}" in
   revoke-token)
     [ $# -eq 2 ] || { echo "쓰는 법: bash install.sh revoke-token 이름" >&2; exit 2; }
     require_installed
+    require_this_version
     compose run --rm app "--tabnit.revoke-token.name=$2"
     ;;
   backup)

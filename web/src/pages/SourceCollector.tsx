@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type EditionSubmission, type Source } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 
-// 소스에서 읽어 오기 (카드 C-24, D7 "소스에서 읽어 오기", D2 AD-490). 변동 감지 화면에서 고른 입력 자료에 등록된 데이터베이스의
+// 소스에서 읽어 오기 (카드 C-24, D7 "소스에서 읽어 오기", D2 AD-491). 변동 감지 화면에서 고른 입력 자료에 등록된 데이터베이스의
 // 소스가 있으면, 파일을 올리는 대신 그 소스의 표를 읽어 새 판으로 넣는다. 서버의 listSources, collectSource 를 부른다.
 //
 // 이 화면은 정하지 않는다: 무엇을 읽을 수 있는지, 행의 차례, 읽지 못한 까닭은 서버가 정하고 화면은 서버의 문구를 그대로 보인다.

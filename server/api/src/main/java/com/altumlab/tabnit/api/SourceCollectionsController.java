@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 소스에서 읽어 와 판으로 넣는다 (규격의 collectSource. D7 "소스에서 읽어 오기", D2 AD-490, 카드 C-24).
+ * 소스에서 읽어 와 판으로 넣는다 (규격의 collectSource. D7 "소스에서 읽어 오기", D2 AD-491, 카드 C-24).
  * 판을 올리는 일이라 판 올리기 권한이 지킨다 (보안 구성이 막는다).
  *
  * <p>받고, 확인하고, 넘기고, 돌려준다. 밖의 데이터베이스에 붙어 표를 읽는 일은 connect 가 하고, 읽은 것을 판으로 넣는 일은

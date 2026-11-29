@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { E2E_OTHER_USER, expect, login, test } from "./fixtures";
 
-// C-24 수용 기준: 데이터베이스의 표 하나를 읽어 판으로 넣는다 (D7 "소스에서 읽어 오기", D2 AD-490).
+// C-24 수용 기준: 데이터베이스의 표 하나를 읽어 판으로 넣는다 (D7 "소스에서 읽어 오기", D2 AD-491).
 //
 // 시험용 서버가 뜰 때 Pack (e2e-collect), "밖의 데이터베이스"의 표 (시험용 PostgreSQL 의 다른 스키마), 그 표를 읽는 소스를
 // 넣어 둔다 (E2eSeedData). 표는 바뀌지 않는다: 처음 읽어 오면 판이 생기고, 다시 읽어 오면 내용이 같아 판이 생기지 않는다.

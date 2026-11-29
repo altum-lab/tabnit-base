@@ -312,6 +312,9 @@ public final class AcceptanceMain {
             settings.put("spring.datasource.password", database.getPassword());
             settings.put("server.port", "0");
             settings.put("tabnit.packs-dir", copyRoot.toString());
+            // 서명한 Pack 을 보는 확인 (5-4-c)이 쓴다. 서명을 요구하지는 않는다: 그 밖의 확인은 서명이 없는 Pack 을 적재한다.
+            PackSigner signer = new PackSigner();
+            settings.put("tabnit.pack-signature.public-keys", signer.publicKeySetting());
             settings.put("spring.main.banner-mode", "off");
             settings.put("logging.level.root", "WARN");
             AtomicLong seconds = new AtomicLong();
@@ -389,7 +392,7 @@ public final class AcceptanceMain {
                     }
                 }
                 AcceptanceChecks.Context context = new AcceptanceChecks.Context(packId, copy, http, steps, results, checks, questions,
-                        as, openApi, baseline == null ? results : baseline);
+                        as, openApi, baseline == null ? results : baseline, signer);
                 for (AcceptanceFile.Check check : toRun) {
                     outcomes.put(check.id(), AcceptanceChecks.run(check, context));
                 }

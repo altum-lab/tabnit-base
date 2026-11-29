@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * C-24 수용 기준: 데이터베이스의 표 하나를 읽는다. 같은 표는 언제 읽어도 같은 차례, 같은 글자다 (D2 AD-490, D7 "소스에서
+ * C-24 수용 기준: 데이터베이스의 표 하나를 읽는다. 같은 표는 언제 읽어도 같은 차례, 같은 글자다 (D2 AD-491, D7 "소스에서
  * 읽어 오기"). 읽은 것을 판으로 넣는 일은 api 가 한다: 여기서는 읽은 표와 그것을 CSV 로 적은 것을 본다.
  *
  * <p>Pack 과 무관한 일반 시험이다: 빈 표, 경계, 틀린 입력, 실패의 경우. 밖의 데이터베이스는 시험의 PostgreSQL 컨테이너다.

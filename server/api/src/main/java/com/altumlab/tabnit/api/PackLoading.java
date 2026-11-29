@@ -6,6 +6,8 @@ import com.altumlab.tabnit.pack.PackInvalidException;
 import com.altumlab.tabnit.pack.PackLoadResult;
 import com.altumlab.tabnit.pack.PackLoader;
 import com.altumlab.tabnit.pack.PackProblem;
+import com.altumlab.tabnit.pack.PackSignaturePolicy;
+import com.altumlab.tabnit.pack.PackSignatureRejectedException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -52,7 +54,15 @@ class PackLoading {
 	private final EditionProcessing processing;
 
 	PackLoading(DataSource dataSource, Clock clock, String packsDirectory, EditionProcessing processing) {
-		this.loader = new PackLoader(dataSource);
+		this(dataSource, clock, packsDirectory, processing, PackSignaturePolicy.none());
+	}
+
+	/**
+	 * @param signaturePolicy Pack 의 서명을 어떻게 볼지. 설치 설정에서 읽은 것이다 (D7 10절 "Pack 의 서명", D2 AD-490)
+	 */
+	PackLoading(DataSource dataSource, Clock clock, String packsDirectory, EditionProcessing processing,
+			PackSignaturePolicy signaturePolicy) {
+		this.loader = new PackLoader(dataSource, signaturePolicy);
 		this.editions = new EditionRecords(dataSource);
 		this.clock = clock;
 		this.packsDirectory = packsDirectory == null ? "" : packsDirectory;
@@ -102,6 +112,11 @@ class PackLoading {
 			});
 		}
 		catch (PackInvalidException e) {
+			if (e instanceof PackSignatureRejectedException signature) {
+				// 서명 때문에 거부한 것과 그 까닭의 갈래를 감사 기록에 남긴다 (D2 AD-490). 문구는 응답으로 간다.
+				AuditTrail.detail("rejected", "SIGNATURE");
+				AuditTrail.detail("signature", signature.reason().name());
+			}
 			List<PackProblem> problems = new ArrayList<>();
 			for (PackProblem problem : e.problems()) {
 				problems.add(new PackProblem(withoutServerPath(problem.file(), folder),

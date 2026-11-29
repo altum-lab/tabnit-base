@@ -30,8 +30,20 @@ public class PackLoader {
 
     private final TransactionTemplate transaction;
 
+    /** 서명을 어떻게 볼지. 설치 설정에서 온다 (D6 9절 "서명"). */
+    private final PackSignaturePolicy signaturePolicy;
+
+    /** 공개 열쇠 없이 적재한다: 서명이 없는 Pack 만 받는다. */
     public PackLoader(DataSource dataSource) {
+        this(dataSource, PackSignaturePolicy.none());
+    }
+
+    /**
+     * @param signaturePolicy 서명을 어떻게 볼지 (믿는 공개 열쇠, 서명이 없는 Pack 을 거부하는가). 설치 설정에서 읽어 넘긴다
+     */
+    public PackLoader(DataSource dataSource, PackSignaturePolicy signaturePolicy) {
         Objects.requireNonNull(dataSource, "데이터 원본은 반드시 있어야 합니다");
+        this.signaturePolicy = Objects.requireNonNull(signaturePolicy, "서명을 어떻게 볼지는 반드시 있어야 합니다");
         this.jdbc = new JdbcTemplate(dataSource);
         this.tables = new PackTables(jdbc);
         this.transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
@@ -43,6 +55,7 @@ public class PackLoader {
      * @param packDirectory Pack 폴더. 폴더 이름이 Pack 식별자다
      * @param loadedAt 적재한 때. 밖에서 받아 넘긴다
      * @return 처음 적재했는지, 고친 것으로 바꿨는지, 같아서 그대로 뒀는지
+     * @throws PackSignatureRejectedException Pack 의 서명이 맞지 않거나, 서명을 요구하는데 없을 때 (D6 9절 "서명")
      * @throws PackInvalidException Pack 이 형식에 맞지 않거나 정의가 서로 맞지 않을 때. 문제 전부를 담는다
      * @throws PackChangeRejectedException 이미 적재된 Pack 을 받을 수 없는 방식으로 고쳤을 때
      * @throws PackStorageException 저장소에 쓰지 못했을 때
@@ -77,13 +90,19 @@ public class PackLoader {
         }
         Objects.requireNonNull(packDirectory, "Pack 폴더는 반드시 있어야 합니다");
         Objects.requireNonNull(loadedAt, "적재한 때는 반드시 있어야 합니다");
-        PackReader.Result read = PackReader.read(packDirectory, loadedAt);
+        // 서명을 본 폴더와 읽는 폴더가 같은 길이게, 길을 한 번만 푼다.
+        Path directory = packDirectory.toAbsolutePath().normalize();
+        // 서명을 먼저 본다: 서명이 맞지 않는 Pack 은 읽지 않는다.
+        boolean signatureVerified = PackSignature.require(directory, signaturePolicy);
+        PackReader.Result read = PackReader.read(directory, loadedAt);
         if (!read.problems().isEmpty()) {
             throw new PackInvalidException(packDirectory.toString(), read.problems());
         }
         PackDefinition pack = read.definition();
         try {
-            return transaction.execute(status -> store(pack, read.warnings(), inputSourcesWithEditions, loadedBy));
+            PackLoadResult stored = transaction
+                .execute(status -> store(pack, read.warnings(), inputSourcesWithEditions, loadedBy));
+            return new PackLoadResult(stored.packId(), stored.outcome(), stored.warnings(), signatureVerified);
         }
         catch (DataAccessException | TransactionException e) {
             throw new PackStorageException("Pack 을 저장하지 못했습니다. Pack: " + pack.packId()

@@ -57,6 +57,20 @@ class UserAccountsTest {
     }
 
     @Test
+    void 아이디의_목록은_글자_코드_순이고_아이디만_준다() {
+        accounts.create("u-list-b", PASSWORD, Role.OFFICER, T0);
+        accounts.create("u-list-a", PASSWORD, Role.ADMIN, T0);
+        accounts.create("u-list-10", PASSWORD, Role.OFFICER, T0);
+
+        java.util.List<String> ids = accounts.loginIds();
+
+        // 다른 시험이 만든 계정도 함께 있다. 차례는 글자 코드 순이고 겹치지 않는다.
+        assertThat(ids).contains("u-list-10", "u-list-a", "u-list-b").doesNotHaveDuplicates().isSorted();
+        assertThat(ids.indexOf("u-list-10")).isLessThan(ids.indexOf("u-list-a"));
+        assertThat(accounts.loginIds()).isEqualTo(ids);
+    }
+
+    @Test
     void 틀린_비밀번호와_없는_아이디는_같은_결과이고_계정이_있는지_알_수_없다() {
         accounts.create("u-wrong", PASSWORD, Role.OFFICER, T0);
 

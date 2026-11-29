@@ -229,6 +229,224 @@ class ActionAssigneeTest {
         assertThat(records.packActions(p, null, null)).hasSize(6);
     }
 
+    // ── B-26 수용 기준: 손으로 바꾸면 자동 배정의 이력이 남는다 (D2 AD-451) ────────────────
+
+    private static final Instant WHEN = Instant.parse("2026-06-03T09:10:11.123456Z");
+
+    private final ActionAssignments assignments = new ActionAssignments(RulesTestDatabase.dataSource());
+
+    private final ActionDecisions decisions = new ActionDecisions(RulesTestDatabase.dataSource());
+
+    /** 표로 배정된 조치 하나(user-ga)와 미배정인 조치 하나를 만든다. */
+    private List<Action> assignedAndUnassigned(String p) {
+        EntityRef base = entity(p, "Base", "B-1");
+        target(p, base, "O-1", "가 구역");
+        PackDefinition pack = pack(p, TABLE, rule("0001", IMPACT, "Other", "점검", "zone"), rule("0002", IMPACT, "Other", null, null));
+        List<Action> actions = generator.generate(pack, change(p + "-ev", base), EDITION, scope(base), 3, NOW).actions();
+        assertThat(actions).extracting(Action::assignee).containsExactly("user-ga", null);
+        return actions;
+    }
+
+    @Test
+    void 자동_배정이_이력의_첫_줄로_남고_손으로_바꾸면_누가_언제_누구에서_누구로_왜_바꿨는지_남는다() {
+        List<Action> made = assignedAndUnassigned("rs-history");
+        String assigned = made.get(0).id();
+        String unassigned = made.get(1).id();
+
+        // 만들 때의 배정이 첫 줄이다. 누가는 없다 (표가 정했다). 미배정으로 만들어진 조치에는 줄이 없다.
+        assertThat(records.assignments(assigned)).containsExactly(
+                new ActionAssignment(1, null, "user-ga", ActionAssignment.Kind.AUTO, null, NOW.truncatedTo(java.time.temporal.ChronoUnit.MICROS), null));
+        assertThat(records.assignments(unassigned)).isEmpty();
+        assertThat(records.detail(assigned).orElseThrow().assignments()).hasSize(1);
+
+        ActionWithHistory changed = assignments.reassign(assigned, 1, "user-na", "officer-1", "휴가라 넘긴다", WHEN);
+
+        assertThat(changed.action().assignee()).isEqualTo("user-na");
+        assertThat(changed.assignments()).containsExactly(
+                new ActionAssignment(1, null, "user-ga", ActionAssignment.Kind.AUTO, null, NOW.truncatedTo(java.time.temporal.ChronoUnit.MICROS), null),
+                new ActionAssignment(2, "user-ga", "user-na", ActionAssignment.Kind.MANUAL, "officer-1", WHEN, "휴가라 넘긴다"));
+        assertThat(records.find(assigned).orElseThrow().assignee()).isEqualTo("user-na");
+        // 담당자를 바꾸는 것은 상태를 바꾸는 것이 아니다: 상태, 상태의 이력, 바뀐 횟수는 그대로다.
+        assertThat(changed.action().status()).isEqualTo(ActionStatus.PENDING);
+        assertThat(changed.action().revision()).isZero();
+        assertThat(changed.history()).isEmpty();
+        // 그 밖의 것은 바뀌지 않는다.
+        assertThat(changed.action()).usingRecursiveComparison().ignoringFields("assignee", "assignmentRevision")
+            .isEqualTo(made.get(0));
+        // 배정이 바뀐 횟수: 표가 정한 것이 1, 손으로 바꿔 2. 미배정으로 만들어진 조치는 0 이다.
+        assertThat(made.get(0).assignmentRevision()).isEqualTo(1);
+        assertThat(changed.action().assignmentRevision()).isEqualTo(2);
+        assertThat(made.get(1).assignmentRevision()).isZero();
+
+        // 미배정인 조치를 누군가에게 맡긴다: 본 담당자는 없음(null)이다.
+        ActionWithHistory given = assignments.reassign(unassigned, 0, "user-review", "officer-2", "맡을 사람을 정했다", WHEN.plusSeconds(1));
+        assertThat(given.action().assignee()).isEqualTo("user-review");
+        assertThat(given.assignments()).containsExactly(new ActionAssignment(1, null, "user-review", ActionAssignment.Kind.MANUAL,
+                "officer-2", WHEN.plusSeconds(1), "맡을 사람을 정했다"));
+        // 담당자로 거르는 목록이 따라간다.
+        assertThat(records.packActions("rs-history", null, null, ActionAssigneeFilter.UNASSIGNED)).isEmpty();
+        assertThat(records.packActions("rs-history", null, null, ActionAssigneeFilter.of("user-na"))).hasSize(1);
+    }
+
+    @Test
+    void 남이_되돌린_뒤에_늦게_다시_온_요청은_지금의_담당자가_본_담당자와_같아_보여도_거부한다() {
+        String id = assignedAndUnassigned("rs-back").get(0).id();
+        // 표가 user-ga 로 정했다 (1). 갑이 user-na 로 바꿨다 (2). 을이 user-ga 로 되돌렸다 (3).
+        assignments.reassign(id, 1, "user-na", "officer-1", "넘긴다", WHEN);
+        assignments.reassign(id, 2, "user-ga", "officer-2", "되돌린다", WHEN.plusSeconds(1));
+
+        // 갑의 처음 요청이 늦게 다시 온다. 갑이 본 담당자(user-ga)와 지금의 담당자(user-ga)는 같지만 그 사이에 두 번
+        // 바뀌었다. 을이 되돌린 것을 다시 덮지 않는다.
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> assignments.reassign(id, 1, "user-na", "officer-1", "넘긴다", WHEN.plusSeconds(2)))
+            .isInstanceOf(ActionAssignmentRejectedException.class)
+            .satisfies(e -> assertThat(((ActionAssignmentRejectedException) e).reason())
+                .isEqualTo(ActionAssignmentRejectedException.Reason.STALE));
+        assertThat(records.find(id).orElseThrow().assignee()).isEqualTo("user-ga");
+        assertThat(records.assignments(id)).hasSize(3);
+        // 갑이 예전에 user-na 로 바꾼 적이 있어도, 지금의 것을 보고 다른 까닭으로 보낸 것은 새 요청이다.
+        assertThat(assignments.reassign(id, 3, "user-na", "officer-1", "다시 넘긴다", WHEN.plusSeconds(3)).assignments()).hasSize(4);
+        // 그 뒤에 조치가 끝나도 바로 그 요청을 다시 보낸 것은 성공이다 (아무것도 바꾸지 않는다).
+        decisions.reject(id, "officer-3", "할 필요가 없다", WHEN.plusSeconds(4));
+        assertThat(assignments.reassign(id, 3, "user-na", "officer-1", "다시 넘긴다", WHEN.plusSeconds(5)).assignments()).hasSize(4);
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> assignments.reassign(id, -1, "user-na", "officer-1", "x", WHEN))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 본_배정이_지금의_것이_아니면_거부하고_같은_사람이_다시_보낸_것은_성공이며_같은_사람으로는_바꾸지_않는다() {
+        String id = assignedAndUnassigned("rs-stale").get(0).id();
+        ActionWithHistory first = assignments.reassign(id, 1, "user-na", "officer-1", "넘긴다", WHEN);
+
+        // 다른 사람이 옛 담당자(user-ga)를 본 채 바꾸려 한다: 남이 바꾼 것을 모르고 덮지 않는다.
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> assignments.reassign(id, 1, "user-review", "officer-2", "내가 정한다", WHEN.plusSeconds(1)))
+            .isInstanceOf(ActionAssignmentRejectedException.class)
+            .satisfies(e -> {
+                ActionAssignmentRejectedException rejected = (ActionAssignmentRejectedException) e;
+                assertThat(rejected.reason()).isEqualTo(ActionAssignmentRejectedException.Reason.STALE);
+                assertThat(rejected.currentAssignee()).isEqualTo("user-na");
+            });
+        // 바꾼 그 사람이 같은 요청을 그대로 다시 보낸 것은 성공이고 이력은 늘지 않는다 (응답을 못 받아 다시 누른 것이다).
+        assertThat(assignments.reassign(id, 1, "user-na", "officer-1", "넘긴다", WHEN.plusSeconds(2))).isEqualTo(first);
+        // 바꾼 사람이라도 지금의 것(2)을 보고 같은 사람으로 또 보내면 다시 보낸 것이 아니다: 바꿀 것이 없다.
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> assignments.reassign(id, 2, "user-na", "officer-1", "또", WHEN.plusSeconds(3)))
+            .isInstanceOf(ActionAssignmentRejectedException.class)
+            .satisfies(e -> assertThat(((ActionAssignmentRejectedException) e).reason())
+                .isEqualTo(ActionAssignmentRejectedException.Reason.SAME_ASSIGNEE));
+        // 지금의 담당자와 같은 사람으로는 바꿀 것이 없다.
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> assignments.reassign(id, 2, "user-na", "officer-2", "그대로", WHEN.plusSeconds(3)))
+            .isInstanceOf(ActionAssignmentRejectedException.class)
+            .satisfies(e -> assertThat(((ActionAssignmentRejectedException) e).reason())
+                .isEqualTo(ActionAssignmentRejectedException.Reason.SAME_ASSIGNEE));
+        assertThat(records.assignments(id)).hasSize(2);
+        assertThat(records.find(id).orElseThrow().assignee()).isEqualTo("user-na");
+    }
+
+    @Test
+    void 끝난_조치의_담당자는_바꾸지_못하고_확정이나_보류인_조치는_바꿀_수_있다() {
+        String p = "rs-final";
+        EntityRef base = entity(p, "Base", "B-1");
+        for (int i = 1; i <= 5; i++) {
+            target(p, base, "O-" + i, "가 구역");
+        }
+        List<Action> made = generator.generate(pack(p, TABLE, rule("0001", IMPACT, "Other", "점검", "zone")), change(p + "-ev", base),
+                EDITION, scope(base), 3, NOW).actions();
+        decisions.confirm(made.get(0).id(), "officer-1", null, WHEN);
+        decisions.hold(made.get(1).id(), "officer-1", "미룬다", WHEN);
+        decisions.confirm(made.get(2).id(), "officer-1", null, WHEN);
+        decisions.complete(made.get(2).id(), "officer-1", null, WHEN.plusSeconds(1));
+        decisions.reject(made.get(3).id(), "officer-1", "할 필요가 없다", WHEN);
+        decisions.withdraw(made.get(4).id(), "officer-1", "잘못 들어왔다", WHEN);
+
+        for (int i = 0; i < 2; i++) {
+            ActionWithHistory before = records.detail(made.get(i).id()).orElseThrow();
+            ActionWithHistory after = assignments.reassign(made.get(i).id(), 1, "user-na", "officer-2", "넘긴다", WHEN.plusSeconds(5));
+            assertThat(after.action().assignee()).isEqualTo("user-na");
+            // 담당자를 바꿔도 상태, 상태의 이력, 상태가 바뀐 횟수는 그대로다.
+            assertThat(after.action().status()).isEqualTo(before.action().status());
+            assertThat(after.action().revision()).isEqualTo(before.action().revision()).isEqualTo(1);
+            assertThat(after.history()).isEqualTo(before.history()).hasSize(1);
+        }
+        for (int i = 2; i < 5; i++) {
+            String id = made.get(i).id();
+            org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> assignments.reassign(id, 1, "user-na", "officer-2", "넘긴다", WHEN.plusSeconds(5)))
+                .isInstanceOf(ActionAssignmentRejectedException.class)
+                .hasMessageContaining("끝난 조치")
+                .satisfies(e -> assertThat(((ActionAssignmentRejectedException) e).reason())
+                    .isEqualTo(ActionAssignmentRejectedException.Reason.FINISHED));
+            assertThat(records.find(id).orElseThrow().assignee()).isEqualTo("user-ga");
+            assertThat(records.assignments(id)).hasSize(1);
+        }
+    }
+
+    @Test
+    void 사유가_없거나_담당자가_틀리거나_없는_조치면_무엇이_틀렸는지_알리고_아무것도_바뀌지_않는다() {
+        String id = assignedAndUnassigned("rs-input").get(0).id();
+        for (String note : new String[] { null, "", "  \n" }) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> assignments.reassign(id, 1, "user-na", "officer-1", note, WHEN))
+                .isInstanceOf(ActionDecisionInputException.class)
+                .satisfies(e -> assertThat(((ActionDecisionInputException) e).field()).isEqualTo(ActionDecisionInputException.Field.NOTE));
+        }
+        for (String assignee : new String[] { "", "  ", "u".repeat(201), "a\u0000b" }) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> assignments.reassign(id, 1, assignee, "officer-1", "넘긴다", WHEN))
+                .isInstanceOf(ActionDecisionInputException.class)
+                .satisfies(e -> assertThat(((ActionDecisionInputException) e).field())
+                    .isEqualTo(ActionDecisionInputException.Field.ASSIGNEE));
+        }
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> assignments.reassign("rs-input-없는 조치", 0, "user-na", "officer-1", "넘긴다", WHEN))
+            .isInstanceOf(ActionNotFoundException.class);
+        assertThat(records.assignments(id)).hasSize(1);
+        assertThat(records.find(id).orElseThrow().assignee()).isEqualTo("user-ga");
+    }
+
+    @Test
+    void 같은_담당자를_본_두_사람이_함께_바꾸면_하나만_되고_이력은_한_줄_는다() throws Exception {
+        String p = "rs-race";
+        EntityRef base = entity(p, "Base", "B-1");
+        for (int i = 1; i <= 15; i++) {
+            target(p, base, "O-" + i, "가 구역");
+        }
+        List<Action> made = generator.generate(pack(p, TABLE, rule("0001", IMPACT, "Other", "점검", "zone")), change(p + "-ev", base),
+                EDITION, scope(base), 3, NOW).actions();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (Action action : made) {
+                java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+                List<java.util.concurrent.Future<ActionWithHistory>> futures = new ArrayList<>();
+                for (String to : List.of("user-na", "user-review")) {
+                    futures.add(pool.submit(() -> {
+                        go.await();
+                        try {
+                            return assignments.reassign(action.id(), 1, to, "officer-" + to, "넘긴다", WHEN);
+                        }
+                        catch (ActionAssignmentRejectedException e) {
+                            assertThat(e.reason()).isEqualTo(ActionAssignmentRejectedException.Reason.STALE);
+                            return null;
+                        }
+                    }));
+                }
+                go.countDown();
+                int won = 0;
+                for (java.util.concurrent.Future<ActionWithHistory> future : futures) {
+                    won += future.get() == null ? 0 : 1;
+                }
+                assertThat(won).isEqualTo(1);
+                List<ActionAssignment> history = records.assignments(action.id());
+                assertThat(history).hasSize(2);
+                assertThat(records.find(action.id()).orElseThrow().assignee()).isEqualTo(history.get(1).toAssignee());
+            }
+        }
+        finally {
+            pool.shutdownNow();
+        }
+    }
+
     // ── 도우미 ────────────────────────────────────────────────────
 
     private EntityRef target(String packId, EntityRef base, String key, String zone) {

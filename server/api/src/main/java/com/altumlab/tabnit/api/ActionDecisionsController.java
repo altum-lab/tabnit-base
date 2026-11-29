@@ -126,7 +126,7 @@ class ActionDecisionsController {
 	}
 
 	private ActionDetailResponse detail(ActionWithHistory found) {
-		return ActionDetailResponse.of(this.views.item(found.action()), found.history());
+		return ActionDetailResponse.of(this.views.item(found.action()), found.history(), found.assignments());
 	}
 
 	/** 항목의 값을 글자로 읽는다. 없거나 null 이면 null. 글자가 아니면 그 항목의 오류다. */

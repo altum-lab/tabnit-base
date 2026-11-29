@@ -279,6 +279,11 @@ class ApiConfiguration implements WebMvcConfigurer {
 	}
 
 	@Bean
+	com.altumlab.tabnit.rules.ActionAssignments actionAssignments(DataSource dataSource) {
+		return new com.altumlab.tabnit.rules.ActionAssignments(dataSource);
+	}
+
+	@Bean
 	ActionViews actionViews(EntityViews entityViews) {
 		return new ActionViews(entityViews);
 	}

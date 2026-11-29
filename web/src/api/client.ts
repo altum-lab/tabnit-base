@@ -57,6 +57,7 @@ export type ChangeReprocessing = components["schemas"]["ChangeReprocessing"];
 export type Action = components["schemas"]["Action"];
 export type ActionDetail = components["schemas"]["ActionDetail"];
 export type ActionDecision = components["schemas"]["ActionDecision"];
+export type ActionAssignment = components["schemas"]["ActionAssignment"];
 export type ChangeImpactScope = components["schemas"]["ChangeImpactScope"];
 export type EntityImpact = components["schemas"]["EntityImpact"];
 export type ImpactTarget = components["schemas"]["ImpactTarget"];

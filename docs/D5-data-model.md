@@ -113,6 +113,7 @@
 | `impact_path_step` | 영향 대상의 근거 경로의 단계 | rules | [AD-210] [AD-212] |
 | `action` | 조치 | rules | [D3 8절] |
 | `pack_assignment` | 담당자 배정 표 (`pack_id`, `role`, `scope_value` 없을 수 있음, `assignee`). (Pack, 역할, 범위 값)이 겹치지 않는다: 범위 값이 없는 "그 밖"의 줄도 역할마다 하나다. Pack 을 다시 적재하면 지우고 다시 넣는다 (V26) | pack | [AD-450] |
+| `action_assignment` | 조치의 배정 이력 (V27): `action_id_hash`, `seq` (1 부터), `from_assignee` (미배정이었으면 비어 있음), `to_assignee`, `kind` (`AUTO` 조치를 만들 때 배정 표가 정했다, `MANUAL` 사람이 손으로 바꿨다), `assigned_by` (표가 정한 것이면 비어 있음), `assigned_at`, `note` (사람이 바꾼 것에는 반드시 있다. 1,000자까지). 키는 (`action_id_hash`, `seq`). 표가 정한 것은 첫 줄이고 누가와 사유가 없다는 것, 사람이 바꾼 것에는 누가와 사유가 있다는 것, 앞뒤의 담당자가 같지 않다는 것을 제약이 지킨다. 고치거나 지우지 않는다. 줄이 앞 줄에 이어지는 것과 조치의 `assignee` 가 마지막 줄과 같다는 것은 rules 의 코드가 지킨다 (담당자를 바꾸는 코드는 한 곳이고 조치의 행을 잠근다. 트리거는 쓰지 않는다 [AD-249]). V27 전에 만들어진 조치 가운데 담당자가 있는 것은 V27 이 첫 줄을 채운다 | rules | [AD-451] |
 | `action_history` | 조치의 상태가 바뀐 이력 | rules | [AD-47] [AD-447] |
 | `app_user` | 사용자와 역할 | common | [common] |
 | `audit_log` | 감사 기록 | common | [AD-05] |

@@ -13,6 +13,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { PackDefinitionPage } from "./pages/PackDefinitionPage";
 import { RelationsPage } from "./pages/RelationsPage";
 import { PasswordChangePage } from "./pages/PasswordChangePage";
+import { SourcesPage } from "./pages/SourcesPage";
 import { UsersPage } from "./pages/UsersPage";
 import { can, type Permission, roleLabels } from "./roles";
 
@@ -34,6 +35,7 @@ const SCREENS: { path: string; label: string; element: React.ReactElement; needs
   { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, needs: null },
   { path: "/audit", label: "감사 기록", element: <AuditPage />, needs: "AUDIT_READ" },
   { path: "/users", label: "사용자", element: <UsersPage />, needs: "USER_MANAGE" },
+  { path: "/sources", label: "소스", element: <SourcesPage />, needs: "SYSTEM" },
 ];
 
 // 위 띠의 수신함 링크와 안 읽은 알림의 수 (카드 B-28, D2 AD-455). 수는 서버가 센 것이다 (getNotificationCount).

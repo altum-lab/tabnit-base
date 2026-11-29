@@ -1,0 +1,313 @@
+package com.altumlab.tabnit.connect;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.Properties;
+import javax.net.ssl.SSLException;
+
+/**
+ * 소스의 연결을 시험한다 (카드 C-23, D7 "소스", D2 AD-488). 밖의 시스템에 실제로 붙어 본다: 데이터베이스는 로그인해
+ * 표를 읽을 수 있는지, REST API 는 주소가 2xx 로 답하는지 본다. 자료를 읽어 오지는 않는다.
+ *
+ * <p>실패하면 까닭을 코드와 문구로 알린다. 비밀 값과, 밖의 시스템이 준 문구 (오류의 글, 답의 본문)는 결과에 담지 않는다.
+ * 다른 주소로 옮기라는 답은 따라가지 않는다.
+ */
+public class ConnectionTester {
+
+    private final SecretLookup secrets;
+
+    private final Duration timeout;
+
+    /**
+     * @param secrets 설치 설정의 비밀 값을 이름으로 찾는 길
+     * @param timeout 붙는 데와 답을 기다리는 데에 저마다 주는 시간
+     */
+    public ConnectionTester(SecretLookup secrets, Duration timeout) {
+        if (timeout.isNegative() || timeout.isZero()) {
+            throw new IllegalArgumentException("연결 테스트의 제한 시간은 0 보다 커야 합니다: " + timeout);
+        }
+        this.secrets = secrets;
+        this.timeout = timeout;
+    }
+
+    /** 그 정의대로 붙어 본다. 정의가 틀렸으면 붙어 보지 않는다 (INVALID_SOURCE). */
+    public ConnectionTestResult test(SourceDefinition definition) {
+        try {
+            definition.validate();
+        }
+        catch (SourceRejectedException e) {
+            return ConnectionTestResult.failed("INVALID_SOURCE", e.getMessage());
+        }
+        String secret = null;
+        if (definition.secretName() != null) {
+            Optional<SourceSecret> found = this.secrets.find(definition.secretName());
+            if (found.isEmpty() || found.get().value() == null || found.get().value().isEmpty()) {
+                return ConnectionTestResult.failed("SECRET_MISSING", "설치 설정에 비밀 값 " + definition.secretName()
+                        + " 이(가) 없습니다. 서버를 운영하는 사람이 설치 설정에 그 이름으로 값을 넣고 앱을 다시 띄운 뒤 다시 시험하세요.");
+            }
+            // 비밀 값은 설치 설정이 정한 곳 (종류, 방식, 호스트, 포트)에만 보낸다. 붙어 보기 전에 본다: 다른 곳에는 값이
+            // 가지 않는다. 적지 않았거나 꼴이 틀린 것도 보내지 않는 쪽으로 닫는다.
+            String allowed = found.get().target();
+            if (allowed == null || allowed.isBlank()) {
+                return ConnectionTestResult.failed("SECRET_NOT_ALLOWED", "설치 설정에 비밀 값 " + definition.secretName()
+                        + " 을(를) 보낼 수 있는 곳이 적혀 있지 않아 보내지 않았습니다. 서버를 운영하는 사람이 설치 설정에 그 값을 보낼 곳을"
+                        + " 함께 적고 앱을 다시 띄운 뒤 다시 시험하세요.");
+            }
+            String canonical = canonicalTarget(allowed);
+            if (canonical == null) {
+                return ConnectionTestResult.failed("SECRET_NOT_ALLOWED", "설치 설정에 적힌 비밀 값 " + definition.secretName()
+                        + " 을(를) 보낼 곳의 꼴이 틀려 보내지 않았습니다. 서버를 운영하는 사람이 postgresql://호스트:포트 나 https://호스트"
+                        + " 의 꼴로 (경로와 데이터베이스의 이름 없이) 고쳐 적고 앱을 다시 띄운 뒤 다시 시험하세요.");
+            }
+            if (!targetOf(definition).equals(canonical)) {
+                return ConnectionTestResult.failed("SECRET_NOT_ALLOWED", "비밀 값 " + definition.secretName()
+                        + " 은(는) 이 소스가 붙는 곳으로 보낼 수 없게 설치 설정에 묶여 있어 보내지 않았습니다. 소스의 종류, 주소의 방식"
+                        + " (http, https), 호스트, 포트가 맞는지 확인하거나, 서버를 운영하는 사람에게 설치 설정의 그 값을 보낼 곳을 확인해"
+                        + " 달라고 하세요.");
+            }
+            secret = found.get().value();
+        }
+        return switch (definition.kind()) {
+            case DATABASE -> testDatabase(definition, secret);
+            case REST_API -> testRestApi(definition, secret);
+        };
+    }
+
+    private static final String DATABASE_SCHEME = "postgresql";
+
+    /** 소스가 붙는 곳을 한 가지 꼴로 적는다: 방식://호스트:포트 (소문자). 정의는 규칙을 지난 것이다. */
+    static String targetOf(SourceDefinition definition) {
+        if (definition.kind() == SourceKind.DATABASE) {
+            return target(DATABASE_SCHEME, definition.host(), definition.port());
+        }
+        URI address = SourceDefinition.address(definition.url());
+        return target(address.getScheme(), address.getHost(), address.getPort());
+    }
+
+    /**
+     * 설치 설정에 적은 보낼 곳을 같은 꼴로 옮긴다. 꼴이 틀리면 null 이다 (어느 소스와도 같지 않다).
+     * 방식은 postgresql, http, https 만이고, 방식과 호스트와 포트만 적는다 (경로, 물음표 뒤, 아이디와 비밀번호가 없다).
+     */
+    static String canonicalTarget(String configured) {
+        URI uri;
+        try {
+            uri = new URI(configured.strip());
+        }
+        catch (java.net.URISyntaxException e) {
+            return null;
+        }
+        String path = uri.getRawPath();
+        if (uri.getScheme() == null || uri.getHost() == null || uri.getHost().isEmpty() || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null || uri.getRawFragment() != null || (path != null && !path.isEmpty() && !path.equals("/"))) {
+            return null;
+        }
+        return target(uri.getScheme(), uri.getHost(), uri.getPort());
+    }
+
+    /** 포트를 적지 않았으면 그 방식의 기본 포트다. 모르는 방식이나 범위 밖의 포트이면 null 이다. */
+    private static String target(String scheme, String host, int port) {
+        String lower = scheme.toLowerCase(java.util.Locale.ROOT);
+        int fallback = switch (lower) {
+            case DATABASE_SCHEME -> 5432;
+            case "http" -> 80;
+            case "https" -> 443;
+            default -> 0;
+        };
+        int effective = port < 0 ? fallback : port;
+        if (fallback == 0 || effective < 1 || effective > 65535) {
+            return null;
+        }
+        return lower + "://" + host.toLowerCase(java.util.Locale.ROOT) + ":" + effective;
+    }
+
+    // ── 데이터베이스 ─────────────────────────────────────────────────────────────
+
+    private ConnectionTestResult testDatabase(SourceDefinition definition, String password) {
+        // 드라이버는 초로 받는다: 초 아래는 올린다 (500ms 는 1초).
+        long seconds = Math.max(1, this.timeout.plusMillis(999).toSeconds());
+        Properties properties = new Properties();
+        if (definition.username() != null) {
+            properties.setProperty("user", definition.username());
+        }
+        if (password != null) {
+            properties.setProperty("password", password);
+        }
+        // 붙는 데와 답을 기다리는 데의 제한 시간 (초). 어느 쪽이 걸려도 소켓의 시간 초과로 끝난다: 그래서 TIMEOUT 으로 가른다.
+        properties.setProperty("connectTimeout", String.valueOf(seconds));
+        properties.setProperty("socketTimeout", String.valueOf(seconds));
+        // 로그인까지의 전체 시간. 위의 둘보다 먼저 끝나면 까닭을 알 수 없는 오류가 되어 닿지 않음과 섞인다: 그래서 넉넉히
+        // 둔다 (붙기, 로그인의 오가는 글마다 위의 제한이 따로 걸린다. 이것은 그 모두의 덮개다).
+        properties.setProperty("loginTimeout", String.valueOf(seconds * 4));
+        properties.setProperty("ApplicationName", "tabnit-connection-test");
+        // 호스트와 데이터베이스의 이름은 정의의 규칙이 주소의 다른 자리로 번지는 글자를 막았다.
+        String jdbcUrl = "jdbc:postgresql://" + definition.host() + ":" + definition.port() + "/" + definition.database();
+        boolean readable = false;
+        try (Connection connection = DriverManager.getConnection(jdbcUrl, properties)) {
+            connection.setReadOnly(true);
+            try (Statement statement = connection.createStatement()) {
+                // 질의의 제한 시간은 따로 두지 않는다: 답을 기다리는 제한 (socketTimeout)이 건다.
+                // 행을 읽어 오지 않는다: 표가 있고 읽을 권한이 있는지만 본다.
+                statement.execute("select 1 from " + quoted(definition.table()) + " where false");
+            }
+            readable = true;
+        }
+        catch (SQLException e) {
+            // 표를 읽은 뒤 연결을 닫다가 난 오류는 시험의 결과를 바꾸지 않는다.
+            if (!readable) {
+                return databaseFailure(definition, e);
+            }
+        }
+        return ConnectionTestResult.succeeded("데이터베이스에 붙어 표 " + definition.table() + " 을(를) 읽을 수 있습니다.");
+    }
+
+    /** 표의 이름을 따옴표로 감싼다. 이름의 글자는 정의의 규칙이 이미 좁혔다 (영어 글자, 숫자, 밑줄, 달러, 점 하나). */
+    private static String quoted(String table) {
+        StringBuilder sql = new StringBuilder();
+        for (String part : table.split("\\.")) {
+            if (!sql.isEmpty()) {
+                sql.append('.');
+            }
+            sql.append('"').append(part.replace("\"", "\"\"")).append('"');
+        }
+        return sql.toString();
+    }
+
+    private static ConnectionTestResult databaseFailure(SourceDefinition definition, SQLException e) {
+        // 드라이버가 준 문구는 담지 않는다: 상태 코드로만 가른다.
+        String state = e.getSQLState() == null ? "" : e.getSQLState();
+        if (timedOut(e)) {
+            return ConnectionTestResult.failed("TIMEOUT", "데이터베이스가 제한 시간 안에 답하지 않았습니다. 호스트와 포트, 방화벽을 확인하세요.");
+        }
+        // 08004: 서버가 붙는 것을 거부했다. 드라이버는 서버가 비밀번호를 요구했는데 주지 않은 것도 이 코드로 알린다.
+        if (state.startsWith("28") || state.equals("08004")) {
+            return ConnectionTestResult.failed("AUTH_FAILED", "데이터베이스가 로그인을 받지 않았습니다. 로그인할 이름과, 설치 설정에 둔 비밀 값이"
+                    + " 맞는지 확인하세요. 비밀번호가 필요한 데이터베이스이면 소스에 비밀 값의 이름을 적었는지도 확인하세요.");
+        }
+        if (state.equals("3D000")) {
+            return ConnectionTestResult.failed("NOT_FOUND",
+                    "데이터베이스 " + definition.database() + " 이(가) 그 서버에 없습니다. 데이터베이스의 이름을 확인하세요.");
+        }
+        if (state.equals("42P01") || state.equals("3F000")) {
+            return ConnectionTestResult.failed("NOT_FOUND",
+                    "표 " + definition.table() + " 이(가) 그 데이터베이스에 없습니다. 표와 스키마의 이름을 확인하세요. 이름은 적은"
+                            + " 그대로 찾습니다 (대문자와 소문자를 가립니다).");
+        }
+        if (state.equals("42501")) {
+            return ConnectionTestResult.failed("AUTH_FAILED",
+                    "표 " + definition.table() + " 을(를) 읽을 권한이 없습니다. 로그인한 이름에 읽을 권한을 주세요.");
+        }
+        if (state.startsWith("08")) {
+            return ConnectionTestResult.failed("UNREACHABLE", "데이터베이스 서버에 닿지 않습니다. 호스트와 포트, 서버가 떠 있는지, 방화벽을 확인하세요.");
+        }
+        // 상태 코드는 밖의 서버가 준 글자다: 코드의 꼴 (다섯 글자)일 때만 싣는다.
+        return ConnectionTestResult.failed("FAILED", "데이터베이스가 오류로 답했습니다 (상태 코드 "
+                + (state.matches("[0-9A-Z]{5}") ? state : "없음") + "). 소스의 항목을 확인하세요.");
+    }
+
+    private static boolean timedOut(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SocketTimeoutException) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    // ── REST API ───────────────────────────────────────────────────────────────
+
+    private ConnectionTestResult testRestApi(SourceDefinition definition, String accessKey) {
+        URI address = SourceDefinition.address(definition.url());
+        HttpRequest.Builder request = HttpRequest.newBuilder(address).GET().timeout(this.timeout).header("Accept", "application/json");
+        if (accessKey != null) {
+            try {
+                request.header("Authorization", "Bearer " + accessKey);
+            }
+            catch (IllegalArgumentException e) {
+                // 머리말에 실을 수 없는 글자가 든 값이다. 값은 문구에 담지 않는다.
+                return ConnectionTestResult.failed("SECRET_INVALID", "설치 설정의 비밀 값 " + definition.secretName()
+                        + " 에 접속 키로 보낼 수 없는 글자가 있습니다. 서버를 운영하는 사람이 값을 확인하세요.");
+            }
+        }
+        // 다른 주소로 옮기라는 답은 따라가지 않는다: 등록한 주소만 부른다.
+        // 프록시를 거치지 않는다: 접속 키가 묶은 곳이 아닌 곳을 지나가지 않게 한다. HTTP/1.1 로 부른다: 평문 주소에 HTTP/2 로
+        // 올리자는 머리말을 붙이지 않는다 (받지 못하는 서버가 있다).
+        try (HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(this.timeout)
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .proxy(HttpClient.Builder.NO_PROXY)
+            .version(HttpClient.Version.HTTP_1_1)
+            .build()) {
+            // 답의 첫머리 (상태 코드)만 본다. 본문은 읽지 않고 닫는다: 표 전체를 답하는 주소여도 자료를 읽어 오지 않고,
+            // 본문이 길거나 끝나지 않아도 기다리지 않는다.
+            HttpResponse<InputStream> response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+            int status = response.statusCode();
+            try {
+                response.body().close();
+            }
+            catch (IOException e) {
+                // 읽지 않은 본문을 닫다가 난 것이다: 상태 코드는 이미 받았다.
+            }
+            // 받다 만 연결을 기다리지 않고 끊는다.
+            client.shutdownNow();
+            return restResult(status);
+        }
+        catch (HttpTimeoutException e) {
+            return ConnectionTestResult.failed("TIMEOUT", "주소가 제한 시간 안에 답하지 않았습니다. 주소와 방화벽을 확인하세요.");
+        }
+        catch (SSLException e) {
+            return ConnectionTestResult.failed("FAILED", "주소와 보안 연결 (TLS)을 맺지 못했습니다. 그 시스템의 인증서를 이 서버가 믿는지,"
+                    + " 주소가 https 를 받는지 확인하세요.");
+        }
+        catch (IllegalArgumentException e) {
+            // 주소의 규칙이 막지 못한 꼴이다. 오류로 죽지 않고 실패로 알린다.
+            return ConnectionTestResult.failed("INVALID_SOURCE", "주소를 부를 수 없습니다. 소스의 주소를 확인하세요.");
+        }
+        catch (ConnectException | UnknownHostException e) {
+            return ConnectionTestResult.failed("UNREACHABLE", "주소에 닿지 않습니다. 주소의 호스트와 포트, 서버가 떠 있는지, 방화벽을 확인하세요.");
+        }
+        catch (IOException e) {
+            // 붙기는 했는데 HTTP 로 답하지 않았다 (HTTP 가 아닌 포트, 답 없이 끊는 서버).
+            return ConnectionTestResult.failed("FAILED", "주소에 붙었으나 HTTP 로 답하지 않았습니다. 주소의 포트가 그 API 의 것인지,"
+                    + " http 와 https 가 맞는지 확인하세요.");
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ConnectionTestResult.failed("FAILED", "연결 테스트가 중간에 멈췄습니다. 다시 시험하세요.");
+        }
+    }
+
+    private static ConnectionTestResult restResult(int status) {
+        if (status >= 200 && status < 300) {
+            return ConnectionTestResult.succeeded("주소가 답했습니다 (HTTP " + status + ").");
+        }
+        if (status == 401 || status == 403) {
+            return ConnectionTestResult.failed("AUTH_FAILED",
+                    "주소가 접속을 받지 않았습니다 (HTTP " + status + "). 설치 설정에 둔 접속 키가 맞는지, 비밀 값의 이름을 적었는지 확인하세요.");
+        }
+        if (status == 404) {
+            return ConnectionTestResult.failed("NOT_FOUND", "그 주소에 아무것도 없습니다 (HTTP 404). 주소의 경로를 확인하세요.");
+        }
+        if (status >= 300 && status < 400) {
+            return ConnectionTestResult.failed("FAILED",
+                    "주소가 다른 주소로 옮기라고 답했습니다 (HTTP " + status + "). 따라가지 않습니다: 옮겨진 주소를 소스에 적으세요.");
+        }
+        return ConnectionTestResult.failed("FAILED", "주소가 오류로 답했습니다 (HTTP " + status + "). 그 시스템을 운영하는 사람에게 확인하세요.");
+    }
+}

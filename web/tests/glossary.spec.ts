@@ -2,10 +2,10 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 // D-24 수용 기준: 적재된 Pack 의 유형, 속성, 관계 유형의 이름과 이름표와 뜻을 한 화면에서 모아 보고 글자로 찾는다.
-// 고치는 단추가 없다 (D2 AD-479, AD-489).
+// 고치는 단추가 없다 (D2 AD-479, AD-491).
 //
 // 화면은 서버(getPackDefinition)가 준 정의를 그 순서 그대로 보여 준다: 개체 유형, 속성, 관계 유형의 차례다.
-// 뜻은 사람이 쓴 설명글이 아니다 (Pack 의 형식에 그런 항목이 없다): 정의에 적힌 것을 문장으로 옮긴 것이다 (AD-489).
+// 뜻은 사람이 쓴 설명글이 아니다 (Pack 의 형식에 그런 항목이 없다): 정의에 적힌 것을 문장으로 옮긴 것이다 (AD-491).
 // 자료는 서버의 시험용 실행이 적재해 둔 Pack 이다 (E2eSeedData): 시험용 Pack 의 사본과 두 예시 Pack.
 
 type Definition = {
@@ -50,8 +50,11 @@ for (const packId of ["e2e-actions", "manufacturing-safety", "retirement-pension
       String(answer.entityTypes.length + answer.attributes.length + answer.relationTypes.length),
     );
     // 고치는 단추가 없다.
-    await expect(page.getByTestId("glossary").getByRole("button")).toHaveCount(0);
-    await expect(page.getByTestId("glossary").locator("input:not([type=search]), textarea, select")).toHaveCount(0);
+    const screen = page.locator("section[aria-labelledby=glossary-title]");
+    await expect(screen.getByRole("button")).toHaveCount(0);
+    // 칸은 Pack 을 고르는 것과 찾을 글자, 둘뿐이다.
+    await expect(screen.locator("input, textarea, select")).toHaveCount(2);
+    await expect(screen.locator("input:not([type=search]), textarea")).toHaveCount(0);
   });
 }
 
@@ -143,7 +146,12 @@ test("메뉴에 용어 사전이 있고, Pack 을 바꾸면 찾던 글자는 그
   await expect(page.getByLabel("찾을 글자")).toHaveValue("관계 유형");
   const shown = Number(await page.getByTestId("glossary-shown").textContent());
   expect(shown).toBeGreaterThanOrEqual(other.relationTypes.length);
+  // 걸러져 있다: 모든 줄이 남은 것이 아니고, 남은 줄에는 모두 그 글자가 있다.
+  expect(shown).toBeLessThan(other.entityTypes.length + other.attributes.length + other.relationTypes.length);
   await expect(rows(page)).toHaveCount(shown);
+  for (const text of await rows(page).allTextContents()) {
+    expect(text).toContain("관계 유형");
+  }
   expect((await keys(page)).filter((key) => key.startsWith("RELATION_TYPE "))).toEqual(
     other.relationTypes.map((type) => `RELATION_TYPE ${type.name}`),
   );
@@ -214,13 +222,57 @@ test("처음 보는 모양의 정의도 그대로 옮긴다: 상위 유형 둘, 
   const meaning = (kind: string, name: string) => page.locator(`tr[data-kind="${kind}"][data-name="${name}"]`).getByRole("cell").nth(3);
   await expect(meaning("ENTITY_TYPE", "Zeta")).toHaveText("개체 유형입니다.");
   // 상위 유형을 모두 적는다. 정의에 없는 이름은 이름 그대로 적는다.
-  await expect(meaning("ENTITY_TYPE", "Alpha")).toContainText("'지타', 'Missing'의 하위 유형입니다.");
-  await expect(meaning("ENTITY_TYPE", "Alpha")).toContainText("상위 유형에 있으면 그것을 씁니다");
+  await expect(meaning("ENTITY_TYPE", "Alpha")).toHaveText(
+    "'지타', 'Missing'의 하위 유형입니다. 표시 이름의 속성은 이 유형에 적지 않았습니다. 상위 유형에 있으면 그것을 씁니다.",
+  );
   await expect(meaning("ENTITY_TYPE", "Solo")).toHaveText("개체 유형입니다. 표시 이름은 속성 'gone'입니다.");
   // 모르는 값은 지어내지 않고 온 그대로 적는다.
   await expect(meaning("ATTRIBUTE", "weight")).toHaveText("개체 유형 'Nowhere'의 속성입니다. 값의 형식은 XYZ입니다.");
   await expect(meaning("RELATION_TYPE", "joins")).toHaveText("출발 '알파', 도착 'Nowhere'인 관계입니다. FOO");
   await expect(page.getByTestId("glossary-total")).toHaveText("5");
+});
+
+test("값의 형식 다섯과 영향 방향 넷을 맞는 낱말로 옮기고, 표시 이름의 속성은 이름표로 적는다", async ({ page }) => {
+  const formats = { STRING: "글자", INTEGER: "정수", DECIMAL: "소수", DATE: "날짜", BOOLEAN: "참·거짓" };
+  const directions = {
+    SOURCE_TO_TARGET: "영향은 출발에서 도착으로 퍼집니다.",
+    TARGET_TO_SOURCE: "영향은 도착에서 출발로 퍼집니다.",
+    BOTH: "영향은 양쪽으로 퍼집니다.",
+    NONE: "영향은 이 관계로 퍼지지 않습니다.",
+  };
+  await openMadeUp(
+    page,
+    madeUpDefinition({
+      entityTypes: [
+        { name: "Top", label: "위", parents: [], displayNameAttribute: "a-STRING" },
+        // 상위 유형이 있고 표시 이름도 스스로 적은 유형.
+        { name: "Sub", label: "아래", parents: ["Top"], displayNameAttribute: "a-DATE" },
+      ],
+      attributes: Object.keys(formats).map((format) => ({
+        name: `a-${format}`,
+        label: `이름표 ${format}`,
+        entityType: "Top",
+        valueFormat: format,
+      })),
+      relationTypes: Object.keys(directions).map((direction) => ({
+        name: `r-${direction}`,
+        label: `관계 ${direction}`,
+        sourceType: "Top",
+        targetType: "Sub",
+        impactDirection: direction,
+      })),
+    }),
+  );
+
+  const meaning = (kind: string, name: string) => page.locator(`tr[data-kind="${kind}"][data-name="${name}"]`).getByRole("cell").nth(3);
+  for (const [format, word] of Object.entries(formats)) {
+    await expect(meaning("ATTRIBUTE", `a-${format}`)).toHaveText(`개체 유형 '위'의 속성입니다. 값의 형식은 ${word}입니다.`);
+  }
+  for (const [direction, sentence] of Object.entries(directions)) {
+    await expect(meaning("RELATION_TYPE", `r-${direction}`)).toHaveText(`출발 '위', 도착 '아래'인 관계입니다. ${sentence}`);
+  }
+  await expect(meaning("ENTITY_TYPE", "Top")).toHaveText("개체 유형입니다. 표시 이름은 속성 '이름표 STRING'입니다.");
+  await expect(meaning("ENTITY_TYPE", "Sub")).toHaveText("'위'의 하위 유형입니다. 표시 이름은 속성 '이름표 DATE'입니다.");
 });
 
 test("적재된 Pack 이 없으면 그렇다고 말한다", async ({ page }) => {

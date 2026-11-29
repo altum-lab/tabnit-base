@@ -4,15 +4,15 @@ import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 
-// 용어 사전 화면 (카드 D-24, 최소판. D2 AD-479, AD-489). 적재된 Pack 의 개체 유형, 속성, 관계 유형의 이름과 이름표와 뜻을
+// 용어 사전 화면 (카드 D-24, 최소판. D2 AD-479, AD-491). 적재된 Pack 의 개체 유형, 속성, 관계 유형의 이름과 이름표와 뜻을
 // 한 표에 모아 보고 글자로 찾는다. 서버의 listPacks 와 getPackDefinition (docs/api/openapi.yaml) 의 값을 쓴다.
 //
 // 이 화면은 계산하지 않고 고치지 않는다.
 // - 줄의 차례는 서버가 준 것이다: 개체 유형, 속성, 관계 유형을 그 차례로 잇는다. 다시 정렬하지 않는다.
 // - 찾기는 줄을 거르기만 한다. 수는 화면이 보이는 줄의 수다: 용어의 수는 서버가 준 세 목록의 길이를 더한 것이고,
-//   찾았을 때의 수는 남은 줄의 수다. 서버에는 "용어"라는 값이 없어 서버가 주는 수가 없다 (AD-489).
+//   찾았을 때의 수는 남은 줄의 수다. 서버에는 "용어"라는 값이 없어 서버가 주는 수가 없다 (AD-491).
 // - 뜻은 사람이 쓴 설명글이 아니다. Pack 의 형식에 그런 항목이 없다 (D6). 정의에 적힌 것 (상위 유형, 표시 이름의 속성,
-//   어느 유형의 속성인지와 값의 형식, 관계의 양 끝의 유형과 영향 방향)을 문장으로 옮긴 것이다 (AD-489).
+//   어느 유형의 속성인지와 값의 형식, 관계의 양 끝의 유형과 영향 방향)을 문장으로 옮긴 것이다 (AD-491).
 // - 고치는 단추가 없다. 고치려면 Pack 의 파일을 고쳐 다시 적재한다.
 
 type Packs =
@@ -164,7 +164,7 @@ export function GlossaryPage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="이름표, 이름, 뜻에서 찾습니다"
+            placeholder="종류, 이름표, 이름, 뜻에서 찾습니다"
           />
         </p>
       )}

@@ -176,6 +176,19 @@ baseTest("담당자: 설명서 0절 ~ 6절을 차례대로 따라간다", async 
   await expect(page.getByRole("region", { name: "Pack 적재" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "검증 질문 돌리기" })).toHaveCount(0);
 
+  // 6절의 "용어 사전": Pack 을 고르면 한 표에 종류, 이름표, 이름, 뜻이 보이고, 찾을 글자를 적으면 그 글자가 든 줄만 남는다.
+  await go(page, "용어 사전");
+  await page.getByLabel("Pack", { exact: true }).selectOption("e2e-actions");
+  const terms = page.getByRole("table", { name: "용어" });
+  for (const column of ["종류", "이름표", "이름", "뜻"]) {
+    await expect(terms.getByRole("columnheader", { name: column, exact: true }), `용어 사전의 칸: ${column}`).toBeVisible();
+  }
+  const before = await terms.locator("tbody tr").count();
+  await page.getByLabel("찾을 글자").fill("관계 유형");
+  const after = await terms.locator("tbody tr").count();
+  expect(after, "찾을 글자를 적으면 줄이 준다").toBeLessThan(before);
+  expect(after, "찾은 줄이 있다").toBeGreaterThan(0);
+
   expect(baseTest.info().errors, "설명서와 화면이 다른 곳").toEqual([]);
 });
 

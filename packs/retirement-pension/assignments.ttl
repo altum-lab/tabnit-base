@@ -1,0 +1,11 @@
+# 담당자 배정 표 (D6 8절 "assignments.ttl", D2 AD-450, AD-453).
+#
+# 규칙이 적은 역할(tabnit:assigneeRole)의 줄에서 담당자를 고른다. 아이디는 모두 지어낸 것이다: 설치한 곳의 사용자
+# 아이디로 바꿔 쓴다.
+
+@prefix tabnit: <urn:tabnit:vocab:> .
+@prefix ex:     <urn:tabnit:pack:retirement-pension:> .
+
+ex:배정-운용관리 a tabnit:Assignment ; tabnit:role "운용 관리" ; tabnit:assignee "rp-asset" .
+ex:배정-가입자안내 a tabnit:Assignment ; tabnit:role "가입자 안내" ; tabnit:assignee "rp-member" .
+ex:배정-사업장안내 a tabnit:Assignment ; tabnit:role "사업장 안내" ; tabnit:assignee "rp-employer" .

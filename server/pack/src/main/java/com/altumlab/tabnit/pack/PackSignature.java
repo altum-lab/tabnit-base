@@ -106,8 +106,21 @@ final class PackSignature {
         // 바로가기는 따라가지 않는다: 서명 파일이 폴더 밖의 것을 가리킬 수 없다.
         boolean hasManifest = Files.isRegularFile(manifestFile, LinkOption.NOFOLLOW_LINKS);
         boolean hasSignature = Files.isRegularFile(signatureFile, LinkOption.NOFOLLOW_LINKS);
-        boolean manifestThere = Files.exists(manifestFile, LinkOption.NOFOLLOW_LINKS);
-        boolean signatureThere = Files.exists(signatureFile, LinkOption.NOFOLLOW_LINKS);
+        // 있는지는 폴더에 적힌 이름 그대로 본다: 대문자와 소문자를 가리지 않는 파일 시스템에서도 소문자로 적은
+        // 파일을 서명 파일로 보지 않는다 (어느 파일 시스템에서나 같은 답이다).
+        boolean manifestThere;
+        boolean signatureThere;
+        try (java.util.stream.Stream<Path> top = Files.list(packDirectory)) {
+            List<String> names = top.map(path -> path.getFileName().toString()).toList();
+            manifestThere = names.contains(MANIFEST);
+            signatureThere = names.contains(SIGNATURE);
+        }
+        catch (IOException e) {
+            return Finding.of(PackSignatureRejectedException.Reason.CONTENT_MISMATCH, "", "Pack 폴더를 읽지 못해 서명을 보지 못했습니다 ("
+                    + why(e) + "). 서버가 이 폴더를 읽을 수 있는지 확인한 뒤 다시 적재하세요.");
+        }
+        hasManifest = hasManifest && manifestThere;
+        hasSignature = hasSignature && signatureThere;
         if (!manifestThere && !signatureThere) {
             if (policy.required()) {
                 return Finding.of(PackSignatureRejectedException.Reason.UNSIGNED, "", "이 설치는 서명한 Pack 만 받는데 이 Pack 에 서명이"
@@ -134,8 +147,8 @@ final class PackSignature {
         }
         catch (IOException e) {
             // 읽을 권한이 없거나 읽는 사이에 바뀌었다. 서버의 오류로 끝내지 않고 어느 파일인지 알린다.
-            return Finding.of(PackSignatureRejectedException.Reason.INCOMPLETE, reading, "서명 파일을 읽지 못했습니다. 서버가 이 파일을"
-                    + " 읽을 수 있는지 (권한)를 확인한 뒤 다시 적재하세요.");
+            return Finding.of(PackSignatureRejectedException.Reason.INCOMPLETE, reading, "서명 파일을 읽지 못했습니다 (" + why(e)
+                    + "). 서버가 이 파일을 읽을 수 있는지 확인한 뒤 다시 적재하세요.");
         }
         if (manifest == null || signature == null) {
             return Finding.of(PackSignatureRejectedException.Reason.INCOMPLETE, manifest == null ? MANIFEST : SIGNATURE,
@@ -153,9 +166,12 @@ final class PackSignature {
             return Finding.inLineOrder(PackSignatureRejectedException.Reason.MANIFEST_INVALID, problems);
         }
         Map<String, String> actual = hashFiles(packDirectory, problems);
+        // 폴더를 훑으며 알린 문제 (파일이 아니다, 읽지 못했다, 이름이 겹친다). 이것만 그 이름과 그 아래의 파일을 덮는다:
+        // 아래에서 더하는 문제 (없어졌다, 달라졌다, 더해졌다)는 다른 파일을 가리지 않는다.
+        List<PackProblem> walked = List.copyOf(problems);
         for (Map.Entry<String, String> entry : listed.entrySet()) {
             String hash = actual.get(entry.getKey());
-            if (hasProblem(problems, entry.getKey())) {
+            if (hasProblem(walked, entry.getKey())) {
                 // 이미 알린 파일이다 (파일이 아니다, 읽지 못했다, 이름이 겹친다). 내용은 견주지 않는다: 겹친 이름은
                 // 어느 쪽을 먼저 읽었는지에 따라 해시가 달라진다.
                 continue;
@@ -170,7 +186,7 @@ final class PackSignature {
             }
         }
         for (String name : actual.keySet()) {
-            if (!listed.containsKey(name) && !hasProblem(problems, name)) {
+            if (!listed.containsKey(name) && !hasProblem(walked, name)) {
                 problems.add(new PackProblem(name, "", "서명한 목록에 없는 파일입니다. 서명한 뒤에 더해졌습니다. 이 파일을 치우거나,"
                         + " Pack 을 만든 곳에서 다시 서명해 적재하세요."));
             }
@@ -321,8 +337,8 @@ final class PackSignature {
                     // 읽을 권한이 없는 파일이나 폴더. 서버의 오류로 끝내지 않고 어느 것인지 알린다.
                     String name = nameOf(packDirectory, file);
                     if (!hasProblem(problems, name)) {
-                        problems.add(new PackProblem(name, "", "파일이나 폴더를 읽지 못해 서명과 견주지 못했습니다. 서버가 읽을 수 있는지"
-                                + " (권한)를 확인한 뒤 다시 적재하세요."));
+                        problems.add(new PackProblem(name, "", "파일이나 폴더를 읽지 못해 서명과 견주지 못했습니다 (" + why(e)
+                                + "). 서버가 읽을 수 있는지 확인한 뒤 다시 적재하세요."));
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -332,6 +348,17 @@ final class PackSignature {
             throw new UncheckedIOException("Pack 폴더의 파일을 읽지 못했습니다: " + packDirectory, e);
         }
         return hashes;
+    }
+
+    /** 읽지 못한 까닭을 사용자에게 보일 글로. 서버의 경로는 담지 않는다. */
+    private static String why(IOException e) {
+        if (e instanceof java.nio.file.AccessDeniedException) {
+            return "읽을 권한이 없습니다";
+        }
+        if (e instanceof java.nio.file.NoSuchFileException) {
+            return "읽는 사이에 없어졌습니다";
+        }
+        return "읽는 중에 오류가 났습니다: " + e.getClass().getSimpleName();
     }
 
     /** 파일을 한도까지만 읽는다. 바로가기는 따라가지 않는다. 한도를 넘으면 null. */

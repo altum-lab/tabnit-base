@@ -171,6 +171,33 @@ class PackSignatureTest {
     }
 
     @Test
+    void 지운_파일의_이름으로_만든_폴더_아래의_파일도_알린다() throws IOException {
+        Path dir = pack("sig-file-to-folder");
+        Files.writeString(dir.resolve("extra"), "파일", StandardCharsets.UTF_8);
+        PackSigning.sign(dir, KEYS);
+        Files.delete(dir.resolve("extra"));
+        Files.createDirectories(dir.resolve("extra"));
+        Files.writeString(dir.resolve("extra/added.ttl"), "더한 것", StandardCharsets.UTF_8);
+
+        assertThat(PackSignature.check(dir, TRUSTING)).extracting(PackProblem::file).containsExactly("extra", "extra/added.ttl");
+    }
+
+    @Test
+    void 소문자로만_적은_서명_파일_둘은_어느_파일_시스템에서나_서명이_없는_Pack이다() throws IOException {
+        Path dir = pack("sig-lowercase-pair");
+        PackSigning.sign(dir, KEYS);
+        Files.move(dir.resolve("MANIFEST.sha256"), dir.resolve("manifest.sha256.tmp"));
+        Files.move(dir.resolve("manifest.sha256.tmp"), dir.resolve("manifest.sha256"));
+        Files.move(dir.resolve("MANIFEST.sig"), dir.resolve("manifest.sig.tmp"));
+        Files.move(dir.resolve("manifest.sig.tmp"), dir.resolve("manifest.sig"));
+
+        assertThat(PackSignature.check(dir, TRUSTING)).isEmpty();
+        assertThat(PackSignature.require(dir, TRUSTING)).isFalse();
+        assertThat(reason(dir, PackSignaturePolicy.of(PackSigning.pem(KEYS), true)))
+            .isEqualTo(PackSignatureRejectedException.Reason.UNSIGNED);
+    }
+
+    @Test
     void 목록을_고치면_서명이_맞지_않아_거부한다() throws IOException {
         Path dir = pack("sig-list-edited");
         PackSigning.sign(dir, KEYS);
@@ -294,7 +321,7 @@ class PackSignatureTest {
 
             assertThat(PackSignature.check(dir, TRUSTING)).singleElement().satisfies(problem -> {
                 assertThat(problem.file()).isEqualTo("data/행.csv");
-                assertThat(problem.message()).contains("읽지 못해");
+                assertThat(problem.message()).contains("읽지 못해").contains("읽을 권한이 없습니다");
             });
             assertThat(reason(dir, TRUSTING)).isEqualTo(PackSignatureRejectedException.Reason.CONTENT_MISMATCH);
         }

@@ -952,7 +952,7 @@ paths:
       responses:
         '200':
           description: >-
-            판을 받아들였거나(ACCEPTED), 내용이 바로 앞 판과 같아 판을 만들지 않았다(UNCHANGED).
+            판을 받아들였거나(ACCEPTED), 내용이 바로 앞 판과 같아 (변경 묶음이면 바꾸는 것이 없어) 판을 만들지 않았다(UNCHANGED).
             changes 의 순서는 항목의 키의 글자 코드 순이다. notices 의 순서는 행 번호, 종류, 코드, 내용 순이다.
             retriedChanges 의 순서는 처리한 차례다 (판을 받은 차례, 받은 때가 같으면 입력 자료의 id 순과 판 번호 순, 그 안에서 항목의 키의 글자 코드 순)
           content:
@@ -982,6 +982,7 @@ paths:
   /api/v1/mapping-tests:
     post:
       operationId: testMapping
+      x-tabnit-note: 전체 판으로만 돌려 본다. 변경 묶음 (kind=PARTIAL)을 돌려 보는 길은 없다 (D2 AD-489)
       summary: 파일을 올리지 않고 매핑에 돌려, 지금 올리면 어떻게 되는가를 돌려준다
       description: >-
         판을 올릴 때와 같은 차례로 가린다 (크기, 바로 앞 판과 내용이 같은가, 적용일의 차례, 파일을 읽고 매핑을 돌린 결과).
@@ -4332,7 +4333,9 @@ components:
         outcome:
           type: string
           enum: [ACCEPTED, UNCHANGED]
-          description: ACCEPTED 는 새 판을 만들었다. UNCHANGED 는 내용이 바로 앞 판과 같아 판을 만들지 않았다
+          description: >-
+            ACCEPTED 는 새 판을 만들었다. UNCHANGED 는 판을 만들지 않았다: 내용이 바로 앞 판과 같거나 (같은 종류의 같은
+            파일), 변경 묶음이 바꾸는 것이 하나도 없다
         editionId:
           type: string
           description: 만든 판의 id. UNCHANGED 면 내용이 같았던 앞 판의 id
@@ -4361,12 +4364,16 @@ components:
           description: 받아들인 항목(행)의 수. UNCHANGED 면 0
         changes:
           type: array
-          description: 앞 판과 비교해 바뀐 항목. 첫 판이거나 UNCHANGED 면 비어 있다
+          description: >-
+            앞 판과 비교해 바뀐 항목. 전체 판의 첫 판이거나 UNCHANGED 면 비어 있다. 변경 묶음은 앞 판이 없어도 담긴 행이
+            모두 추가로 나온다
           items:
             $ref: '#/components/schemas/EditionChange'
         notices:
           type: array
-          description: 투입의 알림 (건너뛴 행 등). UNCHANGED 면 비어 있다
+          description: >-
+            투입의 알림 (건너뛴 행 등). 내용이 앞 판과 같아 UNCHANGED 면 비어 있다. 바꾸는 것이 없어 UNCHANGED 인 변경
+            묶음은 건너뛴 행의 알림이 여기에만 있다 (판이 없어 저장하지 않는다)
           items:
             $ref: '#/components/schemas/EditionNotice'
         retriedChanges:

@@ -122,13 +122,10 @@ public class MappingExecutor {
                 throw new IllegalArgumentException("Pack " + pack.packId() + " 의 입력 자료 " + inputSourceId
                         + " 은(는) 엑셀로 받는데 매핑에 읽을 시트의 이름이 없습니다. 매핑에 tabnit:sheetName 을 적고 Pack 을 다시 적재하세요.");
             }
-            // 변경 묶음이면 예약 열도 읽는다. 그 열은 없어도 된다: 있어야 하는 열에는 넣지 않는다.
-            TreeSet<String> read = new TreeSet<>(LinkOrder.STRINGS);
-            read.addAll(used);
-            if (kind == EditionKind.PARTIAL) {
-                read.add(EditionKind.CHANGE_COLUMN);
-            }
-            file = XlsxTableReader.read(content, mapping.sheetName(), read);
+            // 읽개는 이 열들이 모두 있는 줄을 열 이름의 줄로 찾는다. 변경 묶음의 예약 열은 넘기지 않는다: 없어도 되는
+            // 열이다 (넘기면 그 열이 없는 묶음에서 열 이름의 줄을 찾지 못한다). 읽개는 열 이름의 줄의 열을 모두 남기므로
+            // 예약 열이 있으면 읽힌다.
+            file = XlsxTableReader.read(content, mapping.sheetName(), used);
         }
         else if (mapping.fileFormat() == MappingFileFormat.JSON) {
             if (looksLikeZip(content)) {
@@ -144,7 +141,14 @@ public class MappingExecutor {
             }
             file = CsvTableReader.read(content);
         }
-        requireColumns(used, file);
+        // 지우는 행만 든 변경 묶음은 키 열만 읽는다: 매핑의 다른 열이 파일에 없어도 된다 (D6 7절 "변경 묶음").
+        // 넣거나 고치는 행이 하나라도 있으면 전체 판과 같이 모든 열이 있어야 한다.
+        TreeSet<String> needed = used;
+        if (kind == EditionKind.PARTIAL && onlyRemoves(file)) {
+            needed = new TreeSet<>(LinkOrder.STRINGS);
+            needed.addAll(mapping.itemKeyColumns());
+        }
+        requireColumns(needed, file);
         return new EditionPlanner(pack, mapping, file, new Provenance(inputSourceId, editionNo), effectiveDate,
                 previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL).plan();
     }
@@ -209,6 +213,20 @@ public class MappingExecutor {
     }
 
     /** 매핑이 쓰는 열과 반드시 있어야 하는 열이 모두 파일에 있는지 본다 (D2 AD-174). */
+    /** 행이 하나 이상이고 모든 행이 예약 열에 지운다고 적혀 있는가. 값을 읽지 못한 칸이 있으면 아니다. */
+    private static boolean onlyRemoves(TableFile file) {
+        if (!file.hasColumn(EditionKind.CHANGE_COLUMN) || file.rows().isEmpty()) {
+            return false;
+        }
+        for (TableRow row : file.rows()) {
+            if (file.unreadable(row, EditionKind.CHANGE_COLUMN) != null
+                    || !EditionKind.REMOVE.equals(file.value(row, EditionKind.CHANGE_COLUMN))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static void requireColumns(TreeSet<String> needed, TableFile file) {
         List<String> missing = needed.stream().filter(column -> !file.hasColumn(column)).toList();
         if (!missing.isEmpty()) {

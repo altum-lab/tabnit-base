@@ -512,7 +512,9 @@ Content-Type: multipart/form-data
 - 식별자는 주소에 넣지 않고 폼의 항목으로 받는다. [AD-78]
 - **변경 묶음** (`kind=PARTIAL`)도 같은 주소, 같은 권한 (판 올리기 `EDITION_WRITE`), 같은 응답이다 [AD-489]. 받아들이면 판이 하나 생기고 (응답의 `kind` 가 `PARTIAL`) 그 판의 변동이 같은 차례로 처리된다. 전체 판과 다른 것:
   - 적용일은 바로 앞 판과 같아도 된다. 앞서면 422 `EDITION_REJECTED` (`reasonCode` 는 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `reasonDetail` 은 앞 판의 적용일)다.
-  - 바꾸는 것이 없으면 판을 만들지 않는다: 앞 판이 있으면 200 이고 `outcome` 이 `UNCHANGED` (그 앞 판을 준다. 건너뛴 행의 알림은 응답에만 있고 저장하지 않는다), 앞 판이 없으면 422 `EDITION_REJECTED` (`NOTHING_TO_CHANGE`)다.
+  - 바꾸는 것이 없으면 판을 만들지 않는다: 앞 판이 있으면 200 이고 `outcome` 이 `UNCHANGED` (그 앞 판을 준다. 건너뛴 행의 알림은 응답의 `notices` 에만 있고 저장하지 않는다), 앞 판이 없으면 422 `EDITION_REJECTED` (`NOTHING_TO_CHANGE`. 건너뛴 행이 있으면 `reasonDetail` 이 `skipped=건너뛴 행의 수; first=처음 건너뛴 행의 번호:이유의 코드` 다)다.
+  - 같은 바이트의 파일이라도 종류가 다르면 내용이 같은 것으로 치지 않는다: 묶음으로 올린 파일을 전체 판으로 다시 올리면 전체 판으로 처리한다 (담기지 않은 행이 삭제다).
+  - 거부의 코드 둘 (`EFFECTIVE_DATE_BEFORE_PREVIOUS`, `NOTHING_TO_CHANGE`)과 알림의 코드 둘 (`REMOVE_UNKNOWN_KEY`, `INVALID_CHANGE_MARK`)이 더해졌다. 문구는 api 가 코드마다 가진다 (다른 코드와 같다).
   - 앞 판이 없는 입력 자료의 첫 묶음은 담긴 행이 모두 바뀐 항목 (추가)이다.
   - 감사 기록의 `detail` 에 `kind=PARTIAL` 이 남는다 (전체 판의 감사 기록은 앞과 같다: `kind` 를 적지 않는다).
   - 화면은 변경 묶음을 올리지 않는다 (판 올리기 화면은 전체 판만 올린다). 돌려 보기 (`testMapping`)는 전체 판으로만 돌려 본다.

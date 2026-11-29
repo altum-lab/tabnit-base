@@ -156,7 +156,20 @@ class ChangeSetApiTests {
 				"지침번호,제목,점검주기일,tabnit_change\nG-02,감염병 대응 교육 운영 기준,90,\n".getBytes(StandardCharsets.UTF_8))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.outcome").value("UNCHANGED"))
-			.andExpect(jsonPath("$.editionId").value(packId + "|guideline|2"));
+			.andExpect(jsonPath("$.editionId").value(packId + "|guideline|2"))
+			.andExpect(jsonPath("$.notices", hasSize(0)));
+		// 판을 만들지 않은 묶음의 건너뛴 행도 답에는 알린다 (저장하지 않는다).
+		upload(packId, "guideline", "2026-03-01", "PARTIAL",
+				"지침번호,제목,점검주기일,tabnit_change\nG-99,,,REMOVE\nG-02,,,remove\n".getBytes(StandardCharsets.UTF_8))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome").value("UNCHANGED"))
+			.andExpect(jsonPath("$.editionId").value(packId + "|guideline|2"))
+			.andExpect(jsonPath("$.notices", hasSize(2)))
+			.andExpect(jsonPath("$.notices[0].code").value("REMOVE_UNKNOWN_KEY"))
+			.andExpect(jsonPath("$.notices[0].rowNo").value(2))
+			.andExpect(jsonPath("$.notices[1].code").value("INVALID_CHANGE_MARK"))
+			.andExpect(jsonPath("$.notices[1].message").isNotEmpty());
+		assertThat(new EditionRecords(this.dataSource).notices(packId + "|guideline|2")).isEmpty();
 		// 변경 묶음으로 올린 것이 감사 기록에 남는다.
 		assertThat(new org.springframework.jdbc.core.JdbcTemplate(this.dataSource).queryForList(
 				"select detail from audit_log where action = 'submitEdition' and target like ? and detail is not null order by id",
@@ -191,6 +204,13 @@ class ChangeSetApiTests {
 			.andExpect(jsonPath("$.code").value("EDITION_REJECTED"))
 			.andExpect(jsonPath("$.reasonCode").value("NOTHING_TO_CHANGE"))
 			.andExpect(jsonPath("$.detail").isNotEmpty());
+		// 모든 행이 건너뛰어져 넣을 것이 없으면 건너뛴 수와 처음 건너뛴 행을 알린다.
+		upload(packId, "guideline", "2026-01-01", "PARTIAL",
+				"지침번호,제목,점검주기일,tabnit_change\nG-01,방문 건강 관리 운영 기준,30,upsert\n,키가 없다,30,\n"
+					.getBytes(StandardCharsets.UTF_8))
+			.andExpect(status().isUnprocessableEntity())
+			.andExpect(jsonPath("$.reasonCode").value("NOTHING_TO_CHANGE"))
+			.andExpect(jsonPath("$.reasonDetail").value("skipped=2; first=2:INVALID_CHANGE_MARK"));
 		// 앞 판보다 앞선 적용일의 묶음.
 		upload(packId, "guideline", "2026-03-01", null, first).andExpect(status().isOk());
 		upload(packId, "guideline", "2026-02-28", "PARTIAL", GUIDELINE_SET_2.getBytes(StandardCharsets.UTF_8))

@@ -176,7 +176,8 @@ public class EditionIngest {
                 if (!latest.isEmpty()) {
                     Edition previous = latest.get(0);
                     previousId[0] = previous.id();
-                    if (previous.contentHash().equals(contentHash)) {
+                    // 돌려 보기는 전체 판으로 돌려 본다. 앞 판이 같은 바이트의 변경 묶음이면 내용이 같은 것이 아니다.
+                    if (previous.kind() == EditionKind.FULL && previous.contentHash().equals(contentHash)) {
                         return new IngestPreview(IngestOutcome.UNCHANGED, null, previous.id(), null, null, null);
                     }
                     if (!effectiveDate.isAfter(previous.effectiveDate())) {
@@ -255,8 +256,10 @@ public class EditionIngest {
         if (!latest.isEmpty()) {
             Edition previous = latest.get(0);
             before = previous;
-            if (previous.contentHash().equals(attempt.contentHash())) {
-                // 내용이 바로 앞 판과 같으면 적용일이 달라도 판을 만들지 않는다 (D2 AD-155).
+            if (previous.kind() == attempt.kind() && previous.contentHash().equals(attempt.contentHash())) {
+                // 내용이 바로 앞 판과 같으면 적용일이 달라도 판을 만들지 않는다 (D2 AD-155). 종류도 같아야 한다:
+                // 같은 바이트라도 전체 판과 변경 묶음은 뜻이 다르다 (전체 판은 담기지 않은 행을 지운다). 종류가 다르면
+                // 계획을 세워 본다.
                 record(attempt, IngestOutcome.UNCHANGED, previous.id(), null, null);
                 return new IngestResult(IngestOutcome.UNCHANGED, previous.id(), null, null, null);
             }
@@ -286,7 +289,10 @@ public class EditionIngest {
             // 저장소에 쓸 것이 있으면 그 항목이 만든 것이 달라져 변동이 있다: 변동이 없으면 쓸 것도 없다.
             if (before == null) {
                 // 가리킬 앞 판이 없다. 아무것도 넣지 않는 첫 묶음은 받지 않는다.
-                return reject(attempt, "NOTHING_TO_CHANGE", null);
+                // 건너뛴 행 때문이면 그 수와 처음 건너뛴 행을 값으로 알린다 (알림은 판이 없어 저장하지 않는다).
+                List<IngestNotice> skipped = plan.outcome.notices();
+                return reject(attempt, "NOTHING_TO_CHANGE", skipped.isEmpty() ? null
+                        : "skipped=" + skipped.size() + "; first=" + skipped.get(0).rowNo() + ":" + skipped.get(0).code());
             }
             record(attempt, IngestOutcome.UNCHANGED, before.id(), null, null);
             // 건너뛴 행의 알림은 판이 없어 저장하지 않는다. 결과로만 돌려준다.

@@ -245,7 +245,10 @@ class ChangeSetIngestTest {
 
         assertThat(empty.outcome()).isEqualTo(IngestOutcome.REJECTED);
         assertThat(empty.reasonCode()).isEqualTo("NOTHING_TO_CHANGE");
+        assertThat(empty.reasonDetail()).isNull();
         assertThat(onlyUnknown.reasonCode()).isEqualTo("NOTHING_TO_CHANGE");
+        // 건너뛴 행 때문이면 그 수와 처음 건너뛴 행을 알린다.
+        assertThat(onlyUnknown.reasonDetail()).isEqualTo("skipped=1; first=2:REMOVE_UNKNOWN_KEY");
         assertThat(records.latestEdition("cs-first-empty", "src")).isEmpty();
     }
 
@@ -321,6 +324,121 @@ class ChangeSetIngestTest {
                     tuple(IngestOutcome.UNCHANGED, EditionKind.PARTIAL));
     }
 
+    @Test
+    void 묶음과_같은_바이트의_파일을_전체_판으로_넣으면_전체_판으로_처리한다() {
+        PackDefinition pack = pack("cs-same-bytes", full());
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,2,O-2\nB-3,셋째,3,O-3\n");
+        // 예약 열이 없는 파일: 묶음으로는 B-1 만 고친다.
+        String file = HEADER + "B-1,고친 첫째,1,O-1\n";
+        putSet(pack, 2, D2, file);
+
+        // 같은 바이트를 전체 판으로: 내용이 같다고 넘기지 않는다. 전체 판의 뜻대로 B-2 와 B-3 이 삭제다.
+        IngestResult asFull = put(pack, 3, D3, file);
+
+        assertThat(asFull.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(asFull.editionId()).isEqualTo("cs-same-bytes|src|3");
+        assertThat(records.changeEvents("cs-same-bytes|src|3")).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-2", ChangeKind.REMOVED), tuple("B-3", ChangeKind.REMOVED));
+        // 처음부터 그 파일을 전체 판으로 넣은 것과 같은 결과다.
+        PackDefinition direct = pack("cs-same-bytes-direct", full());
+        put(direct, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,2,O-2\nB-3,셋째,3,O-3\n");
+        put(direct, 2, D2, HEADER + "B-1,고친 첫째,1,O-1\nB-2,둘째,2,O-2\nB-3,셋째,3,O-3\n");
+        put(direct, 3, D3, file);
+        assertThat(shape(records.changeEvents("cs-same-bytes|src|3"), "cs-same-bytes"))
+            .isEqualTo(shape(records.changeEvents("cs-same-bytes-direct|src|3"), "cs-same-bytes-direct"));
+        // 거꾸로, 전체 판과 같은 바이트의 묶음은 바꾸는 것이 없다: 판을 만들지 않는다.
+        IngestResult asSet = putSet(pack, 4, D3, file);
+        assertThat(asSet.outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+        assertThat(asSet.editionId()).isEqualTo("cs-same-bytes|src|3");
+        // 같은 종류의 같은 바이트는 지금처럼 내용이 같은 것이다 (D2 AD-155).
+        assertThat(put(pack, 5, D3.plusDays(1), file).outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+    }
+
+    // ── 파일의 종류 ──────────────────────────────────────────────
+
+    @Test
+    void 엑셀로_받는_입력_자료의_묶음도_예약_열을_읽는다() {
+        MappingDefinition mapping = new MappingDefinition("src", MappingFileFormat.XLSX, "자료", null, List.of(), List.of("code"),
+                BASE_BY_CODE,
+                List.of(new MappedEntity("Base", "code",
+                        List.of(new MappedAttribute("title", "title", null, null, null, null, null, null),
+                                new MappedAttribute("count", "count", null, null, null, null, null, null)))),
+                List.of(new MappedRelation("links", BASE_BY_CODE, new MappedEntityRef("Other", "other"), null, null)));
+        PackDefinition pack = pack("cs-xlsx", mapping);
+        ingest.ingest(pack, "src", "판 1.xlsx", sheet(false, new String[][] { { "B-1", "첫째", "1", "O-1" },
+                { "B-2", "둘째", "2", "O-2" }, { "B-3", "셋째", "3", "O-3" } }), D1, AT.plusSeconds(1));
+
+        IngestResult set = ingest.ingest(pack, "src", "묶음 2.xlsx", sheet(true, new String[][] {
+                { "B-2", "고친 둘째", "2", "O-2", "UPSERT" }, { "B-3", "", "", "", "REMOVE" }, { "B-4", "넷째", "4", "O-1", "" } }),
+                D2, AT.plusSeconds(2), EditionKind.PARTIAL);
+
+        // 예약 열이 없는 엑셀 묶음도 받는다: 모든 행이 넣거나 고치는 행이다. 담지 않은 것은 그대로다.
+        IngestResult noColumn = ingest.ingest(pack, "src", "묶음 3.xlsx",
+                sheet(false, new String[][] { { "B-1", "고친 첫째", "1", "O-1" } }), D3, AT.plusSeconds(3), EditionKind.PARTIAL);
+        assertThat(noColumn.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents("cs-xlsx|src|3")).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-1", ChangeKind.CHANGED));
+
+        assertThat(set.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents("cs-xlsx|src|2")).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-2", ChangeKind.CHANGED), tuple("B-3", ChangeKind.REMOVED), tuple("B-4", ChangeKind.ADDED));
+        assertThat(records.items("cs-xlsx|src|2")).extracting(IngestedItem::itemKey).containsExactly("B-1", "B-2", "B-4");
+        assertThat(values.valuesAsOf("cs-xlsx|Base|B-3", D2)).isEmpty();
+        assertThat(values.valueAsOf("cs-xlsx|Base|B-1", "title", D2).orElseThrow().value()).isEqualTo("첫째");
+        assertThat(values.valueAsOf("cs-xlsx|Base|B-1", "title", D3).orElseThrow().value()).isEqualTo("고친 첫째");
+    }
+
+    @Test
+    void JSON_으로_받는_입력_자료의_묶음도_예약_열을_읽고_지우는_객체는_키만_적어도_된다() {
+        MappingDefinition mapping = new MappingDefinition("src", MappingFileFormat.JSON, null, null, List.of(), List.of("code"),
+                BASE_BY_CODE,
+                List.of(new MappedEntity("Base", "code",
+                        List.of(new MappedAttribute("title", "title", null, null, null, null, null, null),
+                                new MappedAttribute("count", "count", null, null, null, null, null, null)))),
+                List.of(new MappedRelation("links", BASE_BY_CODE, new MappedEntityRef("Other", "other"), null, null)));
+        PackDefinition pack = pack("cs-json", mapping);
+        ingest.ingest(pack, "src", "판 1.json", ("""
+                [ { "code": "B-1", "title": "첫째", "count": 1, "other": "O-1" },
+                  { "code": "B-2", "title": "둘째", "count": 2, "other": "O-2" },
+                  { "code": "B-3", "title": "셋째", "count": 3, "other": "O-3" } ]
+                """).getBytes(StandardCharsets.UTF_8), D1, AT.plusSeconds(1));
+
+        // 넣는 객체와 지우는 객체가 섞인 묶음. 지우는 객체는 키와 표시만 적었다.
+        IngestResult mixed = ingest.ingest(pack, "src", "묶음 2.json", ("""
+                [ { "code": "B-2", "title": "고친 둘째", "count": 2, "other": "O-2" },
+                  { "code": "B-3", "tabnit_change": "REMOVE" } ]
+                """).getBytes(StandardCharsets.UTF_8), D2, AT.plusSeconds(2), EditionKind.PARTIAL);
+        // 지우는 객체만 든 묶음: 매핑의 다른 열이 파일에 하나도 없어도 받는다 (키 열만 읽는다).
+        IngestResult onlyRemove = ingest.ingest(pack, "src", "묶음 3.json", ("""
+                [ { "code": "B-1", "tabnit_change": "REMOVE" } ]
+                """).getBytes(StandardCharsets.UTF_8), D3, AT.plusSeconds(3), EditionKind.PARTIAL);
+        // 넣는 객체가 하나라도 있으면 있어야 하는 열이 있어야 한다. 키 열은 지우는 묶음에도 있어야 한다.
+        IngestResult missing = ingest.ingest(pack, "src", "묶음 4.json", ("""
+                [ { "code": "B-2", "tabnit_change": "REMOVE" }, { "code": "B-5", "tabnit_change": "UPSERT" } ]
+                """).getBytes(StandardCharsets.UTF_8), D3.plusDays(1), AT.plusSeconds(4), EditionKind.PARTIAL);
+        IngestResult noKey = ingest.ingest(pack, "src", "묶음 5.json", ("""
+                [ { "title": "키가 없다", "tabnit_change": "REMOVE" } ]
+                """).getBytes(StandardCharsets.UTF_8), D3.plusDays(1), AT.plusSeconds(5), EditionKind.PARTIAL);
+
+        assertThat(mixed.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents("cs-json|src|2")).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-2", ChangeKind.CHANGED), tuple("B-3", ChangeKind.REMOVED));
+        assertThat(onlyRemove.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents("cs-json|src|3")).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-1", ChangeKind.REMOVED));
+        assertThat(records.items("cs-json|src|3")).extracting(IngestedItem::itemKey).containsExactly("B-2");
+        assertThat(missing.outcome()).isEqualTo(IngestOutcome.REJECTED);
+        assertThat(missing.reasonCode()).isEqualTo("MISSING_COLUMN");
+        assertThat(noKey.outcome()).isEqualTo(IngestOutcome.REJECTED);
+        assertThat(noKey.reasonCode()).isEqualTo("MISSING_COLUMN");
+        assertThat(noKey.reasonDetail()).isEqualTo("code");
+        // 전체 판은 지금처럼 모든 열이 있어야 한다.
+        IngestResult full = ingest.ingest(pack, "src", "판 6.json", ("""
+                [ { "code": "B-2", "tabnit_change": "REMOVE" } ]
+                """).getBytes(StandardCharsets.UTF_8), D3.plusDays(2), AT.plusSeconds(6));
+        assertThat(full.reasonCode()).isEqualTo("MISSING_COLUMN");
+    }
+
     // ── 예약 열 ──────────────────────────────────────────────────
 
     @Test
@@ -367,6 +485,27 @@ class ChangeSetIngestTest {
     private IngestResult putSet(PackDefinition pack, int no, LocalDate effectiveDate, String csv) {
         return ingest.ingest(pack, "src", "묶음 " + no + ".csv", csv.getBytes(StandardCharsets.UTF_8), effectiveDate,
                 AT.plusSeconds(no), EditionKind.PARTIAL);
+    }
+
+    /** 시트 "자료" 하나에 표를 적은 엑셀 파일. 칸은 모두 글자로 적는다. */
+    private static byte[] sheet(boolean withChangeColumn, String[][] rows) {
+        return XlsxFiles.workbook(wb -> {
+            org.apache.poi.ss.usermodel.Sheet sheet = wb.createSheet("자료");
+            String[] header = withChangeColumn ? new String[] { "code", "title", "count", "other", "tabnit_change" }
+                    : new String[] { "code", "title", "count", "other" };
+            org.apache.poi.ss.usermodel.Row first = sheet.createRow(0);
+            for (int c = 0; c < header.length; c++) {
+                first.createCell(c).setCellValue(header[c]);
+            }
+            for (int r = 0; r < rows.length; r++) {
+                org.apache.poi.ss.usermodel.Row row = sheet.createRow(r + 1);
+                for (int c = 0; c < rows[r].length; c++) {
+                    if (!rows[r][c].isEmpty()) {
+                        row.createCell(c).setCellValue(rows[r][c]);
+                    }
+                }
+            }
+        });
     }
 
     private Map<String, String> valuesAt(String entityId, LocalDate asOf) {

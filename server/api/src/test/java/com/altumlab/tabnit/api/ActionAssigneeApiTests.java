@@ -378,16 +378,157 @@ class ActionAssigneeApiTests {
 		anonymous.perform(get("/api/v1/assignable-users")).andExpect(status().isUnauthorized());
 	}
 
-	/** 시험용 Pack 의 사본에 배정 표와 역할을 더해 적재하고 판을 올려 조치를 만든다. */
+	// ── B-28 수용 기준: 배정, 담당자 바뀜, 상태 변화 때 받는 사람의 수신함에 알림이 생긴다 (D2 AD-455) ─────
+
+	private org.springframework.test.web.servlet.ResultActions as(String loginId,
+			org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) throws Exception {
+		return this.mvc.perform(request.with(user(loginId).roles("OFFICER"))
+			.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()));
+	}
+
+	@Test
+	void 알림은_받는_사람의_수신함에만_보이고_읽음으로_표시하면_안_읽은_수가_준다() throws Exception {
+		String packId = "asg-notify";
+		// 수신함은 Pack 과 무관하게 사람마다 하나다. 다른 시험과 섞이지 않게 이 시험만의 아이디로 배정한다.
+		List<Action> stored = prepare(packId, "ntf-visit", "ntf-rest");
+		long visit = stored.stream().filter(a -> "ntf-visit".equals(a.assignee())).count();
+		long rest = stored.stream().filter(a -> "ntf-rest".equals(a.assignee())).count();
+		assertThat(visit).isPositive();
+		assertThat(rest).isPositive();
+
+		// 조치가 배정되어 만들어지면 담당자마다 조치마다 알림이 하나다. 메일은 보내지 않았고 보낼 내용이 남아 있다.
+		String mine = as("ntf-visit", get("/api/v1/notifications")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value((int) visit))
+			.andExpect(jsonPath("$.unread").value((int) visit))
+			.andExpect(jsonPath("$.unreadOnly").value(false))
+			.andExpect(jsonPath("$.notifications[0].kind").value("ASSIGNED"))
+			.andExpect(jsonPath("$.notifications[0].packId").value(packId))
+			.andExpect(jsonPath("$.notifications[0].changeEventId").isString())
+			.andExpect(jsonPath("$.notifications[0].actor").value(nullValue()))
+			.andExpect(jsonPath("$.notifications[0].readAt").value(nullValue()))
+			.andExpect(jsonPath("$.notifications[0].mailStatus").value("NOT_SENT"))
+			.andExpect(jsonPath("$.notifications[0].title").value(org.hamcrest.Matchers.containsString("배정")))
+			.andExpect(jsonPath("$.notifications[0].body").value(org.hamcrest.Matchers.containsString("기한")))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		List<String> actionIds = JsonPath.read(mine, "$.notifications[*].actionId");
+		assertThat(actionIds).containsExactlyInAnyOrderElementsOf(
+				stored.stream().filter(a -> "ntf-visit".equals(a.assignee())).map(Action::id).toList());
+		// 남의 수신함은 보이지 않는다: 받는 사람은 로그인한 사람이다. 받은 것이 없는 사람은 비어 있다.
+		as("ntf-rest", get("/api/v1/notifications")).andExpect(jsonPath("$.total").value((int) rest));
+		as("ntf-nobody", get("/api/v1/notifications")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(0))
+			.andExpect(jsonPath("$.unread").value(0))
+			.andExpect(jsonPath("$.notifications").isEmpty());
+
+		// 다른 사람이 확정하면 담당자에게, 완료하면 담당자와 확정한 사람에게 알린다. 자기가 한 일은 자기에게 알리지 않는다.
+		Action action = stored.stream().filter(a -> "ntf-visit".equals(a.assignee())).findFirst().orElseThrow();
+		as("ntf-boss", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/action-decisions")
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{ \"actionId\": " + q(action.id()) + ", \"decision\": \"CONFIRM\", \"expectedRevision\": 0 }"))
+			.andExpect(status().isOk());
+		as("ntf-visit", get("/api/v1/notifications").param("limit", "1"))
+			.andExpect(jsonPath("$.unread").value((int) visit + 1))
+			.andExpect(jsonPath("$.notifications[0].kind").value("CONFIRMED"))
+			.andExpect(jsonPath("$.notifications[0].actor").value("ntf-boss"))
+			.andExpect(jsonPath("$.notifications[0].actionId").value(action.id()));
+		as("ntf-boss", get("/api/v1/notifications")).andExpect(jsonPath("$.total").value(0));
+		as("ntf-visit", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/action-decisions")
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{ \"actionId\": " + q(action.id()) + ", \"decision\": \"COMPLETE\", \"expectedRevision\": 1 }"))
+			.andExpect(status().isOk());
+		as("ntf-boss", get("/api/v1/notifications")).andExpect(jsonPath("$.total").value(1))
+			.andExpect(jsonPath("$.notifications[0].kind").value("DONE"))
+			.andExpect(jsonPath("$.notifications[0].actor").value("ntf-visit"));
+		as("ntf-visit", get("/api/v1/notifications")).andExpect(jsonPath("$.total").value((int) visit + 1));
+
+		// 읽음으로 표시: 내 것 하나와 남의 것 하나를 적는다. 내 것만 바뀐다.
+		List<Integer> myIds = JsonPath.read(mine, "$.notifications[*].id");
+		String others = as("ntf-rest", get("/api/v1/notifications").param("limit", "1")).andReturn().getResponse()
+			.getContentAsString(StandardCharsets.UTF_8);
+		Integer othersId = JsonPath.read(others, "$.notifications[0].id");
+		as("ntf-visit", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/notification-reads")
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{ \"ids\": [" + myIds.get(0) + ", " + othersId + "] }")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.marked").value(1))
+			.andExpect(jsonPath("$.unread").value((int) visit));
+		as("ntf-rest", get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value((int) rest));
+		as("ntf-visit", get("/api/v1/notifications").param("unreadOnly", "true"))
+			.andExpect(jsonPath("$.unreadOnly").value(true))
+			.andExpect(jsonPath("$.total").value((int) visit))
+			.andExpect(jsonPath("$.notifications[*].id").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(myIds.get(0)))));
+		// 모두 읽음.
+		as("ntf-visit", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/notification-reads")
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{ \"all\": true }")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.marked").value((int) visit))
+			.andExpect(jsonPath("$.unread").value(0));
+		as("ntf-visit", get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(0))
+			.andExpect(jsonPath("$.total").value((int) visit + 1))
+			.andExpect(jsonPath("$.notifications[0].readAt").isString());
+	}
+
+	@Test
+	void 안_읽은_수만_묻는_것은_내_것의_수만_주고_감사_기록에_남지_않는다() throws Exception {
+		String packId = "asg-count";
+		List<Action> stored = prepare(packId, "ntc-visit", "ntc-rest");
+		long visit = stored.stream().filter(a -> "ntc-visit".equals(a.assignee())).count();
+		long before = this.audit.lastId();
+
+		// 화면의 위 띠가 화면을 옮길 때마다 묻는다. 수 하나만 온다: 알림의 내용은 없다.
+		String body = as("ntc-visit", get("/api/v1/notification-count")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.unread").value((int) visit))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		assertThat(body).doesNotContain("title").doesNotContain("actionId");
+		as("ntc-nobody", get("/api/v1/notification-count")).andExpect(jsonPath("$.unread").value(0));
+		// 감사 기록에 남지 않는다 (내 정보를 묻는 것과 같다, D2 AD-274, AD-455).
+		assertThat(this.audit.after(before)).isEmpty();
+		// 수신함을 보는 것과 읽음으로 표시하는 것은 남는다.
+		as("ntc-visit", get("/api/v1/notifications")).andExpect(status().isOk());
+		as("ntc-visit", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/notification-reads")
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{ \"all\": true }")).andExpect(status().isOk());
+		assertThat(this.audit.after(before)).extracting(com.altumlab.tabnit.common.AuditRecord::action)
+			.containsOnly("listNotifications", "markNotificationsRead");
+		as("ntc-visit", get("/api/v1/notification-count")).andExpect(jsonPath("$.unread").value(0));
+		// 로그인하지 않으면 받지 못한다.
+		MockMvc anonymous = MockMvcBuilders.webAppContextSetup(this.context).apply(springSecurity()).build();
+		anonymous.perform(get("/api/v1/notification-count")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void 수신함의_틀린_요청은_어느_항목인지_알리고_로그인하지_않으면_받지_못한다() throws Exception {
+		as("ntf-input", get("/api/v1/notifications").param("unreadOnly", "yes")).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_UNREAD_ONLY"));
+		as("ntf-input", get("/api/v1/notifications").param("limit", "0")).andExpect(status().isBadRequest());
+		for (String body : new String[] { "{}", "{ \"ids\": [] }", "{ \"ids\": [\"1\"] }", "{ \"ids\": [0] }", "{ \"ids\": [1.5] }",
+				"{ \"ids\": 3 }", "{ \"all\": \"true\" }", "{ \"all\": true, \"ids\": [1] }", "{ \"all\": false }" }) {
+			as("ntf-input", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/notification-reads")
+				.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+				.content(body)).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_NOTIFICATION_IDS"));
+		}
+		// 없는 번호는 오류가 아니다: 바뀐 것이 없다.
+		as("ntf-input", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/notification-reads")
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{ \"ids\": [999999999] }")).andExpect(status().isOk()).andExpect(jsonPath("$.marked").value(0));
+		MockMvc anonymous = MockMvcBuilders.webAppContextSetup(this.context).apply(springSecurity()).build();
+		anonymous.perform(get("/api/v1/notifications")).andExpect(status().isUnauthorized());
+	}
+
 	private List<Action> prepare(String packId) throws Exception {
+		return prepare(packId, "asg-user-visit", "asg-user-rest");
+	}
+
+	/** 시험용 Pack 의 사본에 배정 표와 역할을 더해 적재하고 판을 올려 조치를 만든다. */
+	private List<Action> prepare(String packId, String visit, String rest) throws Exception {
 		Path pack = PackCopies.copyInto(this.temp.resolve(packId + "-copy"), packId, text -> text.replace(RULE_END, RULE_WITH_ROLE));
 		assertThat(Files.readString(pack.resolve("rules/rules.ttl"), StandardCharsets.UTF_8)).contains("tabnit:assigneeRole");
 		Files.writeString(pack.resolve("assignments.ttl"), """
 				@prefix tabnit: <urn:tabnit:vocab:> .
 				@prefix ex: <urn:tabnit:pack:%s:> .
-				ex:배정-1 a tabnit:Assignment ; tabnit:role "사업 점검" ; tabnit:scopeValue "방문 건강 관리" ; tabnit:assignee "asg-user-visit" .
-				ex:배정-2 a tabnit:Assignment ; tabnit:role "사업 점검" ; tabnit:assignee "asg-user-rest" .
-				""".formatted(packId), StandardCharsets.UTF_8);
+				ex:배정-1 a tabnit:Assignment ; tabnit:role "사업 점검" ; tabnit:scopeValue "방문 건강 관리" ; tabnit:assignee "%s" .
+				ex:배정-2 a tabnit:Assignment ; tabnit:role "사업 점검" ; tabnit:assignee "%s" .
+				""".formatted(packId, visit, rest), StandardCharsets.UTF_8);
 		new PackLoader(this.dataSource).load(pack, Instant.parse("2026-07-01T00:00:00Z"));
 		for (String[] edition : EDITIONS) {
 			this.processing.submit(packId, edition[0], edition[1], Files.readAllBytes(pack.resolve("data/" + edition[1])),

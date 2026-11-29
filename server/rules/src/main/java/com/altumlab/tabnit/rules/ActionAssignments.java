@@ -138,8 +138,11 @@ public class ActionAssignments {
                           from action_assignment
                          where action_id_hash = ?
                         """, hash, now, assignee, assignedBy, when, note, hash);
-                return records.detail(actionId)
+                ActionWithHistory changed = records.detail(actionId)
                     .orElseThrow(() -> new IllegalStateException("방금 바꾼 조치 " + actionId + " 을(를) 읽지 못했습니다."));
+                // 새 담당자와 옛 담당자에게 알린다 (D2 AD-455). 같은 트랜잭션이다.
+                ActionNotifier.reassigned(jdbc, changed.action(), now, assignee, assignedBy, when);
+                return changed;
             });
         }
         catch (DataAccessException | TransactionException e) {

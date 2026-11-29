@@ -217,8 +217,17 @@ public class ActionDecisions {
                         """, hash, from.name(), to.name(), decidedBy, when, note, hash);
                 // 바뀐 조치는 같은 트랜잭션에서 읽어 돌려준다. 끝난 뒤에 읽으면 그 사이에 다른 사람이 바꾼 상태가
                 // 돌아올 수 있다 (보류한 사람이 확정된 조치를 돌려받는다).
-                return records.detail(actionId)
+                ActionWithHistory changed = records.detail(actionId)
                     .orElseThrow(() -> new IllegalStateException("방금 바꾼 조치 " + actionId + " 을(를) 읽지 못했습니다."));
+                // 담당자에게 알린다. 완료면 그 조치를 마지막으로 확정한 사람에게도 알린다 (D2 AD-455). 같은 트랜잭션이다.
+                String confirmedBy = null;
+                for (ActionDecision earlier : history) {
+                    if (earlier.toStatus() == ActionStatus.CONFIRMED) {
+                        confirmedBy = earlier.decidedBy();
+                    }
+                }
+                ActionNotifier.statusChanged(jdbc, changed.action(), to, confirmedBy, decidedBy, when);
+                return changed;
             });
         }
         catch (DataAccessException | TransactionException e) {

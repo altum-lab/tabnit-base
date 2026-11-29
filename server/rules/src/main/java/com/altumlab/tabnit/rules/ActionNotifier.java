@@ -1,0 +1,125 @@
+package com.altumlab.tabnit.rules;
+
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeSet;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * 알림을 만든다 (D8 5절, D2 AD-455). 조치를 만들거나 바꾸는 트랜잭션 안에서 불린다: 조치와 알림은 함께 저장되거나 함께
+ * 저장되지 않는다.
+ *
+ * <p>그 일을 한 사람 자신에게는 알리지 않는다. 받을 사람이 없으면 (미배정) 알림이 없다. 넣는 차례는 정해져 있다:
+ * 조치를 만들 때는 조치의 차례, 상태가 바뀔 때는 받는 사람의 아이디의 글자 코드 순, 담당자가 바뀔 때는 새 담당자 다음에
+ * 옛 담당자다. 메일은 보내지 않는다: 보낼 내용이 될 제목과 본문을 남긴다. 사유는 옮기지 않는다 (사람의 이름 같은
+ * 것이 들 수 있다).
+ */
+final class ActionNotifier {
+
+    /** 제목의 길이의 한도. 글자(코드 포인트)의 수다. 넘으면 자르고 끝에 표시를 둔다. */
+    private static final int MAX_TITLE_LENGTH = 300;
+
+    private ActionNotifier() {
+    }
+
+    /** 조치를 만들 때 표가 정한 담당자들에게 알린다. 누가는 없다. */
+    static void assignedOnCreation(JdbcTemplate jdbc, List<Action> actions, OffsetDateTime when) {
+        List<Object[]> rows = new ArrayList<>();
+        for (Action action : actions) {
+            if (action.assignee() != null) {
+                rows.add(row(action.assignee(), ActionNotification.Kind.ASSIGNED, action, null, when, null));
+            }
+        }
+        insert(jdbc, rows);
+    }
+
+    /** 담당자가 바뀌었다: 새 담당자와 옛 담당자에게 알린다. */
+    static void reassigned(JdbcTemplate jdbc, Action action, String oldAssignee, String newAssignee, String actor,
+            OffsetDateTime when) {
+        List<Object[]> rows = new ArrayList<>();
+        if (!newAssignee.equals(actor)) {
+            rows.add(row(newAssignee, ActionNotification.Kind.ASSIGNED, action, actor, when, null));
+        }
+        if (oldAssignee != null && !oldAssignee.equals(actor) && !oldAssignee.equals(newAssignee)) {
+            rows.add(row(oldAssignee, ActionNotification.Kind.UNASSIGNED, action, actor, when, newAssignee));
+        }
+        insert(jdbc, rows);
+    }
+
+    /**
+     * 상태가 바뀌었다: 담당자에게 알린다. 완료면 그 조치를 확정한 사람에게도 알린다.
+     *
+     * @param confirmedBy 그 조치를 마지막으로 확정한 사람. 완료가 아니거나 없으면 null
+     */
+    static void statusChanged(JdbcTemplate jdbc, Action action, ActionStatus to, String confirmedBy, String actor,
+            OffsetDateTime when) {
+        TreeSet<String> recipients = new TreeSet<>(RulesOrder.STRINGS);
+        if (action.assignee() != null) {
+            recipients.add(action.assignee());
+        }
+        if (to == ActionStatus.DONE && confirmedBy != null) {
+            recipients.add(confirmedBy);
+        }
+        recipients.remove(actor);
+        ActionNotification.Kind kind = switch (to) {
+            case CONFIRMED -> ActionNotification.Kind.CONFIRMED;
+            case DONE -> ActionNotification.Kind.DONE;
+            case ON_HOLD -> ActionNotification.Kind.ON_HOLD;
+            case REJECTED -> ActionNotification.Kind.REJECTED;
+            case WITHDRAWN -> ActionNotification.Kind.WITHDRAWN;
+            case PENDING -> throw new IllegalStateException("대기로 바뀌는 길은 없습니다. 알릴 것이 없습니다.");
+        };
+        List<Object[]> rows = new ArrayList<>();
+        for (String recipient : recipients) {
+            rows.add(row(recipient, kind, action, actor, when, null));
+        }
+        insert(jdbc, rows);
+    }
+
+    private static Object[] row(String recipient, ActionNotification.Kind kind, Action action, String actor, OffsetDateTime when,
+            String newAssignee) {
+        String what = switch (kind) {
+            case ASSIGNED -> "조치가 배정되었습니다";
+            case UNASSIGNED -> "조치의 담당자가 바뀌었습니다";
+            case CONFIRMED -> "조치가 확정되었습니다";
+            case DONE -> "조치가 완료되었습니다";
+            case ON_HOLD -> "조치가 보류되었습니다";
+            case REJECTED -> "조치가 반려되었습니다";
+            case WITHDRAWN -> "조치가 철회되었습니다";
+        };
+        StringBuilder body = new StringBuilder();
+        body.append(what).append(".\n\n");
+        body.append("할 일: ").append(action.actionText()).append('\n');
+        body.append("규칙: ").append(action.ruleNo()).append(' ').append(action.ruleLabel()).append('\n');
+        body.append("대상: ").append(action.targetEntityId()).append('\n');
+        body.append("기한: ").append(action.dueDate()).append('\n');
+        if (kind == ActionNotification.Kind.UNASSIGNED) {
+            body.append("새 담당자: ").append(newAssignee).append('\n');
+        }
+        body.append(actor == null ? "Pack 의 배정 표가 정했습니다.\n" : "한 사람: " + actor + "\n");
+        return new Object[] {recipient, kind.name(), RulesHash.sha256Hex(action.id()), actor, when,
+                cut(what + ": " + action.actionText()), body.toString()};
+    }
+
+    private static void insert(JdbcTemplate jdbc, List<Object[]> rows) {
+        if (rows.isEmpty()) {
+            return;
+        }
+        jdbc.batchUpdate("""
+                insert into action_notification (recipient, kind, action_id_hash, actor, created_at, title, body)
+                values (?, ?, ?, ?, ?, ?, ?)
+                """, rows);
+    }
+
+    private static String cut(String title) {
+        // 제목은 한 줄이다: 줄바꿈과 제어 글자는 빈칸으로 바꾼다.
+        StringBuilder line = new StringBuilder();
+        title.codePoints().forEach(c -> line.appendCodePoint(Character.isISOControl(c) ? ' ' : c));
+        String text = line.toString();
+        if (text.codePointCount(0, text.length()) <= MAX_TITLE_LENGTH) {
+            return text;
+        }
+        return text.substring(0, text.offsetByCodePoints(0, MAX_TITLE_LENGTH - 1)) + "…";
+    }
+}

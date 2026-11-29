@@ -1,0 +1,438 @@
+package com.altumlab.tabnit.rules;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+
+import com.altumlab.tabnit.core.AttributeValueStore;
+import com.altumlab.tabnit.core.EntityRef;
+import com.altumlab.tabnit.core.ImpactDirection;
+import com.altumlab.tabnit.core.ImpactQuery;
+import com.altumlab.tabnit.core.ImpactRequest;
+import com.altumlab.tabnit.core.ImpactScope;
+import com.altumlab.tabnit.core.NewAttributeValue;
+import com.altumlab.tabnit.core.NewRelation;
+import com.altumlab.tabnit.core.Provenance;
+import com.altumlab.tabnit.core.RelationStore;
+import com.altumlab.tabnit.core.ValidityPeriod;
+import com.altumlab.tabnit.pack.AssignmentDefinition;
+import com.altumlab.tabnit.pack.AttributeDefinition;
+import com.altumlab.tabnit.pack.EntityTypeDefinition;
+import com.altumlab.tabnit.pack.PackDefinition;
+import com.altumlab.tabnit.pack.PackImpactDirection;
+import com.altumlab.tabnit.pack.RelationTypeDefinition;
+import com.altumlab.tabnit.pack.RuleChangeKind;
+import com.altumlab.tabnit.pack.RuleDefinition;
+import com.altumlab.tabnit.pack.RuleSubject;
+import com.altumlab.tabnit.pack.ValueFormat;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * B-28 수용 기준: 조치의 배정, 확정, 완료 때 (그리고 담당자가 바뀔 때와 보류·반려·철회 때) 받는 사람의 수신함에 알림이
+ * 생긴다. 메일은 보내지 않고 보낼 내용만 남긴다 (D8 5절, D2 AD-455).
+ *
+ * <p>어느 Pack 과도 무관한 일반 시험이다. 유형, 속성, 역할, 아이디는 모두 지어낸 것이다. 받는 사람의 아이디는 시험마다
+ * 다르게 쓴다: 수신함은 Pack 과 무관하게 사람마다 하나다.
+ */
+class ActionNotificationsTest {
+
+    private static final Instant AT = Instant.parse("2026-01-01T00:00:00Z");
+
+    private static final Instant NOW = Instant.parse("2026-06-02T03:04:05.123456Z");
+
+    private static final Instant WHEN = Instant.parse("2026-06-03T09:10:11.123456Z");
+
+    private static final LocalDate START = LocalDate.parse("2026-01-01");
+
+    private static final LocalDate D = LocalDate.parse("2026-06-01");
+
+    private static final Provenance SOURCE = new Provenance("src", 1);
+
+    private static final BasisEdition EDITION = new BasisEdition("src", 2);
+
+    private static final List<RuleChangeKind> ALL = List.of(RuleChangeKind.values());
+
+    private final RelationStore relations = new RelationStore(RulesTestDatabase.dataSource());
+
+    private final AttributeValueStore values = new AttributeValueStore(RulesTestDatabase.dataSource());
+
+    private final ImpactQuery impact = new ImpactQuery(RulesTestDatabase.dataSource());
+
+    private final ActionGenerator generator = new ActionGenerator(RulesTestDatabase.dataSource());
+
+    private final ActionDecisions decisions = new ActionDecisions(RulesTestDatabase.dataSource());
+
+    private final ActionAssignments assignments = new ActionAssignments(RulesTestDatabase.dataSource());
+
+    private final ActionNotifications notifications = new ActionNotifications(RulesTestDatabase.dataSource());
+
+    // ── 수용 기준 ────────────────────────────────────────────────
+
+    @Test
+    void 조치가_배정되어_만들어지면_담당자마다_조치마다_알림이_하나씩_생기고_미배정인_조치에는_없다() {
+        String p = "nt-made";
+        List<Action> made = make(p, 3, p + "-ga", true);
+
+        // 배정된 조치 셋에 알림 셋, 미배정인 조치 셋에는 없다 (받을 사람이 없다).
+        assertThat(made).hasSize(6);
+        NotificationPage inbox = notifications.inbox(p + "-ga", false, 0, 50);
+        assertThat(inbox.total()).isEqualTo(3);
+        assertThat(inbox.unread()).isEqualTo(3);
+        assertThat(inbox.items()).allSatisfy(item -> {
+            assertThat(item.kind()).isEqualTo(ActionNotification.Kind.ASSIGNED);
+            assertThat(item.recipient()).isEqualTo(p + "-ga");
+            // 조치를 찾아갈 수 있게 Pack 과 변동 이벤트가 함께 온다.
+            assertThat(item.packId()).isEqualTo(p);
+            assertThat(item.changeEventId()).isEqualTo(p + "-ev");
+            // 표가 정한 것이라 누가는 없다. 언제는 조치를 만든 때다.
+            assertThat(item.actor()).isNull();
+            assertThat(item.createdAt()).isEqualTo(NOW.truncatedTo(ChronoUnit.MICROS));
+            assertThat(item.readAt()).isNull();
+            // 메일은 보내지 않았다. 보낼 내용(제목과 본문)은 남아 있다: 무엇을 언제까지 해야 하는지가 들어 있다.
+            assertThat(item.mailStatus()).isEqualTo(ActionNotification.MailStatus.NOT_SENT);
+            assertThat(item.title()).contains("배정").contains("할 일 0001");
+            assertThat(item.body()).contains("할 일 0001").contains("규칙 0001").contains("2026-06-08");
+        });
+        // 조치마다 하나다.
+        assertThat(inbox.items()).extracting(ActionNotification::actionId).doesNotHaveDuplicates()
+            .containsExactlyInAnyOrderElementsOf(made.stream().filter(a -> a.assignee() != null).map(Action::id).toList());
+        // 같은 변동을 다시 돌려도 알림이 다시 생기지 않는다.
+        make(p, 3, p + "-ga", false);
+        assertThat(notifications.inbox(p + "-ga", false, 0, 50).total()).isEqualTo(3);
+        // 다른 사람의 수신함은 비어 있다.
+        assertThat(notifications.inbox(p + "-nobody", false, 0, 50).total()).isZero();
+    }
+
+    @Test
+    void 상태가_바뀔_때마다_담당자에게_알리고_완료는_확정한_사람에게도_알리며_자기가_한_일은_자기에게_알리지_않는다() {
+        String p = "nt-status";
+        String ga = p + "-ga";
+        List<Action> made = make(p, 5, ga, true).stream().filter(a -> a.assignee() != null).toList();
+        long base = notifications.inbox(ga, false, 0, 50).total();
+        assertThat(base).isEqualTo(5);
+
+        // 다른 사람이 확정, 보류, 반려, 철회한다: 담당자에게 알린다.
+        decisions.confirm(made.get(0).id(), p + "-boss", null, WHEN);
+        decisions.hold(made.get(1).id(), p + "-boss", "미룬다", WHEN.plusSeconds(1));
+        decisions.reject(made.get(2).id(), p + "-boss", "할 필요가 없다", WHEN.plusSeconds(2));
+        decisions.withdraw(made.get(3).id(), p + "-boss", "잘못 들어왔다", WHEN.plusSeconds(3));
+        // 담당자가 스스로 확정한다: 자기에게 알리지 않는다.
+        decisions.confirm(made.get(4).id(), ga, null, WHEN.plusSeconds(4));
+
+        List<ActionNotification> mine = notifications.inbox(ga, false, 0, 50).items();
+        // 가장 최근 것부터다.
+        assertThat(mine.subList(0, 4)).extracting(ActionNotification::kind, ActionNotification::actionId, ActionNotification::actor)
+            .containsExactly(tuple(ActionNotification.Kind.WITHDRAWN, made.get(3).id(), p + "-boss"),
+                    tuple(ActionNotification.Kind.REJECTED, made.get(2).id(), p + "-boss"),
+                    tuple(ActionNotification.Kind.ON_HOLD, made.get(1).id(), p + "-boss"),
+                    tuple(ActionNotification.Kind.CONFIRMED, made.get(0).id(), p + "-boss"));
+        assertThat(mine).hasSize(9);
+        assertThat(mine.get(3).createdAt()).isEqualTo(WHEN);
+        assertThat(mine.get(3).title()).contains("확정");
+        // 사유는 알림에 옮기지 않는다 (사람의 이름 같은 것이 들 수 있다).
+        assertThat(mine).noneSatisfy(item -> assertThat(item.title() + item.body()).contains("미룬다"));
+
+        // 완료: 담당자와, 그 조치를 확정한 사람에게 알린다. 완료한 사람 자신에게는 알리지 않는다.
+        decisions.complete(made.get(0).id(), p + "-worker", null, WHEN.plusSeconds(10));
+        assertThat(notifications.inbox(ga, false, 0, 1).items()).extracting(ActionNotification::kind, ActionNotification::actionId)
+            .containsExactly(tuple(ActionNotification.Kind.DONE, made.get(0).id()));
+        assertThat(notifications.inbox(p + "-boss", false, 0, 50).items()).extracting(ActionNotification::kind,
+                ActionNotification::actionId, ActionNotification::actor)
+            .containsExactly(tuple(ActionNotification.Kind.DONE, made.get(0).id(), p + "-worker"));
+        assertThat(notifications.inbox(p + "-worker", false, 0, 50).total()).isZero();
+        // 담당자가 스스로 완료하면 확정한 사람(자기 자신)에게도 담당자에게도 알림이 없다.
+        decisions.complete(made.get(4).id(), ga, null, WHEN.plusSeconds(11));
+        assertThat(notifications.inbox(ga, false, 0, 50).total()).isEqualTo(10);
+        // 거부된 바뀜과 다시 보낸 것은 알림을 만들지 않는다.
+        assertThatThrownBy(() -> decisions.confirm(made.get(2).id(), p + "-boss", null, WHEN.plusSeconds(12)))
+            .isInstanceOf(ActionDecisionRejectedException.class);
+        decisions.complete(made.get(0).id(), p + "-worker", null, WHEN.plusSeconds(13));
+        assertThat(notifications.inbox(ga, false, 0, 50).total()).isEqualTo(10);
+    }
+
+    @Test
+    void 담당자가_바뀌면_새_담당자와_옛_담당자에게_알리고_바꾼_사람_자신에게는_알리지_않는다() {
+        String p = "nt-reassign";
+        String ga = p + "-ga";
+        List<Action> made = make(p, 2, ga, true);
+        Action assigned = made.stream().filter(a -> a.assignee() != null).findFirst().orElseThrow();
+        Action unassigned = made.stream().filter(a -> a.assignee() == null).findFirst().orElseThrow();
+
+        assignments.reassign(assigned.id(), 1, p + "-na", p + "-boss", "넘긴다", WHEN);
+
+        assertThat(notifications.inbox(p + "-na", false, 0, 50).items()).extracting(ActionNotification::kind,
+                ActionNotification::actionId, ActionNotification::actor)
+            .containsExactly(tuple(ActionNotification.Kind.ASSIGNED, assigned.id(), p + "-boss"));
+        assertThat(notifications.inbox(ga, false, 0, 1).items()).extracting(ActionNotification::kind, ActionNotification::actionId)
+            .containsExactly(tuple(ActionNotification.Kind.UNASSIGNED, assigned.id()));
+        // 미배정인 조치를 스스로 맡는다: 옛 담당자가 없고 자기에게는 알리지 않는다.
+        assignments.reassign(unassigned.id(), 0, p + "-self", p + "-self", "내가 맡는다", WHEN.plusSeconds(1));
+        assertThat(notifications.inbox(p + "-self", false, 0, 50).total()).isZero();
+        // 담당자가 자기 조치를 남에게 넘긴다: 새 담당자에게만 알린다.
+        assignments.reassign(assigned.id(), 2, p + "-da", p + "-na", "넘긴다", WHEN.plusSeconds(2));
+        assertThat(notifications.inbox(p + "-da", false, 0, 50).total()).isEqualTo(1);
+        assertThat(notifications.inbox(p + "-na", false, 0, 50).total()).isEqualTo(1);
+        // 그 뒤의 상태 변화는 새 담당자에게 간다.
+        decisions.confirm(assigned.id(), p + "-boss", null, WHEN.plusSeconds(3));
+        assertThat(notifications.inbox(p + "-da", false, 0, 1).items()).extracting(ActionNotification::kind)
+            .containsExactly(ActionNotification.Kind.CONFIRMED);
+        // 거부된 바꿈은 알림을 만들지 않는다.
+        assertThatThrownBy(() -> assignments.reassign(assigned.id(), 0, p + "-na", p + "-boss", "x", WHEN.plusSeconds(4)))
+            .isInstanceOf(ActionAssignmentRejectedException.class);
+        assertThat(notifications.inbox(p + "-na", false, 0, 50).total()).isEqualTo(1);
+    }
+
+    @Test
+    void 조치_여섯이_모두_배정되어_만들어지면_알림이_여섯이고_조치의_차례의_거꾸로_온다() {
+        String p = "nt-six";
+        List<Action> made = makeWith(p, 6, "할 일", p + "-ga", true);
+
+        // (E02) 조치 여섯이면 기록이 여섯 이상이다.
+        assertThat(made).hasSize(6).allSatisfy(action -> assertThat(action.assignee()).isEqualTo(p + "-ga"));
+        List<ActionNotification> inbox = notifications.inbox(p + "-ga", false, 0, 50).items();
+        assertThat(inbox).hasSize(6);
+        // 일어난 때가 모두 같다. 넣은 차례(조치의 차례)의 거꾸로 온다: 실행마다 같다.
+        List<String> reversed = new java.util.ArrayList<>(made.stream().map(Action::id).toList());
+        java.util.Collections.reverse(reversed);
+        assertThat(inbox).extracting(ActionNotification::actionId).containsExactlyElementsOf(reversed);
+        // 저장하지 않고 돌려 본 것은 알림을 만들지 않는다.
+        String q = "nt-sim";
+        EntityRef base = new EntityRef(q, "Base", "B-1");
+        relations.saveEntity(base, AT);
+        EntityRef other = new EntityRef(q, "Other", "O-1");
+        relations.saveEntity(other, AT);
+        relations.saveRelation(new NewRelation(base, other, "links", new ValidityPeriod(START, null), SOURCE), AT);
+        generator.simulate(pack(q, "할 일", q + "-ga", true), new RuleChange(q + "-ev", RuleChangeKind.CHANGED, base.id(),
+                List.of(base.id()), D), EDITION, scope(base), 3, NOW, false);
+        assertThat(notifications.inbox(q + "-ga", false, 0, 50).total()).isZero();
+    }
+
+    @Test
+    void 완료의_알림은_마지막으로_확정한_사람과_담당자에게_한_번씩만_간다() {
+        String p = "nt-done";
+        String ga = p + "-ga";
+        List<Action> made = makeWith(p, 4, "할 일", ga, true);
+
+        // 확정(갑) → 보류 → 확정(을) → 완료(병): 마지막으로 확정한 을과 담당자가 받는다. 갑은 받지 않는다.
+        decisions.confirm(made.get(0).id(), p + "-a", null, WHEN);
+        decisions.hold(made.get(0).id(), p + "-x", "미룬다", WHEN.plusSeconds(1));
+        decisions.confirm(made.get(0).id(), p + "-b", null, WHEN.plusSeconds(2));
+        decisions.complete(made.get(0).id(), p + "-c", null, WHEN.plusSeconds(3));
+        assertThat(kinds(p + "-b")).containsExactly(ActionNotification.Kind.DONE);
+        assertThat(kinds(p + "-a")).isEmpty();
+        assertThat(notifications.inbox(ga, false, 0, 1).items()).extracting(ActionNotification::kind)
+            .containsExactly(ActionNotification.Kind.DONE);
+
+        // 확정한 사람이 담당자다. 다른 사람이 완료하면 담당자에게 하나만 간다.
+        long before = notifications.inbox(ga, false, 0, 50).total();
+        decisions.confirm(made.get(1).id(), ga, null, WHEN.plusSeconds(10));
+        decisions.complete(made.get(1).id(), p + "-c", null, WHEN.plusSeconds(11));
+        assertThat(notifications.inbox(ga, false, 0, 50).total()).isEqualTo(before + 1);
+
+        // 완료한 사람이 확정한 사람이다: 담당자만 받는다.
+        decisions.confirm(made.get(2).id(), p + "-d", null, WHEN.plusSeconds(20));
+        decisions.complete(made.get(2).id(), p + "-d", null, WHEN.plusSeconds(21));
+        assertThat(kinds(p + "-d")).isEmpty();
+        assertThat(notifications.inbox(ga, false, 0, 1).items()).extracting(ActionNotification::kind, ActionNotification::actionId)
+            .containsExactly(tuple(ActionNotification.Kind.DONE, made.get(2).id()));
+
+        // 미배정인 조치의 완료: 확정한 사람만 받는다.
+        Action unassigned = make(p + "-u", 1, p + "-nobody", true).stream().filter(a -> a.assignee() == null).findFirst().orElseThrow();
+        decisions.confirm(unassigned.id(), p + "-e", null, WHEN.plusSeconds(30));
+        decisions.complete(unassigned.id(), p + "-f", null, WHEN.plusSeconds(31));
+        assertThat(kinds(p + "-e")).containsExactly(ActionNotification.Kind.DONE);
+
+        // 담당자가 있는 조치를 다른 사람이 스스로 가져간다: 옛 담당자에게만 알리고, 본문에 새 담당자가 적힌다.
+        assignments.reassign(made.get(3).id(), 1, p + "-taker", p + "-taker", "내가 맡는다", WHEN.plusSeconds(40));
+        assertThat(kinds(p + "-taker")).isEmpty();
+        ActionNotification moved = notifications.inbox(ga, false, 0, 1).items().get(0);
+        assertThat(moved.kind()).isEqualTo(ActionNotification.Kind.UNASSIGNED);
+        assertThat(moved.body()).contains("새 담당자: " + p + "-taker");
+    }
+
+    @Test
+    void 조치의_문구가_길거나_줄바꿈과_보충_문자가_있어도_제목은_한_줄로_300자_안에_들어가고_저장된다() {
+        String wide = "\uD83D\uDE00";
+        String[] texts = { "가".repeat(280), "나".repeat(300), "다".repeat(301), wide.repeat(400), "첫 줄\n둘째 줄\t끝", "a" };
+        for (int i = 0; i < texts.length; i++) {
+            String p = "nt-title-" + i;
+            List<Action> made = makeWith(p, 1, texts[i], p + "-ga", true);
+            assertThat(made).as(texts[i].substring(0, Math.min(10, texts[i].length()))).hasSize(1);
+
+            ActionNotification item = notifications.inbox(p + "-ga", false, 0, 1).items().get(0);
+
+            assertThat(item.title().codePointCount(0, item.title().length())).as("제목의 길이 " + i).isLessThanOrEqualTo(300);
+            assertThat(item.title()).as("제목은 한 줄이다 " + i).doesNotContain("\n").doesNotContain("\t");
+            assertThat(item.title()).startsWith("조치가 배정되었습니다: ");
+            // 본문에는 문구가 그대로 있다.
+            assertThat(item.body()).contains(texts[i]);
+        }
+        // 길어서 자른 제목은 끝에 표시가 있다. 짧은 것은 그대로다.
+        assertThat(notifications.inbox("nt-title-2-ga", false, 0, 1).items().get(0).title()).endsWith("…");
+        assertThat(notifications.inbox("nt-title-5-ga", false, 0, 1).items().get(0).title()).isEqualTo("조치가 배정되었습니다: a");
+    }
+
+    @Test
+    void 알림을_남기지_못하면_조치도_상태도_담당자도_바뀌지_않는다() {
+        String p = "nt-tx";
+        org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(RulesTestDatabase.dataSource());
+        ActionRecords records = new ActionRecords(RulesTestDatabase.dataSource());
+        // 이 시험의 받는 사람에게 가는 알림만 저장소가 거부하게 한다. 끝나면 되돌린다.
+        jdbc.execute("alter table action_notification add constraint nt_tx_block check (recipient not like 'nt-tx-block%')");
+        try {
+            // 조치를 만들 때: 조치와 영향 범위도 남지 않는다.
+            assertThatThrownBy(() -> makeWith(p, 2, "할 일", "nt-tx-block-ga", true)).isInstanceOf(ActionStorageException.class);
+            assertThat(records.actions(p + "-ev")).isEmpty();
+            assertThat(records.impactScope(p + "-ev")).isEmpty();
+
+            // 상태를 바꿀 때와 담당자를 바꿀 때: 받는 사람이 막힌 사람이면 아무것도 바뀌지 않는다.
+            List<Action> made = makeWith(p + "-ok", 1, "할 일", p + "-ga", true);
+            String id = made.get(0).id();
+            assertThatThrownBy(() -> assignments.reassign(id, 1, "nt-tx-block-na", p + "-boss", "넘긴다", WHEN))
+                .isInstanceOf(ActionStorageException.class);
+            assertThat(records.find(id).orElseThrow().assignee()).isEqualTo(p + "-ga");
+            assertThat(records.assignments(id)).hasSize(1);
+            // 확정한 사람이 막힌 사람이면 완료가 되지 않는다 (완료의 알림이 그 사람에게 간다).
+            decisions.confirm(id, "nt-tx-block-boss", null, WHEN.plusSeconds(1));
+            assertThatThrownBy(() -> decisions.complete(id, p + "-worker", null, WHEN.plusSeconds(2)))
+                .isInstanceOf(ActionStorageException.class);
+            assertThat(records.find(id).orElseThrow().status()).isEqualTo(ActionStatus.CONFIRMED);
+            assertThat(records.history(id)).hasSize(1);
+            assertThat(notifications.inbox(p + "-ga", false, 0, 50).items()).extracting(ActionNotification::kind)
+                .containsExactly(ActionNotification.Kind.CONFIRMED, ActionNotification.Kind.ASSIGNED);
+        }
+        finally {
+            jdbc.execute("alter table action_notification drop constraint nt_tx_block");
+        }
+        // 막힌 것이 풀린 뒤에 다시 돌리면 조치와 알림이 한 번씩 생긴다.
+        assertThat(makeWith(p, 2, "할 일", "nt-tx-block-ga", false)).hasSize(2);
+        assertThat(notifications.inbox("nt-tx-block-ga", false, 0, 50).total()).isEqualTo(2);
+    }
+
+    // ── 수신함: 읽음 표시와 나눠 받기 ────────────────────────────────────
+
+    @Test
+    void 자기_알림만_읽음으로_표시하고_안_읽은_것만_거르며_나눠_받은_것을_이으면_한_번에_받은_것과_같다() {
+        String p = "nt-read";
+        String ga = p + "-ga";
+        make(p, 5, ga, true);
+        List<ActionNotification> all = notifications.inbox(ga, false, 0, 50).items();
+        assertThat(all).hasSize(5);
+        // 차례: 만든 때의 내림차순, 같으면 번호의 내림차순. 번호는 겹치지 않는다.
+        assertThat(all).extracting(ActionNotification::id).doesNotHaveDuplicates()
+            .isSortedAccordingTo((left, right) -> Long.compare(right, left));
+        assertThat(notifications.inbox(ga, false, 0, 2).items()).isEqualTo(all.subList(0, 2));
+        assertThat(notifications.inbox(ga, false, 2, 2).items()).isEqualTo(all.subList(2, 4));
+        assertThat(notifications.inbox(ga, false, 4, 2).items()).isEqualTo(all.subList(4, 5));
+        assertThat(notifications.inbox(ga, false, 9, 2).items()).isEmpty();
+
+        // 둘을 읽음으로 표시한다. 남의 것과 없는 번호는 세지 않는다.
+        make(p + "-x", 1, p + "-other", true);
+        long others = notifications.inbox(p + "-other", false, 0, 1).items().get(0).id();
+        int marked = notifications.markRead(ga, List.of(all.get(0).id(), all.get(3).id(), others, 999_999_999L), WHEN);
+        assertThat(marked).isEqualTo(2);
+        assertThat(notifications.inbox(p + "-other", false, 0, 1).items().get(0).readAt()).isNull();
+
+        NotificationPage after = notifications.inbox(ga, false, 0, 50);
+        assertThat(after.total()).isEqualTo(5);
+        assertThat(after.unread()).isEqualTo(3);
+        assertThat(after.items().get(0).readAt()).isEqualTo(WHEN);
+        NotificationPage unread = notifications.inbox(ga, true, 0, 50);
+        assertThat(unread.total()).isEqualTo(3);
+        assertThat(unread.items()).extracting(ActionNotification::id)
+            .containsExactly(all.get(1).id(), all.get(2).id(), all.get(4).id());
+        // 이미 읽은 것을 다시 표시해도 읽은 때는 처음 것이다.
+        assertThat(notifications.markRead(ga, List.of(all.get(0).id()), WHEN.plusSeconds(60))).isZero();
+        assertThat(notifications.inbox(ga, false, 0, 1).items().get(0).readAt()).isEqualTo(WHEN);
+        // 모두 읽음.
+        assertThat(notifications.markAllRead(ga, WHEN.plusSeconds(120))).isEqualTo(3);
+        assertThat(notifications.inbox(ga, false, 0, 50).unread()).isZero();
+        assertThat(notifications.inbox(ga, true, 0, 50).items()).isEmpty();
+        assertThat(notifications.markAllRead(ga, WHEN.plusSeconds(180))).isZero();
+        // 틀린 값.
+        assertThatThrownBy(() -> notifications.inbox(ga, false, -1, 10)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> notifications.inbox(ga, false, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> notifications.inbox("", false, 0, 10)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ── 도우미 ────────────────────────────────────────────────────
+
+    /**
+     * 조치를 만든다: 대상마다 표로 배정되는 조치 하나(규칙 0001)와 미배정인 조치 하나(규칙 0002).
+     *
+     * @param fresh 개체와 관계를 새로 넣는가. 같은 변동을 다시 돌릴 때는 false
+     */
+    private List<Action> make(String packId, int targets, String assignee, boolean fresh) {
+        EntityRef base = new EntityRef(packId, "Base", "B-1");
+        if (fresh) {
+            relations.saveEntity(base, AT);
+            for (int i = 1; i <= targets; i++) {
+                EntityRef other = new EntityRef(packId, "Other", "O-" + i);
+                relations.saveEntity(other, AT);
+                relations.saveRelation(new NewRelation(base, other, "links", new ValidityPeriod(START, null), SOURCE), AT);
+                values.saveAttributeValue(new NewAttributeValue(other, "zone", "가 구역", new ValidityPeriod(START, null), SOURCE), AT);
+            }
+        }
+        PackDefinition pack = new PackDefinition(packId, "이름표", 3, AT,
+                List.of(new EntityTypeDefinition("Base", "바탕", List.of(), null),
+                        new EntityTypeDefinition("Other", "다른 것", List.of(), null)),
+                List.of(new RelationTypeDefinition("links", "잇는다", "Base", "Other", PackImpactDirection.SOURCE_TO_TARGET)),
+                List.of(new AttributeDefinition("zone", "구역", "Other", ValueFormat.STRING)), List.of(), List.of(),
+                List.of(rule("0001", "점검"), rule("0002", null)), "",
+                List.of(new AssignmentDefinition("점검", null, assignee)));
+        ImpactScope scope = impact.impactScope(new ImpactRequest(List.of(base.id()), List.of(D.minusDays(1), D),
+                Map.of("links", ImpactDirection.SOURCE_TO_TARGET), 3));
+        return generator.generate(pack, new RuleChange(packId + "-ev", RuleChangeKind.CHANGED, base.id(), List.of(base.id()), D),
+                EDITION, scope, 3, NOW).actions();
+    }
+
+    private static RuleDefinition rule(String ruleNo, String role) {
+        return rule(ruleNo, role, "할 일 " + ruleNo);
+    }
+
+    private static RuleDefinition rule(String ruleNo, String role, String actionText) {
+        return new RuleDefinition(ruleNo, "규칙 " + ruleNo, 1, ALL, RuleSubject.IMPACT_TARGET, "Other", List.of(), actionText, 7,
+                List.of(), List.of(), List.of(), null, null, true, role, null);
+    }
+
+    private List<ActionNotification.Kind> kinds(String recipient) {
+        return notifications.inbox(recipient, false, 0, 50).items().stream().map(ActionNotification::kind).toList();
+    }
+
+    private ImpactScope scope(EntityRef base) {
+        return impact.impactScope(new ImpactRequest(List.of(base.id()), List.of(D.minusDays(1), D),
+                Map.of("links", ImpactDirection.SOURCE_TO_TARGET), 3));
+    }
+
+    /** 규칙 하나뿐인 Pack: 모든 대상에 배정되는 조치 하나씩. */
+    private static PackDefinition pack(String packId, String actionText, String assignee, boolean assigned) {
+        return new PackDefinition(packId, "이름표", 3, AT,
+                List.of(new EntityTypeDefinition("Base", "바탕", List.of(), null),
+                        new EntityTypeDefinition("Other", "다른 것", List.of(), null)),
+                List.of(new RelationTypeDefinition("links", "잇는다", "Base", "Other", PackImpactDirection.SOURCE_TO_TARGET)),
+                List.of(new AttributeDefinition("zone", "구역", "Other", ValueFormat.STRING)), List.of(), List.of(),
+                List.of(rule("0001", assigned ? "점검" : null, actionText)), "",
+                List.of(new AssignmentDefinition("점검", null, assignee)));
+    }
+
+    /** 대상마다 배정되는 조치 하나씩을 만든다 (규칙 하나). */
+    private List<Action> makeWith(String packId, int targets, String actionText, String assignee, boolean fresh) {
+        EntityRef base = new EntityRef(packId, "Base", "B-1");
+        if (fresh) {
+            relations.saveEntity(base, AT);
+            for (int i = 1; i <= targets; i++) {
+                EntityRef other = new EntityRef(packId, "Other", "O-" + i);
+                relations.saveEntity(other, AT);
+                relations.saveRelation(new NewRelation(base, other, "links", new ValidityPeriod(START, null), SOURCE), AT);
+            }
+        }
+        return generator.generate(pack(packId, actionText, assignee, true),
+                new RuleChange(packId + "-ev", RuleChangeKind.CHANGED, base.id(), List.of(base.id()), D), EDITION, scope(base), 3, NOW)
+            .actions();
+    }
+}

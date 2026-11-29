@@ -10,6 +10,7 @@ import { ImpactPage } from "./pages/ImpactPage";
 import { InboxPage, INBOX_CHANGED } from "./pages/InboxPage";
 import { SessionContext } from "./session";
 import { LoginPage } from "./pages/LoginPage";
+import { GlossaryPage } from "./pages/GlossaryPage";
 import { PackDefinitionPage } from "./pages/PackDefinitionPage";
 import { RelationsPage } from "./pages/RelationsPage";
 import { PasswordChangePage } from "./pages/PasswordChangePage";
@@ -32,6 +33,7 @@ const SCREENS: { path: string; label: string; element: React.ReactElement; needs
   { path: "/actions", label: "조치", element: <ActionsPage />, needs: null },
   { path: "/relations", label: "관계 지도", element: <RelationsPage />, needs: null },
   { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, needs: null },
+  { path: "/glossary", label: "용어 사전", element: <GlossaryPage />, needs: null },
   { path: "/audit", label: "감사 기록", element: <AuditPage />, needs: "AUDIT_READ" },
   { path: "/users", label: "사용자", element: <UsersPage />, needs: "USER_MANAGE" },
 ];

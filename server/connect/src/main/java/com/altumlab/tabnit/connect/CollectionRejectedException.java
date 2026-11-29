@@ -18,7 +18,7 @@ public class CollectionRejectedException extends RuntimeException {
     /**
      * 연결 테스트의 실패 코드 (INVALID_SOURCE, SECRET_MISSING, SECRET_NOT_ALLOWED, SECRET_INVALID, UNREACHABLE, TIMEOUT,
      * AUTH_FAILED, NOT_FOUND, FAILED) 이거나, 읽어 오기의 것 (UNSUPPORTED_SOURCE_KIND, ORDER_COLUMNS_MISSING,
-     * ORDER_COLUMN_NOT_FOUND, DUPLICATE_ORDER_KEY, TOO_MANY_ROWS).
+     * ORDER_COLUMN_NOT_FOUND, DUPLICATE_ORDER_KEY, TOO_MANY_ROWS, TOO_LARGE, UNSUPPORTED_TABLE, BUSY).
      */
     public String code() {
         return this.code;

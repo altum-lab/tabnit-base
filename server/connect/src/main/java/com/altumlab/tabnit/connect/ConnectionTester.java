@@ -184,8 +184,18 @@ public class ConnectionTester {
 
     /** 데이터베이스에 읽기만 하는 연결로 붙는다. 연결 테스트와 읽어 오기가 함께 쓴다. */
     Connection open(SourceDefinition definition, String password, String applicationName) throws SQLException {
+        return open(definition, password, applicationName, this.timeout, null);
+    }
+
+    /**
+     * @param readTimeout 답을 기다리는 데에 주는 시간. 표를 읽어 올 때는 연결 테스트보다 길게 준다 (느린 표와 뷰가 있다)
+     * @param maxResultBuffer 드라이버가 한 번에 받아 두는 결과의 크기의 한도 (바이트). 없으면 드라이버의 기본
+     */
+    Connection open(SourceDefinition definition, String password, String applicationName, Duration readTimeout, Long maxResultBuffer)
+            throws SQLException {
         // 드라이버는 초로 받는다: 초 아래는 올린다 (500ms 는 1초).
         long seconds = Math.max(1, this.timeout.plusMillis(999).toSeconds());
+        long readSeconds = Math.max(1, readTimeout.plusMillis(999).toSeconds());
         Properties properties = new Properties();
         if (definition.username() != null) {
             properties.setProperty("user", definition.username());
@@ -195,7 +205,11 @@ public class ConnectionTester {
         }
         // 붙는 데와 답을 기다리는 데의 제한 시간 (초). 어느 쪽이 걸려도 소켓의 시간 초과로 끝난다: 그래서 TIMEOUT 으로 가른다.
         properties.setProperty("connectTimeout", String.valueOf(seconds));
-        properties.setProperty("socketTimeout", String.valueOf(seconds));
+        properties.setProperty("socketTimeout", String.valueOf(readSeconds));
+        if (maxResultBuffer != null) {
+            // 아주 큰 값이나 아주 큰 묶음을 드라이버가 통째로 메모리에 받지 않게 한다.
+            properties.setProperty("maxResultBuffer", String.valueOf(maxResultBuffer));
+        }
         // 로그인까지의 전체 시간. 위의 둘보다 먼저 끝나면 까닭을 알 수 없는 오류가 되어 닿지 않음과 섞인다: 그래서 넉넉히
         // 둔다 (붙기, 로그인의 오가는 글마다 위의 제한이 따로 걸린다. 이것은 그 모두의 덮개다).
         properties.setProperty("loginTimeout", String.valueOf(seconds * 4));
@@ -229,8 +243,10 @@ public class ConnectionTester {
         // 드라이버가 준 문구는 담지 않는다: 상태 코드로만 가른다.
         String state = e.getSQLState() == null ? "" : e.getSQLState();
         if (timedOut(e)) {
-            return ConnectionTestResult.failed("TIMEOUT", "데이터베이스가 제한 시간 안에 답하지 않았습니다. 호스트와 포트, 방화벽을 확인하세요.");
+            return ConnectionTestResult.failed("TIMEOUT", "데이터베이스가 제한 시간 안에 답하지 않았습니다. 호스트와 포트, 방화벽을 확인하세요."
+                    + " 붙기는 하는데 표나 뷰가 느린 것이면 서버를 운영하는 사람에게 제한 시간 (설치 설정)을 확인해 달라고 하세요.");
         }
+
         // 08004: 서버가 붙는 것을 거부했다. 드라이버는 서버가 비밀번호를 요구했는데 주지 않은 것도 이 코드로 알린다.
         if (state.startsWith("28") || state.equals("08004")) {
             return ConnectionTestResult.failed("AUTH_FAILED", "데이터베이스가 로그인을 받지 않았습니다. 로그인할 이름과, 설치 설정에 둔 비밀 값이"

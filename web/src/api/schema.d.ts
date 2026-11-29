@@ -392,7 +392,7 @@ export interface paths {
         put?: never;
         /**
          * 소스에서 읽어 와 그 입력 자료의 새 판으로 넣고, 바뀐 항목과 그 처리 결과를 돌려준다
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 서버가 그 소스 (데이터베이스의 표)를 읽어, 파일로 올린 것과 같은 길로 판으로 넣는다: 답도 판 올리기 (submitEdition)의 답과 같다. 행은 소스에 적은 차례를 정하는 열 (orderColumns)의 값의 글자 코드 순으로 놓는다 (밖의 데이터베이스의 정렬 규칙을 따르지 않는다). 읽어 온 표를 CSV 로 적은 것이 그 판의 원본이다: 표의 내용이 같으면 원본도 한 글자까지 같아 판이 생기지 않는다 (UNCHANGED). 판의 기록의 파일 이름은 소스의 이름에 .csv 를 붙인 것이다. 쓰는 소스에서만 읽어 온다. 지금은 데이터베이스의 소스에서만 읽어 오고, 그 입력 자료의 매핑이 CSV 를 받아야 한다. 읽어 오지 못하면 판을 만들지 않고 422 로 까닭을 알린다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 서버가 그 소스 (데이터베이스의 표)를 읽어, 파일로 올린 것과 같은 길로 판으로 넣는다: 답도 판 올리기 (submitEdition)의 답과 같다. 행은 소스에 적은 차례를 정하는 열 (orderColumns)의 값의 글자 코드 순으로 놓는다 (밖의 데이터베이스의 정렬 규칙을 따르지 않는다). 읽어 온 표를 CSV 로 적은 것이 그 판의 원본이다: 표의 내용이 같으면 원본도 한 글자까지 같아 판이 생기지 않는다 (UNCHANGED). 판의 기록의 파일 이름은 소스의 이름에 .csv 를 붙인 것이다. 쓰는 소스에서만 읽어 온다. 지금은 데이터베이스의 소스에서만 읽어 오고, 그 입력 자료의 매핑이 CSV 를 받아야 한다. 읽어 오지 못하면 판을 만들지 않고 422 로 까닭을 알린다. 다른 읽어 오기가 돌고 있어 한도에 찼으면 기다리지 않고 409 COLLECTION_BUSY 로 알린다
          */
         post: operations["collectSource"];
         delete?: never;
@@ -3560,7 +3560,7 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             413: components["responses"]["Problem"];
-            /** @description 소스에서 읽어 오지 못했거나 (code 가 COLLECTION_ 으로 시작한다: 뒤는 연결 테스트의 실패 코드이거나 UNSUPPORTED_SOURCE_KIND, ORDER_COLUMNS_MISSING, ORDER_COLUMN_NOT_FOUND, DUPLICATE_ORDER_KEY, TOO_MANY_ROWS 다), 읽어 온 것을 판으로 받아들이지 않았다 (EDITION_REJECTED. 판 올리기와 같다). 판은 만들어지지 않았다 */
+            /** @description 소스에서 읽어 오지 못했거나 (code 가 COLLECTION_ 으로 시작한다: 뒤는 연결 테스트의 실패 코드이거나 UNSUPPORTED_SOURCE_KIND, ORDER_COLUMNS_MISSING, ORDER_COLUMN_NOT_FOUND, DUPLICATE_ORDER_KEY, TOO_MANY_ROWS, TOO_LARGE, UNSUPPORTED_TABLE 다), 읽어 온 것을 판으로 받아들이지 않았다 (EDITION_REJECTED. 판 올리기와 같다). 판은 만들어지지 않았다 */
             422: {
                 headers: {
                     [name: string]: unknown;

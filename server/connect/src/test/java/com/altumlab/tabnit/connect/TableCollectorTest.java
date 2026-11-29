@@ -52,6 +52,23 @@ class TableCollectorTest {
         JDBC.execute("drop table if exists c24.pairs");
         JDBC.execute("create table c24.pairs (left_code text, right_code text, label text)");
         JDBC.update("insert into c24.pairs values ('b', '1', '셋'), ('a', '2', '둘'), ('a', '1', '하나'), ('a', '1', '겹침')");
+        // 값을 글자로 적는 법이 설정에 따라 달라지는 형들.
+        JDBC.execute("drop table if exists c24.typed");
+        JDBC.execute("create table c24.typed (code text, at timestamptz, on_day date, took interval, raw bytea, ratio double precision, ok boolean)");
+        JDBC.update("insert into c24.typed values ('T-1', '2026-03-01 09:00:00+09', '2026-03-01', '1 day 2 hours', '\\x0a0b', 0.1, true)");
+        // 느린 뷰 (행 하나에 두 초)와 큰 값.
+        JDBC.execute("create or replace view c24.slow as select 'S-1'::text as code, pg_sleep(2)::text as waited");
+        // 처음 1,500 행은 바로 주고 그 뒤의 행마다 조금씩 늦는 뷰: 첫 묶음 (1,000 행)은 바로 오고 둘째 묶음에서 느려진다.
+        // 느린 행마다 9 KB 의 값을 준다: 데이터베이스가 행마다 바로 내보내므로 바이트는 끊이지 않고 온다. 답 하나를 기다리는
+        // 제한 (소켓)에는 걸리지 않고, 전체 시간의 마감만이 잡는다.
+        JDBC.execute("create or replace view c24.dripping as select g::text as code,"
+                + " case when g > 1500 then pg_sleep(0.05)::text || repeat('x', 9000) else '' end as waited"
+                + " from generate_series(1, 1700) g");
+        JDBC.execute("drop table if exists c24.tiny_cells");
+        JDBC.execute("create table c24.tiny_cells as select g::text as code, 'a'::text as a, 'b'::text as b, 'c'::text as c"
+                + " from generate_series(1, 400) g");
+        JDBC.execute("drop table if exists c24.wide");
+        JDBC.execute("create table c24.wide as select g::text as code, repeat('가', 1000) as body from generate_series(1, 20) g");
         JDBC.execute("drop table if exists c24.many");
         JDBC.execute("create table c24.many as select g::text as code from generate_series(1, 12) g");
     }
@@ -172,6 +189,157 @@ class TableCollectorTest {
         assertThat(rejected(unreachable).code()).isEqualTo("UNREACHABLE");
         // 문구에 비밀 값이 없다.
         assertThat(rejected(source("c24.items", "EXT_DB_WRONG", "code")).getMessage()).doesNotContain("wrong-made-up-password-24");
+    }
+
+    @Test
+    void 값을_글자로_적는_법은_앱이_도는_곳의_시간대에_따라_달라지지_않는다() {
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Seoul"));
+            CollectedTable seoul = this.collector.collect(source("c24.typed", "EXT_DB", "code"));
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+            CollectedTable newYork = this.collector.collect(source("c24.typed", "EXT_DB", "code"));
+
+            assertThat(newYork).isEqualTo(seoul);
+            // 시각은 UTC 로, 날짜는 ISO 의 꼴로 적힌다.
+            assertThat(seoul.rows().get(0)).containsExactly("T-1", "2026-03-01 00:00:00+00", "2026-03-01", "P1DT2H", "\\x0a0b", "0.1", "t");
+        }
+        finally {
+            java.util.TimeZone.setDefault(before);
+        }
+    }
+
+    @Test
+    void 크기의_한도를_넘으면_일부만_읽지_않고_거부한다() {
+        TableCollector small = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 1000, 10_000, Duration.ofSeconds(10), 2);
+        TableCollector roomy = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 1000, 1_000_000, Duration.ofSeconds(10), 2);
+
+        CollectionRejectedException tooLarge = catchThrowableOfType(CollectionRejectedException.class,
+                () -> small.collect(source("c24.wide", "EXT_DB", "code")));
+
+        assertThat(tooLarge.code()).isEqualTo("TOO_LARGE");
+        // 한도 안의 표는 읽는다.
+        assertThat(small.collect(source("c24.items", "EXT_DB", "code")).rows()).hasSize(4);
+        assertThat(roomy.collect(source("c24.wide", "EXT_DB", "code")).rows()).hasSize(20);
+    }
+
+    @Test
+    void 표를_읽는_전체_시간이_제한을_넘으면_시간_초과이고_제한_안의_느린_뷰는_읽는다() {
+        TableCollector quick = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 1000, 1_000_000, Duration.ofSeconds(1), 2);
+        TableCollector patient = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(1), 1000, 1_000_000, Duration.ofSeconds(20), 2);
+        // (붙는 데의 제한은 붙는 데에만 걸린다: 이 PC 의 컨테이너에는 그 안에 붙는다.)
+
+        CollectionRejectedException timedOut = catchThrowableOfType(CollectionRejectedException.class,
+                () -> quick.collect(source("c24.slow", "EXT_DB", "code")));
+
+        assertThat(timedOut.code()).isEqualTo("TIMEOUT");
+        // 붙는 데의 제한 (1초)보다 오래 걸리는 뷰도 읽는 제한 안이면 읽는다.
+        assertThat(patient.collect(source("c24.slow", "EXT_DB", "code")).rows()).hasSize(1);
+    }
+
+    @Test
+    void 첫_묶음_뒤에_느려지는_데이터베이스도_전체_제한_시간에_이쪽에서_끊는다() {
+        TableCollector quick = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 10_000, 10_000_000, Duration.ofSeconds(2), 1);
+        long started = System.nanoTime();
+
+        CollectionRejectedException timedOut = catchThrowableOfType(CollectionRejectedException.class,
+                () -> quick.collect(source("c24.dripping", "EXT_DB", "code")));
+
+        // 다 읽으려면 열 초가 걸린다. 두 초의 마감에 그만둔다 (드라이버의 질의 제한 시간은 첫 묶음 뒤에는 걸리지 않는다).
+        assertThat(timedOut.code()).isEqualTo("TIMEOUT");
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(7));
+        // 자리를 놓았다: 뒤의 읽어 오기가 된다.
+        assertThat(quick.collect(source("c24.items", "EXT_DB", "code")).rows()).hasSize(4);
+    }
+
+    @Test
+    void 짧은_값이_아주_많은_표도_크기의_한도에_걸린다() {
+        // 글자로는 3 KB 쯤이지만 칸이 1,600 개다: 칸마다 드는 것을 세면 한도 (40 KB)를 넘는다.
+        TableCollector small = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 10_000, 40_000, Duration.ofSeconds(10), 2);
+
+        assertThat(catchThrowableOfType(CollectionRejectedException.class,
+                () -> small.collect(source("c24.tiny_cells", "EXT_DB", "code"))).code()).isEqualTo("TOO_LARGE");
+    }
+
+    @Test
+    void 크기는_CSV_로_적힐_바이트로도_센다() {
+        // 한글 2만 자: 글자로는 한도 (4만) 안이지만 CSV 로는 6만 바이트다. 다 읽어 CSV 를 만든 뒤가 아니라 읽는 중에 멈춘다.
+        TableCollector small = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 10_000, 40_000, Duration.ofSeconds(10), 2);
+
+        assertThat(catchThrowableOfType(CollectionRejectedException.class,
+                () -> small.collect(source("c24.wide", "EXT_DB", "code"))).code()).isEqualTo("TOO_LARGE");
+        // 센 바이트와 적은 바이트가 같다: 큰따옴표, 쉼표, 줄바꿈, 한글, 글자를 둘로 나눠 담는 문자.
+        CollectedTable table = new CollectedTable(List.of("a", "나"), List.of(List.of("\"q\"", "가,나\n다"), List.of("", "😀é")));
+        long counted = 0;
+        for (String cell : List.of("a", "나", "\"q\"", "가,나\n다", "", "😀é")) {
+            counted += CollectedTable.cellBytes(cell);
+        }
+        // 짝이 없는 대리 글자와 U+0000: 세는 것과 적는 것이 갈릴 수 있는 갈래다.
+        String odd = "\uD83D" + "x" + "\u0000" + "\uDE00";
+        assertThat((long) new CollectedTable(List.of(odd), List.of()).toCsv().length).isEqualTo(CollectedTable.cellBytes(odd));
+        assertThat((long) table.toCsv().length).isEqualTo(counted);
+        assertThat(new String(table.toCsv(), StandardCharsets.UTF_8))
+            .isEqualTo("\"a\",\"나\"\n\"\"\"q\"\"\",\"가,나\n다\"\n\"\",\"😀é\"\n");
+    }
+
+    @Test
+    void 한_묶음이_드라이버가_받아_두는_한도를_넘으면_닿지_않음이_아니라_읽는_도중의_실패로_알린다() {
+        // 한도 1 MB (드라이버의 바닥). 행 스무 개가 저마다 100 KB 다: 첫 묶음에서 드라이버가 끊는다.
+        JDBC.execute("drop table if exists c24.huge_rows");
+        JDBC.execute("create table c24.huge_rows as select g::text as code, repeat('y', 100000) as body from generate_series(1, 20) g");
+        TableCollector small = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 10_000, 100_000, Duration.ofSeconds(10), 2);
+
+        CollectionRejectedException rejected = catchThrowableOfType(CollectionRejectedException.class,
+                () -> small.collect(source("c24.huge_rows", "EXT_DB", "code")));
+
+        assertThat(rejected.code()).isEqualTo("FAILED");
+        assertThat(rejected.getMessage()).contains("크기의 한도");
+    }
+
+    @Test
+    void 읽은_표로_하는_일이_끝날_때까지_자리를_쥔다() {
+        TableCollector one = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 1000, 1_000_000, Duration.ofSeconds(20), 1);
+
+        String inside = one.collect(source("c24.items", "EXT_DB", "code"), table -> catchThrowableOfType(
+                CollectionRejectedException.class, () -> one.collect(source("c24.items", "EXT_DB", "code"))).code());
+
+        // 표를 쥔 일 안에서는 다른 읽어 오기가 들어오지 못한다. 일이 실패해도 자리를 놓는다.
+        assertThat(inside).isEqualTo("BUSY");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> one.collect(source("c24.items", "EXT_DB", "code"), table -> {
+            throw new IllegalStateException("지어낸 실패");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(one.collect(source("c24.items", "EXT_DB", "code")).rows()).hasSize(4);
+    }
+
+    @Test
+    void 동시에_도는_읽어_오기가_한도에_차면_기다리지_않고_알린다() throws Exception {
+        TableCollector one = new TableCollector(name -> Optional.of(new SourceSecret(ConnectTestDatabase.password(), TARGET)),
+                Duration.ofSeconds(3), 1000, 1_000_000, Duration.ofSeconds(20), 1);
+        java.util.concurrent.CompletableFuture<CollectedTable> slow = java.util.concurrent.CompletableFuture
+            .supplyAsync(() -> one.collect(source("c24.slow", "EXT_DB", "code")));
+        // 느린 읽기가 밖의 데이터베이스에서 돌기 시작할 때까지 기다린다 (자리를 잡은 뒤다. 뷰는 두 초 걸린다).
+        for (int i = 0; i < 100 && Boolean.FALSE.equals(JDBC.queryForObject(
+                "select exists (select 1 from pg_stat_activity where application_name = 'tabnit-collection' and query like '%c24%slow%')",
+                Boolean.class)); i++) {
+            Thread.sleep(20);
+        }
+
+        CollectionRejectedException busy = catchThrowableOfType(CollectionRejectedException.class,
+                () -> one.collect(source("c24.items", "EXT_DB", "code")));
+
+        assertThat(busy.code()).isEqualTo("BUSY");
+        assertThat(slow.get(20, java.util.concurrent.TimeUnit.SECONDS).rows()).hasSize(1);
+        // 끝나면 자리가 난다.
+        assertThat(one.collect(source("c24.items", "EXT_DB", "code")).rows()).hasSize(4);
     }
 
     @Test

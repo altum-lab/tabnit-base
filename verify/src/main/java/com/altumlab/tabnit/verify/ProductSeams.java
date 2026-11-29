@@ -80,6 +80,9 @@ final class ProductSeams {
         catch (IOException e) {
             throw new IllegalStateException("입력 파일을 읽지 못했습니다: " + input.get("rowsFrom"), e);
         }
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("모의 데이터베이스에 옮길 입력 파일이 비어 있습니다: " + input.get("rowsFrom"));
+        }
         List<String> columns = lines.get(0);
         try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
             database.start();
@@ -169,6 +172,8 @@ final class ProductSeams {
         }
         cells.add(cell.toString());
         return cells;
+    }
+
     /**
      * 서명한 Pack 을 적재한다 (카드 B-32, D6 9절 "서명", D7 10절 "Pack 의 서명").
      *

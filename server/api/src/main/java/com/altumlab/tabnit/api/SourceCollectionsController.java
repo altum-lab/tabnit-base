@@ -1,6 +1,5 @@
 package com.altumlab.tabnit.api;
 
-import com.altumlab.tabnit.connect.CollectedTable;
 import com.altumlab.tabnit.connect.CollectionRejectedException;
 import com.altumlab.tabnit.connect.Source;
 import com.altumlab.tabnit.connect.SourceKind;
@@ -60,13 +59,16 @@ class SourceCollectionsController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_SOURCE_ID", "sourceId",
 					"소스의 식별자가 없습니다. sourceId 에 목록에서 본 그 소스의 식별자를 넣어 다시 보내세요.");
 		}
+		// 없는 소스를 찾는 요청도 무엇을 찾았는지 남긴다. 식별자의 꼴 (수)일 때만 적는다.
+		if (sourceId.matches("[1-9][0-9]{0,17}")) {
+			AuditTrail.target("sourceId", sourceId);
+		}
 		LocalDate date = EditionsController.effectiveDate(body.get("effectiveDate") instanceof String given ? given : null);
 		Source source = this.sources.find(sourceId)
 			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "SOURCE_NOT_FOUND", "sourceId",
 					"그런 소스가 없습니다. 소스의 목록을 다시 읽어 확인하세요."));
 		String packId = source.definition().packId();
 		String inputSourceId = source.definition().inputSourceId();
-		AuditTrail.target("sourceId", source.id());
 		AuditTrail.target("effectiveDate", date.toString());
 		if (!source.enabled()) {
 			throw new ApiProblemException(HttpStatus.CONFLICT, "SOURCE_DISABLED", "sourceId",
@@ -89,17 +91,36 @@ class SourceCollectionsController {
 					"입력 자료 " + inputSourceId + " 의 매핑이 CSV 를 받지 않아 소스에서 읽어 온 표를 넣을 수 없습니다. 소스에서 읽어 오는 입력"
 							+ " 자료는 매핑의 파일의 종류가 CSV 여야 합니다.");
 		}
-		CollectedTable table;
+		String fileName = source.definition().name() + ".csv";
 		try {
-			table = this.collector.collect(source.definition());
+			// 읽은 표를 판으로 넣는 일까지를 읽어 오기의 자리를 쥔 채로 한다 (connect 가 동시에 도는 수를 묶는다): 표가 메모리에
+			// 있는 동안에는 다른 읽어 오기가 그 수를 넘겨 들어오지 못한다.
+			return this.collector.collect(source.definition(), table -> {
+				AuditTrail.detail("rows", String.valueOf(table.rows().size()));
+				// 판의 기록에 남는 이름. 파일이 아니라 소스에서 온 것임을 알 수 있게 소스의 이름을 적는다.
+				return submit(source, packId, inputSourceId, fileName, table.toCsv(), date);
+			});
 		}
 		catch (CollectionRejectedException e) {
 			// 밖의 데이터베이스에서 읽지 못했다. 판은 만들어지지 않았다. 까닭의 코드를 감사 기록에 남긴다.
 			AuditTrail.detail("collection", e.code());
-			throw new ApiProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "COLLECTION_" + e.code(), null, e.getMessage());
+			// 다른 읽어 오기가 돌고 있는 것은 이 소스의 문제가 아니다: 잠시 뒤에 다시 하면 된다.
+			HttpStatus status = e.code().equals("BUSY") ? HttpStatus.CONFLICT : HttpStatus.UNPROCESSABLE_CONTENT;
+			throw new ApiProblemException(status, "COLLECTION_" + e.code(), null, e.getMessage());
 		}
-		AuditTrail.detail("rows", String.valueOf(table.rows().size()));
-		// 판의 기록에 남는 이름. 파일이 아니라 소스에서 온 것임을 알 수 있게 소스의 이름을 적는다.
-		return this.editions.submitted(packId, inputSourceId, source.definition().name() + ".csv", table.toCsv(), date);
+	}
+
+	private EditionSubmissionResponse submit(Source source, String packId, String inputSourceId, String fileName, byte[] csv,
+			LocalDate date) {
+		try {
+			return this.editions.submitted(packId, inputSourceId, fileName, csv, date);
+		}
+		catch (EditionRejectedException e) {
+			// 판 올리기의 문구는 파일을 올린 사람에게 하는 말이다 ("파일을 고쳐 다시 올리세요"). 읽어 온 사람이 고칠 것은 파일이
+			// 아니라 소스의 표다: 그것을 앞에 알린다. 까닭의 코드와 값은 그대로다.
+			throw new EditionRejectedException(e.reasonCode(), e.reasonDetail(), e.tooLarge(),
+					"소스 " + source.definition().name() + " 에서 읽어 온 표를 판으로 받아들이지 않았습니다. 올린 파일이 아니라 그 소스의 표"
+							+ " (또는 뷰)를 고쳐야 합니다. 까닭: " + e.getMessage());
+		}
 	}
 }

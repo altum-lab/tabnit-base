@@ -370,8 +370,13 @@ class ApiConfiguration implements WebMvcConfigurer {
 	@Bean
 	com.altumlab.tabnit.connect.TableCollector tableCollector(
 			@Value("${tabnit.sources.connection-timeout:5s}") java.time.Duration timeout,
-			@Value("${tabnit.sources.max-rows:200000}") int maxRows) {
-		return new com.altumlab.tabnit.connect.TableCollector(ApiConfiguration::sourceSecret, timeout, maxRows);
+			@Value("${tabnit.sources.max-rows:200000}") int maxRows,
+			@Value("${spring.servlet.multipart.max-file-size:20MB}") DataSize maxFileSize,
+			@Value("${tabnit.sources.collection-timeout:60s}") java.time.Duration collectionTimeout,
+			@Value("${tabnit.sources.max-concurrent-collections:2}") int maxConcurrent) {
+		// 읽는 크기의 한도는 판으로 받는 파일의 크기의 한도와 같다: 그보다 큰 것은 어차피 판이 되지 못한다.
+		return new com.altumlab.tabnit.connect.TableCollector(ApiConfiguration::sourceSecret, timeout, maxRows, maxFileSize.toBytes(),
+				collectionTimeout, maxConcurrent);
 	}
 
 	/**

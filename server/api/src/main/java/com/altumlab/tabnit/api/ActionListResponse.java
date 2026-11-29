@@ -10,7 +10,7 @@ import java.util.List;
  * <p>목록의 순서는 rules 가 준 순서 그대로다. 여기서 바꾸지 않는다.
  */
 record ActionListResponse(String packId, String status, String changeEventId, String assignee, boolean unassigned,
-		int total, int offset, int limit, List<Item> actions) {
+		String ruleNo, int total, int offset, int limit, List<Item> actions) {
 
 	record Basis(EntityViews.Item entity, String inputSourceId, String inputSourceLabel, int editionNo,
 			LocalDate effectiveDate) {
@@ -29,8 +29,8 @@ record ActionListResponse(String packId, String status, String changeEventId, St
 	 * @param items 응답의 모양으로 옮긴 이 쪽의 조치. rules 가 준 순서 그대로다
 	 */
 	static ActionListResponse of(String packId, String status, String changeEventId, String assignee, boolean unassigned,
-			int total, PageRequest page, List<Item> items) {
-		return new ActionListResponse(packId, status, changeEventId, assignee, unassigned, total, page.offset(), page.limit(),
-				List.copyOf(items));
+			String ruleNo, int total, PageRequest page, List<Item> items) {
+		return new ActionListResponse(packId, status, changeEventId, assignee, unassigned, ruleNo, total, page.offset(),
+				page.limit(), List.copyOf(items));
 	}
 }

@@ -59,6 +59,7 @@ export type ActionDetail = components["schemas"]["ActionDetail"];
 export type ActionDecision = components["schemas"]["ActionDecision"];
 export type ActionAssignment = components["schemas"]["ActionAssignment"];
 export type NotificationList = components["schemas"]["NotificationList"];
+export type ActionGroupList = components["schemas"]["ActionGroupList"];
 export type ChangeImpactScope = components["schemas"]["ChangeImpactScope"];
 export type EntityImpact = components["schemas"]["EntityImpact"];
 export type ImpactTarget = components["schemas"]["ImpactTarget"];

@@ -593,6 +593,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/action-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pack 의 조치를 변동 이벤트와 규칙으로 묶어 돌려준다
+         * @description 같은 변동 이벤트와 같은 규칙에서 나온 조치를 한 줄로 묶어 조치의 수와 상태마다의 수를 준다. 읽을 때 묶는 것이다: 조치 하나하나는 그대로다. 거르는 인자는 listActions 와 같고, 거른 조치만 묶고 센다 (거른 조치가 하나도 없는 묶음은 오지 않는다). 묶음에 든 조치는 listActions 에 그 묶음의 changeEventId 와 ruleNo 를 주어 본다. 담당자와 관리자가 부를 수 있다
+         */
+        get: operations["listActionGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/action-bulk-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 여러 조치를 한 번에 확정하거나 완료한다
+         * @description 모두 되거나 모두 안 된다: 하나라도 없거나, 보낸 사람이 본 뒤에 바뀌었거나 (expectedRevision), 지금의 상태에서 갈 수 없으면 아무것도 바꾸지 않고 안 된 조치를 모두 알린다. 한 번에 할 수 있는 것은 확정과 완료뿐이다: 사유가 반드시 있어야 하는 보류, 반려, 철회는 조치마다 decideAction 으로 한다. 조치마다 하는 일은 decideAction 과 같다: 조치마다 이력이 한 줄 남고 알림이 간다. 사유를 주면 모든 조치의 이력에 같은 것이 남는다. 같은 사람이 같은 요청을 다시 보내면 아무것도 바꾸지 않고 성공으로 답한다. 담당자와 관리자가 부를 수 있다
+         */
+        post: operations["decideActions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/action-decisions": {
         parameters: {
             query?: never;
@@ -1344,6 +1384,92 @@ export interface components {
             /** @description 표시 이름. Pack 이 그 유형의 표시 이름으로 정한 속성의, 그 날짜에 유효한 값이다. Pack 이 정하지 않았거나 그 날짜에 값이 없으면 null 이고, 화면은 키를 보여 준다 */
             displayName: string | null;
         };
+        ActionGroupList: {
+            packId: string;
+            /** @description 거르는 데 쓴 상태. 가리지 않았으면 null */
+            status: components["schemas"]["ActionStatus"] | null;
+            /** @description 거르는 데 쓴 변동 이벤트의 id. 가리지 않았으면 null */
+            changeEventId: string | null;
+            /** @description 거르는 데 쓴 담당자의 아이디. 가리지 않았으면 null */
+            assignee: string | null;
+            /** @description 미배정인 조치만 걸렀는가 */
+            unassigned: boolean;
+            /** @description 묶음의 전체 수. 나누기 전의 수다. 화면은 다시 세지 않는다 */
+            total: number;
+            offset: number;
+            limit: number;
+            groups: components["schemas"]["ActionGroup"][];
+        };
+        /** @description 조치의 묶음. 같은 변동 이벤트와 같은 규칙에서 나온 조치들이다 */
+        ActionGroup: {
+            changeEventId: string;
+            ruleNo: string;
+            /** @description 그 규칙의 이름표. 조치가 만들어질 때의 것이다 */
+            ruleLabel: string;
+            /** @description 할 일 */
+            actionText: string;
+            priority: number;
+            /** @description 묶음에 든 조치의 수. 거른 뒤의 수다. 서버가 센다 */
+            total: number;
+            /** @description 상태마다의 조치의 수. 상태의 차례대로이고 0 인 상태는 없다. 더하면 total 이다 */
+            counts: {
+                status: components["schemas"]["ActionStatus"];
+                count: number;
+            }[];
+            /**
+             * Format: date
+             * @description 묶음에서 가장 이른 기한
+             */
+            earliestDueDate: string;
+            /**
+             * Format: date
+             * @description 묶음에서 가장 늦은 기한
+             */
+            latestDueDate: string;
+        };
+        ActionBulkDecisionRequest: {
+            /**
+             * @description 한 번에 할 수 있는 것은 확정과 완료뿐이다
+             * @enum {string}
+             */
+            decision: "CONFIRM" | "COMPLETE";
+            /** @description 사유. 없어도 된다. 주면 모든 조치의 이력에 같은 것이 남는다 */
+            note?: string | null;
+            /** @description 바꿀 조치. 같은 조치가 두 번 있을 수 없다 */
+            items: {
+                actionId: string;
+                /** @description 보낸 사람이 본 그 조치의 바뀐 횟수. 서버가 준 조치의 revision 을 그대로 보낸다 */
+                expectedRevision: number;
+            }[];
+        };
+        ActionBulkDecisionResult: {
+            /** @enum {string} */
+            decision: "CONFIRM" | "COMPLETE";
+            /** @description 요청에 든 조치의 수. 모두 그 상태가 되었다 */
+            changed: number;
+            /** @description 바뀐 뒤의 조치. 요청에 적은 차례대로다 */
+            actions: components["schemas"]["Action"][];
+        };
+        /** @description 공통 오류 형식에 안 된 조치를 더했다 */
+        ActionBulkDecisionConflictProblem: components["schemas"]["Problem"] & {
+            /** @description 요청에 든 조치의 수 */
+            requested: number;
+            /** @description 안 된 조치. 요청에 적은 차례대로다. 될 수 있던 조치는 담지 않는다 */
+            refusals: {
+                actionId: string;
+                /**
+                 * @description NOT_FOUND 는 그런 조치가 없다, STALE 은 본 뒤에 조치가 바뀌었다, NOT_ALLOWED 는 지금의 상태에서 그 상태로 갈 수 없다
+                 * @enum {string}
+                 */
+                reason: "NOT_FOUND" | "STALE" | "NOT_ALLOWED";
+                /** @description 조치의 지금 상태. 없는 조치면 null */
+                currentStatus: components["schemas"]["ActionStatus"] | null;
+                /** @description 조치의 지금 바뀐 횟수. 없는 조치면 null */
+                currentRevision: number | null;
+                /** @description 무엇이 왜 안 됐고 무엇을 하면 되는지 */
+                detail: string;
+            }[];
+        };
         ActionList: {
             packId: string;
             /** @description 거르는 데 쓴 상태. 가리지 않았으면 null */
@@ -1354,6 +1480,8 @@ export interface components {
             assignee: string | null;
             /** @description 미배정인 조치만 걸렀는가 */
             unassigned: boolean;
+            /** @description 거르는 데 쓴 규칙 번호. 가리지 않았으면 null */
+            ruleNo: string | null;
             /** @description 거른 조치의 전체 수. 나누기 전의 수다. 화면은 다시 세지 않는다 */
             total: number;
             /** @description 답에 쓴 건너뛴 수 */
@@ -2141,7 +2269,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -2958,6 +3086,8 @@ export interface operations {
                 assignee?: string;
                 /** @description true 이면 담당자가 없는 (미배정) 조치만. false 이거나 없으면 가리지 않는다. assignee 와 함께 줄 수 없다 */
                 unassigned?: boolean;
+                /** @description 이 규칙에서 나온 조치만. 서버가 준 규칙 번호를 그대로 보낸다. 없으면 가리지 않는다. 묶음 하나에 든 조치를 볼 때 changeEventId 와 함께 준다 (listActionGroups) */
+                ruleNo?: string;
                 /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
                 offset?: components["parameters"]["Offset"];
                 /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
@@ -3151,6 +3281,83 @@ export interface operations {
             500: components["responses"]["Problem"];
         };
     };
+    listActionGroups: {
+        parameters: {
+            query: {
+                /** @description Pack 의 식별자 */
+                packId: string;
+                /** @description 이 상태의 조치만 묶고 센다. 없으면 가리지 않는다 */
+                status?: components["schemas"]["ActionStatus"];
+                /** @description 이 변동 이벤트에서 나온 조치만. 서버가 준 id 를 그대로 보낸다. 없으면 가리지 않는다 */
+                changeEventId?: string;
+                /** @description 이 사람이 담당자인 조치만. unassigned 와 함께 줄 수 없다 */
+                assignee?: string;
+                /** @description true 이면 담당자가 없는 (미배정) 조치만. assignee 와 함께 줄 수 없다 */
+                unassigned?: boolean;
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 묶음을 나눠 돌려준다: offset 만큼 건너뛰고 limit 개까지 준다. total 은 묶음의 전체 수다. 묶음마다의 total 을 모두 더하면 같은 조건의 listActions 의 total 이다. 순서는 묶음에서 가장 이른 기한이 이른 것부터이고, 같으면 우선순위(수가 작은 것부터), 규칙 번호, 변동 이벤트의 id 차례다. 글자는 글자 코드 순이다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionGroupList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    decideActions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionBulkDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description 바뀐 조치. 요청에 적은 차례대로다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionBulkDecisionResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description 안 되는 조치가 하나 이상 있어 아무것도 바꾸지 않았다. 공통 오류 형식에 안 된 조치를 모두 더해 담는다 (요청에 적은 차례대로). 없는 조치도 여기에 담긴다 (404 가 아니다) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ActionBulkDecisionConflictProblem"];
+                };
+            };
+            500: components["responses"]["Problem"];
+        };
+    };
     decideAction: {
         parameters: {
             query?: never;
@@ -3244,6 +3451,8 @@ export interface operations {
                 assignee?: string;
                 /** @description true 이면 담당자가 없는 (미배정) 조치만. false 이거나 없으면 가리지 않는다. assignee 와 함께 줄 수 없다 */
                 unassigned?: boolean;
+                /** @description 이 규칙에서 나온 조치만. 없으면 가리지 않는다 (listActions 와 같다) */
+                ruleNo?: string;
                 /** @description 파일의 형식. csv 또는 json */
                 format: "csv" | "json";
             };

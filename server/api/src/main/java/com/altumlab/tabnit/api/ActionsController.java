@@ -3,6 +3,7 @@ package com.altumlab.tabnit.api;
 import com.altumlab.tabnit.pack.PackDefinitions;
 import com.altumlab.tabnit.rules.Action;
 import com.altumlab.tabnit.rules.ActionAssigneeFilter;
+import com.altumlab.tabnit.rules.ActionGroupPage;
 import com.altumlab.tabnit.rules.ActionPage;
 import com.altumlab.tabnit.rules.ActionRecords;
 import com.altumlab.tabnit.rules.ActionStatus;
@@ -49,18 +50,48 @@ class ActionsController {
 	}
 
 	@GetMapping("/api/v1/actions")
-	@Audited(action = "listActions", params = { "packId", "status", "changeEventId", "assignee", "unassigned" })
+	@Audited(action = "listActions", params = { "packId", "status", "changeEventId", "assignee", "unassigned", "ruleNo" })
 	ActionListResponse list(@RequestParam(required = false) String packId, @RequestParam(required = false) String status,
 			@RequestParam(required = false) String changeEventId, @RequestParam(required = false) String assignee,
-			@RequestParam(required = false) String unassigned, @RequestParam(required = false) String offset,
-			@RequestParam(required = false) String limit) {
+			@RequestParam(required = false) String unassigned, @RequestParam(required = false) String ruleNo,
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
 		if (packId == null || packId.isBlank()) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
 					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
 		}
 		ActionStatus wanted = status == null ? null : status(status);
+		requireRuleNo(ruleNo);
 		PageRequest page = PageRequest.of(offset, limit);
-		return readActions(packId, wanted, changeEventId, assigneeFilter(assignee, unassigned), page, page);
+		return readActions(packId, wanted, changeEventId, assigneeFilter(assignee, unassigned), ruleNo, page, page);
+	}
+
+	/**
+	 * 조치를 변동 이벤트와 규칙으로 묶어 돌려준다 (규격의 listActionGroups, D7 7절 "묶어 보기", D2 AD-457). 거르는 인자는
+	 * 조치의 목록과 같다. 묶고 세는 일은 rules 가 한다.
+	 */
+	@GetMapping("/api/v1/action-groups")
+	@Audited(action = "listActionGroups", params = { "packId", "status", "changeEventId", "assignee", "unassigned" })
+	ActionGroupListResponse groups(@RequestParam(required = false) String packId,
+			@RequestParam(required = false) String status, @RequestParam(required = false) String changeEventId,
+			@RequestParam(required = false) String assignee, @RequestParam(required = false) String unassigned,
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
+		if (packId == null || packId.isBlank()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
+					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
+		}
+		ActionStatus wanted = status == null ? null : status(status);
+		ActionAssigneeFilter filter = assigneeFilter(assignee, unassigned);
+		PageRequest page = PageRequest.of(offset, limit);
+		if (changeEventId != null) {
+			requireChangeEventId(changeEventId);
+		}
+		if (packId.indexOf('\u0000') >= 0 || this.packs.find(packId).isEmpty()) {
+			throw new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "packId",
+					"Pack " + packId + " 이 적재되어 있지 않습니다. Pack 의 식별자를 확인하세요.");
+		}
+		ActionGroupPage found = this.actions.packActionGroups(packId, wanted, changeEventId, filter, page.offset(), page.limit());
+		return ActionGroupListResponse.of(packId, wanted == null ? null : wanted.name(), changeEventId, filter.assignee(),
+				filter.unassigned(), found.total(), page, found.groups());
 	}
 
 	/**
@@ -68,18 +99,20 @@ class ActionsController {
 	 * 목록과 같고 나누지 않는다.
 	 */
 	@GetMapping("/api/v1/action-exports")
-	@Audited(action = "exportActions", params = { "packId", "status", "changeEventId", "assignee", "unassigned", "format" })
+	@Audited(action = "exportActions", params = { "packId", "status", "changeEventId", "assignee", "unassigned", "ruleNo",
+			"format" })
 	ResponseEntity<Object> exportActions(@RequestParam(required = false) String packId,
 			@RequestParam(required = false) String status, @RequestParam(required = false) String changeEventId,
 			@RequestParam(required = false) String assignee, @RequestParam(required = false) String unassigned,
-			@RequestParam(required = false) String format) {
+			@RequestParam(required = false) String ruleNo, @RequestParam(required = false) String format) {
+		requireRuleNo(ruleNo);
 		if (packId == null || packId.isBlank()) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
 					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
 		}
 		ActionStatus wanted = status == null ? null : status(status);
 		ListExports.Format file = ListExports.format(format);
-		ActionListResponse all = readActions(packId, wanted, changeEventId, assigneeFilter(assignee, unassigned),
+		ActionListResponse all = readActions(packId, wanted, changeEventId, assigneeFilter(assignee, unassigned), ruleNo,
 				this.exports.whole(), this.exports.answered());
 		this.exports.requireWithin(all.total());
 		if (file == ListExports.Format.JSON) {
@@ -105,9 +138,17 @@ class ActionsController {
 			"우선순위", "기한", "상태", "담당자", "대상 개체 id", "대상 유형", "대상 키", "대상 이름", "근거 개체 id", "근거 유형", "근거 키",
 			"근거 이름", "근거 입력 자료", "근거 판", "근거 판의 적용일", "만든 때");
 
+	/** 규칙 번호로 거르는 값. 없으면 거르지 않는다. 항목이 있는데 값이 비었으면 거르지 않는 것으로 보지 않는다. */
+	private static void requireRuleNo(String ruleNo) {
+		if (ruleNo != null && (ruleNo.isEmpty() || !ActionRecords.isReadableEntityId(ruleNo))) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RULE_NO", "ruleNo",
+					"규칙 번호(ruleNo)의 값이 틀렸습니다. 서버가 준 규칙 번호를 그대로 넣거나 항목을 빼고 다시 보내세요.");
+		}
+	}
+
 	/** 조치를 읽어 응답의 모양으로 옮긴다. 목록과 내보내기가 함께 쓴다. */
 	private ActionListResponse readActions(String packId, ActionStatus wanted, String changeEventId,
-			ActionAssigneeFilter assignee, PageRequest page, PageRequest answered) {
+			ActionAssigneeFilter assignee, String ruleNo, PageRequest page, PageRequest answered) {
 		if (changeEventId != null) {
 			// 항목이 있는데 값이 비었으면 거르지 않는 것으로 보지 않는다. 조용히 빈 목록이 되지 않게 알린다.
 			requireChangeEventId(changeEventId);
@@ -118,9 +159,10 @@ class ActionsController {
 					"Pack " + packId + " 이 적재되어 있지 않습니다. Pack 의 식별자를 확인하세요.");
 		}
 		// 나누는 일은 rules 가 한다 (D2 AD-347).
-		ActionPage found = this.actions.packActions(packId, wanted, changeEventId, assignee, page.offset(), page.limit());
+		ActionPage found = this.actions.packActions(packId, wanted, changeEventId, assignee, ruleNo, page.offset(),
+				page.limit());
 		return ActionListResponse.of(packId, wanted == null ? null : wanted.name(), changeEventId, assignee.assignee(),
-				assignee.unassigned(), found.total(), answered,
+				assignee.unassigned(), ruleNo, found.total(), answered,
 				this.views.items(found.actions()));
 	}
 

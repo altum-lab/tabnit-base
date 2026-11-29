@@ -467,6 +467,182 @@ class ActionAssigneeApiTests {
 			.andExpect(jsonPath("$.notifications[0].readAt").isString());
 	}
 
+	// ── B-29: 조치를 묶어 보고 묶음을 한 번에 확정한다 (D7 7절 "묶어 보기", D2 AD-457) ─────────────
+
+	private static String bulk(String decision, List<Action> actions, String note) {
+		StringBuilder items = new StringBuilder();
+		for (Action action : actions) {
+			items.append(items.isEmpty() ? "" : ", ").append("{ \"actionId\": ").append(q(action.id()))
+				.append(", \"expectedRevision\": ").append(action.revision()).append(" }");
+		}
+		return "{ \"decision\": \"" + decision + "\", " + (note == null ? "" : "\"note\": " + q(note) + ", ") + "\"items\": ["
+				+ items + "] }";
+	}
+
+	private org.springframework.test.web.servlet.ResultActions decideAll(String body) throws Exception {
+		return this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/action-bulk-decisions")
+			.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content(body));
+	}
+
+	@Test
+	void 조치를_변동과_규칙으로_묶어_보고_묶음에_든_조치를_규칙_번호로_걸러_본다() throws Exception {
+		String packId = "asg-groups";
+		List<Action> stored = prepare(packId);
+		Map<String, List<Action>> expected = new java.util.TreeMap<>();
+		for (Action action : stored) {
+			expected.computeIfAbsent(action.changeEventId() + "\n" + action.ruleNo(), key -> new java.util.ArrayList<>()).add(action);
+		}
+		// 대상이 여럿인 묶음이 있어야 묶는 뜻이 있다.
+		assertThat(expected.values()).anySatisfy(group -> assertThat(group.size()).isGreaterThan(1));
+
+		String all = this.mvc.perform(get("/api/v1/action-groups").param("packId", packId))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.packId").value(packId))
+			.andExpect(jsonPath("$.total").value(expected.size()))
+			.andExpect(jsonPath("$.groups.length()").value(expected.size()))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		int sum = 0;
+		for (List<Action> group : expected.values()) {
+			Action first = group.get(0);
+			List<Map<String, Object>> shown = JsonPath.read(all, "$.groups[?(@.ruleNo == '" + first.ruleNo() + "' && @.changeEventId == '"
+					+ first.changeEventId().replace("\\", "\\\\") + "')]");
+			assertThat(shown).as(first.ruleNo()).hasSize(1);
+			assertThat(shown.get(0).get("total")).isEqualTo(group.size());
+			assertThat(shown.get(0).get("ruleLabel")).isEqualTo(first.ruleLabel());
+			assertThat(shown.get(0).get("actionText")).isEqualTo(first.actionText());
+			assertThat(shown.get(0).get("earliestDueDate"))
+				.isEqualTo(group.stream().map(Action::dueDate).min(LocalDate::compareTo).orElseThrow().toString());
+			// 모두 대기다: 상태마다의 수는 대기 하나뿐이다.
+			assertThat(shown.get(0).get("counts").toString()).contains("PENDING").doesNotContain("CONFIRMED");
+			sum += group.size();
+			// 묶음에 든 조치: 변동과 규칙 번호로 거른 조치의 목록이다.
+			this.mvc.perform(get("/api/v1/actions").param("packId", packId).param("changeEventId", first.changeEventId())
+					.param("ruleNo", first.ruleNo()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.ruleNo").value(first.ruleNo()))
+				.andExpect(jsonPath("$.total").value(group.size()));
+			// 그 목록을 내보낸 파일의 행의 수도 같다 (머리 행 하나를 뺀다).
+			String csv = this.mvc.perform(get("/api/v1/action-exports").param("packId", packId)
+					.param("changeEventId", first.changeEventId()).param("ruleNo", first.ruleNo()).param("format", "json"))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+			assertThat((List<?>) JsonPath.read(csv, "$.actions")).hasSize(group.size());
+		}
+		// 묶음의 수를 더하면 조치의 전체 수다.
+		assertThat(sum).isEqualTo(stored.size());
+		// 거르는 것은 조치의 목록과 같다: 담당자로 거르면 그 사람의 조치만 묶고 센다.
+		long visit = stored.stream().filter(a -> "asg-user-visit".equals(a.assignee())).count();
+		this.mvc.perform(get("/api/v1/action-groups").param("packId", packId).param("assignee", "asg-user-visit"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.assignee").value("asg-user-visit"))
+			.andExpect(jsonPath("$.groups.length()").value((int) stored.stream()
+				.filter(a -> "asg-user-visit".equals(a.assignee())).map(Action::changeEventId).distinct().count()))
+			.andExpect(jsonPath("$.groups[*].ruleNo").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is("0001"))))
+			.andExpect(jsonPath("$.groups[*].total").value(new org.hamcrest.TypeSafeMatcher<List<Integer>>() {
+				@Override
+				protected boolean matchesSafely(List<Integer> totals) {
+					return totals.stream().mapToInt(Integer::intValue).sum() == visit;
+				}
+
+				@Override
+				public void describeTo(org.hamcrest.Description description) {
+					description.appendText("묶음의 수를 더하면 " + visit);
+				}
+			}));
+		// 나눠 받는다.
+		this.mvc.perform(get("/api/v1/action-groups").param("packId", packId).param("limit", "1").param("offset", "1"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(expected.size()))
+			.andExpect(jsonPath("$.offset").value(1))
+			.andExpect(jsonPath("$.groups.length()").value(1));
+		// 틀린 요청.
+		this.mvc.perform(get("/api/v1/action-groups")).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("MISSING_PACK_ID"));
+		this.mvc.perform(get("/api/v1/action-groups").param("packId", "asg-없는-pack")).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("PACK_NOT_FOUND"));
+		this.mvc.perform(get("/api/v1/action-groups").param("packId", packId).param("status", "FINISHED"))
+			.andExpect(status().isBadRequest());
+		this.mvc.perform(get("/api/v1/actions").param("packId", packId).param("ruleNo", ""))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_RULE_NO"));
+	}
+
+	@Test
+	void 묶음의_조치를_한_번에_확정하고_완료하며_하나라도_안_되면_아무것도_바꾸지_않는다() throws Exception {
+		String packId = "asg-bulk";
+		List<Action> stored = prepare(packId);
+		List<Action> group = stored.stream().filter(a -> "0001".equals(a.ruleNo())).toList();
+		assertThat(group.size()).isGreaterThan(1);
+		ActionRecords records = new ActionRecords(this.dataSource);
+
+		// 그 사이 다른 사람이 하나를 보류했다: 본 것이 옛것이라 모두 안 된다.
+		as("asg-other", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/action-decisions")
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{ \"actionId\": " + q(group.get(1).id()) + ", \"decision\": \"HOLD\", \"expectedRevision\": 0,"
+					+ " \"note\": \"미룬다\" }")).andExpect(status().isOk());
+		long before = this.audit.lastId();
+		decideAll(bulk("CONFIRM", group, null)).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ACTION_BULK_DECISION_CONFLICT"))
+			.andExpect(jsonPath("$.requested").value(group.size()))
+			.andExpect(jsonPath("$.refusals.length()").value(1))
+			.andExpect(jsonPath("$.refusals[0].actionId").value(group.get(1).id()))
+			.andExpect(jsonPath("$.refusals[0].reason").value("STALE"))
+			.andExpect(jsonPath("$.refusals[0].currentStatus").value("ON_HOLD"))
+			.andExpect(jsonPath("$.refusals[0].currentRevision").value(1));
+		assertThat(records.find(group.get(0).id()).orElseThrow().status().name()).isEqualTo("PENDING");
+		// 거부된 요청도 감사 기록에 남는다: 무엇을 몇 건에 하려 했는지.
+		List<com.altumlab.tabnit.common.AuditRecord> refused = this.audit.after(before).stream()
+			.filter(row -> "decideActions".equals(row.action())).toList();
+		assertThat(refused).hasSize(2);
+		assertThat(refused.get(1).outcome()).isEqualTo(com.altumlab.tabnit.common.AuditOutcome.FAILED);
+		assertThat(refused.get(1).httpStatus()).isEqualTo(409);
+		assertThat(refused.get(1).detail()).isEqualTo("decision=CONFIRM; count=" + group.size());
+
+		// 지금의 것을 다시 받아 보내면 모두 확정된다 (보류한 것도 확정할 수 있다).
+		List<Action> current = group.stream().map(a -> records.find(a.id()).orElseThrow()).toList();
+		decideAll(bulk("CONFIRM", current, null)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.decision").value("CONFIRM"))
+			.andExpect(jsonPath("$.changed").value(group.size()))
+			.andExpect(jsonPath("$.actions.length()").value(group.size()))
+			.andExpect(jsonPath("$.actions[0].id").value(current.get(0).id()))
+			.andExpect(jsonPath("$.actions[*].status").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is("CONFIRMED"))));
+		// 이어서 한 번에 완료한다. 이력은 조치마다 남는다.
+		List<Action> confirmed = group.stream().map(a -> records.find(a.id()).orElseThrow()).toList();
+		decideAll(bulk("COMPLETE", confirmed, "모두 끝냈다")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.actions[*].status").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is("DONE"))));
+		assertThat(records.history(group.get(0).id())).extracting(d -> d.toStatus().name()).containsExactly("CONFIRMED", "DONE");
+		assertThat(records.history(group.get(0).id()).get(1).note()).isEqualTo("모두 끝냈다");
+		assertThat(records.history(group.get(0).id()).get(1).decidedBy()).isEqualTo("asg-officer");
+
+		// 한 번에 할 수 있는 것은 확정과 완료뿐이다. 그 밖의 틀린 요청은 어느 항목인지 알린다.
+		List<Action> other = stored.stream().filter(a -> !"0001".equals(a.ruleNo())).limit(1).toList();
+		decideAll(bulk("HOLD", other, "미룬다")).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_DECISION")).andExpect(jsonPath("$.field").value("decision"));
+		decideAll("{ \"decision\": \"CONFIRM\", \"items\": [] }").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_ITEMS")).andExpect(jsonPath("$.field").value("items"));
+		decideAll("{ \"decision\": \"CONFIRM\" }").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_ITEMS"));
+		// 한도를 하나 넘겼다.
+		StringBuilder tooMany = new StringBuilder();
+		for (int i = 0; i <= 500; i++) {
+			tooMany.append(i == 0 ? "" : ", ").append("{ \"actionId\": \"asg-bulk-없는-").append(i).append("\", \"expectedRevision\": 0 }");
+		}
+		decideAll("{ \"decision\": \"CONFIRM\", \"items\": [" + tooMany + "] }").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_ITEMS"));
+		decideAll("{ \"decision\": \"CONFIRM\", \"items\": [ { \"actionId\": " + q(other.get(0).id()) + " } ] }")
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_ITEMS"));
+		decideAll("{ \"decision\": \"CONFIRM\", \"items\": [ { \"actionId\": " + q(other.get(0).id())
+				+ ", \"expectedRevision\": 0 }, { \"actionId\": " + q(other.get(0).id()) + ", \"expectedRevision\": 0 } ] }")
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_ITEMS"));
+		decideAll("{ \"decision\": \"CONFIRM\", \"items\": [ { \"actionId\": \"asg-bulk-없는 조치\", \"expectedRevision\": 0 } ] }")
+			.andExpect(status().isConflict()).andExpect(jsonPath("$.refusals[0].reason").value("NOT_FOUND"))
+			.andExpect(jsonPath("$.refusals[0].currentStatus").value(nullValue()));
+		assertThat(records.find(other.get(0).id()).orElseThrow().status().name()).isEqualTo("PENDING");
+		MockMvc anonymous = MockMvcBuilders.webAppContextSetup(this.context).apply(springSecurity()).build();
+		anonymous.perform(get("/api/v1/action-groups").param("packId", packId)).andExpect(status().isUnauthorized());
+	}
+
 	@Test
 	void 안_읽은_수만_묻는_것은_내_것의_수만_주고_감사_기록에_남지_않는다() throws Exception {
 		String packId = "asg-count";

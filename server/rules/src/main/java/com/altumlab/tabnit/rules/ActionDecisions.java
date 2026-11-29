@@ -5,6 +5,11 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.dao.DataAccessException;
@@ -146,6 +151,47 @@ public class ActionDecisions {
         Objects.requireNonNull(decidedBy, "누가 했는지는 반드시 있어야 합니다");
         Objects.requireNonNull(decidedAt, "언제 했는지는 반드시 있어야 합니다");
         requireStorable(actionId, ActionDecisionInputException.Field.ACTION_ID, "조치의 식별자");
+        String note = acceptedNote(to, decidedBy, rawNote, decidedAt);
+        OffsetDateTime when = OffsetDateTime.ofInstant(decidedAt.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+        String hash = RulesHash.sha256Hex(actionId);
+        Object outcome;
+        try {
+            // 거부와 "없음"은 트랜잭션 밖에서 던진다. 안에서 던지면, 부르는 쪽이 이미 트랜잭션 안일 때 그 트랜잭션까지
+            // 되돌려야 하는 것으로 표시된다.
+            outcome = transaction.execute(status -> {
+                Inspected now = inspect(actionId, hash, seenRevision, to, decidedBy);
+                if (now == null) {
+                    return new ActionNotFoundException("조치 " + actionId + " 이(가) 없습니다. 조치의 식별자를 확인하세요.");
+                }
+                if (now.resend()) {
+                    // 같은 사람이 같은 동작을 다시 보냈다: 응답을 받지 못해 다시 누른 것이다. 아무것도 바꾸지 않고
+                    // 지금의 조치와 이력을 돌려준다. 사유와 시각은 처음 것이 남는다 (D2 AD-325).
+                    return records.detail(actionId)
+                        .orElseThrow(() -> new IllegalStateException("조치 " + actionId + " 을(를) 읽지 못했습니다."));
+                }
+                if (now.stale()) {
+                    // 본 뒤에 바뀌었다. 표에 있는 바뀜이어도 하지 않는다 (D2 AD-449).
+                    return new ActionDecisionRejectedException(now.from(), to, seenRevision, now.last(), staleMessage(actionId,
+                            seenRevision, now));
+                }
+                if (!now.allowed()) {
+                    return new ActionDecisionRejectedException(now.from(), to, now.last(), notAllowedMessage(actionId, to, now));
+                }
+                return change(actionId, hash, now, to, decidedBy, note, when);
+            });
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new ActionStorageException("조치 " + actionId + " 의 상태를 바꾸지 못했습니다. 상태와 이력은 함께 바뀌거나 함께 안 바뀝니다."
+                    + " 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
+        if (outcome instanceof RuntimeException refused) {
+            throw refused;
+        }
+        return (ActionWithHistory) outcome;
+    }
+
+    /** 누가, 왜, 언제를 확인하고 남길 사유를 돌려준다 (비어 있으면 null). */
+    private static String acceptedNote(ActionStatus to, String decidedBy, String rawNote, Instant decidedAt) {
         if (blank(decidedBy)) {
             throw new ActionDecisionInputException(ActionDecisionInputException.Field.DECIDED_BY,
                     "누가 했는지가 비어 있습니다. 사용자의 아이디를 넣어 다시 보내세요.");
@@ -173,71 +219,198 @@ public class ActionDecisions {
             throw new ActionDecisionInputException(ActionDecisionInputException.Field.DECIDED_AT,
                     "언제 했는지는 0001 년부터 9999 년까지만 받습니다: " + decidedAt + ". 시각을 확인하세요.");
         }
+        return note;
+    }
+
+    /** 잠근 조치의 지금 모습과, 그 바뀜이 되는지. */
+    private record Inspected(ActionStatus from, List<ActionDecision> history, ActionDecision last, int revision, boolean resend,
+            boolean stale, boolean allowed) {
+    }
+
+    /**
+     * 그 조치의 행을 잠그고 지금의 상태와 이력을 읽는다. 두 사람이 함께 바꾸려 하면 뒤의 것은 앞의 것이 끝난 뒤의 상태를 본다.
+     * 트랜잭션 안에서 부른다.
+     *
+     * @return 그런 조치가 없으면 null
+     */
+    private Inspected inspect(String actionId, String hash, Integer seenRevision, ActionStatus to, String decidedBy) {
+        List<String> current = jdbc.query("select status from action where id_hash = ? and id = ? for update",
+                (rs, row) -> rs.getString("status"), hash, actionId);
+        if (current.isEmpty()) {
+            return null;
+        }
+        ActionStatus from = ActionStatus.valueOf(current.get(0));
+        // 이력을 같은 잠금 아래에서 읽는다. 바뀐 횟수(마지막 줄의 차례)와 알리는 지금의 상태가 어긋나지 않는다.
+        List<ActionDecision> history = records.history(actionId);
+        ActionDecision last = history.isEmpty() ? null : history.get(history.size() - 1);
+        int revision = last == null ? 0 : last.seq();
+        boolean stale = seenRevision != null && seenRevision != revision;
+        boolean allowed = from.next().contains(to);
+        boolean resend = (stale || !allowed) && from == to && last != null && last.toStatus() == to
+                && last.decidedBy().equals(decidedBy);
+        return new Inspected(from, history, last, revision, resend, stale, allowed);
+    }
+
+    private static String staleMessage(String actionId, Integer seenRevision, Inspected now) {
+        return "조치 " + actionId + " 은(는) 보신 뒤에 바뀌었습니다 (보신 것은 " + seenRevision + "번 바뀐 것이고 지금은 " + now.revision()
+                + "번 바뀌었습니다). 지금은 " + now.from().label() + " 상태입니다. 지금의 상태와 이력을 확인한 뒤 다시 하세요.";
+    }
+
+    private static String notAllowedMessage(String actionId, ActionStatus to, Inspected now) {
+        return "조치 " + actionId + " 은(는) 지금 " + now.from().label() + " 상태라 " + to.label() + "(으)로 바꿀 수 없습니다. "
+                + now.from().describeNext();
+    }
+
+    /** 잠근 조치의 상태를 바꾸고 이력과 알림을 남긴다. 트랜잭션 안에서, {@link #inspect} 가 된다고 한 것에만 부른다. */
+    private ActionWithHistory change(String actionId, String hash, Inspected now, ActionStatus to, String decidedBy, String note,
+            OffsetDateTime when) {
+        jdbc.update("update action set status = ? where id_hash = ? and id = ?", to.name(), hash, actionId);
+        jdbc.update("""
+                insert into action_history (action_id_hash, seq, from_status, to_status, decided_by, decided_at, note)
+                select ?, coalesce(max(seq), 0) + 1, ?, ?, ?, ?, ?
+                  from action_history
+                 where action_id_hash = ?
+                """, hash, now.from().name(), to.name(), decidedBy, when, note, hash);
+        // 바뀐 조치는 같은 트랜잭션에서 읽어 돌려준다. 끝난 뒤에 읽으면 그 사이에 다른 사람이 바꾼 상태가
+        // 돌아올 수 있다 (보류한 사람이 확정된 조치를 돌려받는다).
+        ActionWithHistory changed = records.detail(actionId)
+            .orElseThrow(() -> new IllegalStateException("방금 바꾼 조치 " + actionId + " 을(를) 읽지 못했습니다."));
+        // 담당자에게 알린다. 완료면 그 조치를 마지막으로 확정한 사람에게도 알린다 (D2 AD-455). 같은 트랜잭션이다.
+        String confirmedBy = null;
+        for (ActionDecision earlier : now.history()) {
+            if (earlier.toStatus() == ActionStatus.CONFIRMED) {
+                confirmedBy = earlier.decidedBy();
+            }
+        }
+        ActionNotifier.statusChanged(jdbc, changed.action(), to, confirmedBy, decidedBy, when);
+        return changed;
+    }
+
+    /** 한 번에 바꿀 수 있는 조치의 수 (D2 AD-457). */
+    public static final int MAX_BULK = 500;
+
+    /**
+     * 한 번에 바꿀 조치 하나와, 부른 사람이 본 그 조치의 바뀐 횟수.
+     *
+     * @param revision 본 조치의 바뀐 횟수 ({@link Action#revision}). 0 이상
+     */
+    public record Seen(String actionId, int revision) {
+
+        public Seen {
+            Objects.requireNonNull(actionId, "조치의 식별자는 반드시 있어야 합니다");
+            if (revision < 0) {
+                throw new IllegalArgumentException("본 조치의 바뀐 횟수는 0 이상이어야 합니다. 받은 값: " + revision + ".");
+            }
+        }
+    }
+
+    /**
+     * 여러 조치를 한 번에 그 상태로 바꾼다 (D2 AD-457). <strong>모두 되거나 모두 안 된다</strong>: 하나라도 없거나, 본 뒤에
+     * 바뀌었거나, 지금의 상태에서 갈 수 없으면 아무것도 바꾸지 않고 안 된 것을 모두 알린다.
+     *
+     * <p>조치마다 하는 일은 {@link #transition(String, int, ActionStatus, String, String, Instant)} 와 같다: 조치마다 이력이
+     * 한 줄 남고 알림이 간다. 사유와 시각은 모두에 같은 것이 남는다. 같은 사람이 같은 동작을 다시 보낸 조치는 된 것으로
+     * 치고 바꾸지 않는다 (D2 AD-325). 행은 조치의 식별자의 해시 순으로 잠근다: 두 사람이 겹치는 묶음을 함께 바꿔도 서로를
+     * 기다리다 멈추지 않는다.
+     *
+     * @param seen 바꿀 조치와 본 횟수. 1 개부터 {@link #MAX_BULK} 개까지. 같은 조치가 두 번 있을 수 없다
+     * @return 바뀐 뒤의 조치와 이력. 준 차례대로다
+     * @throws ActionBulkRejectedException 하나라도 안 될 때. 아무것도 바뀌지 않는다
+     * @throws ActionDecisionInputException 누가, 왜, 언제 또는 조치의 식별자가 틀렸을 때
+     * @throws IllegalArgumentException 조치가 없거나 너무 많거나 같은 조치가 두 번 있을 때
+     */
+    public List<ActionWithHistory> transitionAll(List<Seen> seen, ActionStatus to, String decidedBy, String rawNote,
+            Instant decidedAt) {
+        Objects.requireNonNull(seen, "바꿀 조치의 목록은 반드시 있어야 합니다");
+        Objects.requireNonNull(to, "바꿀 상태는 반드시 있어야 합니다");
+        Objects.requireNonNull(decidedBy, "누가 했는지는 반드시 있어야 합니다");
+        Objects.requireNonNull(decidedAt, "언제 했는지는 반드시 있어야 합니다");
+        if (seen.isEmpty()) {
+            throw new IllegalArgumentException("바꿀 조치가 없습니다. 조치를 하나 이상 넣어 다시 보내세요.");
+        }
+        if (seen.size() > MAX_BULK) {
+            throw new IllegalArgumentException("한 번에 바꿀 수 있는 조치는 " + MAX_BULK + "개까지입니다. 받은 수: " + seen.size()
+                    + ". 나눠서 보내세요.");
+        }
+        // 잠그는 차례: 해시의 글자 코드 순. 같은 조치가 두 번 있는지도 여기서 본다.
+        SortedMap<String, String> idByHash = new TreeMap<>();
+        int position = 0;
+        for (Seen item : seen) {
+            position++;
+            Objects.requireNonNull(item, "바꿀 조치의 목록의 " + position + "번째 값이 없습니다");
+            requireStorable(item.actionId(), ActionDecisionInputException.Field.ACTION_ID, "조치의 식별자 (" + position + "번째)");
+            if (idByHash.put(RulesHash.sha256Hex(item.actionId()), item.actionId()) != null) {
+                throw new IllegalArgumentException("조치 " + item.actionId() + " 이(가) 두 번 들어 있습니다 (" + position
+                        + "번째). 조치마다 한 번만 넣어 다시 보내세요.");
+            }
+        }
+        String note = acceptedNote(to, decidedBy, rawNote, decidedAt);
         OffsetDateTime when = OffsetDateTime.ofInstant(decidedAt.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
-        String hash = RulesHash.sha256Hex(actionId);
+        Map<String, Integer> seenRevision = new HashMap<>();
+        for (Seen item : seen) {
+            seenRevision.put(item.actionId(), item.revision());
+        }
         Object outcome;
         try {
-            // 거부와 "없음"은 트랜잭션 밖에서 던진다. 안에서 던지면, 부르는 쪽이 이미 트랜잭션 안일 때 그 트랜잭션까지
-            // 되돌려야 하는 것으로 표시된다.
+            // 거부는 트랜잭션 밖에서 던진다 (하나씩 바꿀 때와 같다). 거부할 때는 아무것도 쓰지 않았다.
             outcome = transaction.execute(status -> {
-                // 그 조치의 행을 잠근다. 두 사람이 함께 바꾸려 하면 뒤의 것은 앞의 것이 끝난 뒤의 상태를 본다.
-                List<String> current = jdbc.query("select status from action where id_hash = ? and id = ? for update",
-                        (rs, row) -> rs.getString("status"), hash, actionId);
-                if (current.isEmpty()) {
-                    return new ActionNotFoundException("조치 " + actionId + " 이(가) 없습니다. 조치의 식별자를 확인하세요.");
+                // 먼저 모두 잠그고 본다. 하나라도 안 되면 쓰기 전에 그만둔다.
+                Map<String, Inspected> inspected = new HashMap<>();
+                Map<String, String> hashById = new HashMap<>();
+                for (Map.Entry<String, String> entry : idByHash.entrySet()) {
+                    String actionId = entry.getValue();
+                    hashById.put(actionId, entry.getKey());
+                    inspected.put(actionId, inspect(actionId, entry.getKey(), seenRevision.get(actionId), to, decidedBy));
                 }
-                ActionStatus from = ActionStatus.valueOf(current.get(0));
-                // 이력을 같은 잠금 아래에서 읽는다. 바뀐 횟수(마지막 줄의 차례)와 알리는 지금의 상태가 어긋나지 않는다.
-                List<ActionDecision> history = records.history(actionId);
-                ActionDecision last = history.isEmpty() ? null : history.get(history.size() - 1);
-                int revision = last == null ? 0 : last.seq();
-                boolean stale = seenRevision != null && seenRevision != revision;
-                if (stale || !from.next().contains(to)) {
-                    if (from == to && last != null && last.toStatus() == to && last.decidedBy().equals(decidedBy)) {
-                        // 같은 사람이 같은 동작을 다시 보냈다: 응답을 받지 못해 다시 누른 것이다. 아무것도 바꾸지 않고
-                        // 지금의 조치와 이력을 돌려준다. 사유와 시각은 처음 것이 남는다 (D2 AD-325).
-                        return records.detail(actionId)
-                            .orElseThrow(() -> new IllegalStateException("조치 " + actionId + " 을(를) 읽지 못했습니다."));
+                List<ActionBulkRejectedException.Refusal> refusals = new ArrayList<>();
+                for (Seen item : seen) {
+                    Inspected now = inspected.get(item.actionId());
+                    if (now == null) {
+                        refusals.add(new ActionBulkRejectedException.Refusal(item.actionId(),
+                                ActionBulkRejectedException.Reason.NOT_FOUND, null, null,
+                                "조치 " + item.actionId() + " 이(가) 없습니다. 조치의 식별자를 확인하세요."));
                     }
-                    if (stale) {
-                        // 본 뒤에 바뀌었다. 표에 있는 바뀜이어도 하지 않는다 (D2 AD-449).
-                        return new ActionDecisionRejectedException(from, to, seenRevision, last, "조치 " + actionId + " 은(는) 보신"
-                                + " 뒤에 바뀌었습니다 (보신 것은 " + seenRevision + "번 바뀐 것이고 지금은 " + revision + "번 바뀌었습니다)."
-                                + " 지금은 " + from.label() + " 상태입니다. 지금의 상태와 이력을 확인한 뒤 다시 하세요.");
+                    else if (now.resend()) {
+                        continue;
                     }
-                    return new ActionDecisionRejectedException(from, to, last, "조치 " + actionId + " 은(는) 지금 " + from.label()
-                            + " 상태라 " + to.label() + "(으)로 바꿀 수 없습니다. " + from.describeNext());
-                }
-                jdbc.update("update action set status = ? where id_hash = ? and id = ?", to.name(), hash, actionId);
-                jdbc.update("""
-                        insert into action_history (action_id_hash, seq, from_status, to_status, decided_by, decided_at, note)
-                        select ?, coalesce(max(seq), 0) + 1, ?, ?, ?, ?, ?
-                          from action_history
-                         where action_id_hash = ?
-                        """, hash, from.name(), to.name(), decidedBy, when, note, hash);
-                // 바뀐 조치는 같은 트랜잭션에서 읽어 돌려준다. 끝난 뒤에 읽으면 그 사이에 다른 사람이 바꾼 상태가
-                // 돌아올 수 있다 (보류한 사람이 확정된 조치를 돌려받는다).
-                ActionWithHistory changed = records.detail(actionId)
-                    .orElseThrow(() -> new IllegalStateException("방금 바꾼 조치 " + actionId + " 을(를) 읽지 못했습니다."));
-                // 담당자에게 알린다. 완료면 그 조치를 마지막으로 확정한 사람에게도 알린다 (D2 AD-455). 같은 트랜잭션이다.
-                String confirmedBy = null;
-                for (ActionDecision earlier : history) {
-                    if (earlier.toStatus() == ActionStatus.CONFIRMED) {
-                        confirmedBy = earlier.decidedBy();
+                    else if (now.stale()) {
+                        refusals.add(new ActionBulkRejectedException.Refusal(item.actionId(),
+                                ActionBulkRejectedException.Reason.STALE, now.from(), now.revision(),
+                                staleMessage(item.actionId(), item.revision(), now)));
+                    }
+                    else if (!now.allowed()) {
+                        refusals.add(new ActionBulkRejectedException.Refusal(item.actionId(),
+                                ActionBulkRejectedException.Reason.NOT_ALLOWED, now.from(), now.revision(),
+                                notAllowedMessage(item.actionId(), to, now)));
                     }
                 }
-                ActionNotifier.statusChanged(jdbc, changed.action(), to, confirmedBy, decidedBy, when);
+                if (!refusals.isEmpty()) {
+                    return new ActionBulkRejectedException(to, seen.size(), refusals);
+                }
+                List<ActionWithHistory> changed = new ArrayList<>();
+                for (Seen item : seen) {
+                    Inspected now = inspected.get(item.actionId());
+                    if (now.resend()) {
+                        changed.add(records.detail(item.actionId())
+                            .orElseThrow(() -> new IllegalStateException("조치 " + item.actionId() + " 을(를) 읽지 못했습니다.")));
+                    }
+                    else {
+                        changed.add(change(item.actionId(), hashById.get(item.actionId()), now, to, decidedBy, note, when));
+                    }
+                }
                 return changed;
             });
         }
         catch (DataAccessException | TransactionException e) {
-            throw new ActionStorageException("조치 " + actionId + " 의 상태를 바꾸지 못했습니다. 상태와 이력은 함께 바뀌거나 함께 안 바뀝니다."
+            throw new ActionStorageException("조치 " + seen.size() + "건의 상태를 바꾸지 못했습니다. 모두 함께 바뀌거나 함께 안 바뀝니다."
                     + " 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
         }
         if (outcome instanceof RuntimeException refused) {
             throw refused;
         }
-        return (ActionWithHistory) outcome;
+        @SuppressWarnings("unchecked")
+        List<ActionWithHistory> changed = (List<ActionWithHistory>) outcome;
+        return List.copyOf(changed);
     }
 
     /**

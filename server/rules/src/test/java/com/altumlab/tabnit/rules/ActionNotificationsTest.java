@@ -314,6 +314,126 @@ class ActionNotificationsTest {
         assertThat(notifications.inbox("nt-tx-block-ga", false, 0, 50).total()).isEqualTo(2);
     }
 
+    // ── B-29: 여러 조치를 한 번에 바꿀 때 (D2 AD-457) ─────────────────────────────
+
+    private static List<ActionDecisions.Seen> seen(ActionRecords records, List<Action> actions) {
+        return actions.stream().map(action -> records.find(action.id()).orElseThrow())
+            .map(action -> new ActionDecisions.Seen(action.id(), action.revision())).toList();
+    }
+
+    @Test
+    void 한_번에_바꾸면_조치마다_알림이_하나씩_가고_다시_보낸_것과_섞인_것은_바꾼_조치에만_간다() {
+        String p = "nt-bulk";
+        String ga = p + "-ga";
+        ActionRecords records = new ActionRecords(RulesTestDatabase.dataSource());
+        List<Action> made = makeWith(p, 4, "할 일", ga, true);
+
+        // 묶음의 수: 대기 4.
+        assertThat(records.packActionGroups(p, null, null, ActionAssigneeFilter.ANY, 0, 50).groups()).singleElement()
+            .satisfies(group -> {
+                assertThat(group.total()).isEqualTo(4);
+                assertThat(group.countsByStatus()).containsExactly(Map.entry(ActionStatus.PENDING, 4));
+            });
+        // 하나는 먼저 내가 확정했다. 넷을 한 번에 확정하면 (섞인 요청) 나머지 셋만 바뀌고 셋에만 알림이 간다.
+        decisions.confirm(made.get(0).id(), p + "-boss", null, WHEN);
+        long before = notifications.inbox(ga, false, 0, 50).total();
+        List<ActionDecisions.Seen> stale = made.stream().map(a -> new ActionDecisions.Seen(a.id(), 0)).toList();
+
+        List<ActionWithHistory> confirmed = decisions.transitionAll(stale, ActionStatus.CONFIRMED, p + "-boss", null, WHEN.plusSeconds(1));
+
+        assertThat(confirmed).allSatisfy(result -> assertThat(result.history()).hasSize(1));
+        assertThat(confirmed.get(0).history().get(0).decidedAt()).isEqualTo(WHEN);
+        List<ActionNotification> sent = notifications.inbox(ga, false, 0, 3).items();
+        assertThat(notifications.inbox(ga, false, 0, 50).total()).isEqualTo(before + 3);
+        assertThat(sent).extracting(ActionNotification::kind).containsOnly(ActionNotification.Kind.CONFIRMED);
+        // 넣은 차례 (준 차례)의 거꾸로 온다.
+        assertThat(sent).extracting(ActionNotification::actionId)
+            .containsExactly(made.get(3).id(), made.get(2).id(), made.get(1).id());
+        // 그대로 다시 보내면 알림이 늘지 않는다.
+        decisions.transitionAll(stale, ActionStatus.CONFIRMED, p + "-boss", null, WHEN.plusSeconds(2));
+        assertThat(notifications.inbox(ga, false, 0, 50).total()).isEqualTo(before + 3);
+
+        // 상태가 섞인 묶음의 수: 둘을 완료하면 확정 2, 완료 2 다 (상태의 차례대로).
+        decisions.transitionAll(seen(records, made.subList(0, 2)), ActionStatus.DONE, p + "-worker", null, WHEN.plusSeconds(3));
+        assertThat(records.packActionGroups(p, null, null, ActionAssigneeFilter.ANY, 0, 50).groups()).singleElement()
+            .satisfies(group -> assertThat(group.countsByStatus()).containsExactly(Map.entry(ActionStatus.CONFIRMED, 2),
+                    Map.entry(ActionStatus.DONE, 2)));
+        assertThat(records.packActionGroups(p, ActionStatus.DONE, null, ActionAssigneeFilter.of(ga), 0, 50).groups())
+            .singleElement().satisfies(group -> assertThat(group.total()).isEqualTo(2));
+        // 완료의 알림은 담당자와, 마지막으로 확정한 사람에게 조치마다 하나씩 간다.
+        assertThat(kinds(p + "-boss")).containsExactly(ActionNotification.Kind.DONE, ActionNotification.Kind.DONE);
+    }
+
+    @Test
+    void 한_번에_바꾸다가_뒤의_조치에서_저장이_실패하면_앞의_조치도_바뀌지_않는다() {
+        String p = "nt-bulk-tx";
+        org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(RulesTestDatabase.dataSource());
+        ActionRecords records = new ActionRecords(RulesTestDatabase.dataSource());
+        List<Action> made = makeWith(p, 3, "할 일", p + "-ga", true);
+        // 마지막 조치만 담당자를 다른 사람으로 바꾼 뒤, 그 사람에게 가는 알림을 저장소가 거부하게 한다.
+        assignments.reassign(made.get(2).id(), 1, "nt-bulk-tx-ok-na", p + "-boss", "넘긴다", WHEN);
+        jdbc.execute("alter table action_notification add constraint nt_bulk_tx_block check"
+                + " (recipient <> 'nt-bulk-tx-ok-na' or kind <> 'CONFIRMED')");
+        try {
+            assertThatThrownBy(() -> decisions.transitionAll(seen(records, made), ActionStatus.CONFIRMED, p + "-boss", null,
+                    WHEN.plusSeconds(1))).isInstanceOf(ActionStorageException.class);
+            // 앞의 둘은 이미 썼다가 되돌려졌다: 상태도 이력도 알림도 없다.
+            for (Action action : made) {
+                assertThat(records.find(action.id()).orElseThrow().status()).isEqualTo(ActionStatus.PENDING);
+                assertThat(records.history(action.id())).isEmpty();
+            }
+            assertThat(kinds(p + "-ga")).doesNotContain(ActionNotification.Kind.CONFIRMED);
+        }
+        finally {
+            jdbc.execute("alter table action_notification drop constraint nt_bulk_tx_block");
+        }
+        // 풀린 뒤에 같은 것을 다시 보내면 모두 된다.
+        assertThat(decisions.transitionAll(seen(records, made), ActionStatus.CONFIRMED, p + "-boss", null, WHEN.plusSeconds(2)))
+            .hasSize(3);
+    }
+
+    @Test
+    void 겹치는_조치를_서로_다른_차례로_함께_한_번에_바꿔도_멈추지_않고_조치마다_이력이_한_줄이다() throws Exception {
+        String p = "nt-bulk-race";
+        ActionRecords records = new ActionRecords(RulesTestDatabase.dataSource());
+        List<Action> made = makeWith(p, 12, "할 일", p + "-ga", true);
+        List<ActionDecisions.Seen> forward = seen(records, made);
+        List<ActionDecisions.Seen> backward = new java.util.ArrayList<>(forward);
+        java.util.Collections.reverse(backward);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            List<java.util.concurrent.Future<String>> runs = new java.util.ArrayList<>();
+            for (List<ActionDecisions.Seen> order : List.of(forward, backward)) {
+                String who = order == forward ? p + "-a" : p + "-b";
+                runs.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        decisions.transitionAll(order, ActionStatus.CONFIRMED, who, null, WHEN);
+                        return "done";
+                    }
+                    catch (ActionBulkRejectedException e) {
+                        return "rejected " + e.refusals().size();
+                    }
+                }));
+            }
+            start.countDown();
+            List<String> outcomes = new java.util.ArrayList<>();
+            for (java.util.concurrent.Future<String> run : runs) {
+                // 서로를 기다리다 멈추면 여기서 걸린다.
+                outcomes.add(run.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            // 하나만 된다. 다른 하나는 모든 조치가 본 뒤에 바뀌어 모두 거부된다.
+            assertThat(outcomes).containsExactlyInAnyOrder("done", "rejected 12");
+        }
+        finally {
+            pool.shutdownNow();
+        }
+        for (Action action : made) {
+            assertThat(records.history(action.id())).hasSize(1);
+        }
+    }
+
     // ── 수신함: 읽음 표시와 나눠 받기 ────────────────────────────────────
 
     @Test

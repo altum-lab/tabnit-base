@@ -14,14 +14,36 @@ public class ActionDecisionRejectedException extends RuntimeException {
 
     private final ActionStatus requestedStatus;
 
+    private final Integer expectedRevision;
+
     private final transient ActionDecision lastDecision;
 
     public ActionDecisionRejectedException(ActionStatus currentStatus, ActionStatus requestedStatus,
             ActionDecision lastDecision, String message) {
+        this(currentStatus, requestedStatus, (Integer) null, lastDecision, message);
+    }
+
+    /** @param expectedRevision 부른 사람이 본 조치의 바뀐 횟수. 본 뒤에 바뀌어서 거부한 것이 아니면 null */
+    public ActionDecisionRejectedException(ActionStatus currentStatus, ActionStatus requestedStatus,
+            Integer expectedRevision, ActionDecision lastDecision, String message) {
         super(message);
         this.currentStatus = currentStatus;
         this.requestedStatus = requestedStatus;
+        this.expectedRevision = expectedRevision;
         this.lastDecision = lastDecision;
+    }
+
+    /**
+     * 부른 사람이 본 조치의 바뀐 횟수. 본 뒤에 조치가 바뀌어서 거부한 것이면 그 값이고 (지금의 횟수와 다르다,
+     * D2 AD-449), 지금의 상태에서 갈 수 없는 바뀜이라 거부한 것이면 null 이다.
+     */
+    public Integer expectedRevision() {
+        return expectedRevision;
+    }
+
+    /** 본 뒤에 조치가 바뀌어서 거부한 것인가. */
+    public boolean stale() {
+        return expectedRevision != null;
     }
 
     /**

@@ -76,11 +76,24 @@ class ActionDecisionsController {
 			throw invalidDecision();
 		}
 		AuditTrail.detail("decision", decision);
+		// 보낸 사람이 본 조치의 바뀐 횟수. 반드시 있어야 한다: 없으면 늦게 다시 온 요청이 남이 바꾼 것을 되돌리거나, 남이
+		// 바꾼 것을 모른 채 끝낼 수 있다 (D2 AD-449). 정수만 받는다: 글자나 소수를 정수로 바꿔 받지 않는다.
+		Object seenValue = request.get("expectedRevision");
+		if (seenValue == null) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_EXPECTED_REVISION", "expectedRevision",
+					"보신 조치의 바뀐 횟수가 없습니다. expectedRevision 에 서버가 준 조치의 revision 을 그대로 넣어 다시 보내세요.");
+		}
+		if (!(seenValue instanceof Integer seen) || seen < 0) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_EXPECTED_REVISION", "expectedRevision",
+					"보신 조치의 바뀐 횟수(expectedRevision)의 값이 틀렸습니다. 서버가 준 조치의 revision (0 이상의 정수)을 그대로"
+							+ " 넣어 다시 보내세요.");
+		}
+		AuditTrail.detail("expectedRevision", String.valueOf(seen));
 		String note = text(request.get("note"), () -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_NOTE", "note",
 				"사유는 글자로 적어야 합니다. 사유를 글자로 적어 다시 보내세요."));
 		try {
 			// 그 상태로 갈 수 있는지는 rules 의 전이의 표가 정한다.
-			return detail(this.decisions.transition(actionId, kind.to(), actor, note, this.clock.instant()));
+			return detail(this.decisions.transition(actionId, seen, kind.to(), actor, note, this.clock.instant()));
 		}
 		catch (ActionNotFoundException e) {
 			throw notFound();
@@ -88,6 +101,12 @@ class ActionDecisionsController {
 		catch (ActionDecisionRejectedException e) {
 			// 지금의 상태와 마지막 이력은 rules 가 같은 때에 읽어 준 것이다. 누가 먼저 했는지는 화면이 마지막 이력으로
 			// 보여 준다 (D2 AD-253). 자기가 한 것을 다시 보낸 경우는 여기로 오지 않는다: rules 가 성공으로 답한다 (D2 AD-325).
+			if (e.stale()) {
+				// 본 뒤에 조치가 바뀌었다 (D2 AD-449).
+				throw new ActionDecisionConflictException(e.currentStatus(), e.lastDecision(),
+						"이 조치는 보신 뒤에 바뀌었습니다. 지금은 " + e.currentStatus().label()
+								+ " 상태입니다. 목록을 새로 고쳐 지금의 상태와 이력을 확인한 뒤 다시 하세요.");
+			}
 			throw new ActionDecisionConflictException(e.currentStatus(), e.lastDecision(),
 					"이 조치는 지금 " + e.currentStatus().label() + " 상태라 " + e.requestedStatus().label()
 							+ "(으)로 바꿀 수 없습니다. " + e.currentStatus().describeNext()

@@ -66,7 +66,7 @@ public class ActionDecisions {
      * @throws ActionDecisionInputException 넘긴 값이 틀렸을 때. 어느 항목인지를 담는다. {@link IllegalArgumentException} 이기도 하다
      */
     public ActionWithHistory confirm(String actionId, String decidedBy, String note, Instant decidedAt) {
-        return decide(actionId, ActionStatus.CONFIRMED, decidedBy, note, decidedAt);
+        return decide(actionId, null, ActionStatus.CONFIRMED, decidedBy, note, decidedAt);
     }
 
     /**
@@ -76,7 +76,7 @@ public class ActionDecisions {
      * @throws ActionDecisionRejectedException 다른 사람이 이미 보류했거나 끝난 조치일 때. 아무것도 바뀌지 않는다
      */
     public ActionWithHistory hold(String actionId, String decidedBy, String note, Instant decidedAt) {
-        return decide(actionId, ActionStatus.ON_HOLD, decidedBy, note, decidedAt);
+        return decide(actionId, null, ActionStatus.ON_HOLD, decidedBy, note, decidedAt);
     }
 
     /**
@@ -85,7 +85,7 @@ public class ActionDecisions {
      * @param note 사유. 없어도 된다
      */
     public ActionWithHistory complete(String actionId, String decidedBy, String note, Instant decidedAt) {
-        return decide(actionId, ActionStatus.DONE, decidedBy, note, decidedAt);
+        return decide(actionId, null, ActionStatus.DONE, decidedBy, note, decidedAt);
     }
 
     /**
@@ -94,7 +94,7 @@ public class ActionDecisions {
      * @param note 사유. 반드시 있어야 한다
      */
     public ActionWithHistory reject(String actionId, String decidedBy, String note, Instant decidedAt) {
-        return decide(actionId, ActionStatus.REJECTED, decidedBy, note, decidedAt);
+        return decide(actionId, null, ActionStatus.REJECTED, decidedBy, note, decidedAt);
     }
 
     /**
@@ -103,7 +103,7 @@ public class ActionDecisions {
      * @param note 사유. 반드시 있어야 한다
      */
     public ActionWithHistory withdraw(String actionId, String decidedBy, String note, Instant decidedAt) {
-        return decide(actionId, ActionStatus.WITHDRAWN, decidedBy, note, decidedAt);
+        return decide(actionId, null, ActionStatus.WITHDRAWN, decidedBy, note, decidedAt);
     }
 
     /**
@@ -114,10 +114,34 @@ public class ActionDecisions {
      */
     public ActionWithHistory transition(String actionId, ActionStatus to, String decidedBy, String note, Instant decidedAt) {
         Objects.requireNonNull(to, "바꿀 상태는 반드시 있어야 합니다");
-        return decide(actionId, to, decidedBy, note, decidedAt);
+        return decide(actionId, null, to, decidedBy, note, decidedAt);
     }
 
-    private ActionWithHistory decide(String actionId, ActionStatus to, String decidedBy, String rawNote, Instant decidedAt) {
+    /**
+     * 조치를 그 상태로 바꾼다. 다만 부른 사람이 본 조치가 지금의 것일 때만 바꾼다 (D2 AD-449).
+     *
+     * <p>본 것은 바뀐 횟수({@link Action#revision})로 견준다. 본 뒤에 한 번이라도 바뀌었으면, 지금의 상태가 본 상태와
+     * 같아 보여도 (갔다가 돌아왔어도), 표에 있는 바뀜이어도 거부한다: 앞서 보낸 요청이 늦게 다시 와서 남이 바꾼 것을
+     * 되돌리거나, 남이 바꾼 것을 모른 채 끝내지 못한다. 지금의 상태로 바꾼 바로 그 사람이 같은 동작을 다시 보낸 것은
+     * 본 것이 옛것이어도 성공이다 (응답을 못 받아 그대로 다시 보낸 것이다, D2 AD-325).
+     *
+     * @param seenRevision 부른 사람이 본 조치의 바뀐 횟수. 0 이상
+     * @param to 바꿀 상태
+     * @throws ActionDecisionRejectedException 본 뒤에 조치가 바뀌었거나, 지금의 상태에서 그 상태로 갈 수 없을 때
+     * @throws IllegalArgumentException 본 횟수가 0 보다 작을 때
+     */
+    public ActionWithHistory transition(String actionId, int seenRevision, ActionStatus to, String decidedBy, String note,
+            Instant decidedAt) {
+        if (seenRevision < 0) {
+            throw new IllegalArgumentException("본 조치의 바뀐 횟수는 0 이상이어야 합니다. 받은 값: " + seenRevision + ".");
+        }
+        Objects.requireNonNull(to, "바꿀 상태는 반드시 있어야 합니다");
+        return decide(actionId, seenRevision, to, decidedBy, note, decidedAt);
+    }
+
+    /** @param seenRevision 부른 사람이 본 조치의 바뀐 횟수. null 이면 견주지 않는다 */
+    private ActionWithHistory decide(String actionId, Integer seenRevision, ActionStatus to, String decidedBy, String rawNote,
+            Instant decidedAt) {
         Objects.requireNonNull(actionId, "조치의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(decidedBy, "누가 했는지는 반드시 있어야 합니다");
         Objects.requireNonNull(decidedAt, "언제 했는지는 반드시 있어야 합니다");
@@ -163,15 +187,23 @@ public class ActionDecisions {
                     return new ActionNotFoundException("조치 " + actionId + " 이(가) 없습니다. 조치의 식별자를 확인하세요.");
                 }
                 ActionStatus from = ActionStatus.valueOf(current.get(0));
-                if (!from.next().contains(to)) {
-                    // 마지막 이력을 같은 잠금 아래에서 읽는다. 알리는 지금의 상태와 어긋나지 않는다.
-                    List<ActionDecision> history = records.history(actionId);
-                    ActionDecision last = history.isEmpty() ? null : history.get(history.size() - 1);
+                // 이력을 같은 잠금 아래에서 읽는다. 바뀐 횟수(마지막 줄의 차례)와 알리는 지금의 상태가 어긋나지 않는다.
+                List<ActionDecision> history = records.history(actionId);
+                ActionDecision last = history.isEmpty() ? null : history.get(history.size() - 1);
+                int revision = last == null ? 0 : last.seq();
+                boolean stale = seenRevision != null && seenRevision != revision;
+                if (stale || !from.next().contains(to)) {
                     if (from == to && last != null && last.toStatus() == to && last.decidedBy().equals(decidedBy)) {
                         // 같은 사람이 같은 동작을 다시 보냈다: 응답을 받지 못해 다시 누른 것이다. 아무것도 바꾸지 않고
                         // 지금의 조치와 이력을 돌려준다. 사유와 시각은 처음 것이 남는다 (D2 AD-325).
                         return records.detail(actionId)
                             .orElseThrow(() -> new IllegalStateException("조치 " + actionId + " 을(를) 읽지 못했습니다."));
+                    }
+                    if (stale) {
+                        // 본 뒤에 바뀌었다. 표에 있는 바뀜이어도 하지 않는다 (D2 AD-449).
+                        return new ActionDecisionRejectedException(from, to, seenRevision, last, "조치 " + actionId + " 은(는) 보신"
+                                + " 뒤에 바뀌었습니다 (보신 것은 " + seenRevision + "번 바뀐 것이고 지금은 " + revision + "번 바뀌었습니다)."
+                                + " 지금은 " + from.label() + " 상태입니다. 지금의 상태와 이력을 확인한 뒤 다시 하세요.");
                     }
                     return new ActionDecisionRejectedException(from, to, last, "조치 " + actionId + " 은(는) 지금 " + from.label()
                             + " 상태라 " + to.label() + "(으)로 바꿀 수 없습니다. " + from.describeNext());

@@ -41,7 +41,7 @@ public class ActionRecords {
             rs.getString("target_entity_id"), rs.getString("target_entity_type"), rs.getString("basis_entity_id"),
             rs.getString("basis_input_source_id"), rs.getInt("basis_edition_no"), rs.getObject("as_of", LocalDate.class),
             rs.getObject("due_date", LocalDate.class), ActionStatus.valueOf(rs.getString("status")),
-            rs.getObject("created_at", OffsetDateTime.class).toInstant());
+            rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getInt("revision"));
 
     private final JdbcTemplate jdbc;
 
@@ -70,7 +70,8 @@ public class ActionRecords {
             return jdbc.query("""
                     select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                            a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
-                           a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at
+                           a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at,
+                           (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
                       from action a
                       join impact_scope s on s.change_event_hash = a.change_event_hash
                      where a.change_event_hash = ?
@@ -96,7 +97,8 @@ public class ActionRecords {
             return jdbc.query("""
                     select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                            a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
-                           a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at
+                           a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at,
+                           (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
                       from action a
                       join impact_scope s on s.change_event_hash = a.change_event_hash
                      where a.id_hash = ? and a.id = ?
@@ -186,7 +188,8 @@ public class ActionRecords {
         StringBuilder sql = new StringBuilder("""
                 select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                        a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
-                       a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at
+                       a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at,
+                       (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
                   from action a
                   join impact_scope s on s.change_event_hash = a.change_event_hash
                  where a.pack_id = ?
@@ -246,7 +249,8 @@ public class ActionRecords {
                 List<Action> actions = jdbc.query("""
                         select a.id, a.pack_id, s.change_event_id, a.rule_no, a.rule_label, a.action_text, a.priority,
                                a.applies_to, a.target_entity_id, a.target_entity_type, a.basis_entity_id,
-                               a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at
+                               a.basis_input_source_id, a.basis_edition_no, a.as_of, a.due_date, a.status, a.created_at,
+                               (select coalesce(max(h.seq), 0) from action_history h where h.action_id_hash = a.id_hash) as revision
                           from action a
                           join impact_scope s on s.change_event_hash = a.change_event_hash
                         """ + where + " order by a.due_date, a.priority, a.rule_no, a.target_entity_id, a.id limit ? offset ?",

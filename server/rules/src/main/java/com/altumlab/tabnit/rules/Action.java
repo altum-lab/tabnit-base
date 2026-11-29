@@ -25,17 +25,19 @@ import java.time.LocalDate;
  *        값에 일수를 더한 날짜다: 적용일보다 앞일 수 있다 (D2 AD-437)
  * @param status 상태
  * @param createdAt 만든 때. 밖에서 받은 시각
+ * @param revision 상태가 바뀐 횟수. 이력의 마지막 줄의 차례와 같고, 한 번도 바뀌지 않았으면 0 이다. 상태를 바꾸는
+ *        사람이 자기가 본 조치가 지금의 것인지 견주는 데 쓴다 (D2 AD-449)
  */
 public record Action(String id, String packId, String changeEventId, String ruleNo, String ruleLabel, String actionText,
         int priority, RuleSubject appliesTo, String targetEntityId, String targetEntityType, String basisEntityId,
         String basisInputSourceId, int basisEditionNo, LocalDate effectiveDate, LocalDate dueDate, ActionStatus status,
-        Instant createdAt) {
+        Instant createdAt, int revision) {
 
     /**
      * 조치의 내용이 같은가 (D2 AD-441). 돌려 본 조치를 저장된 조치와 견주는 데 쓴다.
      *
      * <p>식별자, Pack, 변동, 규칙의 번호와 이름, 문구, 우선순위, 대상(어느 쪽인가, 개체, 유형), 근거(개체, 입력 자료, 판),
-     * 적용일, 기한을 본다. **상태와 만든 때는 보지 않는다**: 저장된 조치는 확정됐을 수 있고, 만든 때는 저장한 때다.
+     * 적용일, 기한을 본다. **상태와 바뀐 횟수와 만든 때는 보지 않는다**: 저장된 조치는 확정됐을 수 있고, 만든 때는 저장한 때다.
      * 조치에 항목을 더하면 여기에도 더할지 정한다.
      */
     public boolean sameContentAs(Action other) {

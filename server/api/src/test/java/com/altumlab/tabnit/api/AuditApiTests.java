@@ -205,16 +205,16 @@ class AuditApiTests {
 
 		this.mvc.perform(post("/api/v1/action-decisions").with(officer).with(csrf())
 			.contentType(MediaType.APPLICATION_JSON)
-			.content("{ \"actionId\": " + json(action.id()) + ", \"decision\": \"HOLD\", \"note\": \"지어낸 사유: 홍길동 담당\" }"))
+			.content("{ \"actionId\": " + json(action.id()) + ", \"decision\": \"HOLD\", \"expectedRevision\": 0, \"note\": \"지어낸 사유: 홍길동 담당\" }"))
 			.andExpect(status().isOk());
-		// 그 사이에 다른 사람이 반려했다 (HTTP 를 거치지 않아 감사 기록에는 남지 않는다). 반려는 끝이라 그 뒤의 보류는
-		// 거부된다 (409). 같은 사람이 같은 보류를 다시 보내는 것은 성공이고 (D2 AD-325), 확정된 조치의 보류도 이제
+		// 그 사이에 다른 사람이 반려했다 (HTTP 를 거치지 않아 감사 기록에는 남지 않는다). 그 뒤의 보류는 본 뒤에 조치가
+		// 바뀌어 거부된다 (409. 본 것이 맞았어도 반려는 끝이라 거부된다). 같은 사람이 같은 보류를 다시 보내는 것은 성공이고 (D2 AD-325), 확정된 조치의 보류도 이제
 		// 표에 있는 바뀜이라 (D2 AD-447) 거부의 경우를 이렇게 만든다.
 		new com.altumlab.tabnit.rules.ActionDecisions(this.dataSource).reject(action.id(), "aud-other", "지어낸 까닭",
 				java.time.Instant.parse("2026-07-01T00:00:00Z"));
 		this.mvc.perform(post("/api/v1/action-decisions").with(officer).with(csrf())
 			.contentType(MediaType.APPLICATION_JSON)
-			.content("{ \"actionId\": " + json(action.id()) + ", \"decision\": \"HOLD\", \"note\": \"다시\" }"))
+			.content("{ \"actionId\": " + json(action.id()) + ", \"decision\": \"HOLD\", \"expectedRevision\": 0, \"note\": \"다시\" }"))
 			.andExpect(status().isConflict());
 
 		List<AuditRecord> rows = this.audit.after(mark);
@@ -226,7 +226,7 @@ class AuditApiTests {
 		assertThat(rows.get(0).target()).isNull();
 		assertThat(rows.get(1).outcome()).isEqualTo(AuditOutcome.SUCCESS);
 		assertThat(rows.get(1).target()).isEqualTo("actionId=" + action.id());
-		assertThat(rows.get(1).detail()).isEqualTo("decision=HOLD");
+		assertThat(rows.get(1).detail()).isEqualTo("decision=HOLD; expectedRevision=0");
 		assertThat(rows.get(1).startedId()).isEqualTo(rows.get(0).id());
 		assertThat(rows.get(3).outcome()).isEqualTo(AuditOutcome.FAILED);
 		assertThat(rows.get(3).httpStatus()).isEqualTo(409);
@@ -244,7 +244,7 @@ class AuditApiTests {
 		for (String note : List.of("기다린다", "다시 누름")) {
 			this.mvc.perform(post("/api/v1/action-decisions").with(officer).with(csrf())
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{ \"actionId\": " + json(action.id()) + ", \"decision\": \"HOLD\", \"note\": \"" + note + "\" }"))
+				.content("{ \"actionId\": " + json(action.id()) + ", \"decision\": \"HOLD\", \"expectedRevision\": 0, \"note\": \"" + note + "\" }"))
 				.andExpect(status().isOk());
 		}
 
@@ -253,7 +253,7 @@ class AuditApiTests {
 		assertThat(rows).extracting(AuditRecord::outcome)
 			.containsExactly(AuditOutcome.STARTED, AuditOutcome.SUCCESS, AuditOutcome.STARTED, AuditOutcome.SUCCESS);
 		assertThat(rows.get(3).target()).isEqualTo("actionId=" + action.id());
-		assertThat(rows.get(3).detail()).isEqualTo("decision=HOLD");
+		assertThat(rows.get(3).detail()).isEqualTo("decision=HOLD; expectedRevision=0");
 		assertThat(new ActionRecords(this.dataSource).history(action.id())).hasSize(1);
 	}
 

@@ -219,7 +219,8 @@ class ActionsController {
 			}
 		}
 		throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_STATUS", "status",
-				"상태의 값이 틀렸습니다. PENDING, CONFIRMED, ON_HOLD 가운데 하나를 넣어 다시 보내세요.");
+				"상태의 값이 틀렸습니다. " + java.util.Arrays.stream(ActionStatus.values()).map(Enum::name)
+					.collect(java.util.stream.Collectors.joining(", ")) + " 가운데 하나를 넣어 다시 보내세요.");
 	}
 
 	/** 변동 이벤트의 식별자가 될 수 없는 값(빈 값, 저장소가 담지 못하는 글자)은 읽기 전에 가린다. 무엇이 되는지는 rules 가 정한다. */

@@ -703,7 +703,7 @@ GET /api/v1/actions?packId={Pack 의 식별자}&status={상태}&changeEventId={�
 | 항목 | 반드시 | 뜻 | 근거 |
 |---|---|---|---|
 | `packId` | 예 | Pack 의 식별자 | [AD-74] |
-| `status` | 아니오 | `PENDING`, `CONFIRMED`, `ON_HOLD` 가운데 하나. 없으면 가리지 않는다 | [AD-242] [AD-47] |
+| `status` | 아니오 | `PENDING`, `CONFIRMED`, `DONE`, `ON_HOLD`, `REJECTED`, `WITHDRAWN` 가운데 하나. 없으면 가리지 않는다 | [AD-242] [AD-47] [AD-447] |
 | `changeEventId` | 아니오 | 이 변동 이벤트에서 나온 조치만. 없으면 가리지 않는다 | [AD-60] |
 
 ```json
@@ -722,6 +722,7 @@ GET /api/v1/actions?packId={Pack 의 식별자}&status={상태}&changeEventId={�
       "priority": 1,
       "dueDate": "2026-03-15",
       "status": "PENDING",
+      "allowedDecisions": ["CONFIRM", "HOLD", "REJECT", "WITHDRAW"],
       "appliesTo": "IMPACT_TARGET",
       "target": { "entityId": "p|T|na", "entityType": "T" },
       "basis": {
@@ -902,10 +903,12 @@ GET /api/v1/impact-target-exports?changeEventId={변동 이벤트}&format={csv|j
 
 조치를 확정하거나 보류하고, 조치 하나를 그 이력과 함께 읽는다. rules 의 `ActionDecisions` 와 `ActionRecords` 를 연다. 화면(web)은 아직 잇지 않았다. [AD-250]
 
-- 상태는 대기에서 확정이나 보류로, 보류에서 확정으로만 바뀐다. 확정은 되돌릴 수 없다. [AD-47]
+- 상태는 여섯이다: 대기 `PENDING`, 확정 `CONFIRMED`, 완료 `DONE`, 보류 `ON_HOLD`, 반려 `REJECTED`, 철회 `WITHDRAWN`. 대기는 확정·보류·반려·철회로, 확정은 완료·보류로, 보류는 확정·반려·철회로 간다. 완료, 반려, 철회는 끝이다 (되돌릴 수 없다). 표 밖의 바뀜은 409 로 거부한다. [AD-47] [AD-447]
+- **조치의 답에는 지금 할 수 있는 일이 온다** (`allowedDecisions`: `CONFIRM`, `COMPLETE`, `HOLD`, `REJECT`, `WITHDRAW` 가운데 지금의 상태에서 되는 것. 차례가 정해져 있고, 끝난 조치면 비어 있다). 조치의 목록과 조치 하나에 모두 온다. 화면은 전이의 표를 갖지 않고 이 값대로 단추를 보인다. [AD-447]
 - **누가 했는지와 언제 했는지는 요청에서 받지 않는다.** 서버가 채운다: 누가는 로그인한 사람, 언제는 서버의 시각이다. [AD-251]
 - 누가 했는지는 로그인한 사람의 아이디다 (9절). 로그인이 붙기 전에 쓰던 임시 아이디의 설정(`tabnit.interim-actor`)은 없앴다 (E-02). 그 전에 개발 환경에서 남긴 이력에는 임시 아이디(`dev`)가 적혀 있을 수 있다. [AD-251] [AD-269] [AD-80]
-- 확정과 보류, 조치와 이력을 읽는 것은 담당자와 관리자가 한다. [AD-270]
+- 상태를 바꾸는 것 (확정, 완료, 보류, 반려, 철회), 조치와 이력을 읽는 것은 담당자와 관리자가 한다. [AD-270] [AD-447]
+- **앞서 보낸 요청이 늦게 다시 오면 그 사이 다른 사람이 바꾼 것을 되돌릴 수 있다.** 갑이 보류하고 응답을 받지 못한 사이 을이 확정했는데 갑의 보류가 다시 오면, 확정 → 보류의 새 이력이 갑의 사유로 남고 200 이다. 갑이 확정하고 을이 보류한 뒤 갑의 확정이 다시 와도 같다 (보류 → 확정). 표에 있는 바뀜이라 거부하지 않는다 (같은 사람이 같은 동작을 다시 보낸 것으로 보는 것은 지금의 상태가 그 동작의 상태일 때뿐이다 [AD-325]). 요청이 "내가 본 상태"를 싣지 않는다: 막는 것은 따로 정한다. [AD-447]
 
 ### 조치 하나와 이력
 
@@ -947,8 +950,8 @@ Content-Type: application/json
 | 항목 | 반드시 | 뜻 | 근거 |
 |---|---|---|---|
 | `actionId` | 예 | 조치의 `id` | [AD-60] |
-| `decision` | 예 | `CONFIRM` 확정, `HOLD` 보류 | [AD-47] |
-| `note` | 보류에는 예 | 사유. 1,000자까지. 눈에 보이는 글자가 없으면 없는 것으로 본다 | [AD-247] |
+| `decision` | 예 | `CONFIRM` 확정, `COMPLETE` 완료, `HOLD` 보류, `REJECT` 반려, `WITHDRAW` 철회 | [AD-47] [AD-447] |
+| `note` | 보류, 반려, 철회에는 예 | 사유. 1,000자까지. 눈에 보이는 글자가 없으면 없는 것으로 본다 | [AD-247] |
 
 - 응답(200)은 "조치 하나와 이력"과 같은 모양이다: 바뀐 조치와 그 이력. 이력의 마지막 줄이 방금 한 것이다.
 - 요청에 다른 항목(누가, 언제 등)이 있어도 쓰지 않는다.
@@ -958,8 +961,8 @@ Content-Type: application/json
 |---|---|---|
 | 본문이 JSON 이 아니거나 읽을 수 없음 | 400 | `INVALID_BODY` |
 | `actionId` 가 없음, 쓸 수 없는 글자가 있음 | 400 | `MISSING_ACTION_ID`, `INVALID_ACTION_ID` |
-| `decision` 이 없음, 둘 가운데 하나가 아님 | 400 | `MISSING_DECISION`, `INVALID_DECISION` |
-| 사유가 틀림 (보류인데 없음, 너무 김, 쓸 수 없는 글자) | 400 | `INVALID_NOTE` |
+| `decision` 이 없음, 다섯 가운데 하나가 아님 | 400 | `MISSING_DECISION`, `INVALID_DECISION` |
+| 사유가 틀림 (보류·반려·철회인데 없음, 너무 김, 쓸 수 없는 글자) | 400 | `INVALID_NOTE` |
 | 그런 조치가 없음 | 404 | `ACTION_NOT_FOUND` |
 | **지금의 상태에서는 그렇게 바꿀 수 없음** | 409 | `ACTION_DECISION_CONFLICT` |
 
@@ -1356,7 +1359,7 @@ GET /api/v1/verification-results?packId={Pack 의 id}
     - 투입의 알림(건너뛴 행 등)은 화면이 종류와 코드와 값을 그대로 보여 준다. 사람이 읽는 문구로 푸는 일은 뒤에 한다.
     - 화면의 모양은 꾸밈 없이 표와 폼이다. 시연 앱의 모양을 입히는 일(D-01)은 그 소스를 받은 뒤에 한다 [AD-255].
 13. (닫힘, AD-326, AD-327, AD-335) **조치 화면에서 구현하면서 정한 것 (D-06, D-07).** 맞는지 확인이 필요하다.
-    - 화면의 주소는 `/actions` 이고, 고른 것을 질의 항목으로 담는다: `packId`, `status` (`PENDING`, `ON_HOLD`, `CONFIRMED`, `ALL`. 없으면 대기), `changeEventId`. `ALL` 은 화면의 값이고 서버에는 상태를 보내지 않는다.
+    - 화면의 주소는 `/actions` 이고, 고른 것을 질의 항목으로 담는다: `packId`, `status` (`PENDING`, `ON_HOLD`, `CONFIRMED`, `DONE`, `REJECTED`, `WITHDRAWN`, `ALL`. 없으면 대기), `changeEventId`. `ALL` 은 화면의 값이고 서버에는 상태를 보내지 않는다.
     - 근거 경로는 조치를 펼칠 때 그 변동의 영향 범위 전체를 받아 와 조치의 대상으로 찾는다. 영향 대상이 아주 많은 변동이면 조치 하나를 펼칠 때마다 큰 응답을 받는다. 조치 하나의 경로만 주는 API 는 없다.
     - 언제 했는지는 서버가 준 시각을 그대로 보여 준다 (협정 세계시). 화면이 시간대를 바꾸지 않는다.
     - 보류에 사유가 있는지는 화면이 미리 막지 않는다. 서버가 거부하면 그 문구를 보여 준다.

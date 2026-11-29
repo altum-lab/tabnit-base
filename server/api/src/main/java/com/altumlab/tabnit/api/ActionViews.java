@@ -42,7 +42,8 @@ class ActionViews {
 					"조치 " + action.id() + " 의 근거가 되는 개체");
 			items.add(new ActionListResponse.Item(action.id(), action.changeEventId(), action.ruleNo(), action.ruleLabel(),
 					action.actionText(), action.priority(), action.dueDate(), action.status().name(),
-					action.appliesTo().name(),
+					// 지금의 상태에서 할 수 있는 일. rules 의 전이의 표에서 온다 (D2 AD-447).
+					ActionDecisionKind.allowedFor(action.status()), action.appliesTo().name(),
 					// 유형, 이름표, 키를 모두 개체에서 읽은 것으로 준다. 조치에 저장된 대상의 유형과 같다:
 					// 유형은 개체의 식별자에 들어 있어 바뀌지 않는다.
 					target,

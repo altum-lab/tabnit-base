@@ -1207,10 +1207,15 @@ export interface components {
             effectiveDate: string;
         };
         /**
-         * @description 조치의 상태. PENDING 대기, CONFIRMED 확정, ON_HOLD 보류
+         * @description 조치의 상태. PENDING 대기, CONFIRMED 확정, DONE 완료, ON_HOLD 보류, REJECTED 반려 (이 조치는 할 필요가 없다), WITHDRAWN 철회 (근거가 된 변동이 잘못됐다). 대기는 확정·보류·반려·철회로, 확정은 완료·보류로, 보류는 확정·반려·철회로 간다. 완료, 반려, 철회는 끝이다
          * @enum {string}
          */
-        ActionStatus: "PENDING" | "CONFIRMED" | "ON_HOLD";
+        ActionStatus: "PENDING" | "CONFIRMED" | "DONE" | "ON_HOLD" | "REJECTED" | "WITHDRAWN";
+        /**
+         * @description 조치에 하는 일. CONFIRM 확정, COMPLETE 완료, HOLD 보류, REJECT 반려, WITHDRAW 철회
+         * @enum {string}
+         */
+        ActionDecisionKind: "CONFIRM" | "COMPLETE" | "HOLD" | "REJECT" | "WITHDRAW";
         /** @description 개체 하나. 화면은 표시 이름, 유형의 이름표, 키로 보여 준다. id 는 서버에 되돌려 보내는 값이다. 표시 이름은 날짜에 따라 달라질 수 있다: 어느 날짜의 값인지는 이 개체가 든 응답이 정한다 (관계 조회는 조회 시점, 조치와 영향 범위는 그 변동이 나온 판의 적용일) */
         EntityRef: {
             /** @description 개체의 id */
@@ -1258,6 +1263,8 @@ export interface components {
              */
             dueDate: string;
             status: components["schemas"]["ActionStatus"];
+            /** @description 지금의 상태에서 할 수 있는 일. 서버의 전이의 표에서 온다: 화면은 이 값대로 단추를 보인다. 끝난 조치 (완료, 반려, 철회)면 비어 있다. 차례가 정해져 있다 */
+            allowedDecisions: components["schemas"]["ActionDecisionKind"][];
             /**
              * @description 대상이 영향 대상인가(IMPACT_TARGET), 바뀐 개체 자신인가(CHANGE_TARGET). IMPACT_TARGET 이면 그 변동의 영향 범위에 대상의 근거 경로가 있다. CHANGE_TARGET 이면 근거 경로가 없다
              * @enum {string}
@@ -1295,12 +1302,8 @@ export interface components {
         ActionDecisionRequest: {
             /** @description 조치의 id. 서버가 준 값을 그대로 보낸다 */
             actionId: string;
-            /**
-             * @description CONFIRM 확정, HOLD 보류
-             * @enum {string}
-             */
-            decision: "CONFIRM" | "HOLD";
-            /** @description 사유. 보류에는 반드시 적는다. 확정에는 없어도 된다. 1,000자까지 (공백뿐이어도 한도는 같다). 눈에 보이는 글자가 없으면 없는 것으로 본다 */
+            decision: components["schemas"]["ActionDecisionKind"];
+            /** @description 사유. 보류, 반려, 철회에는 반드시 적는다. 확정과 완료에는 없어도 된다. 1,000자까지 (공백뿐이어도 한도는 같다). 눈에 보이는 글자가 없으면 없는 것으로 본다 */
             note?: string | null;
         };
         /** @description 공통 오류 형식에 조치의 지금 상태와 마지막 이력을 더했다 */

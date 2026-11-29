@@ -207,9 +207,10 @@ class AuditApiTests {
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{ \"actionId\": " + json(action.id()) + ", \"decision\": \"HOLD\", \"note\": \"지어낸 사유: 홍길동 담당\" }"))
 			.andExpect(status().isOk());
-		// 그 사이에 다른 사람이 확정했다 (HTTP 를 거치지 않아 감사 기록에는 남지 않는다). 그 뒤의 보류는 거부된다 (409).
-		// 같은 사람이 같은 보류를 다시 보내는 것은 이제 성공이라 (D2 AD-325) 거부의 경우를 이렇게 만든다.
-		new com.altumlab.tabnit.rules.ActionDecisions(this.dataSource).confirm(action.id(), "aud-other", null,
+		// 그 사이에 다른 사람이 반려했다 (HTTP 를 거치지 않아 감사 기록에는 남지 않는다). 반려는 끝이라 그 뒤의 보류는
+		// 거부된다 (409). 같은 사람이 같은 보류를 다시 보내는 것은 성공이고 (D2 AD-325), 확정된 조치의 보류도 이제
+		// 표에 있는 바뀜이라 (D2 AD-447) 거부의 경우를 이렇게 만든다.
+		new com.altumlab.tabnit.rules.ActionDecisions(this.dataSource).reject(action.id(), "aud-other", "지어낸 까닭",
 				java.time.Instant.parse("2026-07-01T00:00:00Z"));
 		this.mvc.perform(post("/api/v1/action-decisions").with(officer).with(csrf())
 			.contentType(MediaType.APPLICATION_JSON)

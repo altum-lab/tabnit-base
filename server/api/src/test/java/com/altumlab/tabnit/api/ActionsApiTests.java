@@ -180,7 +180,7 @@ class ActionsApiTests {
 		expectProblem(this.mvc.perform(get("/api/v1/actions").param("packId", " ")), 400, "MISSING_PACK_ID", "packId");
 		expectProblem(this.mvc.perform(get("/api/v1/actions").param("packId", packId).param("status", "pending")), 400,
 				"INVALID_STATUS", "status");
-		expectProblem(this.mvc.perform(get("/api/v1/actions").param("packId", packId).param("status", "DONE")), 400,
+		expectProblem(this.mvc.perform(get("/api/v1/actions").param("packId", packId).param("status", "FINISHED")), 400,
 				"INVALID_STATUS", "status");
 		expectProblem(this.mvc.perform(get("/api/v1/actions").param("packId", packId).param("changeEventId", "ev\u0000")),
 				400, "INVALID_CHANGE_EVENT_ID", "changeEventId");

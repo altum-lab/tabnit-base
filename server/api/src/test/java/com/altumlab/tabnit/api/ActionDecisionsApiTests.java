@@ -2,6 +2,7 @@ package com.altumlab.tabnit.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -179,10 +180,12 @@ class ActionDecisionsApiTests {
 			.andExpect(jsonPath("$.lastDecision.toStatus").value("CONFIRMED"))
 			.andExpect(jsonPath("$.lastDecision.decidedBy").value(ACTOR))
 			.andExpect(jsonPath("$.lastDecision.note").value("확인했다"));
+		// 확정은 완료나 보류로만 간다 (AD-447). 반려는 거부다.
 		decide("""
-				{ "actionId": %s, "decision": "HOLD", "note": "미룬다" }
+				{ "actionId": %s, "decision": "REJECT", "note": "할 필요가 없다" }
 				""".formatted(json(action.id()))).andExpect(status().isConflict())
-			.andExpect(jsonPath("$.currentStatus").value("CONFIRMED"));
+			.andExpect(jsonPath("$.currentStatus").value("CONFIRMED"))
+			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("완료, 보류 가운데 하나로")));
 
 		assertThat(new ActionRecords(this.dataSource).history(action.id())).hasSize(1);
 
@@ -200,11 +203,100 @@ class ActionDecisionsApiTests {
 		decide("""
 				{ "actionId": %s, "decision": "CONFIRM" }
 				""".formatted(json(other.id()))).andExpect(status().isOk());
-		decide(hold).andExpect(status().isConflict())
+		decide("""
+				{ "actionId": %s, "decision": "WITHDRAW", "note": "잘못 들어왔다" }
+				""".formatted(json(other.id()))).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.currentStatus").value("CONFIRMED"))
 			.andExpect(jsonPath("$.lastDecision.seq").value(2))
 			.andExpect(jsonPath("$.lastDecision").value(org.hamcrest.Matchers.hasKey("note")))
 			.andExpect(jsonPath("$.lastDecision.note").value(nullValue()));
+	}
+
+	// ── B-23 수용 기준: 상태 여섯과 전이의 표 (D2 AD-447) ────────────────────────
+
+	@Test
+	void 확정한_조치를_보류로_돌렸다가_다시_확정해_완료하고_그때마다_할_수_있는_일이_답에_온다() throws Exception {
+		Action action = prepare("dec-states").get(0);
+		this.mvc.perform(get("/api/v1/action").param("actionId", action.id()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.action.status").value("PENDING"))
+			.andExpect(jsonPath("$.action.allowedDecisions").value(contains("CONFIRM", "HOLD", "REJECT", "WITHDRAW")));
+
+		step(action, "CONFIRM", null).andExpect(jsonPath("$.action.status").value("CONFIRMED"))
+			.andExpect(jsonPath("$.action.allowedDecisions").value(contains("COMPLETE", "HOLD")));
+		stepAs(OTHER, action, "HOLD", "지금은 할 수 없어 미룬다").andExpect(jsonPath("$.action.status").value("ON_HOLD"))
+			.andExpect(jsonPath("$.action.allowedDecisions").value(contains("CONFIRM", "REJECT", "WITHDRAW")));
+		step(action, "CONFIRM", "다시 열렸다").andExpect(jsonPath("$.action.status").value("CONFIRMED"));
+		step(action, "COMPLETE", null).andExpect(jsonPath("$.action.status").value("DONE"))
+			.andExpect(jsonPath("$.action.allowedDecisions").isEmpty())
+			// 모든 바뀜에 누가, 언제, 앞뒤, 사유가 남는다.
+			.andExpect(jsonPath("$.history[*].seq").value(contains(1, 2, 3, 4)))
+			.andExpect(jsonPath("$.history[*].fromStatus").value(contains("PENDING", "CONFIRMED", "ON_HOLD", "CONFIRMED")))
+			.andExpect(jsonPath("$.history[*].toStatus").value(contains("CONFIRMED", "ON_HOLD", "CONFIRMED", "DONE")))
+			.andExpect(jsonPath("$.history[*].decidedBy").value(contains(ACTOR, OTHER, ACTOR, ACTOR)))
+			.andExpect(jsonPath("$.history[1].note").value("지금은 할 수 없어 미룬다"))
+			.andExpect(jsonPath("$.history[3].decidedAt").isString());
+
+		// 끝난 조치는 무엇으로도 바꿀 수 없다.
+		for (String decision : List.of("CONFIRM", "COMPLETE", "HOLD", "REJECT", "WITHDRAW")) {
+			stepAs(OTHER, action, decision, "늦었다").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.currentStatus").value("DONE"))
+				.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("완료 상태의 조치는 바꿀 수 없습니다")));
+		}
+		assertThat(new ActionRecords(this.dataSource).history(action.id())).hasSize(4);
+		// 목록에서도 그 상태로 걸러지고 할 수 있는 일이 온다.
+		this.mvc.perform(get("/api/v1/actions").param("packId", "dec-states").param("status", "DONE"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(1))
+			.andExpect(jsonPath("$.actions[0].id").value(action.id()))
+			.andExpect(jsonPath("$.actions[0].allowedDecisions").isEmpty());
+	}
+
+	@Test
+	void 반려와_철회는_사유가_있어야_하고_하고_나면_끝이다() throws Exception {
+		List<Action> actions = prepare("dec-ends");
+		Action rejected = actions.get(0);
+		Action withdrawn = actions.get(1);
+
+		for (String decision : List.of("REJECT", "WITHDRAW")) {
+			expectProblem(step(rejected, decision, null), 400, "INVALID_NOTE", "note");
+			expectProblem(step(rejected, decision, "  "), 400, "INVALID_NOTE", "note");
+		}
+		assertThat(new ActionRecords(this.dataSource).history(rejected.id())).isEmpty();
+
+		step(rejected, "REJECT", "이미 처리한 대상이다").andExpect(status().isOk())
+			.andExpect(jsonPath("$.action.status").value("REJECTED"))
+			.andExpect(jsonPath("$.action.allowedDecisions").isEmpty())
+			.andExpect(jsonPath("$.history[0].note").value("이미 처리한 대상이다"));
+		// 보류한 것도 철회할 수 있다.
+		step(withdrawn, "HOLD", "확인 중").andExpect(status().isOk());
+		stepAs(OTHER, withdrawn, "WITHDRAW", "판이 잘못 올라왔다").andExpect(status().isOk())
+			.andExpect(jsonPath("$.action.status").value("WITHDRAWN"))
+			.andExpect(jsonPath("$.history[1].fromStatus").value("ON_HOLD"));
+		// 끝이다. 같은 사람이 같은 것을 다시 보낸 것만 성공으로 답하고 이력은 늘지 않는다 (AD-325).
+		stepAs(OTHER, withdrawn, "WITHDRAW", "판이 잘못 올라왔다").andExpect(status().isOk())
+			.andExpect(jsonPath("$.history.length()").value(2));
+		step(withdrawn, "CONFIRM", null).andExpect(status().isConflict()).andExpect(jsonPath("$.currentStatus").value("WITHDRAWN"));
+		step(rejected, "CONFIRM", null).andExpect(status().isConflict()).andExpect(jsonPath("$.currentStatus").value("REJECTED"));
+		// 무엇을 할지의 값이 틀리면 받는 값 다섯을 알린다.
+		expectProblem(step(rejected, "CANCEL", "x"), 400, "INVALID_DECISION", "decision")
+			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("WITHDRAW")));
+		this.mvc.perform(get("/api/v1/actions").param("packId", "dec-ends").param("status", "CANCELLED"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("WITHDRAWN")));
+	}
+
+	private ResultActions step(Action action, String decision, String note) throws Exception {
+		return decide(body(action, decision, note));
+	}
+
+	private ResultActions stepAs(String loginId, Action action, String decision, String note) throws Exception {
+		return decideAs(loginId, body(action, decision, note));
+	}
+
+	private static String body(Action action, String decision, String note) {
+		return "{ \"actionId\": %s, \"decision\": %s, \"note\": %s }".formatted(json(action.id()), json(decision),
+				note == null ? "null" : json(note));
 	}
 
 	// ── 틀린 요청 ──────────────────────────────────────────────────

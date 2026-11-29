@@ -948,6 +948,8 @@ CONFIRMED = {
     "3-6-a": ("2026-11-29", "5aaa79e67cf38e0d"), "4-4-a": ("2026-11-29", "71009bf78dcad91f"),
     # JSON 입력의 정답 (2026-11-29, 카드 C-18, D2 AD-483)
     "1-1-e": ("2026-11-29", "5f63f452027e12ef"), "3-2-a": ("2026-11-29", "262801374d4e7842"), "3-4-b": ("2026-11-29", "3612727f93a69f16"),
+    # 질문의 답으로 쓸 수 있게 된 정답 (2026-11-29, D2 AD-484). 넷 다 아직 통과하지 않는 확인이다.
+    "1-5-b": ("2026-11-29", "9d7c1f8fd576bc48"), "3-3-a": ("2026-11-29", "9218d897edf677ec"), "3-3-b": ("2026-11-29", "76f11c661069d410"), "5-4-c": ("2026-11-29", "ed6ad0aa67566e4b"),
 }
 def answer_print(c):
     kept = {k: v for k, v in c.items() if k not in ("title", "sources", "confirmed", "status", "reason")}
@@ -1087,7 +1089,15 @@ feature("1-5", "온톨로지 정의 관리", "제약 위반 입력은 거부(400
                  {"file": "pack.ttl", "find": version_line[0], "replace": version_line[0].replace(old_version, new_version)}],
           expect={"packVersion": new_version, "previousVersion": old_version,
                   "changes": [{"kind": "PACK", "change": "CHANGED", "before": old_label, "after": new_label}]}),
-], [unwritten("제약 위반 입력의 거부", "판으로 들어오는 자료를 거부할지, 한 건의 등록에서만 거부할지 정해지지 않았다. 지금은 받고 보고한다", [24])])
+    check("1-5-b", "제약을 어기는 개체를 하나씩 등록하면 거부한다", "seam",
+          ["constraints.ttl 의 물질안전자료제약: 자료판번호는 1 이상이어야 한다 (sh:minInclusive 1)",
+           "입력은 그 제약을 어기는 자료 하나다 (자료판번호 0). 지어낸 번호라 이미 있는 자료와 겹치지 않는다",
+           "정답: 하나씩 등록하는 API 는 제약 위반을 400 으로 거부한다 (D2 AD-476). 판으로 올리는 자료는 지금처럼 받고 보고한다: 이 확인이 보지 않는다"],
+          status="not-yet", reason="개체를 하나씩 등록하는 길이 제품에 없다. D9 의 카드 C-20 (선행 C-19, E-29)",
+          seam="register-entity",
+          input={"entityType": T_SDS, "key": "SDS-91", "values": {"자료판번호": "0", "자료개정일": "2026-12-20", "유해성구분": "피부자극성 구분2"}},
+          expect={"status": 400}),
+])
 
 # 1-6
 feature("1-6", "데이터 계약 관리", "필드 추가(호환)는 통과, 제거는 경고와 영향 목록", [
@@ -1209,8 +1219,22 @@ feature("3-2", "구조화 문서 반입·버전 등록", "구조화 문서 두 �
           JSON_SOURCES + ["기준의 '16항목'은 자료의 숫자다: 이 Pack 의 물질안전자료는 판마다 자료 %d건, 자료마다 항목 여섯이다 (D2 AD-480, AD-482)" % len(SOURCES["safety-sheet"][0][3])],
           variant=JSON_VARIANT, steps=JSON_STEPS[:2], expect={"editionNos": [1, 2]}),
 ])
-feature("3-3", "오프라인 변동 피드 반입", "서명 훼손 파일은 거부, 정상 파일은 이벤트 건수 일치", [], [
-    unwritten("서명이 훼손된 피드의 거부와 정상인 피드의 이벤트 건수", "피드의 모양 (변경 묶음)과 서명의 방식이 정해지지 않았다", [8, 15])])
+feature("3-3", "오프라인 변동 피드 반입", "서명 훼손 파일은 거부, 정상 파일은 이벤트 건수 일치", [
+    check("3-3-a", "서명이 맞는 변동 피드를 넣으면 담긴 변동의 수만큼 변동 이벤트가 생긴다", "seam",
+          ["피드에 담는 것: %s 와 %s 사이에 바뀐 항목 (1-2-a 와 같은 계산): %d건" % (file_of("worker", 1), file_of("worker", 2), len(wrk_events))]
+          + ["%s: %s" % (event_src(STEP_B, e[0]), {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]]) for e in wrk_events]
+          + ["피드는 일부만 담은 변경 묶음이다 (D2 AD-467). 서명은 제품이 검증만 하고 공개 열쇠는 설치 설정에 둔다 (D2 AD-472)",
+             "피드의 파일의 모양과 서명의 방식은 이 정답이 정하지 않는다: 카드 C-19 와 B-32 가 정한다"],
+          status="not-yet", reason="변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
+          seam="ingest-feed", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2), "signature": "VALID"},
+          expect={"accepted": True, "eventCount": len(wrk_events)}),
+    check("3-3-b", "서명이 훼손된 변동 피드는 거부하고 변동 이벤트가 생기지 않는다", "seam",
+          ["3-3-a 와 같은 피드의 내용을 한 글자 고친 것 (서명은 그대로): 서명이 맞지 않는다",
+           "정답: 거부하고 변동 이벤트는 0건이다 (기준의 글 그대로)"],
+          status="not-yet", reason="변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
+          seam="ingest-feed", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2), "signature": "TAMPERED"},
+          expect={"accepted": False, "eventCount": 0}),
+])
 
 # 3-4
 changed_rows = []
@@ -1379,7 +1403,13 @@ feature("5-4", "설정 관리 (Pack 설치·검증)", "정상, 호환 버전 불
     check("5-4-b", "형식의 버전이 맞지 않는 Pack 은 거부하고 적재된 Pack 은 그대로다", "load-rejected",
           ["pack.ttl 의 tabnit:formatVersion 줄: 이 확인이 제품이 읽지 못하는 값으로 고친다", "정답: 거부 (422)이고 적재된 Pack 의 버전이 고치기 전과 같다 (docs/D6-pack-spec.md 의 형식의 버전)"],
           edits=[{"file": "pack.ttl", "find": format_line[0], "replace": format_line[0].replace(" 1 ", " 99 ")}], expect={"status": 422}),
-], [unwritten("서명이 훼손된 Pack 의 거부", "Pack 의 서명의 방식과 열쇠의 자리가 정해지지 않았다", [15])])
+    check("5-4-c", "서명이 훼손된 Pack 은 거부하고 적재된 Pack 은 그대로다", "seam",
+          ["서명한 Pack 의 사본에서 정의 파일 (pack.ttl)의 한 글자를 고친 것 (서명은 그대로): 서명이 맞지 않는다",
+           "정답: 거부하고 적재된 Pack 의 버전이 그대로다 (%s). 서명은 제품이 검증만 하고 공개 열쇠는 설치 설정에 둔다 (D2 AD-472)" % old_version,
+           "서명의 방식과 서명을 담는 자리는 이 정답이 정하지 않는다: 카드 B-32 가 정한다"],
+          status="not-yet", reason="Pack 의 서명을 검증하는 길이 제품에 없다. D9 의 카드 B-32",
+          seam="load-signed-pack", input={"signature": "TAMPERED"}, expect={"loaded": False, "packVersion": old_version}),
+])
 
 HEAD_ACC = """# 제조 안전 Pack 의 합격 기준의 정답: 기능 %s. 형식은 D4 3절 "합격 기준의 정답"이다 (D2 AD-461, 카드 T-11).
 #

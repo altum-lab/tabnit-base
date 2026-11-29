@@ -305,8 +305,46 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `default_max_depth` | integer | 영향 범위의 최대 깊이 기본값. 1 이상 | [AD-35] |
 | `loaded_at` | timestamptz | 적재한 때. 밖에서 받아 넘긴 시각. 기본값을 두지 않는다 | [AD-125] |
 | `constraints` | text, 기본값 빈 글자 | 제약 파일(`constraints.ttl`)의 글 그대로. SHACL 을 Turtle 로 적은 것이다. 제약이 없으면 빈 글자다. 항목별 테이블로 나누지 않는다 (스키마 변경 V21) | [AD-393] |
+| `pack_version` | text | Pack 자신의 버전. Pack 에 적힌 글자 그대로다 (점으로 나눈 수 하나에서 셋까지). V29 보다 먼저 적재된 Pack 은 "1" 이다 (스키마 변경 V29) | [AD-458] |
+| `format_version` | integer | Pack 이 따른 형식의 버전. 1 이상. V29 보다 먼저 적재된 Pack 은 1 이다 (V29) | [AD-458] |
 
 - 기본 키: `pack_id`.
+
+### 적재 이력의 테이블
+
+저장된 정의가 바뀐 적재마다 무엇이 바뀌었는지를 남긴다 (스키마 변경 V29). [AD-458] pack 이 정의를 바꾸는 것과 같은 트랜잭션에서 넣는다. **고치지 않고 지우지 않는다** (이것은 pack 의 코드가 지킨다: 넣는 문장뿐이다. 트리거는 쓰지 않는다 [AD-249]).
+
+`pack_load`: 적재 하나.
+
+| 열 | 형식 | 뜻 |
+|---|---|---|
+| `pack_id` | text | Pack 의 식별자. `pack_definition` 을 가리키는 참조는 두지 않는다: 고친 Pack 을 적재할 때 정의를 지우고 다시 넣는다 |
+| `seq` | integer | 그 Pack 의 적재의 차례. 1 부터 |
+| `outcome` | text | `LOADED` (처음 적재) 또는 `UPDATED` (고친 것으로 바꿈) |
+| `pack_version` | text | 적재한 Pack 의 버전 |
+| `previous_version` | text, 없을 수 있음 | 그 전에 적재되어 있던 버전. 처음 적재한 것이면 없다 |
+| `format_version` | integer | Pack 이 따른 형식의 버전 |
+| `loaded_at` | timestamptz | 적재한 때. 밖에서 받아 넘긴 시각 |
+| `loaded_by` | text, 없을 수 있음 | 누가 적재했는가 (사용자의 아이디). 명령으로 한 적재는 없다 |
+| `change_count` | integer | 바뀐 것의 줄 수. 처음 적재한 것과 버전만 올린 것은 0 이다 |
+
+- 기본 키: `(pack_id, seq)`.
+
+`pack_load_change`: 그 적재에서 바뀐 것 한 줄.
+
+| 열 | 형식 | 뜻 |
+|---|---|---|
+| `pack_id`, `seq` | | 어느 적재인가. `pack_load` 를 가리킨다 |
+| `position` | integer | 그 적재 안에서의 차례. 1 부터. 종류의 차례, 항목의 이름의 글자 코드 순, 값의 차례다 |
+| `kind` | text | 항목의 종류: `PACK`, `ENTITY_TYPE`, `RELATION_TYPE`, `ATTRIBUTE`, `LOCALIZED_LABEL`, `CONSTRAINTS`, `MAPPING`, `RULE`, `ASSIGNMENT` |
+| `name` | text | 항목의 이름 (유형의 이름, 규칙 번호, 입력 자료의 식별자. 언어별 이름표는 "이름@언어", 배정 표의 줄은 "역할" 또는 "역할 / 범위 값", 제약은 `constraints.ttl`) |
+| `change` | text | `ADDED`, `REMOVED`, `CHANGED` |
+| `field` | text, 없을 수 있음 | 바뀐 값의 이름. 정의의 값의 이름 그대로다 (안쪽의 값은 `conditions[1].operator` 처럼). `CHANGED` 일 때만 있다 |
+| `before_value` | text, 없을 수 있음 | 앞의 값. 뺀 항목이면 그 항목의 값을 모은 한 줄 |
+| `after_value` | text, 없을 수 있음 | 뒤의 값. 더한 항목이면 그 항목의 값을 모은 한 줄 |
+
+- 기본 키: `(pack_id, seq, position)`.
+- V29 보다 먼저 적재된 Pack 에는 이력이 없다: 다음에 고쳐 적재할 때의 것이 첫 줄이다.
 
 ### 매핑의 테이블
 

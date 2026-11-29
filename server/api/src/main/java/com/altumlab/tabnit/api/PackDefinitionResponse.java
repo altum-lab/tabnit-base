@@ -22,7 +22,8 @@ import java.util.List;
  * @param loadedAt 적재한 때. 협정 세계시다
  * @param constraints 제약 파일의 글 그대로 (SHACL). 제약이 없으면 빈 글자다
  */
-record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, String loadedAt, List<EntityType> entityTypes,
+record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, String loadedAt, String packVersion,
+		int formatVersion, List<EntityType> entityTypes,
 		List<Attribute> attributes, List<RelationType> relationTypes, List<InputSource> inputSources, List<Rule> rules,
 		String constraints, List<Assignment> assignments) {
 
@@ -75,6 +76,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 
 	static PackDefinitionResponse of(PackDefinition pack) {
 		return new PackDefinitionResponse(pack.packId(), pack.label(), pack.defaultMaxDepth(), pack.loadedAt().toString(),
+				pack.packVersion(), pack.formatVersion(),
 				pack.entityTypes().stream().map(PackDefinitionResponse::entityType).toList(),
 				pack.attributes().stream().map(PackDefinitionResponse::attribute).toList(),
 				pack.relationTypes().stream().map(PackDefinitionResponse::relationType).toList(),

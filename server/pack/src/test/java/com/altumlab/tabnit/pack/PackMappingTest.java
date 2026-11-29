@@ -493,6 +493,7 @@ class PackMappingTest {
 
         Path two = pack("m-grow", "one.ttl", MINIMAL);
         mapping(two, "two.ttl", MINIMAL.replace("ex:m ", "ex:m2 ").replace("\"src\"", "\"src-2\""));
+        PackTestVersions.bump(two);
         PackLoadResult result = loader.load(two, LOADED_AT.plusSeconds(20));
 
         assertThat(result.outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
@@ -842,12 +843,27 @@ class PackMappingTest {
     // ── 도우미 ──────────────────────────────────────────────────
 
     /** 지어낸 작은 Pack 폴더를 만든다. 매핑 파일의 이름이 null 이면 매핑 폴더를 만들지 않는다. */
+    /**
+     * 이 시험이 그 Pack 에 적을 버전. 내용을 고친 Pack 은 버전을 올려야 다시 적재된다 (D2 AD-458): 앞에 만든 것과 내용이
+     * 다르면 하나 올리고, 같으면 그대로 둔다.
+     */
+    private String versionOf(String packId, String content) {
+        if (!content.equals(lastContent.put(packId, content))) {
+            lastVersion.merge(packId, 1, Integer::sum);
+        }
+        return String.valueOf(lastVersion.get(packId));
+    }
+
+    private final java.util.Map<String, String> lastContent = new java.util.HashMap<>();
+
+    private final java.util.Map<String, Integer> lastVersion = new java.util.HashMap<>();
+
     private Path pack(String packId, String mappingFile, String mappingBody) throws IOException {
         Path dir = Files.createTempDirectory(temp, "p").resolve(packId);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("pack.ttl"),
                 PREFIXES + "<urn:tabnit:pack:" + packId + ":> a tabnit:Pack ; tabnit:packId \"" + packId
-                        + "\" ; rdfs:label \"이름표\" ; tabnit:defaultMaxDepth 1 .\n",
+                        + "\" ; rdfs:label \"이름표\" ; tabnit:packVersion \"" + versionOf(packId, mappingFile + "\n" + mappingBody) + "\" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 1 .\n",
                 StandardCharsets.UTF_8);
         Files.writeString(dir.resolve("ontology.ttl"),
                 PREFIXES + "@prefix ex: <urn:tabnit:pack:" + packId + ":> .\n" + ONTOLOGY, StandardCharsets.UTF_8);

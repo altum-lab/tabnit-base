@@ -85,6 +85,9 @@ final class PackReader {
 
     private final String packId;
 
+    /** 이 제품이 읽지 못하는 형식의 Pack 이면 그 문제. 아니면 null. */
+    private PackProblem unsupportedFormat;
+
     /** 이 Pack 의 정의가 쓰는 주소의 앞부분 (D2 AD-89). */
     private final String prefix;
 
@@ -120,7 +123,13 @@ final class PackReader {
     private Result read(Instant loadedAt) {
         String[] label = new String[1];
         int[] maxDepth = new int[1];
-        readPackFile(label, maxDepth);
+        String[] version = new String[1];
+        int[] format = new int[1];
+        readPackFile(label, maxDepth, version, format);
+        if (unsupportedFormat != null) {
+            // 이 제품이 읽지 못하는 형식이다. 다른 파일은 읽지 않는다: 새 형식의 문장을 틀렸다고 알리지 않는다 (D2 AD-458).
+            return new Result(null, List.of(unsupportedFormat), List.of());
+        }
 
         TreeMap<String, EntityTypeDefinition> entityTypes = new TreeMap<>(PackOrder.STRINGS);
         TreeMap<String, RelationTypeDefinition> relationTypes = new TreeMap<>(PackOrder.STRINGS);
@@ -161,7 +170,8 @@ final class PackReader {
         }
         return new Result(new PackDefinition(packId, label[0], maxDepth[0], loadedAt, List.copyOf(entityTypes.values()),
                 List.copyOf(relationTypes.values()), List.copyOf(attributes.values()),
-                localizedLabels.stream().sorted(PackOrder.LABELS).toList(), mappings, rules, constraints, assignments.rows()),
+                localizedLabels.stream().sorted(PackOrder.LABELS).toList(), mappings, rules, constraints, assignments.rows(),
+                version[0], format[0]),
                 List.of(), warnings(mappings, rules, assignments));
     }
 
@@ -175,7 +185,7 @@ final class PackReader {
 
     // ── pack.ttl ────────────────────────────────────────────────
 
-    private void readPackFile(String[] label, int[] maxDepth) {
+    private void readPackFile(String[] label, int[] maxDepth, String[] version, int[] format) {
         TreeMap<String, Statements> subjects = parse(PACK_FILE);
         if (subjects == null) {
             return;
@@ -204,7 +214,16 @@ final class PackReader {
             }
             label[0] = s.label(PACK_FILE, packId, "");
             maxDepth[0] = s.maxDepth(packId);
-            s.rejectOthers(PACK_FILE, packId, RDF_TYPE, VOCAB + "packId", LABEL, VOCAB + "defaultMaxDepth");
+            version[0] = s.packVersion(packId);
+            format[0] = s.formatVersion(packId);
+            if (format[0] > 0 && format[0] != PackFormat.SUPPORTED && unsupportedFormat == null) {
+                unsupportedFormat = new PackProblem(PACK_FILE, packId, "적재 거부 — 형식의 버전 불일치: 이 Pack 은 형식 "
+                        + format[0] + " 을(를) 따르는데 이 제품은 형식 " + PackFormat.SUPPORTED + " 을(를) 읽습니다. 이 Pack 에 맞는"
+                        + " 버전의 제품에 적재하거나, Pack 을 형식 " + PackFormat.SUPPORTED + " 에 맞게 고쳐"
+                        + " tabnit:formatVersion " + PackFormat.SUPPORTED + " 로 적으세요.");
+            }
+            s.rejectOthers(PACK_FILE, packId, RDF_TYPE, VOCAB + "packId", LABEL, VOCAB + "defaultMaxDepth",
+                    VOCAB + "packVersion", VOCAB + "formatVersion");
         }
         if (found == 0) {
             problem(PACK_FILE, packId, "tabnit:Pack 정의가 없습니다. <" + prefix + "> a tabnit:Pack 을 적으세요.");
@@ -664,6 +683,50 @@ final class PackReader {
             }
             byLanguage.forEach((language, text) -> localizedLabels.add(new LocalizedLabel(name, language, text)));
             return base;
+        }
+
+        /** Pack 자신의 버전 (D6 4절, D2 AD-458). 틀리면 문제를 남기고 null. */
+        String packVersion(String item) {
+            List<Node> objects = objects(VOCAB + "packVersion");
+            String how = " Pack 자신의 버전을 따옴표로 감싸, 점으로 나눈 수 하나에서 셋까지로 적으세요. 예: tabnit:packVersion \"1.0.0\"";
+            if (objects.isEmpty()) {
+                problem(PACK_FILE, item, "tabnit:packVersion 이 없습니다." + how);
+                return null;
+            }
+            if (objects.size() > 1) {
+                problem(PACK_FILE, item, "tabnit:packVersion 이 " + objects.size() + "개입니다. 하나만 적으세요.");
+                return null;
+            }
+            Node value = objects.get(0);
+            if (!value.isLiteral() || !(XSD + "string").equals(value.getLiteralDatatypeURI())) {
+                // 따옴표 없이 적으면 수가 된다: 1.10 과 1.1 이 같은 값으로 읽힌다.
+                problem(PACK_FILE, item, "tabnit:packVersion 은 따옴표로 감싼 글자여야 합니다 (지금 " + show(value) + ")." + how);
+                return null;
+            }
+            if (!PackVersion.valid(value.getLiteralLexicalForm())) {
+                problem(PACK_FILE, item, "tabnit:packVersion \"" + value.getLiteralLexicalForm().replace('\u0000', ' ')
+                        + "\" 을(를) 읽을 수 없습니다. 마디마다 0 이상의 정수이고 앞에 0 을 붙이지 않으며 아홉 자리까지입니다." + how);
+                return null;
+            }
+            return value.getLiteralLexicalForm();
+        }
+
+        /** Pack 이 따른 형식의 버전 (D6 4절, D2 AD-458). 틀리면 문제를 남기고 0. 이 제품이 읽는 것인지는 부른 쪽이 본다. */
+        int formatVersion(String item) {
+            List<Node> objects = objects(VOCAB + "formatVersion");
+            String how = " 이 Pack 이 따른 Pack 형식의 버전을 정수로 적으세요. 이 제품이 읽는 형식은 " + PackFormat.SUPPORTED
+                    + " 입니다. 예: tabnit:formatVersion " + PackFormat.SUPPORTED;
+            if (objects.isEmpty()) {
+                problem(PACK_FILE, item, "tabnit:formatVersion 이 없습니다." + how);
+                return 0;
+            }
+            if (objects.size() == 1 && objects.get(0).isLiteral()
+                    && (XSD + "integer").equals(objects.get(0).getLiteralDatatypeURI())
+                    && objects.get(0).getLiteralLexicalForm().matches("[1-9][0-9]{0,8}")) {
+                return Integer.parseInt(objects.get(0).getLiteralLexicalForm());
+            }
+            problem(PACK_FILE, item, "tabnit:formatVersion 은 1 이상의 정수 하나여야 합니다 (따옴표 없이 적습니다)." + how);
+            return 0;
         }
 
         int maxDepth(String item) {

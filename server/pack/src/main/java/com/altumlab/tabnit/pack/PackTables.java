@@ -62,11 +62,12 @@ final class PackTables {
                         rs.getString("assignee")),
                 packId);
         List<PackDefinition> found = jdbc.query(
-                "select pack_id, label, default_max_depth, loaded_at, constraints from pack_definition where pack_id = ?",
+                "select pack_id, label, default_max_depth, loaded_at, constraints, pack_version, format_version"
+                        + " from pack_definition where pack_id = ?",
                 (rs, n) -> new PackDefinition(rs.getString("pack_id"), rs.getString("label"),
                         rs.getInt("default_max_depth"), rs.getTimestamp("loaded_at").toInstant(), entityTypes,
                         relationTypes, attributes, localizedLabels, mappings, rules, rs.getString("constraints"),
-                        assignments),
+                        assignments, rs.getString("pack_version"), rs.getInt("format_version")),
                 packId);
         return found.stream().findFirst();
     }
@@ -185,8 +186,10 @@ final class PackTables {
 
     void insert(PackDefinition pack) {
         jdbc.update(
-                "insert into pack_definition (pack_id, label, default_max_depth, loaded_at, constraints) values (?, ?, ?, ?, ?)",
-                pack.packId(), pack.label(), pack.defaultMaxDepth(), Timestamp.from(pack.loadedAt()), pack.constraints());
+                "insert into pack_definition (pack_id, label, default_max_depth, loaded_at, constraints, pack_version,"
+                        + " format_version) values (?, ?, ?, ?, ?, ?, ?)",
+                pack.packId(), pack.label(), pack.defaultMaxDepth(), Timestamp.from(pack.loadedAt()), pack.constraints(),
+                pack.packVersion(), pack.formatVersion());
         for (EntityTypeDefinition type : pack.entityTypes()) {
             jdbc.update("insert into pack_entity_type (pack_id, name, label, display_name_attribute) values (?, ?, ?, ?)",
                     pack.packId(), type.name(), type.label(), type.displayNameAttribute());
@@ -359,6 +362,29 @@ final class PackTables {
             jdbc.update(
                     "insert into pack_rule_changed_relation_type (pack_id, rule_no, relation_type) values (?, ?, ?)",
                     packId, rule.ruleNo(), name);
+        }
+    }
+
+    /**
+     * 적재 하나를 이력에 남긴다 (D2 AD-458). 정의를 바꾸는 것과 같은 트랜잭션에서 부른다. 차례는 그 Pack 의 마지막 다음이다:
+     * 부르는 쪽이 그 Pack 의 적재를 하나씩 하게 잠가 둔다.
+     */
+    void insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
+            List<PackLoadChange> changes) {
+        Integer seq = jdbc.queryForObject("select coalesce(max(seq), 0) + 1 from pack_load where pack_id = ?", Integer.class,
+                pack.packId());
+        jdbc.update("""
+                insert into pack_load (pack_id, seq, outcome, pack_version, previous_version, format_version, loaded_at,
+                                       loaded_by, change_count)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, pack.packId(), seq, outcome.name(), pack.packVersion(), previousVersion, pack.formatVersion(),
+                Timestamp.from(pack.loadedAt()), loadedBy, changes.size());
+        for (PackLoadChange change : changes) {
+            jdbc.update("""
+                    insert into pack_load_change (pack_id, seq, position, kind, name, change, field, before_value, after_value)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, pack.packId(), seq, change.position(), change.kind().name(), change.name(), change.change().name(),
+                    change.field(), change.before(), change.after());
         }
     }
 

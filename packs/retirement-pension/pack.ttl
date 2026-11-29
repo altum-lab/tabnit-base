@@ -8,4 +8,6 @@
     rdfs:label "퇴직연금 Pack: 퇴직연금 사업자의 규약 준수와 운영 (지어낸 자료)" ;
     # 운영요건에서 출발하면 운용상품 → 연금계좌 → 연금가입자 → 가입사업장 → 기업담당자 까지가 깊이 5 이다.
     # 운영규약에서 출발하면 기업담당자가 깊이 6 이라 한계에서 멈춘다.
+    tabnit:packVersion "1.0.0" ;
+    tabnit:formatVersion 1 ;
     tabnit:defaultMaxDepth 5 .

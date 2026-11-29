@@ -47,7 +47,7 @@ class PacksController {
 					.orElse(null);
 				sources.add(new PackListResponse.InputSource(mapping.inputSourceId(), mapping.shownLabel(), mapping.fileFormat().name(), latest));
 			}
-			found.add(new PackListResponse.Pack(pack.packId(), pack.label(), sources));
+			found.add(new PackListResponse.Pack(pack.packId(), pack.label(), pack.packVersion(), sources));
 		}
 		return new PackListResponse(found);
 	}

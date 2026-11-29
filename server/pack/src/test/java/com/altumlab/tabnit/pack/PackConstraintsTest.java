@@ -105,11 +105,13 @@ class PackConstraintsTest {
         loader.load(dir, LOADED_AT, List.of());
 
         constraints(dir, GOOD.replace("sh:maxLength 40", "sh:maxLength 80"));
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT.plusSeconds(60), List.of("src")).outcome())
             .isEqualTo(PackLoadResult.Outcome.UPDATED);
         assertThat(definitions.find("c-reload").orElseThrow().constraints()).contains("sh:maxLength 80");
         // 제약을 모두 지워도 된다 (빈 파일).
         Files.writeString(dir.resolve("constraints.ttl"), "", StandardCharsets.UTF_8);
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT.plusSeconds(120), List.of("src")).outcome())
             .isEqualTo(PackLoadResult.Outcome.UPDATED);
         assertThat(definitions.find("c-reload").orElseThrow().constraints()).isEmpty();
@@ -117,6 +119,7 @@ class PackConstraintsTest {
         constraints(dir, GOOD);
         Files.writeString(dir.resolve("mappings/src.ttl"), mapping.replace("( \"code\" )", "( \"other\" )")
             .replace("tabnit:keyColumn \"code\"", "tabnit:keyColumn \"other\""), StandardCharsets.UTF_8);
+        PackTestVersions.bump(dir);
         assertThat(catchThrowableOfType(PackChangeRejectedException.class,
                 () -> loader.load(dir, LOADED_AT.plusSeconds(180), List.of("src")))).isNotNull();
     }
@@ -313,12 +316,27 @@ class PackConstraintsTest {
 
     // ── 도우미 ──────────────────────────────────────────────────
 
+    /**
+     * 이 시험이 그 Pack 에 적을 버전. 내용을 고친 Pack 은 버전을 올려야 다시 적재된다 (D2 AD-458): 앞에 만든 것과 내용이
+     * 다르면 하나 올리고, 같으면 그대로 둔다.
+     */
+    private String versionOf(String packId, String content) {
+        if (!content.equals(lastContent.put(packId, content))) {
+            lastVersion.merge(packId, 1, Integer::sum);
+        }
+        return String.valueOf(lastVersion.get(packId));
+    }
+
+    private final java.util.Map<String, String> lastContent = new java.util.HashMap<>();
+
+    private final java.util.Map<String, Integer> lastVersion = new java.util.HashMap<>();
+
     private Path pack(String packId, String constraintsBody) throws IOException {
         Path dir = Files.createTempDirectory(temp, "p").resolve(packId);
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("pack.ttl"),
                 PREFIXES + "<urn:tabnit:pack:" + packId + ":> a tabnit:Pack ; tabnit:packId \"" + packId
-                        + "\" ; rdfs:label \"이름표\" ; tabnit:defaultMaxDepth 1 .\n",
+                        + "\" ; rdfs:label \"이름표\" ; tabnit:packVersion \"" + versionOf(packId, constraintsBody) + "\" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 1 .\n",
                 StandardCharsets.UTF_8);
         Files.writeString(dir.resolve("ontology.ttl"),
                 PREFIXES + "@prefix ex: <urn:tabnit:pack:" + packId + ":> .\n" + ONTOLOGY, StandardCharsets.UTF_8);

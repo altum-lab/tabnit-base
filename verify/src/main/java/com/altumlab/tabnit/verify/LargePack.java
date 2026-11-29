@@ -266,7 +266,7 @@ final class LargePack {
     private static String packFile(Spec spec) {
         return prefixes(spec) + "<urn:tabnit:pack:" + spec.packId() + ":> a tabnit:Pack ;\n    tabnit:packId \"" + spec.packId()
                 + "\" ;\n    rdfs:label \"큰 시험 자료 (개체 " + spec.entities() + ", 관계 " + spec.relations() + ", 층 " + spec.layers()
-                + ")\" ;\n    tabnit:defaultMaxDepth " + (spec.layers() - 1) + " .\n";
+                + ")\" ;\n    tabnit:packVersion \"1\" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth " + (spec.layers() - 1) + " .\n";
     }
 
     private static String ontology(Spec spec) {

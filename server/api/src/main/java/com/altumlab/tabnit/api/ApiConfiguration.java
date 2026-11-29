@@ -300,6 +300,11 @@ class ApiConfiguration implements WebMvcConfigurer {
 	}
 
 	@Bean
+	com.altumlab.tabnit.pack.PackLoads packLoads(DataSource dataSource) {
+		return new com.altumlab.tabnit.pack.PackLoads(dataSource);
+	}
+
+	@Bean
 	PackDefinitions packDefinitions(DataSource dataSource) {
 		return new PackDefinitions(dataSource);
 	}

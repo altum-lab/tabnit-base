@@ -422,23 +422,8 @@ class EditionProcessingTests {
 	/** 시험용 Pack 의 사본을 식별자를 바꿔 적재한다. 같은 식별자로 다시 부르면 고친 내용으로 다시 적재한다. */
 	private Path loadCopy(String packId, java.util.function.UnaryOperator<String> change) throws IOException {
 		// 폴더의 이름이 Pack 의 식별자와 같아야 한다. 다시 적재할 때는 다른 윗폴더에 만든다.
-		Path copy = this.temp.resolve(String.valueOf(System.nanoTime())).resolve(packId);
-		try (Stream<Path> files = Files.walk(PACK)) {
-			for (Path source : files.toList()) {
-				Path target = copy.resolve(PACK.relativize(source).toString());
-				if (Files.isDirectory(source)) {
-					Files.createDirectories(target);
-				}
-				else if (source.toString().endsWith(".ttl")) {
-					Files.writeString(target,
-							change.apply(Files.readString(source, StandardCharsets.UTF_8)).replace("test-mini", packId),
-							StandardCharsets.UTF_8);
-				}
-				else {
-					Files.copy(source, target);
-				}
-			}
-		}
+		// 사본은 PackCopies 가 만든다: 내용을 고친 사본의 버전을 올려 준다 (D2 AD-458).
+		Path copy = PackCopies.copyInto(this.temp.resolve(String.valueOf(System.nanoTime())), packId, change);
 		assertThat(new PackLoader(this.dataSource).load(copy, START).packId()).isEqualTo(packId);
 		return copy;
 	}

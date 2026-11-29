@@ -23,12 +23,26 @@ import java.util.Map;
  * @param constraints 제약 파일(constraints.ttl)의 글 그대로 (SHACL, D6 6절). 제약이 없으면 빈 글자다. 적재할 때 검증한 것이다
  * @param localizedLabels 언어별 이름표. 이름, 언어 순. 화면과 API 가 보여 주는 기본 이름표는 여기에 없고 각 정의의 label 에 있다
  * @param assignments 담당자 배정 표. 역할, 범위 값 순 ("그 밖"의 줄이 그 역할의 맨 앞). 없으면 비어 있다 (D2 AD-450)
+ * @param packVersion Pack 자신의 버전. 점으로 나눈 수 하나에서 셋까지. Pack 에 적힌 글자 그대로다 (D2 AD-458)
+ * @param formatVersion Pack 이 따른 형식의 버전 ({@link PackFormat})
  */
 public record PackDefinition(String packId, String label, int defaultMaxDepth, Instant loadedAt,
         List<EntityTypeDefinition> entityTypes, List<RelationTypeDefinition> relationTypes,
         List<AttributeDefinition> attributes, List<LocalizedLabel> localizedLabels,
         List<MappingDefinition> mappings, List<RuleDefinition> rules, String constraints,
-        List<AssignmentDefinition> assignments) {
+        List<AssignmentDefinition> assignments, String packVersion, int formatVersion) {
+
+    /**
+     * 버전을 적지 않고 코드에서 만드는 정의 (시험, 다른 모듈이 지어내는 정의). 버전은 "1", 형식은 이 제품이 읽는 것이다.
+     * 파일에서 읽는 Pack 은 둘을 반드시 적어야 한다: 그것은 읽는 쪽이 본다 (D2 AD-458).
+     */
+    public PackDefinition(String packId, String label, int defaultMaxDepth, Instant loadedAt,
+            List<EntityTypeDefinition> entityTypes, List<RelationTypeDefinition> relationTypes,
+            List<AttributeDefinition> attributes, List<LocalizedLabel> localizedLabels, List<MappingDefinition> mappings,
+            List<RuleDefinition> rules, String constraints, List<AssignmentDefinition> assignments) {
+        this(packId, label, defaultMaxDepth, loadedAt, entityTypes, relationTypes, attributes, localizedLabels, mappings,
+                rules, constraints, assignments, "1", PackFormat.SUPPORTED);
+    }
 
     /** 담당자 배정 표가 없는 Pack. */
     public PackDefinition(String packId, String label, int defaultMaxDepth, Instant loadedAt,
@@ -40,6 +54,11 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
     }
 
     public PackDefinition {
+        Objects.requireNonNull(packVersion, "Pack 의 버전은 반드시 있어야 합니다");
+        if (!PackVersion.valid(packVersion)) {
+            throw new IllegalArgumentException("Pack 의 버전 " + packVersion + " 을(를) 읽을 수 없습니다. 점으로 나눈 수 하나에서"
+                    + " 셋까지 적습니다. 예: 1.0.0");
+        }
         assignments = List.copyOf(assignments);
         constraints = Objects.requireNonNull(constraints, "제약의 글은 반드시 있어야 합니다. 제약이 없으면 빈 글자입니다");
         rules = List.copyOf(rules);
@@ -112,10 +131,11 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
      */
     public PackDefinition withAllRulesEnabled() {
         return new PackDefinition(packId, label, defaultMaxDepth, loadedAt, entityTypes, relationTypes, attributes,
-                localizedLabels, mappings, rules.stream().map(RuleDefinition::asEnabled).toList(), constraints, assignments);
+                localizedLabels, mappings, rules.stream().map(RuleDefinition::asEnabled).toList(), constraints, assignments,
+                packVersion, formatVersion);
     }
 
-    /** 적재한 때를 빼고 내용이 같은가. */
+    /** 적재한 때와 버전을 빼고 내용이 같은가. */
     boolean sameContentAs(PackDefinition other) {
         return packId.equals(other.packId) && label.equals(other.label) && defaultMaxDepth == other.defaultMaxDepth
                 && entityTypes.equals(other.entityTypes) && relationTypes.equals(other.relationTypes)

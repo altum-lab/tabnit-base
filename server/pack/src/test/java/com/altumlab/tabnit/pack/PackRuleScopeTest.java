@@ -137,6 +137,7 @@ class PackRuleScopeTest {
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UNCHANGED);
 
         rules(dir, rule("0001") + " ; tabnit:whenInputSource \"doc\" .\n");
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         RuleDefinition changed = definitions.find("s-order").orElseThrow().rules().get(0);
         assertThat(changed.inputSources()).containsExactly("doc");
@@ -414,11 +415,13 @@ class PackRuleScopeTest {
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
 
         rules(dir, dueRule("0001", "ImpactTarget", "Unit", "-20", from));
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         assertThat(definitions.find("s-due-edit").orElseThrow().rules().get(0).dueInDays()).isEqualTo(-20);
 
         // 세는 곳을 빼면 판의 적용일에서 센다. 그때는 음수를 받지 않으므로 일수도 고친다.
         rules(dir, dueRule("0001", "ImpactTarget", "Unit", "20", ""));
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         RuleDefinition plain = definitions.find("s-due-edit").orElseThrow().rules().get(0);
         assertThat(plain.dueFromSubject()).isNull();
@@ -558,6 +561,7 @@ class PackRuleScopeTest {
         assertThat(definitions.find("s-enabled-edit").orElseThrow().rules().get(0).enabled()).isFalse();
 
         rules(dir, rule("0001") + " .\n" + rule("0002") + " .\n");
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
 
         // Pack 을 고쳐 켠 뒤의 규칙과 같다.
@@ -612,6 +616,7 @@ class PackRuleScopeTest {
 
         // 표의 한 줄을 고치면 바뀐 것으로 다시 적재한다.
         assignments(dir, ASSIGNMENTS.replace("user-na", "user-other"));
+        PackTestVersions.bump(dir);
         assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         assertThat(definitions.find("s-assign").orElseThrow().assignments())
             .contains(new AssignmentDefinition("점검", "나 구역", "user-other"));
@@ -789,12 +794,27 @@ class PackRuleScopeTest {
                 + operator + " ; " + rest + " ]";
     }
 
+    /**
+     * 이 시험이 그 Pack 에 적을 버전. 내용을 고친 Pack 은 버전을 올려야 다시 적재된다 (D2 AD-458): 앞에 만든 것과 내용이
+     * 다르면 하나 올리고, 같으면 그대로 둔다.
+     */
+    private String versionOf(String packId, String content) {
+        if (!content.equals(lastContent.put(packId, content))) {
+            lastVersion.merge(packId, 1, Integer::sum);
+        }
+        return String.valueOf(lastVersion.get(packId));
+    }
+
+    private final java.util.Map<String, String> lastContent = new java.util.HashMap<>();
+
+    private final java.util.Map<String, Integer> lastVersion = new java.util.HashMap<>();
+
     private Path pack(String packId, String ruleBody) throws IOException {
         Path dir = Files.createTempDirectory(temp, "p").resolve(packId);
         Files.createDirectories(dir.resolve("mappings"));
         String ex = "@prefix ex: <urn:tabnit:pack:" + packId + ":> .\n";
         Files.writeString(dir.resolve("pack.ttl"), PREFIXES + "<urn:tabnit:pack:" + packId + ":> a tabnit:Pack ; tabnit:packId \""
-                + packId + "\" ; rdfs:label \"이름표\" ; tabnit:defaultMaxDepth 1 .\n", StandardCharsets.UTF_8);
+                + packId + "\" ; rdfs:label \"이름표\" ; tabnit:packVersion \"" + versionOf(packId, ruleBody) + "\" ; tabnit:formatVersion 1 ; tabnit:defaultMaxDepth 1 .\n", StandardCharsets.UTF_8);
         Files.writeString(dir.resolve("ontology.ttl"), PREFIXES + ex + ONTOLOGY, StandardCharsets.UTF_8);
         // 제약 파일은 반드시 있어야 한다 (D2 AD-393). 제약이 없는 Pack 은 빈 파일을 둔다.
         Files.writeString(dir.resolve("constraints.ttl"), "", StandardCharsets.UTF_8);

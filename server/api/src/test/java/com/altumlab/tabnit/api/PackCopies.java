@@ -51,6 +51,13 @@ final class PackCopies {
 		return copy;
 	}
 
+	/** 시험용 Pack 에 적힌 버전의 글. 사본에서는 이 자리에 사본의 버전을 적는다. */
+	private static final String SOURCE_VERSION = "tabnit:packVersion \"1.0.0\"";
+
+	private static final java.util.Map<String, String> CONTENTS = new java.util.HashMap<>();
+
+	private static final java.util.Map<String, Integer> VERSIONS = new java.util.HashMap<>();
+
 	/**
 	 * 사본을 만들기만 하고 적재하지 않는다. 이미 있으면 정의 파일을 덮어쓴다.
 	 *
@@ -58,6 +65,24 @@ final class PackCopies {
 	 */
 	static Path copyInto(Path parent, String packId, UnaryOperator<String> change) throws IOException {
 		Path copy = parent.resolve(packId);
+		// 내용을 고친 Pack 은 버전을 올려야 다시 적재된다 (D2 AD-458). 그 식별자로 앞에 만든 사본과 정의 파일이 다르면
+		// 버전을 하나 올리고, 같으면 그대로 둔다.
+		StringBuilder content = new StringBuilder();
+		try (Stream<Path> files = Files.walk(SOURCE)) {
+			for (Path source : files.sorted().toList()) {
+				if (source.toString().endsWith(".ttl")) {
+					content.append(source.getFileName()).append('\n')
+						.append(change.apply(Files.readString(source, StandardCharsets.UTF_8))).append('\n');
+				}
+			}
+		}
+		String version;
+		synchronized (VERSIONS) {
+			if (!content.toString().equals(CONTENTS.put(packId, content.toString()))) {
+				VERSIONS.merge(packId, 1, Integer::sum);
+			}
+			version = String.valueOf(VERSIONS.get(packId));
+		}
 		try (Stream<Path> files = Files.walk(SOURCE)) {
 			for (Path source : files.toList()) {
 				Path target = copy.resolve(SOURCE.relativize(source).toString());
@@ -66,7 +91,8 @@ final class PackCopies {
 				}
 				else if (source.toString().endsWith(".ttl")) {
 					Files.writeString(target,
-							change.apply(Files.readString(source, StandardCharsets.UTF_8)).replace("test-mini", packId),
+							change.apply(Files.readString(source, StandardCharsets.UTF_8)).replace("test-mini", packId)
+								.replace(SOURCE_VERSION, "tabnit:packVersion \"" + version + "\""),
 							StandardCharsets.UTF_8);
 				}
 				else {

@@ -52,6 +52,9 @@ class E2eSeedData {
 
 	private static final String WIDE_PACK = "e2e-wide";
 
+	/** 적재 이력을 보는 Pack. 두 번 적재되어 있다. */
+	private static final String HISTORY_PACK = "e2e-history";
+
 	/** 서버의 Pack 폴더에 놓이고, 제 시나리오의 판만 차례대로 올린 Pack. 검증 질문이 모두 통과한다 (E-23). */
 	static final String VERIFIED_PACK = "e2e-verified";
 
@@ -119,6 +122,16 @@ class E2eSeedData {
 			}
 			// 전체 지도가 유형별로 묶이는 것을 보는 Pack (A-20, web/tests/pack-map.spec.ts): 시험용 Pack 의 사본에
 			// 이어진 개체가 지도의 한도(200개)를 넘도록 지어낸 개체와 관계를 넣는다 (유형은 그 Pack 의 정의에 있는 것이다). 화면 시험은 읽기만 한다.
+			// 적재 이력을 보는 Pack (B-30, web/tests/pack-definition.spec.ts): 처음 적재한 뒤 이름표와 규칙 하나의 기한을
+			// 고쳐 버전을 올려 다시 적재한다. 화면 시험은 읽기만 한다.
+			java.nio.file.Path historyDir = java.nio.file.Files.createTempDirectory("tabnit-e2e-pack");
+			com.altumlab.tabnit.pack.PackLoader historyLoader = new com.altumlab.tabnit.pack.PackLoader(dataSource);
+			historyLoader.load(PackCopies.copyInto(historyDir, HISTORY_PACK, text -> text), RECORDED_AT, null, "e2e-admin");
+			historyLoader.load(
+					PackCopies.copyInto(historyDir, HISTORY_PACK,
+							text -> text.replace("시험용 Pack: 공공의료", "고친 시험용 Pack: 공공의료")
+								.replace("tabnit:dueInDays 14 .", "tabnit:dueInDays 21 .")),
+					RECORDED_AT.plusSeconds(3600), null, "e2e-admin");
 			PackCopies.load(dataSource, java.nio.file.Files.createTempDirectory("tabnit-e2e-pack"), WIDE_PACK, text -> text);
 			EntityRef wideHub = new EntityRef(WIDE_PACK, "전담팀", "made-hub");
 			store.saveEntity(wideHub, RECORDED_AT);

@@ -20,6 +20,7 @@
       "expect": {
         "packVersion": "1.0.0"
       },
+      "confirmed": "2026-11-29",
       "sources": [
         "pack.ttl 의 tabnit:packVersion 줄: 1.0.0"
       ]
@@ -39,6 +40,7 @@
       "expect": {
         "status": 422
       },
+      "confirmed": "2026-11-29",
       "sources": [
         "pack.ttl 의 tabnit:formatVersion 줄: 이 확인이 제품이 읽지 못하는 값으로 고친다",
         "정답: 거부 (422)이고 적재된 Pack 의 버전이 고치기 전과 같다 (docs/D6-pack-spec.md 의 형식의 버전)"

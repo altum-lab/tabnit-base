@@ -86,6 +86,7 @@
           "admin": "allowed"
         }
       ],
+      "confirmed": "2026-11-29",
       "sources": [
         "docs/D7-api-contract.md 2절 '역할': 담당자와 관리자는 보는 것 모두, 관리자만 Pack 적재",
         "docs/D7-api-contract.md 3절 'API 목록'의 역할 칸: 감사 기록 보기, 사용자 관리, 다시 처리, 변동 이벤트의 철회는 관리자만",

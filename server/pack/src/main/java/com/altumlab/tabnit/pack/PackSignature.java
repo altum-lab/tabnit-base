@@ -29,7 +29,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Pack 의 서명을 검증한다 (D6 9절 "서명", D2 AD-472, AD-488). 만들지 않는다.
+ * Pack 의 서명을 검증한다 (D6 9절 "서명", D2 AD-472, AD-490). 만들지 않는다.
  *
  * <p>Pack 폴더의 맨 위에 파일 둘이 있다. {@code MANIFEST.sha256} 은 폴더의 모든 파일(이 둘은 빼고)의 SHA-256 과 이름을
  * 한 줄에 하나씩 적은 목록이고 (sha256sum 이 내는 모양), {@code MANIFEST.sig} 는 그 목록 파일의 바이트에 대한 ECDSA P-256

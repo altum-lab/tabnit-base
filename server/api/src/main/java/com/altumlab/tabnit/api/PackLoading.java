@@ -58,7 +58,7 @@ class PackLoading {
 	}
 
 	/**
-	 * @param signaturePolicy Pack 의 서명을 어떻게 볼지. 설치 설정에서 읽은 것이다 (D7 10절 "Pack 의 서명", D2 AD-488)
+	 * @param signaturePolicy Pack 의 서명을 어떻게 볼지. 설치 설정에서 읽은 것이다 (D7 10절 "Pack 의 서명", D2 AD-490)
 	 */
 	PackLoading(DataSource dataSource, Clock clock, String packsDirectory, EditionProcessing processing,
 			PackSignaturePolicy signaturePolicy) {
@@ -113,7 +113,7 @@ class PackLoading {
 		}
 		catch (PackInvalidException e) {
 			if (e instanceof PackSignatureRejectedException signature) {
-				// 서명 때문에 거부한 것과 그 까닭의 갈래를 감사 기록에 남긴다 (D2 AD-488). 문구는 응답으로 간다.
+				// 서명 때문에 거부한 것과 그 까닭의 갈래를 감사 기록에 남긴다 (D2 AD-490). 문구는 응답으로 간다.
 				AuditTrail.detail("rejected", "SIGNATURE");
 				AuditTrail.detail("signature", signature.reason().name());
 			}

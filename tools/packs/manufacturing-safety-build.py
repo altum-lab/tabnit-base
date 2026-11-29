@@ -1414,8 +1414,8 @@ feature("5-1", "로그인·사용자·권한", "읽기만 하는 토큰의 쓰�
                 role_row("POST", "/api/v1/user-updates", "operator"),
                 role_row("GET", "/api/v1/audit-records", "operator"),
                 role_row("GET", "/api/v1/audit-chain-check", "operator")]),
-    check("5-1-b", "읽기만 하는 토큰으로 쓰는 호출을 하면 거부한다", "seam", ["기준의 글 그대로: 읽기만 하는 토큰의 쓰기 호출은 403 이어야 한다"],
-          status="not-yet", reason="밖의 시스템이 쓰는 토큰과 읽기만 하는 권한이 제품에 없다. 범위 대조 문서의 카드 3-1, 4-3 (질문 13)",
+    check("5-1-b", "읽기만 하는 토큰으로 쓰는 호출을 하면 거부한다", "seam", ["기준의 글 그대로: 읽기만 하는 토큰의 쓰기 호출은 403 이어야 한다",
+           "보기 (READ)만 가진 토큰을 만들어 그 토큰으로 부른다. 토큰은 권한을 직접 갖는다 (docs/D7-api-contract.md 9절 '밖의 시스템이 쓰는 토큰', D2 AD-488, 카드 E-30)"],
           seam="read-only-token-write", input={"method": "POST", "path": "/api/v1/pack-loads"}, expect={"status": 403}),
 ], [unwritten("가린 필드의 미노출", "어느 속성을 어느 권한에게 가리는지를 Pack 이 적는 방식과 역할이 정해지지 않았다", [13, 21, 23])],
     users=[{"loginId": OFFICER, "roles": FORMER_OFFICER}] + [{"loginId": ROLE_USERS[role], "roles": [role]} for role in sorted(ROLE_USERS)])
@@ -1448,7 +1448,7 @@ feature("5-4", "설정 관리 (Pack 설치·검증)", "정상, 호환 버전 불
     check("5-4-c", "서명이 훼손된 Pack 은 거부하고 적재된 Pack 은 그대로다", "seam",
           ["서명한 Pack 의 사본에서 정의 파일 (pack.ttl)의 한 글자를 고친 것 (서명은 그대로): 서명이 맞지 않는다",
            "정답: 거부하고 적재된 Pack 의 버전이 그대로다 (%s). 서명은 제품이 검증만 하고 공개 열쇠는 설치 설정에 둔다 (D2 AD-472)" % old_version,
-           "서명의 방식과 서명을 담는 자리는 이 정답이 정하지 않는다: 카드 B-32 가 정했다 (D6 9절 '서명', D2 AD-488)"],
+           "서명의 방식과 서명을 담는 자리는 이 정답이 정하지 않는다: 카드 B-32 가 정했다 (D6 9절 '서명', D2 AD-490)"],
           seam="load-signed-pack", input={"signature": "TAMPERED"}, expect={"loaded": False, "packVersion": old_version}),
 ])
 

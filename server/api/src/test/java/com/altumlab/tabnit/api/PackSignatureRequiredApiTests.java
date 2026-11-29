@@ -30,7 +30,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * B-32: 서명을 요구하는 설치 (설치 설정 tabnit.pack-signature.required=true)는 서명이 없는 Pack 을 거부한다 (D2 AD-488).
+ * B-32: 서명을 요구하는 설치 (설치 설정 tabnit.pack-signature.required=true)는 서명이 없는 Pack 을 거부한다 (D2 AD-490).
  *
  * <p>열쇠는 시험을 돌릴 때마다 새로 만든다. 모든 이름은 지어낸 것이다.
  */

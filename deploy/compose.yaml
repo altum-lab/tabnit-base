@@ -35,7 +35,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/tabnit
       SPRING_DATASOURCE_USERNAME: tabnit
       SPRING_DATASOURCE_PASSWORD: ${TABNIT_DB_PASSWORD:?데이터베이스의 비밀번호가 없습니다. bash tools/up.sh 로 띄우세요}
-      # Pack 의 서명 (D7 10절 "Pack 의 서명", D2 AD-488). 공개 열쇠는 base64 한 줄로 적는다 (여럿이면 쉼표로 나눈다).
+      # Pack 의 서명 (D7 10절 "Pack 의 서명", D2 AD-490). 공개 열쇠는 base64 한 줄로 적는다 (여럿이면 쉼표로 나눈다).
       # 적지 않으면 서명한 Pack 을 받지 않고 서명이 없는 Pack 은 받는다. REQUIRED 를 true 로 하면 서명이 없는 Pack 을 거부한다.
       TABNIT_PACK_SIGNATURE_PUBLIC_KEYS: ${TABNIT_PACK_SIGNATURE_PUBLIC_KEYS:-}
       TABNIT_PACK_SIGNATURE_REQUIRED: ${TABNIT_PACK_SIGNATURE_REQUIRED:-false}

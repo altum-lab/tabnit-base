@@ -69,6 +69,36 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new UserCreationCommand(accounts, audit, clock, loginId, role, System::getenv);
 	}
 
+	/** 밖의 시스템이 쓰는 토큰 (D7 9절, D2 AD-488). */
+	@Bean
+	com.altumlab.tabnit.common.ApiTokens apiTokens(DataSource dataSource) {
+		return new com.altumlab.tabnit.common.ApiTokens(dataSource);
+	}
+
+	/** 토큰의 값을 만드는 곳. */
+	@Bean
+	ApiTokenSecrets apiTokenSecrets() {
+		return new ApiTokenSecrets();
+	}
+
+	/** 토큰을 만드는 명령. 실행 인자로 이름을 줬을 때만 있다 (D2 AD-488). 값은 표준 출력에 한 번만 낸다. */
+	@Bean
+	@ConditionalOnProperty(AccountCommands.CREATE_TOKEN_PROPERTY)
+	ApiTokenCreationCommand apiTokenCreationCommand(com.altumlab.tabnit.common.ApiTokens tokens, ApiTokenSecrets secrets,
+			AuditLog audit, Clock clock, @Value("${" + AccountCommands.CREATE_TOKEN_PROPERTY + "}") String name,
+			@Value("${tabnit.create-token.permissions:}") String permissions,
+			@Value("${tabnit.create-token.expires-at:}") String expiresAt) {
+		return new ApiTokenCreationCommand(tokens, secrets, audit, clock, name, permissions, expiresAt, System.out);
+	}
+
+	/** 토큰을 폐기하는 명령. 실행 인자로 이름을 줬을 때만 있다 (D2 AD-488). */
+	@Bean
+	@ConditionalOnProperty(AccountCommands.REVOKE_TOKEN_PROPERTY)
+	ApiTokenRevocationCommand apiTokenRevocationCommand(com.altumlab.tabnit.common.ApiTokens tokens, AuditLog audit,
+			Clock clock, @Value("${" + AccountCommands.REVOKE_TOKEN_PROPERTY + "}") String name) {
+		return new ApiTokenRevocationCommand(tokens, audit, clock, name);
+	}
+
 	/** 로그인 막힘을 푸는 명령. 실행 인자로 아이디를 줬을 때만 있다 (D2 AD-320). */
 	@Bean
 	@ConditionalOnProperty(AccountCommands.UNLOCK_USER_PROPERTY)
@@ -106,7 +136,7 @@ class ApiConfiguration implements WebMvcConfigurer {
 	PackLoading packLoading(DataSource dataSource, Clock clock, @Value("${tabnit.packs-dir:}") String packsDirectory,
 			EditionProcessing processing, @Value("${tabnit.pack-signature.public-keys:}") String signatureKeys,
 			@Value("${tabnit.pack-signature.required:false}") boolean signatureRequired) {
-		// Pack 의 서명을 검증할 공개 열쇠와, 서명이 없는 Pack 을 거부할지는 설치 설정에서 받는다 (D2 AD-472, AD-488).
+		// Pack 의 서명을 검증할 공개 열쇠와, 서명이 없는 Pack 을 거부할지는 설치 설정에서 받는다 (D2 AD-472, AD-490).
 		// 열쇠를 읽지 못하면 서버가 뜨지 않는다: 틀린 설정으로 서명을 보지 않은 채 돌지 않는다.
 		PackSignaturePolicy signaturePolicy;
 		try {

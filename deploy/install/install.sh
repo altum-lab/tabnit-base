@@ -16,6 +16,11 @@
 #                                         명령 줄에 값을 적으면 셸의 기록에 남는다. 남기지 않으려면 먼저
 #                                           read -rs TABNIT_NEW_USER_PASSWORD; export TABNIT_NEW_USER_PASSWORD
 #                                         로 넣은 뒤 부른다
+#   bash install.sh token 이름 권한 [만료일]  밖의 시스템이 쓰는 토큰을 만든다. 권한은 READ, EDITION_WRITE, ACTION_DECIDE,
+#                                         PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ 가운데 하나 이상을 쉼표로 이어 적는다
+#                                         (읽기만 하는 토큰은 READ). 만료일은 2027-01-01T00:00:00Z 처럼 적는다 (없어도 된다)
+#                                         토큰의 값은 화면에 한 번만 나온다. 다시 볼 수 없다: 안전한 곳에 둔다
+#   bash install.sh revoke-token 이름       토큰을 폐기한다. 그때부터 그 토큰은 쓰지 못한다
 #   bash install.sh backup [파일]          데이터를 파일로 백업한다. 파일을 주지 않으면 이 폴더의 backups/ 에 만든다
 #                                         백업하는 동안 앱을 잠깐 내린다 (센 행의 수와 뜬 파일이 어긋나지 않게)
 #   bash install.sh restore 파일           백업 파일로 되돌린다. 지금의 데이터는 모두 그 파일의 것으로 바뀐다
@@ -30,7 +35,7 @@
 #   TABNIT_PORT       여는 포트. 없으면 8443
 #   TABNIT_TIME_ZONE  조회 시점이 없을 때의 "오늘"을 정하는 시간대. 없으면 Asia/Seoul
 #
-# Pack 의 서명 (D2 AD-488): 설치한 뒤 이 폴더의 .env 에 아래 두 줄을 직접 더하고 bash install.sh 로 다시 띄운다
+# Pack 의 서명 (D2 AD-490): 설치한 뒤 이 폴더의 .env 에 아래 두 줄을 직접 더하고 bash install.sh 로 다시 띄운다
 # (.env 의 다른 줄은 고치지 않는다). 이 둘은 환경 변수로 주어도 쓰지 않는다: .env 에 적은 것만 쓴다.
 #   TABNIT_PACK_SIGNATURE_PUBLIC_KEYS  Pack 을 만든 곳의 공개 열쇠 (ECDSA P-256). PEM 의 머리와 꼬리를 뺀 base64 를 한 줄로
 #                                      적는다. 여럿이면 쉼표로 나눈다. 없으면 서명한 Pack 을 받지 않는다
@@ -418,6 +423,24 @@ case "${1:-install}" in
     [ -n "${TABNIT_NEW_USER_PASSWORD:-}" ] || fail "새 비밀번호가 없습니다. 환경 변수 TABNIT_NEW_USER_PASSWORD 에 넣어 다시 실행하세요. 명령의 인자로는 받지 않습니다."
     require_installed
     compose run --rm -e TABNIT_NEW_USER_PASSWORD app "--tabnit.change-password.login-id=$2"
+    ;;
+  token)
+    # 밖의 시스템이 쓰는 토큰 (D2 AD-488). 값은 서버가 만들어 화면에 한 번만 낸다: 이 스크립트나 설정 파일에 적지 않는다.
+    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "쓰는 법: bash install.sh token 이름 권한 [만료일] (권한: READ, EDITION_WRITE, ACTION_DECIDE, PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ 가운데 하나 이상을 쉼표로 잇는다. 만료일: 2027-01-01T00:00:00Z 처럼)" >&2; exit 2; }
+    require_installed
+    # 옛 버전의 앱은 이 명령을 모른다 (모르는 인자로 서버를 통째로 띄운다).
+    require_this_version
+    if [ $# -eq 4 ]; then
+      compose run --rm app "--tabnit.create-token.name=$2" "--tabnit.create-token.permissions=$3" "--tabnit.create-token.expires-at=$4"
+    else
+      compose run --rm app "--tabnit.create-token.name=$2" "--tabnit.create-token.permissions=$3"
+    fi
+    ;;
+  revoke-token)
+    [ $# -eq 2 ] || { echo "쓰는 법: bash install.sh revoke-token 이름" >&2; exit 2; }
+    require_installed
+    require_this_version
+    compose run --rm app "--tabnit.revoke-token.name=$2"
     ;;
   backup)
     [ $# -le 2 ] || { echo "쓰는 법: bash install.sh backup [파일]" >&2; exit 2; }

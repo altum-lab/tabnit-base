@@ -160,7 +160,7 @@ class PackLoadsController {
 		PackLoadResult result = this.loading.load(name, authentication == null ? null : authentication.getName());
 		AuditTrail.detail("outcome", result.outcome().name());
 		if (result.signatureVerified()) {
-			// 서명한 Pack 을 검증해 받았다. 이 항목이 없는 적재는 서명이 없는 Pack 을 받은 것이다 (D2 AD-488).
+			// 서명한 Pack 을 검증해 받았다. 이 항목이 없는 적재는 서명이 없는 Pack 을 받은 것이다 (D2 AD-490).
 			AuditTrail.detail("signature", "VERIFIED");
 		}
 		if (!result.warnings().isEmpty()) {

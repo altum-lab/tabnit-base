@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Pack 의 서명을 어떻게 볼지 (D6 9절 "서명", D2 AD-472, AD-488). 설치 설정에서 온다: 읽는 것은 부르는 쪽(api)이 한다.
+ * Pack 의 서명을 어떻게 볼지 (D6 9절 "서명", D2 AD-472, AD-490). 설치 설정에서 온다: 읽는 것은 부르는 쪽(api)이 한다.
  *
  * @param trustedKeys 믿는 공개 열쇠 (ECDSA P-256). 어느 하나와 맞으면 서명이 맞는 것이다. 비어 있으면 서명을 검증할 수 없다
  * @param required 서명이 없는 Pack 을 거부하는가

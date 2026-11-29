@@ -121,6 +121,22 @@ final class HttpProduct implements Product {
         return quote(value);
     }
 
+    /**
+     * 밖의 시스템처럼 토큰으로 부른다 (D7 9절 "밖의 시스템이 쓰는 토큰"): 세션도 쿠키도 없이 Authorization 머리글 하나로.
+     *
+     * @param json 보낼 JSON 본문. 없으면 null
+     */
+    Reply withToken(String token, String method, String path, String json) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(this.base + path))
+            .method(method, json == null ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+            .header("Authorization", "Bearer " + token);
+        if (json != null) {
+            request.header("Content-Type", "application/json");
+        }
+        return reply(request, method, path, false);
+    }
+
     /** 주소 하나를 그대로 묻는다. 나눠 주는 목록의 한 쪽만 받을 때 쓴다 (재는 일). */
     Reply get(String pathAndQuery) {
         return send("GET", pathAndQuery, null, null);
@@ -161,6 +177,11 @@ final class HttpProduct implements Product {
         if (!method.equals("GET") && this.cookies.containsKey("XSRF-TOKEN")) {
             request.header("X-XSRF-TOKEN", this.cookies.get("XSRF-TOKEN"));
         }
+        return reply(request, method, path, true);
+    }
+
+    /** @param keepCookies 답이 준 쿠키를 이 로그인에 담아 둘지. 토큰으로 부른 요청의 것은 담지 않는다 */
+    private Reply reply(HttpRequest.Builder request, String method, String path, boolean keepCookies) {
         HttpResponse<String> response;
         try {
             response = this.client.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -172,7 +193,7 @@ final class HttpProduct implements Product {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("제품의 답을 기다리다 멈췄습니다: " + method + " " + path, e);
         }
-        for (String setCookie : response.headers().allValues("Set-Cookie")) {
+        for (String setCookie : keepCookies ? response.headers().allValues("Set-Cookie") : java.util.List.<String>of()) {
             String pair = setCookie.split(";", 2)[0];
             if (pair.indexOf('=') < 0) {
                 // 이름과 값의 꼴이 아닌 헤더는 쿠키가 아니다. 넘어간다.

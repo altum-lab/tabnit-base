@@ -48,7 +48,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * B-32: Pack 의 서명을 검증한다 (D7 10절 "Pack 의 서명", D6 9절 "서명", D2 AD-472, AD-488). 공개 열쇠는 설치 설정에서 받는다.
+ * B-32: Pack 의 서명을 검증한다 (D7 10절 "Pack 의 서명", D6 9절 "서명", D2 AD-472, AD-490). 공개 열쇠는 설치 설정에서 받는다.
  *
  * <p>이 설치는 서명이 없는 Pack 도 받는다 (기본값). 열쇠는 시험을 돌릴 때마다 새로 만든다. 서명은 시험이 만든다: 제품은
  * 만들지 않는다. 모든 이름은 지어낸 것이다.

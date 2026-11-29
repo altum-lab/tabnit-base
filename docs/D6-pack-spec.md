@@ -39,8 +39,8 @@ packs/<Pack 식별자>/
     crosscheck/      전수 대조 (없어도 된다). 형식은 D4 3절       [AD-368]
     acceptance/      합격 기준의 정답 (없어도 된다). 형식은 D4 3절  [AD-461]
   data/              예시 입력 파일 (CSV, xlsx). 없어도 된다           [AD-45]
-  MANIFEST.sha256    서명한 Pack 에만 있다: 폴더의 모든 파일의 목록. 9절 "서명"  [AD-488]
-  MANIFEST.sig       서명한 Pack 에만 있다: 그 목록에 대한 서명            [AD-488]
+  MANIFEST.sha256    서명한 Pack 에만 있다: 폴더의 모든 파일의 목록. 9절 "서명"  [AD-490]
+  MANIFEST.sig       서명한 Pack 에만 있다: 그 목록에 대한 서명            [AD-490]
 ```
 
 - 정의 파일(Pack 정보, 온톨로지, 매핑)은 RDF 의 Turtle 형식으로 적는다. 제약은 SHACL 로 적는다. [AD-83] [AD-90]
@@ -514,7 +514,7 @@ ex:배정-2 a tabnit:Assignment ; tabnit:role "점검" ; tabnit:assignee "user-r
 
 ### 서명
 
-Pack 을 만든 곳이 Pack 에 서명할 수 있다. 제품은 서명을 **검증만** 한다 (만들지 않는다). 공개 열쇠는 설치 설정에 둔다. [AD-472] [AD-488]
+Pack 을 만든 곳이 Pack 에 서명할 수 있다. 제품은 서명을 **검증만** 한다 (만들지 않는다). 공개 열쇠는 설치 설정에 둔다. [AD-472] [AD-490]
 
 **서명한 Pack 에는 폴더의 맨 위에 파일 둘이 있다.**
 

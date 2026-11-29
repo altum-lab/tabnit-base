@@ -24,7 +24,11 @@ import java.util.List;
  */
 record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, String loadedAt, List<EntityType> entityTypes,
 		List<Attribute> attributes, List<RelationType> relationTypes, List<InputSource> inputSources, List<Rule> rules,
-		String constraints) {
+		String constraints, List<Assignment> assignments) {
+
+	/** 규격의 PackAssignment. 담당자 배정 표의 한 줄 (D2 AD-450). */
+	record Assignment(String role, String scopeValue, String assignee) {
+	}
 
 	record EntityType(String name, String label, List<String> parents, String displayNameAttribute) {
 	}
@@ -66,7 +70,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 	record Rule(String ruleNo, String label, int priority, List<String> changeKinds, String appliesTo, String targetType,
 			List<Condition> conditions, String actionText, int dueInDays, List<String> inputSources,
 			List<String> changedAttributes, List<String> changedRelationTypes, String dueFromSubject,
-			String dueFromProperty, boolean enabled) {
+			String dueFromProperty, boolean enabled, String assigneeRole, String assigneeScopeProperty) {
 	}
 
 	static PackDefinitionResponse of(PackDefinition pack) {
@@ -75,7 +79,10 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 				pack.attributes().stream().map(PackDefinitionResponse::attribute).toList(),
 				pack.relationTypes().stream().map(PackDefinitionResponse::relationType).toList(),
 				pack.mappings().stream().map(PackDefinitionResponse::inputSource).toList(),
-				pack.rules().stream().map(PackDefinitionResponse::rule).toList(), pack.constraints());
+				pack.rules().stream().map(PackDefinitionResponse::rule).toList(), pack.constraints(),
+				pack.assignments().stream()
+					.map(row -> new Assignment(row.role(), row.scopeValue(), row.assignee()))
+					.toList());
 	}
 
 	private static EntityType entityType(EntityTypeDefinition type) {
@@ -120,7 +127,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 				rule.conditions().stream().map(PackDefinitionResponse::condition).toList(), rule.actionText(), rule.dueInDays(),
 				rule.inputSources(), rule.changedAttributes(), rule.changedRelationTypes(),
 				rule.dueFromSubject() == null ? null : rule.dueFromSubject().name(), rule.dueFromAttribute(),
-				rule.enabled());
+				rule.enabled(), rule.assigneeRole(), rule.assigneeScopeAttribute());
 	}
 
 	private static Condition condition(RuleCondition condition) {

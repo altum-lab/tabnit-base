@@ -2,6 +2,7 @@ package com.altumlab.tabnit.api;
 
 import com.altumlab.tabnit.pack.PackDefinitions;
 import com.altumlab.tabnit.rules.Action;
+import com.altumlab.tabnit.rules.ActionAssigneeFilter;
 import com.altumlab.tabnit.rules.ActionPage;
 import com.altumlab.tabnit.rules.ActionRecords;
 import com.altumlab.tabnit.rules.ActionStatus;
@@ -48,9 +49,10 @@ class ActionsController {
 	}
 
 	@GetMapping("/api/v1/actions")
-	@Audited(action = "listActions", params = { "packId", "status", "changeEventId" })
+	@Audited(action = "listActions", params = { "packId", "status", "changeEventId", "assignee", "unassigned" })
 	ActionListResponse list(@RequestParam(required = false) String packId, @RequestParam(required = false) String status,
-			@RequestParam(required = false) String changeEventId, @RequestParam(required = false) String offset,
+			@RequestParam(required = false) String changeEventId, @RequestParam(required = false) String assignee,
+			@RequestParam(required = false) String unassigned, @RequestParam(required = false) String offset,
 			@RequestParam(required = false) String limit) {
 		if (packId == null || packId.isBlank()) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
@@ -58,7 +60,7 @@ class ActionsController {
 		}
 		ActionStatus wanted = status == null ? null : status(status);
 		PageRequest page = PageRequest.of(offset, limit);
-		return readActions(packId, wanted, changeEventId, page, page);
+		return readActions(packId, wanted, changeEventId, assigneeFilter(assignee, unassigned), page, page);
 	}
 
 	/**
@@ -66,9 +68,10 @@ class ActionsController {
 	 * 목록과 같고 나누지 않는다.
 	 */
 	@GetMapping("/api/v1/action-exports")
-	@Audited(action = "exportActions", params = { "packId", "status", "changeEventId", "format" })
+	@Audited(action = "exportActions", params = { "packId", "status", "changeEventId", "assignee", "unassigned", "format" })
 	ResponseEntity<Object> exportActions(@RequestParam(required = false) String packId,
 			@RequestParam(required = false) String status, @RequestParam(required = false) String changeEventId,
+			@RequestParam(required = false) String assignee, @RequestParam(required = false) String unassigned,
 			@RequestParam(required = false) String format) {
 		if (packId == null || packId.isBlank()) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
@@ -76,7 +79,8 @@ class ActionsController {
 		}
 		ActionStatus wanted = status == null ? null : status(status);
 		ListExports.Format file = ListExports.format(format);
-		ActionListResponse all = readActions(packId, wanted, changeEventId, this.exports.whole(), this.exports.answered());
+		ActionListResponse all = readActions(packId, wanted, changeEventId, assigneeFilter(assignee, unassigned),
+				this.exports.whole(), this.exports.answered());
 		this.exports.requireWithin(all.total());
 		if (file == ListExports.Format.JSON) {
 			return ListExports.json("actions", all);
@@ -85,7 +89,8 @@ class ActionsController {
 		for (ActionListResponse.Item action : all.actions()) {
 			rows.add(Arrays.asList(action.id(), action.changeEventId(), action.ruleNo(), action.ruleLabel(),
 					action.actionText(), String.valueOf(action.priority()), action.dueDate().toString(), action.status(),
-					action.target().entityId(), action.target().entityTypeLabel(), action.target().entityKey(),
+					// 미배정이면 빈 칸이다.
+					action.assignee() == null ? "" : action.assignee(), action.target().entityId(), action.target().entityTypeLabel(), action.target().entityKey(),
 					action.target().displayName(), action.basis().entity().entityId(),
 					action.basis().entity().entityTypeLabel(), action.basis().entity().entityKey(),
 					action.basis().entity().displayName(), action.basis().inputSourceLabel(),
@@ -97,12 +102,12 @@ class ActionsController {
 
 	/** 조치의 CSV 의 머리 행. 조치에는 조회 시점이 없다: 근거가 된 판의 적용일을 적는다. */
 	private static final List<String> ACTION_COLUMNS = List.of("조치 id", "변동 이벤트 id", "규칙 번호", "규칙 이름", "할 일",
-			"우선순위", "기한", "상태", "대상 개체 id", "대상 유형", "대상 키", "대상 이름", "근거 개체 id", "근거 유형", "근거 키",
+			"우선순위", "기한", "상태", "담당자", "대상 개체 id", "대상 유형", "대상 키", "대상 이름", "근거 개체 id", "근거 유형", "근거 키",
 			"근거 이름", "근거 입력 자료", "근거 판", "근거 판의 적용일", "만든 때");
 
 	/** 조치를 읽어 응답의 모양으로 옮긴다. 목록과 내보내기가 함께 쓴다. */
-	private ActionListResponse readActions(String packId, ActionStatus wanted, String changeEventId, PageRequest page,
-			PageRequest answered) {
+	private ActionListResponse readActions(String packId, ActionStatus wanted, String changeEventId,
+			ActionAssigneeFilter assignee, PageRequest page, PageRequest answered) {
 		if (changeEventId != null) {
 			// 항목이 있는데 값이 비었으면 거르지 않는 것으로 보지 않는다. 조용히 빈 목록이 되지 않게 알린다.
 			requireChangeEventId(changeEventId);
@@ -113,8 +118,9 @@ class ActionsController {
 					"Pack " + packId + " 이 적재되어 있지 않습니다. Pack 의 식별자를 확인하세요.");
 		}
 		// 나누는 일은 rules 가 한다 (D2 AD-347).
-		ActionPage found = this.actions.packActions(packId, wanted, changeEventId, page.offset(), page.limit());
-		return ActionListResponse.of(packId, wanted == null ? null : wanted.name(), changeEventId, found.total(), answered,
+		ActionPage found = this.actions.packActions(packId, wanted, changeEventId, assignee, page.offset(), page.limit());
+		return ActionListResponse.of(packId, wanted == null ? null : wanted.name(), changeEventId, assignee.assignee(),
+				assignee.unassigned(), found.total(), answered,
 				this.views.items(found.actions()));
 	}
 
@@ -210,6 +216,38 @@ class ActionsController {
 			}
 		}
 		return ChangeImpactScopeResponse.of(scope, answered, this.entityViews.items(ids, scope.scope().asOfEffective()));
+	}
+
+	/** 조치의 담당자가 담는 길이 (D5 6절 action.assignee). 실제 로그인 아이디는 이보다 짧다. */
+	private static final int MAX_ASSIGNEE_LENGTH = 200;
+
+	/**
+	 * 담당자로 거르는 조건 (D2 AD-450). assignee 는 그 사람의 조치만, unassigned=true 는 미배정인 조치만이다.
+	 * 둘을 함께 줄 수 없다. 항목이 있는데 값이 비었거나 틀렸으면 거르지 않는 것으로 보지 않고 알린다.
+	 */
+	private static ActionAssigneeFilter assigneeFilter(String assignee, String unassigned) {
+		boolean onlyUnassigned = false;
+		if (unassigned != null) {
+			if (!unassigned.equals("true") && !unassigned.equals("false")) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_UNASSIGNED", "unassigned",
+						"미배정만 볼지(unassigned)의 값이 틀렸습니다. true 또는 false 를 넣거나 그 항목을 빼고 다시 보내세요.");
+			}
+			onlyUnassigned = unassigned.equals("true");
+		}
+		if (assignee == null) {
+			return onlyUnassigned ? ActionAssigneeFilter.UNASSIGNED : ActionAssigneeFilter.ANY;
+		}
+		if (assignee.isEmpty() || assignee.codePointCount(0, assignee.length()) > MAX_ASSIGNEE_LENGTH
+				|| assignee.indexOf('\u0000') >= 0) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_ASSIGNEE", "assignee",
+					"담당자(assignee)의 값이 비었거나 너무 길거나 쓸 수 없는 글자가 있습니다. 사용자의 아이디를 " + MAX_ASSIGNEE_LENGTH
+							+ "자 안으로 넣거나 그 항목을 빼고 다시 보내세요.");
+		}
+		if (onlyUnassigned) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_ASSIGNEE", "assignee",
+					"담당자(assignee)와 미배정만(unassigned=true)을 함께 줄 수 없습니다. 둘 가운데 하나만 넣어 다시 보내세요.");
+		}
+		return ActionAssigneeFilter.of(assignee);
 	}
 
 	private static ActionStatus status(String value) {

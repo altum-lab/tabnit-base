@@ -211,3 +211,48 @@ test("꺼 둔 규칙은 꺼짐으로, 그 밖의 규칙은 켜짐으로 보인�
   await expect(rows.nth(0).getByTestId("rule-enabled")).toHaveText("꺼짐");
   await expect(rows.nth(1).getByTestId("rule-enabled")).toHaveText("켜짐");
 });
+
+// ── B-25: 담당자 배정 (D2 AD-450) ─────────────────────────────────────────────
+
+test("배정 표가 없는 Pack 은 그렇게 알리고, 있으면 규칙의 역할과 표가 서버가 준 차례대로 보인다", async ({ page }) => {
+  const packId = "e2e-actions";
+  await page.goto("/pack-definition");
+  await page.getByLabel("Pack", { exact: true }).selectOption(packId);
+  await expect(page.getByTestId("definition")).toBeVisible();
+  // 시험용 Pack 에는 배정 표가 없다.
+  await expect(page.getByTestId("assignments-empty")).toContainText("모두 미배정");
+  await expect(page.getByTestId("rule-assignee-role")).toHaveCount(0);
+
+  // 서버의 답에 역할과 표를 끼워 넣는다 (이름은 지어낸 것이다). 서버가 읽고 저장하는 것은 서버의 시험이 본다.
+  await page.route("**/api/v1/pack-definition?*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      rules: { assigneeRole: string | null; assigneeScopeProperty: string | null }[];
+      assignments: { role: string; scopeValue: string | null; assignee: string }[];
+    };
+    body.rules[0]!.assigneeRole = "지어낸 역할";
+    body.rules[0]!.assigneeScopeProperty = "지어낸속성";
+    body.rules[1]!.assigneeRole = "다른 역할";
+    body.assignments = [
+      { role: "다른 역할", scopeValue: null, assignee: "user-b" },
+      { role: "지어낸 역할", scopeValue: null, assignee: "user-rest" },
+      { role: "지어낸 역할", scopeValue: "가", assignee: "user-a" },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/pack-definition");
+  await page.getByLabel("Pack", { exact: true }).selectOption(packId);
+  await expect(page.getByTestId("definition")).toBeVisible();
+
+  const roles = page.getByTestId("rule-assignee-role");
+  await expect(roles).toHaveCount(2);
+  await expect(roles.nth(0)).toHaveText("담당 역할: 지어낸 역할 (지어낸속성 의 값으로 가름)");
+  await expect(roles.nth(1)).toHaveText("담당 역할: 다른 역할");
+  const rows = page.getByRole("table", { name: "담당자 배정 표" }).locator("tbody tr");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveText("다른 역할(그 밖)user-b");
+  await expect(rows.nth(1)).toHaveText("지어낸 역할(그 밖)user-rest");
+  await expect(rows.nth(2)).toHaveText("지어낸 역할가user-a");
+  await expect(page.getByTestId("assignments-empty")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

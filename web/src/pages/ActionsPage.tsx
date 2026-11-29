@@ -60,6 +60,20 @@ const STATUS_CHOICES = [
 
 type StatusChoice = (typeof STATUS_CHOICES)[number]["value"];
 
+// 주소의 assignee 값 (D2 AD-450). ALL 은 가리지 않는다, ME 는 지금 로그인한 사람의 조치만, UNASSIGNED 는 담당자가 없는
+// 조치만이다. 거르는 일은 서버가 한다: 화면은 서버에 아이디나 unassigned=true 를 보낼 뿐이다.
+const ASSIGNEE_CHOICES = [
+  { value: "ALL", label: "전체" },
+  { value: "ME", label: "내 조치" },
+  { value: "UNASSIGNED", label: "미배정" },
+] as const;
+
+type AssigneeChoice = (typeof ASSIGNEE_CHOICES)[number]["value"];
+
+function assigneeChoice(value: string | null): AssigneeChoice {
+  return ASSIGNEE_CHOICES.some((choice) => choice.value === value) ? (value as AssigneeChoice) : "ALL";
+}
+
 type Packs =
   | { kind: "loading" }
   | { kind: "loaded"; packs: PackSummary[] }
@@ -80,6 +94,11 @@ export function ActionsPage() {
   const packId = params.get("packId") ?? "";
   const status = statusChoice(params.get("status"));
   const changeEventId = params.get("changeEventId");
+  const assignee = assigneeChoice(params.get("assignee"));
+  const session = useContext(SessionContext);
+  // 서버에 보내는 담당자의 조건. 목록과 내보내기가 함께 쓴다.
+  const assigneeQuery =
+    assignee === "ME" && session ? { assignee: session.loginId } : assignee === "UNASSIGNED" ? { unassigned: true } : {};
   // 건너뛸 수. 주소에 둔다: 새로 고치거나 주소를 건네도 같은 쪽이 열린다. 틀린 값은 서버가 알린다.
   const offset = params.get("offset");
 
@@ -126,6 +145,7 @@ export function ActionsPage() {
               packId,
               ...(status === "ALL" ? {} : { status }),
               ...(changeEventId ? { changeEventId } : {}),
+              ...assigneeQuery,
               // 글자 그대로 보낸다. 수인지와 범위는 서버가 확인해 알린다.
               ...(offset ? { offset: offset as unknown as number } : {}),
             },
@@ -145,7 +165,8 @@ export function ActionsPage() {
         }
       }
     },
-    [packId, status, changeEventId, offset],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [packId, status, changeEventId, assignee, session?.loginId, offset],
   );
 
   useEffect(() => {
@@ -180,7 +201,7 @@ export function ActionsPage() {
     setParams(updated);
   }
 
-  function choose(next: { packId?: string; status?: StatusChoice; changeEventId?: null }) {
+  function choose(next: { packId?: string; status?: StatusChoice; changeEventId?: null; assignee?: AssigneeChoice }) {
     const updated = new URLSearchParams(params);
     // 거르는 것을 바꾸면 처음부터 본다.
     updated.delete("offset");
@@ -194,6 +215,13 @@ export function ActionsPage() {
     }
     if (next.changeEventId === null) {
       updated.delete("changeEventId");
+    }
+    if (next.assignee !== undefined) {
+      if (next.assignee === "ALL") {
+        updated.delete("assignee");
+      } else {
+        updated.set("assignee", next.assignee);
+      }
     }
     setOpened([]);
     setParams(updated);
@@ -239,6 +267,19 @@ export function ActionsPage() {
               disabled={!packId}
             >
               {STATUS_CHOICES.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>{" "}
+            <label htmlFor="actions-assignee">담당자</label>{" "}
+            <select
+              id="actions-assignee"
+              value={assignee}
+              onChange={(e) => choose({ assignee: assigneeChoice(e.target.value) })}
+              disabled={!packId}
+            >
+              {ASSIGNEE_CHOICES.map((choice) => (
                 <option key={choice.value} value={choice.value}>
                   {choice.label}
                 </option>
@@ -300,6 +341,7 @@ export function ActionsPage() {
                       packId,
                       ...(status === "ALL" ? {} : { status }),
                       ...(changeEventId ? { changeEventId } : {}),
+                      ...assigneeQuery,
                       format,
                     },
                   },
@@ -324,6 +366,7 @@ export function ActionsPage() {
                   <th scope="col">근거 조항</th>
                   <th scope="col">근거 조항의 판</th>
                   <th scope="col">상태</th>
+                  <th scope="col">담당자</th>
                   <th scope="col">근거와 이력</th>
                 </tr>
               </thead>
@@ -355,6 +398,8 @@ export function ActionsPage() {
                         <small>적용일 {action.basis.effectiveDate}</small>
                       </td>
                       <td data-testid="status">{STATUS_LABEL[action.status] ?? action.status}</td>
+                      {/* 담당자는 조치가 만들어질 때 Pack 의 배정 표로 정해진다. 서버가 준 값이다. */}
+                      <td data-testid="assignee">{action.assignee ?? "미배정"}</td>
                       <td>
                         <button
                           type="button"
@@ -371,7 +416,7 @@ export function ActionsPage() {
                     </tr>,
                     isOpen && (
                       <tr key={`${action.id}#detail`}>
-                        <td colSpan={8} data-detail-of={action.id}>
+                        <td colSpan={9} data-detail-of={action.id}>
                           <Detail action={action} onAction={replaceAction} />
                         </td>
                       </tr>

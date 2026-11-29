@@ -25,11 +25,16 @@ import java.util.List;
  * @param dueFromSubject 기한을 어느 대상의 속성에서 세는가: 변동 대상인가 영향 대상인가. 판의 적용일에서 세면 null (D2 AD-437)
  * @param dueFromAttribute 기한을 세는 날짜 속성의 이름. 판의 적용일에서 세면 null. dueFromSubject 와 함께 있거나 함께 없다
  * @param enabled 켜져 있는가. 꺼 둔 규칙은 조치를 만들지 않는다. 규칙의 파일에 적지 않으면 켜짐이다 (D2 AD-443)
+ * @param assigneeRole 조치의 담당자를 정하는 역할. Pack 의 배정 표에서 이 역할의 줄을 찾는다. 적지 않았으면 null 이고 그
+ *        규칙의 조치는 미배정이다 (D2 AD-450)
+ * @param assigneeScopeAttribute 배정 표의 범위 값과 견줄, 조치의 대상의 속성의 이름. 적지 않았으면 null 이고 그 역할의
+ *        "그 밖"의 줄만 쓴다. assigneeRole 없이 있을 수 없다
  */
 public record RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds,
         RuleSubject appliesTo, String targetType, List<RuleCondition> conditions, String actionText, int dueInDays,
         List<String> inputSources, List<String> changedAttributes, List<String> changedRelationTypes,
-        RuleSubject dueFromSubject, String dueFromAttribute, boolean enabled) {
+        RuleSubject dueFromSubject, String dueFromAttribute, boolean enabled, String assigneeRole,
+        String assigneeScopeAttribute) {
 
     public RuleDefinition {
         changeKinds = List.copyOf(changeKinds);
@@ -37,6 +42,15 @@ public record RuleDefinition(String ruleNo, String label, int priority, List<Rul
         inputSources = List.copyOf(inputSources);
         changedAttributes = List.copyOf(changedAttributes);
         changedRelationTypes = List.copyOf(changedRelationTypes);
+    }
+
+    /** 담당자를 정하지 않는 규칙: 그 조치는 미배정이다. */
+    public RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds, RuleSubject appliesTo,
+            String targetType, List<RuleCondition> conditions, String actionText, int dueInDays, List<String> inputSources,
+            List<String> changedAttributes, List<String> changedRelationTypes, RuleSubject dueFromSubject,
+            String dueFromAttribute, boolean enabled) {
+        this(ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText, dueInDays, inputSources,
+                changedAttributes, changedRelationTypes, dueFromSubject, dueFromAttribute, enabled, null, null);
     }
 
     /** 켜져 있는 규칙. */
@@ -52,7 +66,8 @@ public record RuleDefinition(String ruleNo, String label, int priority, List<Rul
     public RuleDefinition asEnabled() {
         return enabled ? this
                 : new RuleDefinition(ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText,
-                        dueInDays, inputSources, changedAttributes, changedRelationTypes, dueFromSubject, dueFromAttribute, true);
+                        dueInDays, inputSources, changedAttributes, changedRelationTypes, dueFromSubject, dueFromAttribute, true,
+                        assigneeRole, assigneeScopeAttribute);
     }
 
     /** 기한을 판의 적용일에서 세는 규칙. */

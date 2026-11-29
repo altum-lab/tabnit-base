@@ -8,6 +8,7 @@ import com.altumlab.tabnit.core.ImpactScope;
 import com.altumlab.tabnit.core.ImpactTarget;
 import com.altumlab.tabnit.core.Relation;
 import com.altumlab.tabnit.core.RelationQuery;
+import com.altumlab.tabnit.pack.AssignmentDefinition;
 import com.altumlab.tabnit.pack.AttributeDefinition;
 import com.altumlab.tabnit.pack.EntityTypeDefinition;
 import com.altumlab.tabnit.pack.PackDefinition;
@@ -271,7 +272,8 @@ public class RuleEvaluator {
                     if (isA(target.entityType(), rule.targetType())
                             && satisfies(rule, target.entityId(), target.entityType(), start)) {
                         matches.add(new RuleMatch(rule.ruleNo(), rule.priority(), RuleSubject.IMPACT_TARGET,
-                                target.entityId(), target.entityType(), dueFrom(rule, target.entityId(), start)));
+                                target.entityId(), target.entityType(), dueFrom(rule, target.entityId(), start),
+                                assignee(rule, target.entityId())));
                     }
                 }
             }
@@ -286,7 +288,8 @@ public class RuleEvaluator {
                     if (isA(target.entityType(), rule.targetType())
                             && satisfies(rule, target.id(), target.entityType(), target)) {
                         matches.add(new RuleMatch(rule.ruleNo(), rule.priority(), RuleSubject.CHANGE_TARGET,
-                                target.id(), target.entityType(), dueFrom(rule, target.id(), target)));
+                                target.id(), target.entityType(), dueFrom(rule, target.id(), target),
+                                assignee(rule, target.id())));
                     }
                 }
             }
@@ -326,6 +329,39 @@ public class RuleEvaluator {
                 throw new RuleFailed(new RuleFailure(rule.ruleNo(), "DUE_DATE_SOURCE_MISSING", entityId, name, null));
             }
             return (LocalDate) value;
+        }
+
+        /**
+         * 조치의 담당자 (D2 AD-450). 규칙이 적은 역할의 줄을 Pack 의 배정 표에서 찾는다.
+         *
+         * <p>규칙이 범위 속성을 적었으면 조치의 대상에서 그 속성의 값을 읽어 (조건이 보는 값과 같은 날의 값이다),
+         * 범위 값이 글자 그대로 같은 줄을 쓴다. 그런 줄이 없거나 값이 없거나 범위 속성을 적지 않았으면 그 역할의
+         * "그 밖"의 줄을 쓴다. 그것도 없으면 미배정이다. 규칙이 역할을 적지 않았으면 미배정이다.
+         * 값의 형식은 보지 않는다: 저장된 글자를 그대로 견준다. 값이 없다고 규칙이 실패하지 않는다.
+         *
+         * @return 담당자의 아이디. 미배정이면 null
+         */
+        private String assignee(RuleDefinition rule, String targetId) {
+            String role = rule.assigneeRole();
+            if (role == null) {
+                return null;
+            }
+            String scopeValue = rule.assigneeScopeAttribute() == null ? null
+                    : valueOf(targetId, rule.assigneeScopeAttribute()).orElse(null);
+            String rest = null;
+            // 표에서 (역할, 범위 값)은 겹치지 않는다 (Pack 을 읽을 때 지킨다). 차례에 결과가 달리지 않는다.
+            for (AssignmentDefinition row : pack.assignments()) {
+                if (!row.role().equals(role)) {
+                    continue;
+                }
+                if (row.scopeValue() == null) {
+                    rest = row.assignee();
+                }
+                else if (row.scopeValue().equals(scopeValue)) {
+                    return row.assignee();
+                }
+            }
+            return rest;
         }
 
         /**

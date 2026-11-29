@@ -580,6 +580,206 @@ class PackRuleScopeTest {
             .anySatisfy(problem -> assertThat(problem.message()).contains("none"));
     }
 
+    // ── B-25: 담당자 배정 (규칙의 역할과 범위 속성, Pack 의 배정 표. D2 AD-450) ───────────────
+
+    private static final String ASSIGNMENTS = """
+            ex:a1 a tabnit:Assignment ; tabnit:role "점검" ; tabnit:scopeValue "가 구역" ; tabnit:assignee "user-ga" .
+            ex:a2 a tabnit:Assignment ; tabnit:role "점검" ; tabnit:scopeValue "나 구역" ; tabnit:assignee "user-na" .
+            ex:a3 a tabnit:Assignment ; tabnit:role "점검" ; tabnit:assignee "user-rest" .
+            ex:a4 a tabnit:Assignment ; tabnit:role "검토" ; tabnit:assignee "user-review" .
+            """;
+
+    @Test
+    void 규칙의_역할과_범위_속성과_배정_표를_읽어_저장하고_그대로_읽는다() throws IOException {
+        Path dir = pack("s-assign", rule("0001") + " ; tabnit:assigneeRole \"점검\" ; tabnit:assigneeScopeProperty ex:name .\n"
+                + rule("0002") + " ; tabnit:assigneeRole \"검토\" .\n" + rule("0003") + " .\n");
+        assignments(dir, ASSIGNMENTS);
+
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UNCHANGED);
+        PackDefinition pack = definitions.find("s-assign").orElseThrow();
+
+        assertThat(pack.rules()).extracting(RuleDefinition::ruleNo, RuleDefinition::assigneeRole,
+                RuleDefinition::assigneeScopeAttribute)
+            .containsExactly(org.assertj.core.groups.Tuple.tuple("0001", "점검", "name"),
+                    org.assertj.core.groups.Tuple.tuple("0002", "검토", null),
+                    // 적지 않은 규칙의 조치는 미배정이다.
+                    org.assertj.core.groups.Tuple.tuple("0003", null, null));
+        // 표의 차례는 정해져 있다: 역할, 그 다음 범위 값 (그 밖의 줄이 먼저).
+        assertThat(pack.assignments()).containsExactly(new AssignmentDefinition("검토", null, "user-review"),
+                new AssignmentDefinition("점검", null, "user-rest"), new AssignmentDefinition("점검", "가 구역", "user-ga"),
+                new AssignmentDefinition("점검", "나 구역", "user-na"));
+
+        // 표의 한 줄을 고치면 바뀐 것으로 다시 적재한다.
+        assignments(dir, ASSIGNMENTS.replace("user-na", "user-other"));
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
+        assertThat(definitions.find("s-assign").orElseThrow().assignments())
+            .contains(new AssignmentDefinition("점검", "나 구역", "user-other"));
+    }
+
+    @Test
+    void 역할이_다른_역할의_앞부분이거나_대소문자와_빈칸이_섞여도_다시_적재하면_바뀐_것이_없다() throws IOException {
+        Path dir = pack("s-assign-order", rule("0001") + " .\n");
+        // 파일에 적은 차례는 뒤섞여 있다. 읽은 차례와 저장소에서 읽은 차례가 같아야 "바뀐 것 없음"이 맞다.
+        assignments(dir, """
+                ex:z a tabnit:Assignment ; tabnit:role "점검 2" ; tabnit:assignee "usr-2-rest" .
+                ex:y a tabnit:Assignment ; tabnit:role "점검" ; tabnit:scopeValue "b 구역" ; tabnit:assignee "usr-b1" .
+                ex:x a tabnit:Assignment ; tabnit:role "점검" ; tabnit:scopeValue "B 구역" ; tabnit:assignee "usr-b2" .
+                ex:w a tabnit:Assignment ; tabnit:role "점검 2" ; tabnit:scopeValue "가" ; tabnit:assignee "usr-2-ga" .
+                ex:v a tabnit:Assignment ; tabnit:role "점검" ; tabnit:assignee "usr-rest" .
+                ex:u a tabnit:Assignment ; tabnit:role "점검" ; tabnit:scopeValue " 가" ; tabnit:assignee "usr-space" .
+                ex:t a tabnit:Assignment ; tabnit:role "Aa" ; tabnit:assignee "usr-aa1" .
+                ex:s a tabnit:Assignment ; tabnit:role "aA" ; tabnit:assignee "usr-aa2" .
+                """);
+
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UNCHANGED);
+        // 역할의 글자 코드 순, 그 안에서 그 밖의 줄이 먼저, 그 다음 범위 값의 글자 코드 순.
+        assertThat(definitions.find("s-assign-order").orElseThrow().assignments()).extracting(AssignmentDefinition::assignee)
+            .containsExactly("usr-aa1", "usr-aa2", "usr-rest", "usr-space", "usr-b2", "usr-b1", "usr-2-rest", "usr-2-ga");
+    }
+
+    @Test
+    void 배정을_적지_않은_Pack_은_지금까지와_같다() throws IOException {
+        Path dir = pack("s-assign-none", rule("0001") + " .\n");
+
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        PackDefinition pack = definitions.find("s-assign-none").orElseThrow();
+
+        assertThat(pack.assignments()).isEmpty();
+        assertThat(pack.rules().get(0).assigneeRole()).isNull();
+        assertThat(pack.rules().get(0).assigneeScopeAttribute()).isNull();
+        // 빈 배정 파일도 된다.
+        assignments(dir, "");
+        assertThat(loader.load(dir, LOADED_AT).outcome()).isEqualTo(PackLoadResult.Outcome.UNCHANGED);
+    }
+
+    @Test
+    void 잘못_적은_역할과_범위_속성은_어느_항목인지_알리며_거부한다() throws IOException {
+        // 역할 없이 범위 속성만.
+        assertThat(problemsOf(pack("s-assign-a", rule("0001") + " ; tabnit:assigneeScopeProperty ex:name .\n"))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:assigneeRole").contains("tabnit:assigneeScopeProperty"));
+        // 정의되지 않은 속성.
+        assertThat(problemsOf(pack("s-assign-b",
+                rule("0001") + " ; tabnit:assigneeRole \"점검\" ; tabnit:assigneeScopeProperty ex:nowhere .\n"))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("nowhere").contains("정의되지 않았습니다"));
+        // 대상 유형(Unit)에 있을 수 없는 속성 (Doc 의 속성).
+        assertThat(problemsOf(pack("s-assign-c",
+                rule("0001") + " ; tabnit:assigneeRole \"점검\" ; tabnit:assigneeScopeProperty ex:title .\n"))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:assigneeScopeProperty").contains("title")
+                .contains("Unit"));
+        // 빈 역할, 글자가 아닌 역할, 둘 적은 역할.
+        assertThat(problemsOf(pack("s-assign-d", rule("0001") + " ; tabnit:assigneeRole \"  \" .\n"))).isNotEmpty()
+            .allSatisfy(problem -> assertThat(problem.message()).contains("tabnit:assigneeRole"));
+        assertThat(problemsOf(pack("s-assign-e", rule("0001") + " ; tabnit:assigneeRole 3 .\n"))).isNotEmpty()
+            .allSatisfy(problem -> assertThat(problem.message()).contains("tabnit:assigneeRole"));
+        assertThat(problemsOf(pack("s-assign-f", rule("0001") + " ; tabnit:assigneeRole \"가\", \"나\" .\n"))).isNotEmpty()
+            .allSatisfy(problem -> assertThat(problem.message()).contains("tabnit:assigneeRole"));
+        // 역할이 틀렸을 때 범위 속성을 "역할과 함께 적으라"고 또 알리지 않는다: 역할은 적혀 있었다.
+        assertThat(problemsOf(pack("s-assign-g",
+                rule("0001") + " ; tabnit:assigneeRole \"가\", \"나\" ; tabnit:assigneeScopeProperty ex:name .\n"))).isNotEmpty()
+            .noneSatisfy(problem -> assertThat(problem.message()).contains("함께 적습니다"));
+        // 변동 대상에 거는 규칙도 그 대상(Doc)의 속성이어야 한다.
+        String onDoc = RULE.formatted("0001", "0001").stripTrailing().replace("tabnit:ImpactTarget", "tabnit:ChangeTarget")
+            .replace("ex:Unit", "ex:Doc");
+        assertThat(problemsOf(pack("s-assign-h",
+                onDoc + " ; tabnit:assigneeRole \"점검\" ; tabnit:assigneeScopeProperty ex:name .\n"))).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("tabnit:assigneeScopeProperty").contains("Doc"));
+        assertThat(loader.load(pack("s-assign-i",
+                onDoc + " ; tabnit:assigneeRole \"점검\" ; tabnit:assigneeScopeProperty ex:title .\n"), LOADED_AT).outcome())
+            .isEqualTo(PackLoadResult.Outcome.LOADED);
+    }
+
+    @Test
+    void 잘못_적은_배정_표는_어느_줄의_무엇이_틀렸는지_알리며_거부한다() throws IOException {
+        String[][] wrong = {
+                // 역할이 없다, 담당자가 없다.
+                { "ex:a1 a tabnit:Assignment ; tabnit:assignee \"usr\" .", "tabnit:role" },
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" .", "tabnit:assignee" },
+                // 빈 값.
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \" \" .", "tabnit:assignee" },
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:scopeValue \"\" ; tabnit:assignee \"usr\" .",
+                        "tabnit:scopeValue" },
+                // 같은 (역할, 범위 값)이 둘이다. 그 밖의 줄도 역할마다 하나다.
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:scopeValue \"가\" ; tabnit:assignee \"usr1\" .\n"
+                        + "ex:a2 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:scopeValue \"가\" ; tabnit:assignee \"usr2\" .",
+                        "겹칩니다" },
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"usr1\" .\n"
+                        + "ex:a2 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"usr2\" .", "겹칩니다" },
+                // 모르는 항목, 이름 없는 줄, 배정이 아닌 문장.
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"usr\" ; tabnit:team \"x\" .", "team" },
+                { "[] a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"usr\" .", "이름" },
+                { "ex:a1 rdfs:label \"x\" .", "tabnit:Assignment" },
+                // 로그인 아이디가 될 수 없는 담당자: 대문자, 너무 짧음, 너무 김, 빈칸, 기호로 시작.
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"User-GA\" .", "로그인 아이디" },
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"ab\" .", "로그인 아이디" },
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"" + "u".repeat(51) + "\" .", "로그인 아이디" },
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"user ga\" .", "로그인 아이디" },
+                { "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"-user\" .", "로그인 아이디" }, };
+        for (int i = 0; i < wrong.length; i++) {
+            Path dir = pack("s-assign-w" + i, rule("0001") + " .\n");
+            assignments(dir, wrong[i][0] + "\n");
+            String expected = wrong[i][1];
+            assertThat(problemsOf(dir)).as(wrong[i][0]).isNotEmpty()
+                .allSatisfy(problem -> assertThat(problem.file()).isEqualTo("assignments.ttl"))
+                .anySatisfy(problem -> assertThat(problem.message()).contains(expected));
+        }
+        // 문법이 틀린 파일.
+        Path broken = pack("s-assign-broken", rule("0001") + " .\n");
+        Files.writeString(broken.resolve("assignments.ttl"), "이것은 Turtle 이 아니다", StandardCharsets.UTF_8);
+        assertThat(problemsOf(broken)).singleElement()
+            .satisfies(problem -> assertThat(problem.message()).contains("Turtle"));
+    }
+
+    @Test
+    void 표와_규칙이_맞지_않아_조용히_미배정이_될_곳을_경고로_알리고_적재는_한다() throws IOException {
+        Path dir = pack("s-assign-warn",
+                // 역할이 표에 없다 (오타).
+                rule("0001") + " ; tabnit:assigneeRole \"점겸\" .\n"
+                        // 표에 있는 역할.
+                        + rule("0002") + " ; tabnit:assigneeRole \"점검\" ; tabnit:assigneeScopeProperty ex:name .\n"
+                        // 앞에 빈칸이 있는 역할: 표의 "검토" 와 다른 역할이다.
+                        + rule("0003") + " ; tabnit:assigneeRole \" 검토\" .\n" + rule("0004") + " .\n");
+        assignments(dir, """
+                ex:a1 a tabnit:Assignment ; tabnit:role "점검" ; tabnit:scopeValue "가 구역 " ; tabnit:assignee "user-ga" .
+                ex:a2 a tabnit:Assignment ; tabnit:role "점검" ; tabnit:assignee "user-rest" .
+                ex:a3 a tabnit:Assignment ; tabnit:role "검토" ; tabnit:assignee "user-review" .
+                ex:a4 a tabnit:Assignment ; tabnit:role "안 쓰는 역할" ; tabnit:assignee "user-none" .
+                """);
+
+        PackLoadResult first = loader.load(dir, LOADED_AT);
+
+        assertThat(first.outcome()).isEqualTo(PackLoadResult.Outcome.LOADED);
+        List<PackWarning> warnings = first.warnings().stream()
+            // 담당자 배정의 경고만 본다: 표의 것과, 규칙의 역할에 대한 것.
+            .filter(w -> w.file().equals("assignments.ttl") || w.message().contains("tabnit:assigneeRole"))
+            .toList();
+        // 규칙의 것이 규칙 번호 순으로 먼저, 표의 것이 줄의 이름 순으로 그 다음.
+        assertThat(warnings).extracting(PackWarning::file, PackWarning::item)
+            .containsExactly(org.assertj.core.groups.Tuple.tuple("rules", "0001"), org.assertj.core.groups.Tuple.tuple("rules", "0003"),
+                    org.assertj.core.groups.Tuple.tuple("rules", "0003"), org.assertj.core.groups.Tuple.tuple("assignments.ttl", "a1"),
+                    org.assertj.core.groups.Tuple.tuple("assignments.ttl", "a3"),
+                    org.assertj.core.groups.Tuple.tuple("assignments.ttl", "a4"));
+        assertThat(warnings.get(0).message()).contains("점겸").contains("미배정");
+        assertThat(warnings.get(1).message() + warnings.get(2).message()).contains("빈칸").contains("미배정");
+        assertThat(warnings.get(3).message()).contains("빈칸").contains("가 구역");
+        // 역할 "검토" 와 "안 쓰는 역할" 을 쓰는 규칙이 없다 (규칙 0003 의 역할은 " 검토" 다).
+        assertThat(warnings.get(4).message()).contains("검토").contains("쓰는 규칙이 없습니다");
+        assertThat(warnings.get(5).message()).contains("안 쓰는 역할");
+        // 다시 읽어도 같은 경고가 같은 차례로 나온다.
+        assertThat(loader.load(dir, LOADED_AT).warnings()).isEqualTo(first.warnings());
+
+        // 맞는 표와 규칙에는 경고가 없다.
+        Path fine = pack("s-assign-fine", rule("0001") + " ; tabnit:assigneeRole \"점검\" .\n");
+        assignments(fine, "ex:a1 a tabnit:Assignment ; tabnit:role \"점검\" ; tabnit:assignee \"user-rest\" .\n");
+        assertThat(loader.load(fine, LOADED_AT).warnings()).isEmpty();
+    }
+
+    private static void assignments(Path dir, String body) throws IOException {
+        Files.writeString(dir.resolve("assignments.ttl"),
+                PREFIXES + "@prefix ex: <urn:tabnit:pack:" + dir.getFileName() + ":> .\n" + body, StandardCharsets.UTF_8);
+    }
+
     private static String rule(String no) {
         return RULE.formatted(no, no).stripTrailing();
     }

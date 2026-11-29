@@ -705,12 +705,16 @@ GET /api/v1/actions?packId={Pack 의 식별자}&status={상태}&changeEventId={�
 | `packId` | 예 | Pack 의 식별자 | [AD-74] |
 | `status` | 아니오 | `PENDING`, `CONFIRMED`, `DONE`, `ON_HOLD`, `REJECTED`, `WITHDRAWN` 가운데 하나. 없으면 가리지 않는다 | [AD-242] [AD-47] [AD-447] |
 | `changeEventId` | 아니오 | 이 변동 이벤트에서 나온 조치만. 없으면 가리지 않는다 | [AD-60] |
+| `assignee` | 아니오 | 이 사람이 담당자인 조치만. 사용자의 아이디를 글자 그대로 견준다. 200자까지. `unassigned=true` 와 함께 줄 수 없다 (400 `INVALID_ASSIGNEE`) | [AD-450] |
+| `unassigned` | 아니오 | `true` 이면 담당자가 없는 조치만. `false` 이거나 없으면 가리지 않는다. 그 밖의 값은 400 `INVALID_UNASSIGNED` | [AD-450] |
 
 ```json
 {
   "packId": "p",
   "status": "PENDING",
   "changeEventId": null,
+  "assignee": null,
+  "unassigned": false,
   "total": 1,
   "actions": [
     {
@@ -724,6 +728,7 @@ GET /api/v1/actions?packId={Pack 의 식별자}&status={상태}&changeEventId={�
       "status": "PENDING",
       "revision": 0,
       "allowedDecisions": ["CONFIRM", "HOLD", "REJECT", "WITHDRAW"],
+      "assignee": "user-ga",
       "appliesTo": "IMPACT_TARGET",
       "target": { "entityId": "p|T|na", "entityType": "T" },
       "basis": {
@@ -830,7 +835,7 @@ GET /api/v1/rule-simulation?changeEventId={변동 이벤트의 식별자}
   - `failedStage`, `failureCode`, `failures`: 실패한다면 그 단계(`IMPACT`, `RULES`)와 코드, 평가에 실패한 규칙. 처리할 때 변동 이벤트에 남는 것과 같다 (5절).
   - `changeStatus`: 그 변동 이벤트의 지금의 상태. `impact`: 지금 계산한 영향 대상의 수와 최대 깊이에서 멈췄는지.
   - `actionCount`, `actions`: 만들어질 조치. 조치의 모양은 조치 목록과 같다. **순서는 처리할 때 만드는 차례다** (우선순위, 규칙 번호, 대상의 식별자): 조치 목록의 순서(기한)와 다르다. 조치의 상태(`PENDING`)와 만든 때(돌려 본 때)는 저장된 것이 아니다.
-  - `actions[].storedState`: 저장된 조치와 견준 것. `NEW` (같은 식별자의 조치가 없다), `SAME` (있고 규칙의 이름, 문구, 우선순위, 기한, 대상, 근거가 같다), `DIFFERENT` (있는데 다른 것이 있다). 상태와 만든 때는 견주지 않는다. 같은지의 기준은 rules 가 정한다 (`Action.sameContentAs`).
+  - `actions[].storedState`: 저장된 조치와 견준 것. `NEW` (같은 식별자의 조치가 없다), `SAME` (있고 규칙의 이름, 문구, 우선순위, 기한, 대상, 근거가 같다), `DIFFERENT` (있는데 다른 것이 있다). 상태와 바뀐 횟수와 만든 때는 견주지 않는다. **담당자도 견주지 않는다** [AD-450]: 답의 `action.assignee` 는 지금의 배정 표로 새로 만든다면 정해질 담당자다. 저장된 조치의 담당자는 만들 때 정해졌고, 표가 바뀌어도 다시 처리해도 바뀌지 않는다 (`SAME` 인데 답의 담당자가 저장된 조치의 담당자와 다를 수 있다). 같은지의 기준은 rules 가 정한다 (`Action.sameContentAs`).
   - `stored`: `compared` (그 변동이 처리되어 저장된 영향 범위가 있는가), `actionCount` (저장된 조치의 수), `onlyStoredCount` (저장되어 있는데 지금의 규칙으로는 나오지 않는 조치의 수). **`WOULD_FAIL` 이면 만들어질 조치가 없어 `onlyStoredCount` 가 저장된 조치의 수와 같다**: 견주지 못한 것이지 그 조치가 더는 나오지 않는다는 뜻이 아니다. 화면은 그때 수 대신 견주지 못했다고 적는다.
 - 식별자가 빠졌거나 빈칸뿐이면 400 `MISSING_CHANGE_EVENT_ID`, 그런 변동 이벤트가 없으면 404 `CHANGE_EVENT_NOT_FOUND`, 그 Pack 이 적재되어 있지 않으면 404 `PACK_NOT_FOUND` 다.
 - **저장소에서 읽지 못하면 200 이 아니라 오류로 답한다** (500). 영향 범위를 계산하거나 규칙을 평가하다 저장소에서 읽지 못한 것은 돌려 본 답이 아니다: 처리할 때는 그 변동에 `STORAGE_FAILURE` 가 남지만 돌려 보기는 `WOULD_FAIL` 로 답하지 않는다. 그 변동의 판이 저장소에 없을 때 (저장소가 어긋났다. 처리할 때는 `EDITION_NOT_FOUND` 가 남는다)도 500 이다.
@@ -899,6 +904,8 @@ GET /api/v1/impact-target-exports?changeEventId={변동 이벤트}&format={csv|j
 - **수식으로 읽히는 값.** CSV 에서 `=`, `+`, `-`, `@`, 탭, CR 로 시작하는 칸은 앞에 작은따옴표(`'`)를 붙인다. 앞의 빈칸, 줄바꿈, 제어 문자를 건너뛴 첫 글자가 `=`, `+`, `-`, `@` 인 칸과, 그 넷의 전각 글자(`＝`, `＋`, `－`, `＠`)로 시작하는 칸도 그렇게 한다 [AD-425]: 앞의 빈칸을 잘라 읽거나 전각을 반각으로 바꿔 읽는 프로그램이 있다. 표 계산 프로그램이 값을 수식으로 실행하지 않게 한다. 그런 칸은 저장된 값과 한 글자 다르다. JSON 에는 붙이지 않는다: 값을 그대로 다시 읽으려면 JSON 을 받는다.
 - 틀린 입력과 없는 대상의 오류는 그 목록의 API 와 같다 (`MISSING_ENTITY_ID`, `ENTITY_NOT_FOUND`, `PACK_NOT_FOUND`, `INVALID_STATUS`, `IMPACT_SCOPE_NOT_FOUND` 따위).
 - 내보내기도 감사 기록에 남는다 (기능 이름 `exportRelations`, `exportActions`, `exportImpactTargets`. 대상에 형식이 함께 적힌다).
+
+- **조치의 답에는 담당자가 온다** (`assignee`: 사용자의 아이디. 미배정이면 null). 조치가 만들어질 때 Pack 의 배정 표로 정해진 값이다 (D8 5절). 목록(`listActions`)과 내보내기(`exportActions`)를 `assignee` 와 `unassigned` 로 거른다: 거르는 조건은 답에 되돌려 준다. 내보낸 CSV 에 "담당자" 열이 있다 (미배정은 빈 칸). 화면의 "내 조치"는 로그인한 사람의 아이디를 `assignee` 로 보내는 것이다. Pack 의 정의(`getPackDefinition`)에 규칙의 `assigneeRole`, `assigneeScopeProperty` 와 배정 표 `assignments` 가 온다. 담당자를 손으로 바꾸는 API 는 아직 없다 (B-26). [AD-450]
 
 ## 7. 확정과 보류
 

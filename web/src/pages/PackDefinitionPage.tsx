@@ -328,6 +328,16 @@ function Definition({ definition }: { definition: PackDefinition }) {
                 {rule.ruleNo}{" "}
                 {/* 꺼 둔 규칙은 조치를 만들지 않는다 (D2 AD-443). 서버가 준 값이다. */}
                 <small data-testid="rule-enabled">{rule.enabled ? "켜짐" : "꺼짐"}</small>
+                {/* 담당자를 정하는 역할과 배정 표의 범위 값과 견줄 속성 (D2 AD-450). 적지 않은 규칙의 조치는 미배정이다. */}
+                {rule.assigneeRole !== null && (
+                  <>
+                    <br />
+                    <small data-testid="rule-assignee-role">
+                      담당 역할: {rule.assigneeRole}
+                      {rule.assigneeScopeProperty !== null && <> ({rule.assigneeScopeProperty} 의 값으로 가름)</>}
+                    </small>
+                  </>
+                )}
               </td>
               <td>{rule.label}</td>
               <td>{rule.priority}</td>
@@ -366,6 +376,35 @@ function Definition({ definition }: { definition: PackDefinition }) {
           ))}
         </tbody>
       </table>
+      <h3 id="assignments-title">담당자 배정 표</h3>
+      {definition.assignments.length === 0 ? (
+        <p data-testid="assignments-empty">배정 표가 없습니다. 이 Pack 의 조치는 모두 미배정으로 만들어집니다.</p>
+      ) : (
+        <>
+          <p>
+            규칙이 적은 역할과, 조치의 대상에서 읽은 값으로 담당자를 고릅니다. 값이 맞는 줄이 없으면 그 역할의 "그 밖"
+            줄을, 그것도 없으면 미배정입니다.
+          </p>
+          <table aria-labelledby="assignments-title">
+            <thead>
+              <tr>
+                <th scope="col">역할</th>
+                <th scope="col">범위 값</th>
+                <th scope="col">담당자</th>
+              </tr>
+            </thead>
+            <tbody>
+              {definition.assignments.map((row) => (
+                <tr key={`${row.role}|${row.scopeValue ?? ""}`}>
+                  <td>{row.role}</td>
+                  <td>{row.scopeValue ?? "(그 밖)"}</td>
+                  <td>{row.assignee}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
 
       <h2>제약</h2>
       <p>

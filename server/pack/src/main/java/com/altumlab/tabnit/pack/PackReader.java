@@ -150,6 +150,9 @@ final class PackReader {
             constraints = ConstraintReader.read(directory, prefix, entityTypes.keySet(), properties, problems);
         }
 
+        // 담당자 배정 표 (D2 AD-450). 없어도 된다. 온톨로지와 무관하게 읽는다: 역할과 값과 아이디는 글자다.
+        AssignmentReader.Read assignments = AssignmentReader.read(directory, prefix, problems);
+
         if (!problems.isEmpty()) {
             // 같은 문제를 두 번 알리지 않고, 차례를 정해 둔다.
             TreeSet<PackProblem> ordered = new TreeSet<>(PackOrder.PROBLEMS);
@@ -158,8 +161,16 @@ final class PackReader {
         }
         return new Result(new PackDefinition(packId, label[0], maxDepth[0], loadedAt, List.copyOf(entityTypes.values()),
                 List.copyOf(relationTypes.values()), List.copyOf(attributes.values()),
-                localizedLabels.stream().sorted(PackOrder.LABELS).toList(), mappings, rules, constraints), List.of(),
-                RuleWarnings.find(mappings, rules));
+                localizedLabels.stream().sorted(PackOrder.LABELS).toList(), mappings, rules, constraints, assignments.rows()),
+                List.of(), warnings(mappings, rules, assignments));
+    }
+
+    /** 규칙의 경고에 이어 담당자 배정의 경고를 낸다 (D2 AD-450). 차례가 정해져 있다. */
+    private static List<PackWarning> warnings(List<MappingDefinition> mappings, List<RuleDefinition> rules,
+            AssignmentReader.Read assignments) {
+        List<PackWarning> all = new ArrayList<>(RuleWarnings.find(mappings, rules));
+        all.addAll(AssignmentWarnings.find(rules, assignments));
+        return List.copyOf(all);
     }
 
     // ── pack.ttl ────────────────────────────────────────────────

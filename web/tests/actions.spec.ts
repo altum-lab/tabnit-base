@@ -553,3 +553,52 @@ test("목록을 받은 뒤 상태를 바꿨으면 목록을 다시 받기 전에
   await page.getByRole("button", { name: "목록 다시 받기" }).click();
   await expect(page.getByTestId("list-outdated")).toHaveCount(0);
 });
+
+// B-25 수용 기준: 조치의 목록에 담당자가 보이고 "내 조치"와 "미배정"으로 거른다 (D7 6절, D2 AD-450).
+// 거르는 일은 서버가 한다: 화면은 로그인한 사람의 아이디나 unassigned=true 를 보낼 뿐이다.
+// 시험용 서버의 Pack 에는 배정 표가 없어 조치가 모두 미배정이다. 표로 담당자를 고르는 것은 서버의 시험
+// (ActionAssigneeTest, ActionAssigneeApiTests)이 본다.
+test("조치마다 담당자가 보이고 내 조치와 미배정으로 걸러 주소에 남는다", async ({ page, request }) => {
+  const all = await listActions(request, { packId: READ_PACK });
+  expect(all.total).toBeGreaterThan(0);
+  await page.goto(`/actions?packId=${READ_PACK}&status=ALL`);
+  const table = page.getByRole("table", { name: "조치 목록" });
+  await expect(table).toBeVisible();
+  // 가리지 않은 처음: 담당자 칸이 있고 배정 표가 없는 Pack 의 조치는 미배정이다.
+  await expect(page.getByLabel("담당자")).toHaveValue("ALL");
+  await expect(table.getByRole("columnheader", { name: "담당자" })).toBeVisible();
+  await expect(table.locator("tbody tr[data-action-id]").first().getByTestId("assignee")).toHaveText("미배정");
+
+  // 내 조치: 로그인한 사람의 아이디를 서버에 보낸다. 서버가 거른 수 그대로다 (이 Pack 에는 없다).
+  const mine = page.waitForRequest((sent) => sent.url().includes("/api/v1/actions?") && sent.url().includes("assignee="));
+  await page.getByLabel("담당자").selectOption("ME");
+  expect(new URL((await mine).url()).searchParams.get("assignee")).toBe(E2E_USER.loginId);
+  await expect(page).toHaveURL(/assignee=ME/);
+  const expectedMine = await listActions(request, { packId: READ_PACK, assignee: E2E_USER.loginId });
+  expect(expectedMine.total).toBe(0);
+  await expect(page.getByText("해당하는 조치가 없습니다")).toBeVisible();
+
+  // 미배정: unassigned=true 를 보낸다. 서버가 센 수가 그대로 보인다.
+  const unassigned = page.waitForRequest((sent) => sent.url().includes("/api/v1/actions?") && sent.url().includes("unassigned=true"));
+  await page.getByLabel("담당자").selectOption("UNASSIGNED");
+  await unassigned;
+  await expect(page).toHaveURL(/assignee=UNASSIGNED/);
+  const expectedNone = await listActions(request, { packId: READ_PACK, unassigned: "true" });
+  expect(expectedNone.total).toBe(all.total);
+  await expect(page.getByTestId("pager-position")).toContainText(`전체 ${expectedNone.total}건`);
+  // 새로 고쳐도 고른 것이 그대로다.
+  await page.reload();
+  await expect(page.getByLabel("담당자")).toHaveValue("UNASSIGNED");
+
+  // 담당자가 있는 조치는 그 아이디가 보인다. 서버의 답의 첫 조치에 지어낸 아이디를 끼워 넣어 본다.
+  await page.route("**/api/v1/actions?*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { actions: { assignee: string | null }[] };
+    body.actions[0]!.assignee = "지어낸-담당자";
+    await route.fulfill({ response, json: body });
+  });
+  await page.getByLabel("담당자").selectOption("ALL");
+  await expect(page).not.toHaveURL(/assignee=/);
+  await expect(table.locator("tbody tr[data-action-id]").first().getByTestId("assignee")).toHaveText("지어낸-담당자");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

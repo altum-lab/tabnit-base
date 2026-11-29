@@ -22,11 +22,14 @@ record ActionDetailResponse(ActionListResponse.Item action, List<Decision> histo
 	}
 
 
-	record Decision(int seq, String fromStatus, String toStatus, String decidedBy, Instant decidedAt, String note) {
+	/** @param cause 변동 이벤트에 한 일 때문에 바뀐 줄이면 그 까닭 (D2 AD-460). 사람이 조치에 직접 한 줄이면 null */
+	record Decision(int seq, String fromStatus, String toStatus, String decidedBy, Instant decidedAt, String note,
+			String cause) {
 
 		static Decision of(ActionDecision decision) {
 			return new Decision(decision.seq(), decision.fromStatus().name(), decision.toStatus().name(),
-					decision.decidedBy(), decision.decidedAt(), decision.note());
+					decision.decidedBy(), decision.decidedAt(), decision.note(),
+					decision.cause() == null ? null : decision.cause().name());
 		}
 	}
 

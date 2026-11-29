@@ -1101,6 +1101,85 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /api/v1/change-event-withdrawals:
+    get:
+      operationId: listChangeEventWithdrawals
+      summary: 변동 이벤트를 철회하고 되돌린 차례를 돌려준다
+      description: 누가 언제 왜 철회했고 되돌렸는지를 차례대로 준다. 철회한 적이 없으면 빈 목록이다. 담당자와 관리자가 부를 수 있다
+      parameters:
+        - name: changeEventId
+          in: query
+          required: true
+          description: 변동 이벤트의 id. 서버가 준 값을 그대로 보낸다
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: 그 변동 이벤트의 지금의 상태와 철회의 차례
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeEventWithdrawalList'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: withdrawChangeEvent
+      summary: 변동 이벤트를 철회하거나 그 철회를 되돌린다
+      description: >-
+        관리자만 부를 수 있다. 잘못 들어온 변동을 철회한다 (change 가 WITHDRAW): 변동 이벤트가 철회됨이 되고, 그
+        변동에서 나온 조치 가운데 대기와 보류인 것이 모두 철회된다. 확정한 조치와 끝난 조치 (완료, 반려, 철회)는 그대로다.
+        처리된 변동과 처리되지 않은 변동 (대기, 실패)을 모두 철회할 수 있다: 철회된 변동은 다시 처리할 것에 들지 않는다.
+        철회를 되돌리면 (RESTORE) 변동 이벤트는 철회하기 전의 상태로 돌아가고, 그 철회로 거둔 조치만 거두기 전의 상태
+        (대기 또는 보류)로 되살아난다. 사람이 조치에 직접 철회한 것은 되살아나지 않는다. 변동과 조치는 함께 바뀌거나
+        함께 안 바뀐다. 조치마다 이력이 한 줄 남고 담당자에게 알림이 간다. 올린 판의 자료 (관계, 속성 값)는 바뀌지
+        않는다: 자료를 바로잡으려면 고친 판을 올린다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changeEventId, change, note]
+              properties:
+                changeEventId:
+                  type: string
+                  minLength: 1
+                change:
+                  type: string
+                  enum: [WITHDRAW, RESTORE]
+                note:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                  description: 사유. 반드시 적는다. 변동의 철회의 차례와 조치마다의 이력에 남는다
+      responses:
+        '200':
+          description: 바꾼 뒤의 상태와 바뀐 조치의 수
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeEventWithdrawalResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
   /api/v1/change-events:
     get:
       operationId: listChangeEvents
@@ -1124,7 +1203,7 @@ paths:
           description: 이 상태의 변동만. 없으면 모든 상태
           schema:
             type: string
-            enum: [PENDING, PROCESSED, FAILED]
+            enum: [PENDING, PROCESSED, FAILED, WITHDRAWN]
         - $ref: '#/components/parameters/Offset'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -3560,7 +3639,7 @@ components:
           description: 알림의 번호
         kind:
           type: string
-          enum: [ASSIGNED, UNASSIGNED, CONFIRMED, DONE, ON_HOLD, REJECTED, WITHDRAWN]
+          enum: [ASSIGNED, UNASSIGNED, CONFIRMED, DONE, ON_HOLD, REJECTED, WITHDRAWN, RESTORED]
           description: >-
             무엇을 알리는가. ASSIGNED 조치의 담당자가 됐다, UNASSIGNED 내 조치의 담당자가 다른 사람으로 바뀌었다,
             CONFIRMED 확정됐다, DONE 완료됐다 (담당자와 그 조치를 확정한 사람이 받는다), ON_HOLD 보류됐다,
@@ -3643,7 +3722,7 @@ components:
     ActionDecision:
       type: object
       description: 조치의 이력 한 줄. 상태를 한 번 바꾼 것
-      required: [seq, fromStatus, toStatus, decidedBy, decidedAt, note]
+      required: [seq, fromStatus, toStatus, decidedBy, decidedAt, note, cause]
       properties:
         seq:
           type: integer
@@ -3663,6 +3742,12 @@ components:
         note:
           type: [string, 'null']
           description: 사유. 없으면 null. 보류에는 반드시 있다
+        cause:
+          type: [string, 'null']
+          enum: [CHANGE_WITHDRAWN, CHANGE_RESTORED, null]
+          description: >-
+            사람이 조치에 직접 한 줄이면 null. CHANGE_WITHDRAWN 은 관리자가 변동을 철회해 이 조치가 거둬진 줄이고,
+            CHANGE_RESTORED 는 그 철회를 되돌려 거두기 전의 상태로 되살아난 줄이다
     ActionDecisionRequest:
       type: object
       required: [actionId, decision, expectedRevision]
@@ -3805,7 +3890,7 @@ components:
           description: 그 판의 적용일. 영향 범위는 이 날짜와 그 전날로 계산한다
         changeStatus:
           type: string
-          enum: [PENDING, PROCESSED, FAILED]
+          enum: [PENDING, PROCESSED, FAILED, WITHDRAWN]
           description: 그 변동 이벤트의 지금의 상태. 돌려 본다고 바뀌지 않는다
         outcome:
           type: string
@@ -4329,10 +4414,11 @@ components:
       properties:
         status:
           type: string
-          enum: [PROCESSED, FAILED, PENDING]
+          enum: [PROCESSED, FAILED, PENDING, WITHDRAWN]
           description: >-
             PROCESSED 는 조치까지 저장했다. FAILED 는 실패했고 뒤에 다시 시도된다 (다음에 받아들여진 판을 올릴 때,
-            또는 관리자가 다시 처리할 때). PENDING 은 아직 처리하지 못했다
+            또는 관리자가 다시 처리할 때). PENDING 은 아직 처리하지 못했다. WITHDRAWN 은 관리자가 철회했다: 처리하지
+            않고 다시 시도되지도 않는다. 처리됐다가 철회된 변동의 actionCount 는 철회된 조치까지 센 수다
         failedStage:
           type: [string, 'null']
           enum: [IMPACT, RULES, null]
@@ -4449,6 +4535,65 @@ components:
               items:
                 $ref: '#/components/schemas/ChangedValue'
             - type: 'null'
+    ChangeEventWithdrawalResult:
+      type: object
+      required: [changeEventId, status, changedActions, actionCounts]
+      properties:
+        changeEventId:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, PROCESSED, FAILED, WITHDRAWN]
+          description: 바꾼 뒤의 변동 이벤트의 상태. 철회했으면 WITHDRAWN, 되돌렸으면 철회하기 전의 상태다
+        changedActions:
+          type: integer
+          minimum: 0
+          description: 이번에 거두거나 되살린 조치의 수
+        actionCounts:
+          type: array
+          description: 그 변동의 조치의 지금 상태마다의 수. 상태의 차례대로이고 0 인 상태는 없다
+          items:
+            type: object
+            required: [status, count]
+            properties:
+              status:
+                $ref: '#/components/schemas/ActionStatus'
+              count:
+                type: integer
+                minimum: 1
+    ChangeEventWithdrawalList:
+      type: object
+      required: [changeEventId, status, withdrawals]
+      properties:
+        changeEventId:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, PROCESSED, FAILED, WITHDRAWN]
+          description: 그 변동 이벤트의 지금의 상태
+        withdrawals:
+          type: array
+          description: 철회하고 되돌린 차례
+          items:
+            type: object
+            required: [seq, kind, decidedBy, decidedAt, note]
+            properties:
+              seq:
+                type: integer
+                minimum: 1
+              kind:
+                type: string
+                enum: [WITHDRAWN, RESTORED]
+                description: WITHDRAWN 철회했다. RESTORED 철회를 되돌렸다
+              decidedBy:
+                type: string
+                description: 누가 했는가
+              decidedAt:
+                type: string
+                format: date-time
+              note:
+                type: string
+                description: 사유
     ChangeEventList:
       type: object
       required: [packId, status, total, offset, limit, changes]
@@ -4508,7 +4653,7 @@ components:
             - $ref: '#/components/schemas/EntityRef'
         status:
           type: string
-          enum: [PENDING, PROCESSED, FAILED]
+          enum: [PENDING, PROCESSED, FAILED, WITHDRAWN]
         failedStage:
           type: [string, 'null']
           description: 실패했을 때 어느 단계인가 (IMPACT, RULES). 아니면 null
@@ -4725,7 +4870,7 @@ components:
         code:
           type: string
           description: 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
-          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID]
+          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, CHANGE_EVENT_WITHDRAWAL_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID]
         field:
           type: string
           description: 틀린 항목의 이름. 입력 오류일 때만 있다

@@ -1,5 +1,7 @@
 package com.altumlab.tabnit.link;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 여기에 표시한다 (D2 AD-44). 이 모듈은 영향 범위를 계산하지 않고 규칙을 부르지 않는다.
  *
  * <p>상태의 바뀜 (D2 AD-154, AD-206): 대기는 처리됨이나 실패가 된다. 실패는 다시 실행한 결과로 처리됨이나 실패가 된다.
- * 처리됨은 끝이다. 이 클래스는 현재 시각을 읽지 않는다.
+ * 처리됨은 다시 처리되지 않는다. 철회하고 그 철회를 되돌릴 수는 있다 (D2 AD-460). 이 클래스는 현재 시각을 읽지 않는다.
  */
 public class ChangeEvents {
 
@@ -174,8 +176,105 @@ public class ChangeEvents {
         });
         if (changed == 0) {
             // 바뀌지 않았다. 없는 것인지, 이미 처리된 것인지 가린다. 이미 처리됨이면 같은 표시를 다시 한 것이다.
-            require(changeEventId);
+            if (require(changeEventId).status() == ChangeEventStatus.WITHDRAWN) {
+                throw new ChangeEventRejectedException("변동 이벤트 " + changeEventId + " 은(는) 철회되어 처리됨으로 표시할 수"
+                        + " 없습니다. 처리하려면 철회를 먼저 되돌리세요.");
+            }
         }
+    }
+
+    /**
+     * 변동 이벤트를 철회한다 (D2 AD-460). 처리됨, 대기, 실패인 것을 철회할 수 있다. 철회하기 전의 상태를 기억해 둔다:
+     * 실패였던 것은 실패의 단계와 이유, 까닭을 그대로 지닌다. 철회된 것은 처리되지 않은 변동에 들지 않는다.
+     * 그 변동에서 나온 조치는 이 모듈이 모른다: 부르는 쪽이 한 트랜잭션으로 묶는다.
+     *
+     * @param decidedAt 언제 했는가. 밖에서 받는다. 마이크로초까지 남긴다
+     * @param note 사유. 반드시 있어야 한다. 1,000자까지
+     * @return 철회하기 전의 상태
+     * @throws ChangeEventRejectedException 그런 변동 이벤트가 없거나 이미 철회됐을 때. 아무것도 바뀌지 않는다
+     * @throws IllegalArgumentException 누가나 사유가 틀렸을 때
+     */
+    public ChangeEventStatus withdraw(String changeEventId, String decidedBy, Instant decidedAt, String note) {
+        return turn(changeEventId, decidedBy, decidedAt, note, true);
+    }
+
+    /**
+     * 변동 이벤트의 철회를 되돌린다 (D2 AD-460). 철회하기 전의 상태로 돌아간다.
+     *
+     * @return 돌아간 상태
+     * @throws ChangeEventRejectedException 그런 변동 이벤트가 없거나 철회되어 있지 않을 때
+     */
+    public ChangeEventStatus restore(String changeEventId, String decidedBy, Instant decidedAt, String note) {
+        return turn(changeEventId, decidedBy, decidedAt, note, false);
+    }
+
+    private ChangeEventStatus turn(String changeEventId, String decidedBy, Instant decidedAt, String note, boolean withdraw) {
+        Objects.requireNonNull(changeEventId, "변동 이벤트의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(decidedBy, "누가 했는지는 반드시 있어야 합니다");
+        Objects.requireNonNull(decidedAt, "언제 했는지는 반드시 있어야 합니다");
+        Objects.requireNonNull(note, "사유는 반드시 있어야 합니다");
+        if (decidedBy.isBlank() || unstorable(decidedBy) || decidedBy.codePointCount(0, decidedBy.length()) > 200) {
+            throw new IllegalArgumentException("누가 했는지의 값이 틀렸습니다. 비어 있지 않은 200자 이하의 아이디를 넘기세요.");
+        }
+        if (note.isBlank() || unstorable(note) || note.codePointCount(0, note.length()) > 1000) {
+            throw new IllegalArgumentException("사유가 비었거나 너무 길거나 (1,000자까지) 저장할 수 없는 글자가 있습니다. 왜 그렇게"
+                    + " 하는지 적어 다시 보내세요.");
+        }
+        OffsetDateTime when = OffsetDateTime.ofInstant(decidedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS),
+                java.time.ZoneOffset.UTC);
+        // 거부는 트랜잭션 밖에서 던진다: 부르는 쪽의 트랜잭션에 들어 있을 때 그것까지 되돌려야 하는 것으로 표시하지 않는다.
+        Object outcome = marking.execute(tx -> {
+            // 그 변동 이벤트의 행을 잠근다: 함께 온 철회와 되돌리기, 처리의 표시는 차례로 한다.
+            List<String[]> rows = jdbc.query("select status, withdrawn_from from change_event where id = ? for update",
+                    (rs, n) -> new String[] { rs.getString("status"), rs.getString("withdrawn_from") }, changeEventId);
+            if (rows.isEmpty()) {
+                return new ChangeEventRejectedException("변동 이벤트가 없습니다: " + changeEventId + ". 식별자를 확인하세요.");
+            }
+            ChangeEventStatus current = ChangeEventStatus.valueOf(rows.get(0)[0]);
+            ChangeEventStatus result;
+            if (withdraw) {
+                if (current == ChangeEventStatus.WITHDRAWN) {
+                    return new ChangeEventRejectedException("변동 이벤트 " + changeEventId + " 은(는) 이미 철회되어 있습니다."
+                            + " 목록을 새로 고쳐 지금의 상태를 확인하세요.");
+                }
+                jdbc.update("update change_event set status = 'WITHDRAWN', withdrawn_from = ? where id = ?", current.name(),
+                        changeEventId);
+                result = current;
+            }
+            else {
+                if (current != ChangeEventStatus.WITHDRAWN) {
+                    return new ChangeEventRejectedException("변동 이벤트 " + changeEventId + " 은(는) 철회되어 있지 않아 되돌릴 것이"
+                            + " 없습니다 (지금 " + current + "). 목록을 새로 고쳐 지금의 상태를 확인하세요.");
+                }
+                result = ChangeEventStatus.valueOf(rows.get(0)[1]);
+                jdbc.update("update change_event set status = ?, withdrawn_from = null where id = ?", result.name(),
+                        changeEventId);
+            }
+            jdbc.update("""
+                    insert into change_event_withdrawal (change_event_id, seq, kind, decided_by, decided_at, note)
+                    select ?, coalesce(max(seq), 0) + 1, ?, ?, ?, ?
+                      from change_event_withdrawal
+                     where change_event_id = ?
+                    """, changeEventId, withdraw ? "WITHDRAWN" : "RESTORED", decidedBy, when, note, changeEventId);
+            return result;
+        });
+        if (outcome instanceof ChangeEventRejectedException rejected) {
+            throw rejected;
+        }
+        return (ChangeEventStatus) outcome;
+    }
+
+    /** 변동 이벤트를 철회하고 되돌린 차례. 없으면 빈 목록 (D2 AD-460). */
+    public List<ChangeEventWithdrawal> withdrawals(String changeEventId) {
+        Objects.requireNonNull(changeEventId, "변동 이벤트의 식별자는 반드시 있어야 합니다");
+        return jdbc.query("""
+                select change_event_id, seq, kind, decided_by, decided_at, note
+                  from change_event_withdrawal
+                 where change_event_id = ?
+                 order by seq
+                """, (rs, n) -> new ChangeEventWithdrawal(rs.getString("change_event_id"), rs.getInt("seq"),
+                ChangeEventWithdrawal.Kind.valueOf(rs.getString("kind")), rs.getString("decided_by"),
+                rs.getObject("decided_at", OffsetDateTime.class).toInstant(), rs.getString("note")), changeEventId);
     }
 
     /**
@@ -238,6 +337,10 @@ public class ChangeEvents {
         });
         if (changed == 0) {
             ChangeEvent current = require(changeEventId);
+            if (current.status() == ChangeEventStatus.WITHDRAWN) {
+                throw new ChangeEventRejectedException("변동 이벤트 " + changeEventId + " 은(는) 철회되어 실패로 표시할 수"
+                        + " 없습니다. 처리하려면 철회를 먼저 되돌리세요.");
+            }
             throw new ChangeEventRejectedException("변동 이벤트 " + changeEventId + " 은(는) 이미 처리됨(" + current.status()
                     + ")이라 실패로 바꿀 수 없습니다. 처리된 변동의 결과는 바꾸지 않습니다.");
         }

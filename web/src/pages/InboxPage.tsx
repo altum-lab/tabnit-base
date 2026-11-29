@@ -26,6 +26,7 @@ const KIND_LABEL: Record<NotificationList["notifications"][number]["kind"], stri
   ON_HOLD: "보류",
   REJECTED: "반려",
   WITHDRAWN: "철회",
+  RESTORED: "되살아남",
 };
 
 type View = { kind: "loading" } | { kind: "loaded"; list: NotificationList } | { kind: "failed"; message: string };

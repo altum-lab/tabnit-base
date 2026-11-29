@@ -614,6 +614,10 @@ function processingLabel(processing: ChangeProcessing): string {
   if (processing.status === "PROCESSED") {
     return "처리됨";
   }
+  if (processing.status === "WITHDRAWN") {
+    // 관리자가 철회한 변동이다 (D2 AD-460). 처리하지 않고 다시 처리할 것에도 들지 않는다.
+    return "철회됨";
+  }
   if (processing.status === "FAILED") {
     // 단계와 이유는 서버가 준 것만 적는다. 없으면 적지 않는다.
     const stage =
@@ -626,5 +630,9 @@ function processingLabel(processing: ChangeProcessing): string {
 
 // 조치의 수는 서버가 준 값이다. 처리되지 않은 변동은 조치가 없는 것이 아니라 아직 만들지 못한 것이다.
 function actionCountLabel(processing: ChangeProcessing): string {
+  if (processing.status === "WITHDRAWN") {
+    // 처리됐다가 철회된 변동에는 조치가 있다 (철회된 채로). 처리되지 않았다가 철회된 변동은 0 이다.
+    return `${processing.actionCount}건 (변동이 철회됨)`;
+  }
   return processing.status === "PROCESSED" ? `${processing.actionCount}건` : "아직 만들지 못했습니다";
 }

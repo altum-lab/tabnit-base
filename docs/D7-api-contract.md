@@ -165,6 +165,7 @@
 | 판의 바뀐 항목(변동)을 본다 | 변동 감지 | LINK-04, LINK-05 | 담당자, 관리자 | 뒤에 |
 | 처리되지 않은 변동(실패, 대기)을 실패한 까닭과 함께 본다 | 변동 감지 | LINK-05 | 담당자, 관리자 | 5절과 규격 파일. 구현했다 (C-08) |
 | 처리되지 않은 변동을 다시 처리한다 | 변동 감지 | LINK-05 | 관리자 [AD-321] | 5절과 규격 파일. 구현했다 (C-08) |
+| 변동 이벤트를 철회하고 그 철회를 되돌린다 [AD-460] | 변동 감지 (변동 이벤트의 줄의 "철회") | RULE-03 (카드 B-31. 기능 리스트의 4-5) | 관리자 (차례를 보는 것은 담당자도) | 5절 "변동 이벤트의 철회"와 규격 파일 (`withdrawChangeEvent`, `listChangeEventWithdrawals`). 구현했다 (B-31) |
 | 조치 목록과 근거를 본다 | 조치와 확정 | RULE-02 | 담당자, 관리자 | 6절과 규격 파일. 구현했다 (D-06 의 서버 쪽) |
 | 변동 이벤트의 저장된 영향 범위를 본다 (조치의 근거 경로) | 조치와 확정, 영향 범위 | RULE-02, CORE-04 | 담당자, 관리자 | 6절과 규격 파일. 구현했다 (D-06 의 서버 쪽) |
 | 조치 하나를 그 이력과 함께 본다 | 조치와 확정 | RULE-03 | 담당자, 관리자 | 7절과 규격 파일. 구현했다 (D-07 의 서버 쪽) |
@@ -638,6 +639,39 @@ GET /api/v1/change-events?packId={Pack 의 식별자}&status={상태}&offset=&li
 | `status` 가 셋 가운데 하나가 아니다 | 400 | `INVALID_STATUS` |
 | `offset`, `limit` 이 틀렸다 | 400 | `INVALID_OFFSET`, `INVALID_LIMIT` |
 | 적재되지 않은 Pack 이다 | 404 | `PACK_NOT_FOUND` |
+
+### 변동 이벤트의 철회
+
+```
+POST /api/v1/change-event-withdrawals
+GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
+```
+
+잘못 들어온 변동을 철회해 그 변동에서 나온 조치를 한꺼번에 거두고, 잘못 철회했으면 되돌린다. link 의 `ChangeEvents.withdraw`·`restore` 와 rules 의 `ActionDecisions.withdrawForChange`·`restoreForChange` 를 한 트랜잭션으로 묶는다. [AD-460]
+
+- **철회와 되돌리기는 관리자만 한다.** 차례를 보는 것 (GET)은 담당자도 한다.
+- 요청: `{ "changeEventId", "change": "WITHDRAW" | "RESTORE", "note" }`. **사유는 반드시 적는다** (1,000자까지). 누가와 언제는 서버가 채운다.
+- **철회** (`WITHDRAW`): 변동 이벤트가 철회됨 (`WITHDRAWN`)이 된다. 그 변동의 조치 가운데 **대기와 보류인 것이 모두 철회**된다. 확정한 조치와 끝난 조치 (완료, 반려, 철회)는 그대로다. 처리된 변동과 처리되지 않은 변동 (대기, 실패)을 모두 철회할 수 있다: 철회된 변동은 처리하지 않고, 처리되지 않은 변동의 목록과 다시 처리에 들지 않는다.
+- **되돌리기** (`RESTORE`): 변동 이벤트가 철회하기 전의 상태로 돌아간다 (실패였던 것은 실패의 단계와 이유, 까닭과 함께). **그 철회로 거둔 조치만** 거두기 전의 상태 (대기 또는 보류)로 되살아난다. 사람이 조치에 직접 철회한 것은 되살아나지 않는다.
+- 변동과 조치는 함께 바뀌거나 함께 안 바뀐다. 그 Pack 의 판 처리와 차례를 지킨다 [AD-331].
+- 조치마다 이력이 한 줄 남는다: `cause` 가 `CHANGE_WITHDRAWN` (철회로 가는 줄) 또는 `CHANGE_RESTORED` (되살아난 줄)이다. 사람이 조치에 직접 한 줄은 `cause` 가 null 이다 (7절 "조치 하나와 이력"). 담당자에게 알림이 간다 (되살아나면 `RESTORED`).
+- 되살아난 조치는 바뀐 횟수 (`revision`)가 둘 늘어 있다: 철회하기 전에 본 조치로 보낸 요청은 늦은 요청이다 [AD-449].
+- **올린 판의 자료 (관계, 속성 값)는 바뀌지 않는다.** 철회는 조치를 거두는 것이다. 영향 범위는 그대로 남는다. 자료를 바로잡으려면 고친 판을 올린다.
+- 응답 (200): `changeEventId`, `status` (바꾼 뒤의 변동 이벤트의 상태), `changedActions` (이번에 거두거나 되살린 조치의 수), `actionCounts` (그 변동의 조치의 지금 상태마다의 수).
+- 차례 (GET): `status` (지금의 상태)와 `withdrawals` (`seq`, `kind` `WITHDRAWN` 또는 `RESTORED`, `decidedBy`, `decidedAt`, `note`). 철회한 적이 없으면 빈 목록이다.
+
+| 상황 | HTTP 상태 | `code` |
+|---|---|---|
+| 관리자가 아니다 (POST) | 403 | `FORBIDDEN` |
+| `changeEventId` 가 없다, 쓸 수 없는 글자가 있다 | 400 | `MISSING_CHANGE_EVENT_ID`, `INVALID_CHANGE_EVENT_ID` |
+| `change` 가 없거나 틀렸다 | 400 | `INVALID_CHANGE` |
+| 사유가 없거나 너무 길다 | 400 | `INVALID_NOTE` |
+| 그런 변동 이벤트가 없다 | 404 | `CHANGE_EVENT_NOT_FOUND` |
+| 이미 철회된 것을 철회, 철회되어 있지 않은 것을 되돌리기 | 409 | `CHANGE_EVENT_WITHDRAWAL_REJECTED` |
+
+- 변동 이벤트의 상태를 주는 곳 (변동 이벤트의 목록, 판을 올린 답, 규칙을 돌려 본 답)은 모두 `WITHDRAWN` 을 줄 수 있다. 목록은 그 상태로 거른다.
+- 감사 기록: `withdrawChangeEvent` (`target` 에 `changeEventId=`, `detail` 에 `change=` 와 `changedActions=`. 사유는 남기지 않는다), `listChangeEventWithdrawals`. 거부된 요청에도 남는다.
+- 화면: 변동 감지 화면의 변동 이벤트 목록의 줄마다 "철회" (철회된 것은 "철회 보기"). 누르면 표의 아래에 지금의 상태, 그 변동의 조치가 상태마다 몇 건인지, 무엇이 바뀌는지의 설명, 철회의 차례가 나온다. 관리자에게는 사유의 칸과 "이 변동을 철회하기" 또는 "철회 되돌리기"가 있다.
 
 ### 처리되지 않은 변동과 다시 처리
 

@@ -37,7 +37,9 @@ public record ActionNotification(long id, String recipient, Kind kind, String ac
         /** 조치가 반려됐다. */
         REJECTED,
         /** 조치가 철회됐다. */
-        WITHDRAWN
+        WITHDRAWN,
+        /** 변동의 철회를 되돌려 조치가 되살아났다 (D2 AD-460). */
+        RESTORED
     }
 
     /** 메일을 보냈는가. */

@@ -643,6 +643,104 @@ class ActionAssigneeApiTests {
 		anonymous.perform(get("/api/v1/action-groups").param("packId", packId)).andExpect(status().isUnauthorized());
 	}
 
+	// ── B-31: 변동 이벤트의 철회와 그 되돌리기 (D7 5절 "변동 이벤트의 철회", D2 AD-460) ─────────────────
+
+	private org.springframework.test.web.servlet.ResultActions withdrawal(String loginId, String role, String body) throws Exception {
+		return this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/change-event-withdrawals")
+			.with(user(loginId).roles(role))
+			.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content(body));
+	}
+
+	@Test
+	void 관리자가_변동을_철회하면_대기인_조치가_거둬지고_되돌리면_되살아나며_차례가_남는다() throws Exception {
+		String packId = "asg-wd";
+		List<Action> stored = prepare(packId, "wd-visit", "wd-rest");
+		String event = stored.get(0).changeEventId();
+		List<Action> ofEvent = stored.stream().filter(a -> a.changeEventId().equals(event)).toList();
+		assertThat(ofEvent.size()).isGreaterThan(1);
+		ActionRecords records = new ActionRecords(this.dataSource);
+		// 하나는 확정해 둔다: 철회해도 그대로 남는다.
+		as("wd-visit", org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/action-decisions")
+			.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{ \"actionId\": " + q(ofEvent.get(0).id()) + ", \"decision\": \"CONFIRM\", \"expectedRevision\": 0 }"))
+			.andExpect(status().isOk());
+		String withdraw = "{ \"changeEventId\": " + q(event) + ", \"change\": \"WITHDRAW\", \"note\": \"잘못 올린 판이다\" }";
+		String restore = "{ \"changeEventId\": " + q(event) + ", \"change\": \"RESTORE\", \"note\": \"잘못 철회했다\" }";
+
+		// 담당자는 하지 못한다.
+		withdrawal("wd-officer", "OFFICER", withdraw).andExpect(status().isForbidden());
+		long before = this.audit.lastId();
+
+		withdrawal("wd-admin", "ADMIN", withdraw).andExpect(status().isOk())
+			.andExpect(jsonPath("$.changeEventId").value(event))
+			.andExpect(jsonPath("$.status").value("WITHDRAWN"))
+			.andExpect(jsonPath("$.changedActions").value(ofEvent.size() - 1))
+			.andExpect(jsonPath("$.actionCounts[?(@.status == 'CONFIRMED')].count").value(1))
+			.andExpect(jsonPath("$.actionCounts[?(@.status == 'WITHDRAWN')].count").value(ofEvent.size() - 1));
+
+		// 조치: 확정한 것은 그대로, 나머지는 철회. 이력에 변동의 철회 때문이라는 것이 온다.
+		assertThat(records.find(ofEvent.get(0).id()).orElseThrow().status().name()).isEqualTo("CONFIRMED");
+		this.mvc.perform(get("/api/v1/action").param("actionId", ofEvent.get(1).id()))
+			.andExpect(jsonPath("$.action.status").value("WITHDRAWN"))
+			.andExpect(jsonPath("$.action.allowedDecisions.length()").value(0))
+			.andExpect(jsonPath("$.history[0].cause").value("CHANGE_WITHDRAWN"))
+			.andExpect(jsonPath("$.history[0].decidedBy").value("wd-admin"))
+			.andExpect(jsonPath("$.history[0].note").value("잘못 올린 판이다"));
+		// 변동의 목록에 철회됨으로 보이고 그 상태로 거른다.
+		this.mvc.perform(get("/api/v1/change-events").param("packId", packId).param("status", "WITHDRAWN"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(1))
+			.andExpect(jsonPath("$.changes[0].changeEventId").value(event))
+			.andExpect(jsonPath("$.changes[0].status").value("WITHDRAWN"));
+		// 이미 철회된 것을 다시 철회하면 알린다.
+		withdrawal("wd-admin", "ADMIN", withdraw).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("CHANGE_EVENT_WITHDRAWAL_REJECTED"));
+
+		withdrawal("wd-admin-2", "ADMIN", restore).andExpect(status().isOk())
+			.andExpect(jsonPath("$.status").value("PROCESSED"))
+			.andExpect(jsonPath("$.changedActions").value(ofEvent.size() - 1));
+
+		// 되살아난 조치는 대기이고 다시 할 수 있다. 바뀐 횟수는 둘이다.
+		this.mvc.perform(get("/api/v1/action").param("actionId", ofEvent.get(1).id()))
+			.andExpect(jsonPath("$.action.status").value("PENDING"))
+			.andExpect(jsonPath("$.action.revision").value(2))
+			.andExpect(jsonPath("$.history[1].cause").value("CHANGE_RESTORED"));
+		// 철회되어 있지 않은 것을 되돌리면 알린다.
+		withdrawal("wd-admin", "ADMIN", restore).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("CHANGE_EVENT_WITHDRAWAL_REJECTED"));
+		// 철회하고 되돌린 차례를 담당자도 본다.
+		this.mvc.perform(get("/api/v1/change-event-withdrawals").param("changeEventId", event))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.status").value("PROCESSED"))
+			.andExpect(jsonPath("$.withdrawals.length()").value(2))
+			.andExpect(jsonPath("$.withdrawals[0].kind").value("WITHDRAWN"))
+			.andExpect(jsonPath("$.withdrawals[0].decidedBy").value("wd-admin"))
+			.andExpect(jsonPath("$.withdrawals[0].note").value("잘못 올린 판이다"))
+			.andExpect(jsonPath("$.withdrawals[1].kind").value("RESTORED"))
+			.andExpect(jsonPath("$.withdrawals[1].decidedBy").value("wd-admin-2"));
+		// 감사 기록: 무엇을 했는지와 몇 건이 바뀌었는지. 사유는 남기지 않는다.
+		List<com.altumlab.tabnit.common.AuditRecord> rows = this.audit.after(before).stream()
+			.filter(row -> "withdrawChangeEvent".equals(row.action())).toList();
+		assertThat(rows).isNotEmpty();
+		assertThat(rows.get(1).target()).isEqualTo("changeEventId=" + event);
+		assertThat(rows.get(1).detail()).isEqualTo("change=WITHDRAW; changedActions=" + (ofEvent.size() - 1));
+		assertThat(rows.toString()).doesNotContain("잘못 올린 판이다");
+
+		// 틀린 요청.
+		withdrawal("wd-admin", "ADMIN", "{ \"changeEventId\": " + q(event) + ", \"change\": \"WITHDRAW\" }")
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_NOTE"));
+		withdrawal("wd-admin", "ADMIN", "{ \"changeEventId\": " + q(event) + ", \"change\": \"DELETE\", \"note\": \"x\" }")
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CHANGE"));
+		withdrawal("wd-admin", "ADMIN", "{ \"change\": \"WITHDRAW\", \"note\": \"x\" }")
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MISSING_CHANGE_EVENT_ID"));
+		withdrawal("wd-admin", "ADMIN", "{ \"changeEventId\": \"asg-wd|없는 변동\", \"change\": \"WITHDRAW\", \"note\": \"x\" }")
+			.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CHANGE_EVENT_NOT_FOUND"));
+		this.mvc.perform(get("/api/v1/change-event-withdrawals").param("changeEventId", "asg-wd|없는 변동"))
+			.andExpect(status().isNotFound());
+	}
+
 	@Test
 	void 안_읽은_수만_묻는_것은_내_것의_수만_주고_감사_기록에_남지_않는다() throws Exception {
 		String packId = "asg-count";

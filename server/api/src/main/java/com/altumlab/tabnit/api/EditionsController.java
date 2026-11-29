@@ -128,9 +128,13 @@ class EditionsController {
 				failures.put(change.event().id(), change.failures());
 			}
 		}
-		// 수는 rules 가 센다. 처리된 변동의 것을 한 번에 읽는다 (D2 AD-385).
+		// 수는 rules 가 센다. 처리된 변동의 것을 한 번에 읽는다 (D2 AD-385). 철회된 변동도 센다: 처리됐다가 철회된
+		// 변동에는 조치가 있다 (철회된 채로). 처리되지 않았다가 철회된 변동은 0 이다 (D2 AD-460).
 		Map<String, Integer> actionCounts = this.actions.actionCounts(edition.packId(),
-				events.stream().filter(event -> event.status() == ChangeEventStatus.PROCESSED).map(ChangeEvent::id).toList());
+				events.stream()
+					.filter(event -> event.status() == ChangeEventStatus.PROCESSED || event.status() == ChangeEventStatus.WITHDRAWN)
+					.map(ChangeEvent::id)
+					.toList());
 		return EditionSubmissionResponse.stored(edition, this.editions.items(edition.id()).size(), events,
 				this.editions.notices(edition.id()), this.packs.find(edition.packId()), entities, failures, actionCounts);
 	}

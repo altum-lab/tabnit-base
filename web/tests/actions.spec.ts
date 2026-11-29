@@ -917,3 +917,62 @@ test("묶음의 수를 본 뒤 누르기 전에 수가 바뀌었으면 보내지
   await expect(groupRow(page, action.ruleNo).getByTestId("group-statuses")).toContainText("확정 1");
   await other.dispose();
 });
+
+// B-31 수용 기준: 관리자가 변동을 철회하면 그 변동의 대기와 보류인 조치가 한꺼번에 철회되고, 되돌리면 되살아난다
+// (D7 5절 "변동 이벤트의 철회", D2 AD-460).
+test("관리자가 변동을 철회하면 대기인 조치가 거둬지고, 철회를 되돌리면 되살아난다. 담당자에게는 단추가 없다", async ({ page, request, browser, baseURL }) => {
+  const action = await freshAction(request);
+  const filter = { packId: WRITE_PACK, changeEventId: action.changeEventId };
+  const before = await listActions(request, filter);
+  const eventRow = (target: Page) => target.locator(`tr[data-listed-change-event-id="${cssEscape(action.changeEventId)}"]`);
+
+  // 담당자: 철회의 칸을 열어 볼 수는 있지만 철회하는 단추가 없다.
+  await page.goto(`/changes?packId=${WRITE_PACK}`);
+  await eventRow(page).getByRole("button", { name: "철회", exact: true }).click();
+  const officerPanel = page.locator(`[data-withdrawal-of="${cssEscape(action.changeEventId)}"]`);
+  await expect(officerPanel.getByTestId("withdrawal-admin-only")).toBeVisible();
+  await expect(officerPanel.getByRole("button", { name: "이 변동을 철회하기" })).toHaveCount(0);
+
+  // 관리자.
+  const context = await browser.newContext({ baseURL });
+  await login(context, E2E_OTHER_USER);
+  const admin = await context.newPage();
+  await admin.goto(`/changes?packId=${WRITE_PACK}`);
+  await eventRow(admin).getByRole("button", { name: "철회", exact: true }).click();
+  const panel = admin.locator(`[data-withdrawal-of="${cssEscape(action.changeEventId)}"]`);
+  await expect(panel.getByTestId("withdrawal-status")).toHaveText("처리됨");
+  // 누르기 전에 그 변동의 조치가 상태마다 몇 건인지 보인다 (서버가 센 수다).
+  await expect(panel.getByTestId("withdrawal-counts")).toHaveText(`대기 ${before.total}`);
+  // 사유 없이는 누를 수 없다.
+  await expect(panel.getByRole("button", { name: "이 변동을 철회하기" })).toBeDisabled();
+  await panel.getByLabel("사유").fill("잘못 올린 판이다");
+  await panel.getByRole("button", { name: "이 변동을 철회하기" }).click();
+
+  await expect(panel.getByTestId("withdrawal-result")).toHaveText(`변동을 철회했습니다. 조치 ${before.total}건을 거뒀습니다.`);
+  await expect(panel.getByTestId("withdrawal-status")).toHaveText("철회됨");
+  await expect(panel.getByTestId("withdrawal-counts")).toHaveText(`철회 ${before.total}`);
+  // 목록의 그 줄도 철회됨으로 바뀐다. 서버에서도 조치가 모두 철회다.
+  await expect(eventRow(admin)).toContainText("철회됨");
+  expect((await listActions(request, { ...filter, status: "WITHDRAWN" })).total).toBe(before.total);
+  // 철회의 차례에 누가 왜 했는지가 남는다.
+  const turns = panel.getByRole("table", { name: "철회의 차례" }).locator("tbody tr");
+  await expect(turns).toHaveCount(1);
+  await expect(turns.first()).toContainText(E2E_OTHER_USER.loginId);
+  await expect(turns.first()).toContainText("잘못 올린 판이다");
+  // 조치의 이력에 변동의 철회 때문이라는 것이 보인다.
+  await admin.goto(`/actions?packId=${WRITE_PACK}&status=ALL&changeEventId=${encodeURIComponent(action.changeEventId)}`);
+  await open(admin, action.id);
+  await expect(detail(admin, action.id).getByTestId("history-cause")).toHaveText("(변동의 철회로)");
+  await expect(detail(admin, action.id).getByTestId("action-final")).toBeVisible();
+
+  // 되돌린다: 조치가 대기로 되살아난다.
+  await admin.goto(`/changes?packId=${WRITE_PACK}`);
+  await eventRow(admin).getByRole("button", { name: "철회 보기" }).click();
+  await panel.getByLabel("사유").fill("잘못 철회했다");
+  await panel.getByRole("button", { name: "철회 되돌리기" }).click();
+  await expect(panel.getByTestId("withdrawal-result")).toHaveText(`철회를 되돌렸습니다. 조치 ${before.total}건이 되살아났습니다.`);
+  await expect(panel.getByTestId("withdrawal-status")).toHaveText("처리됨");
+  await expect(turns).toHaveCount(2);
+  expect((await listActions(request, { ...filter, status: "PENDING" })).total).toBe(before.total);
+  await context.close();
+});

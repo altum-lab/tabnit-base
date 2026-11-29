@@ -872,6 +872,9 @@ function History({ history }: { history: ActionDecision[] }) {
             <td>{decision.seq}</td>
             <td>
               {STATUS_LABEL[decision.fromStatus] ?? decision.fromStatus} → {STATUS_LABEL[decision.toStatus] ?? decision.toStatus}
+              {/* 사람이 이 조치에 한 일이 아니라 변동 이벤트에 한 일 때문에 바뀐 줄이다 (D2 AD-460). */}
+              {decision.cause === "CHANGE_WITHDRAWN" && <small data-testid="history-cause"> (변동의 철회로)</small>}
+              {decision.cause === "CHANGE_RESTORED" && <small data-testid="history-cause"> (변동의 철회를 되돌려)</small>}
             </td>
             <td>{decision.decidedBy}</td>
             <td>

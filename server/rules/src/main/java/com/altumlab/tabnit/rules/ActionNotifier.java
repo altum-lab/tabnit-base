@@ -77,6 +77,16 @@ final class ActionNotifier {
         insert(jdbc, rows);
     }
 
+    /** 변동의 철회를 되돌려 조치가 되살아났다: 담당자에게 알린다 (D2 AD-460). 되돌린 사람 자신에게는 알리지 않는다. */
+    static void restored(JdbcTemplate jdbc, Action action, String actor, OffsetDateTime when) {
+        if (action.assignee() == null || action.assignee().equals(actor)) {
+            return;
+        }
+        List<Object[]> rows = new ArrayList<>();
+        rows.add(row(action.assignee(), ActionNotification.Kind.RESTORED, action, actor, when, null));
+        insert(jdbc, rows);
+    }
+
     private static Object[] row(String recipient, ActionNotification.Kind kind, Action action, String actor, OffsetDateTime when,
             String newAssignee) {
         String what = switch (kind) {
@@ -87,6 +97,7 @@ final class ActionNotifier {
             case ON_HOLD -> "조치가 보류되었습니다";
             case REJECTED -> "조치가 반려되었습니다";
             case WITHDRAWN -> "조치가 철회되었습니다";
+            case RESTORED -> "조치가 되살아났습니다 (변동의 철회를 되돌렸습니다)";
         };
         StringBuilder body = new StringBuilder();
         body.append(what).append(".\n\n");

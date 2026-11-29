@@ -120,6 +120,9 @@ class SecurityConfiguration {
 			// 검증 질문을 화면에서 돌리는 것 (D2 AD-422).
 			.requestMatchers(VerificationController.PATH)
 			.hasRole(ADMIN)
+			// 변동 이벤트를 철회하고 되돌리는 것 (D2 AD-460). 그 차례를 보는 것은 담당자도 한다.
+			.requestMatchers(HttpMethod.POST, ChangeEventWithdrawalsController.PATH)
+			.hasRole(ADMIN)
 			// 사용자를 보고, 만들고, 바꾸는 것 (D2 AD-459).
 			.requestMatchers(UsersController.PATH, UsersController.UPDATES_PATH)
 			.hasRole(ADMIN)

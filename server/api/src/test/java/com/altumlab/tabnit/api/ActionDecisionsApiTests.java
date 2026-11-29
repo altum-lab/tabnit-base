@@ -110,7 +110,7 @@ class ActionDecisionsApiTests {
 		Instant before = this.clock.instant().minusSeconds(1);
 		// 요청에 누가와 언제를 넣어 보내도 쓰지 않는다.
 		decide("""
-				{ "actionId": %s, "decision": "HOLD", "note": "담당 부서의 답을 기다린다",
+				{ "actionId": %s, "decision": "HOLD", "expectedRevision": 0, "note": "담당 부서의 답을 기다린다",
 				  "decidedBy": "남의 이름", "decidedAt": "2000-01-01T00:00:00Z" }
 				""".formatted(json(action.id()))).andExpect(status().isOk())
 			.andExpect(jsonPath("$.action.id").value(action.id()))
@@ -125,7 +125,7 @@ class ActionDecisionsApiTests {
 		assertThat(new ActionRecords(this.dataSource).history(action.id())).extracting(ActionDecision::decidedBy)
 			.containsExactly(ACTOR);
 		decide("""
-				{ "actionId": %s, "decision": "CONFIRM" }
+				{ "actionId": %s, "decision": "CONFIRM", "expectedRevision": 1 }
 				""".formatted(json(action.id()))).andExpect(status().isOk())
 			.andExpect(jsonPath("$.action.status").value("CONFIRMED"))
 			.andExpect(jsonPath("$.history", hasSize(2)))
@@ -164,7 +164,7 @@ class ActionDecisionsApiTests {
 	void 갈_수_없는_바뀜은_409_로_지금의_상태와_마지막_이력을_알리고_아무것도_바꾸지_않는다() throws Exception {
 		Action action = prepare("dec-conflict").get(0);
 		String confirm = """
-				{ "actionId": %s, "decision": "CONFIRM", "note": "확인했다" }
+				{ "actionId": %s, "decision": "CONFIRM", "expectedRevision": 0, "note": "확인했다" }
 				""".formatted(json(action.id()));
 		decide(confirm).andExpect(status().isOk());
 
@@ -179,10 +179,17 @@ class ActionDecisionsApiTests {
 			.andExpect(jsonPath("$.lastDecision.seq").value(1))
 			.andExpect(jsonPath("$.lastDecision.toStatus").value("CONFIRMED"))
 			.andExpect(jsonPath("$.lastDecision.decidedBy").value(ACTOR))
-			.andExpect(jsonPath("$.lastDecision.note").value("확인했다"));
+			.andExpect(jsonPath("$.lastDecision.note").value("확인했다"))
+			// 을은 바뀌기 전의 것을 봤다: 본 뒤에 바뀌었다고 알린다.
+			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("보신 뒤에 바뀌었습니다")));
+		// 을이 지금의 것(확정)을 보고 같은 확정을 보내면 표의 까닭으로 거부한다. 성공으로 새지 않는다.
+		decideAs(OTHER, """
+				{ "actionId": %s, "decision": "CONFIRM", "expectedRevision": 1 }
+				""".formatted(json(action.id()))).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("완료, 보류 가운데 하나로")));
 		// 확정은 완료나 보류로만 간다 (AD-447). 반려는 거부다.
 		decide("""
-				{ "actionId": %s, "decision": "REJECT", "note": "할 필요가 없다" }
+				{ "actionId": %s, "decision": "REJECT", "expectedRevision": 1, "note": "할 필요가 없다" }
 				""".formatted(json(action.id()))).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.currentStatus").value("CONFIRMED"))
 			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("완료, 보류 가운데 하나로")));
@@ -192,7 +199,7 @@ class ActionDecisionsApiTests {
 		// 보류된 조치를 다시 보류: 지금의 상태와 마지막 이력이 서로 맞는다. 사유 없는 확정의 note 는 null 로 남는다.
 		Action other = new ActionRecords(this.dataSource).packActions("dec-conflict", ActionStatus.PENDING, null).get(0);
 		String hold = """
-				{ "actionId": %s, "decision": "HOLD", "note": "미룬다" }
+				{ "actionId": %s, "decision": "HOLD", "expectedRevision": 0, "note": "미룬다" }
 				""".formatted(json(other.id()));
 		decide(hold).andExpect(status().isOk());
 		decideAs(OTHER, hold).andExpect(status().isConflict())
@@ -201,10 +208,10 @@ class ActionDecisionsApiTests {
 			// 문구에 조치의 식별자를 되돌려 담지 않는다.
 			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(other.id()))));
 		decide("""
-				{ "actionId": %s, "decision": "CONFIRM" }
+				{ "actionId": %s, "decision": "CONFIRM", "expectedRevision": 1 }
 				""".formatted(json(other.id()))).andExpect(status().isOk());
 		decide("""
-				{ "actionId": %s, "decision": "WITHDRAW", "note": "잘못 들어왔다" }
+				{ "actionId": %s, "decision": "WITHDRAW", "expectedRevision": 2, "note": "잘못 들어왔다" }
 				""".formatted(json(other.id()))).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.currentStatus").value("CONFIRMED"))
 			.andExpect(jsonPath("$.lastDecision.seq").value(2))
@@ -294,9 +301,71 @@ class ActionDecisionsApiTests {
 		return decideAs(loginId, body(action, decision, note));
 	}
 
-	private static String body(Action action, String decision, String note) {
-		return "{ \"actionId\": %s, \"decision\": %s, \"note\": %s }".formatted(json(action.id()), json(decision),
-				note == null ? "null" : json(note));
+	/** 지금의 조치를 본 사람이 보내는 요청. 본 것(expectedRevision)은 저장소에서 읽은 지금의 바뀐 횟수다. */
+	private String body(Action action, String decision, String note) {
+		return body(action, decision, new ActionRecords(this.dataSource).find(action.id()).orElseThrow().revision(), note);
+	}
+
+	private static String body(Action action, String decision, Integer seen, String note) {
+		return "{ \"actionId\": %s, \"decision\": %s, \"expectedRevision\": %s, \"note\": %s }".formatted(json(action.id()),
+				json(decision), seen, note == null ? "null" : json(note));
+	}
+
+	// ── B-24 수용 기준: 본 뒤에 조치가 바뀌었으면 바꾸지 않는다 (D2 AD-449) ────────────────
+
+	@Test
+	void 늦게_다시_온_요청은_남이_바꾼_것을_되돌리지_못하고_409_로_지금의_상태를_알린다() throws Exception {
+		Action action = prepare("dec-seen").get(0);
+		this.mvc.perform(get("/api/v1/action").param("actionId", action.id())).andExpect(jsonPath("$.action.revision").value(0));
+		// 갑이 한 번도 안 바뀐 조치를 보고 보류했다. 을이 그것을 보고 확정했다.
+		String held = body(action, "HOLD", 0, "기다린다");
+		decide(held).andExpect(status().isOk()).andExpect(jsonPath("$.action.revision").value(1));
+		decideAs(OTHER, body(action, "CONFIRM", 1, null)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.action.revision").value(2));
+
+		// 갑의 보류가 늦게 다시 온다. 확정 → 보류는 표에 있는 바뀜이지만 하지 않는다.
+		decide(held).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ACTION_DECISION_CONFLICT"))
+			.andExpect(jsonPath("$.currentStatus").value("CONFIRMED"))
+			.andExpect(jsonPath("$.lastDecision.decidedBy").value(OTHER))
+			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("보신 뒤에 바뀌었습니다")))
+			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(action.id()))));
+		assertThat(new ActionRecords(this.dataSource).history(action.id())).hasSize(2);
+
+		// 갑이 지금의 것(확정, 2번 바뀜)을 보고 보류로 돌린다. 을이 다시 확정한다. 갑의 그 보류가 늦게 다시 온다:
+		// 갑이 본 상태도 지금의 상태도 확정이지만 그 사이에 바뀌었다. 을의 확정을 되돌리지 않는다.
+		String heldAgain = body(action, "HOLD", 2, "다시 미룬다");
+		decide(heldAgain).andExpect(status().isOk()).andExpect(jsonPath("$.action.status").value("ON_HOLD"));
+		// 같은 사람이 그 요청을 그대로 다시 보낸 것은 성공이고 이력은 늘지 않는다 (AD-325).
+		decide(heldAgain).andExpect(status().isOk()).andExpect(jsonPath("$.history.length()").value(3));
+		decideAs(OTHER, body(action, "CONFIRM", 3, null)).andExpect(status().isOk());
+		decide(heldAgain).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.currentStatus").value("CONFIRMED"))
+			.andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("보신 뒤에 바뀌었습니다")));
+		// 끝나는 바뀜도 옛것을 본 채로는 못 한다.
+		decide(body(action, "COMPLETE", 2, null)).andExpect(status().isConflict());
+		assertThat(new ActionRecords(this.dataSource).history(action.id())).hasSize(4);
+		assertThat(new ActionRecords(this.dataSource).find(action.id()).orElseThrow().status()).isEqualTo(ActionStatus.CONFIRMED);
+		// 목록에도 바뀐 횟수가 온다.
+		this.mvc.perform(get("/api/v1/actions").param("packId", "dec-seen").param("status", "CONFIRMED"))
+			.andExpect(jsonPath("$.actions[0].revision").value(4));
+	}
+
+	@Test
+	void 본_횟수가_없거나_틀리면_400_이고_아무것도_바뀌지_않는다() throws Exception {
+		Action action = prepare("dec-seen-input").get(0);
+		String id = json(action.id());
+
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\" }"), 400, "MISSING_EXPECTED_REVISION",
+				"expectedRevision");
+		expectProblem(decide(body(action, "CONFIRM", (Integer) null, null)), 400, "MISSING_EXPECTED_REVISION", "expectedRevision");
+		for (String wrong : List.of("-1", "\"0\"", "0.5", "true", "99999999999", "\"PENDING\"")) {
+			expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"expectedRevision\": " + wrong + " }"),
+					400, "INVALID_EXPECTED_REVISION", "expectedRevision");
+		}
+		// 있지도 않은 앞날의 횟수를 보냈다: 본 것이 지금의 것이 아니다.
+		decide(body(action, "CONFIRM", 7, null)).andExpect(status().isConflict());
+		assertThat(new ActionRecords(this.dataSource).history(action.id())).isEmpty();
 	}
 
 	// ── 틀린 요청 ──────────────────────────────────────────────────
@@ -314,30 +383,30 @@ class ActionDecisionsApiTests {
 				.andExpect(jsonPath("$.detail").value("요청의 본문을 읽지 못했습니다. 항목을 담은 JSON 객체로 적어 다시 보내세요."));
 		}
 		// 항목의 형식이 글자가 아니면 글자로 바꿔 받지 않는다.
-		expectProblem(decide("{ \"actionId\": 12, \"decision\": \"CONFIRM\" }"), 400, "INVALID_ACTION_ID", "actionId");
+		expectProblem(decide("{ \"actionId\": 12, \"decision\": \"CONFIRM\", \"expectedRevision\": 0 }"), 400, "INVALID_ACTION_ID", "actionId");
 		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": 1 }"), 400, "INVALID_DECISION", "decision");
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"HOLD\", \"note\": true }"), 400, "INVALID_NOTE",
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"HOLD\", \"expectedRevision\": 0, \"note\": true }"), 400, "INVALID_NOTE",
 				"note");
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"note\": 123 }"), 400, "INVALID_NOTE",
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"expectedRevision\": 0, \"note\": 123 }"), 400, "INVALID_NOTE",
 				"note");
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"note\": {} }"), 400, "INVALID_NOTE",
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"expectedRevision\": 0, \"note\": {} }"), 400, "INVALID_NOTE",
 				"note");
 		// 공백뿐인 사유도 한도를 넘으면 받지 않는다.
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"note\": \"" + " ".repeat(1001) + "\" }"),
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"expectedRevision\": 0, \"note\": \"" + " ".repeat(1001) + "\" }"),
 				400, "INVALID_NOTE", "note");
-		expectProblem(decide("{ \"decision\": \"CONFIRM\" }"), 400, "MISSING_ACTION_ID", "actionId");
-		expectProblem(decide("{ \"actionId\": \"\", \"decision\": \"CONFIRM\" }"), 400, "MISSING_ACTION_ID", "actionId");
-		expectProblem(decide("{ \"actionId\": \"a\\u0000\", \"decision\": \"CONFIRM\" }"), 400, "INVALID_ACTION_ID", "actionId");
+		expectProblem(decide("{ \"decision\": \"CONFIRM\", \"expectedRevision\": 0 }"), 400, "MISSING_ACTION_ID", "actionId");
+		expectProblem(decide("{ \"actionId\": \"\", \"decision\": \"CONFIRM\", \"expectedRevision\": 0 }"), 400, "MISSING_ACTION_ID", "actionId");
+		expectProblem(decide("{ \"actionId\": \"a\\u0000\", \"decision\": \"CONFIRM\", \"expectedRevision\": 0 }"), 400, "INVALID_ACTION_ID", "actionId");
 		expectProblem(decide("{ \"actionId\": " + id + " }"), 400, "MISSING_DECISION", "decision");
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"confirm\" }"), 400, "INVALID_DECISION", "decision");
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"REOPEN\" }"), 400, "INVALID_DECISION", "decision");
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"confirm\", \"expectedRevision\": 0 }"), 400, "INVALID_DECISION", "decision");
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"REOPEN\", \"expectedRevision\": 0 }"), 400, "INVALID_DECISION", "decision");
 		// 보류에는 사유가 반드시 있어야 한다. 눈에 보이는 글자가 없는 사유도 없는 것이다.
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"HOLD\" }"), 400, "INVALID_NOTE", "note");
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"HOLD\", \"note\": \" \\n\\u00A0\" }"), 400,
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"HOLD\", \"expectedRevision\": 0 }"), 400, "INVALID_NOTE", "note");
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"HOLD\", \"expectedRevision\": 0, \"note\": \" \\n\\u00A0\" }"), 400,
 				"INVALID_NOTE", "note");
-		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"note\": \"" + "가".repeat(1001) + "\" }"),
+		expectProblem(decide("{ \"actionId\": " + id + ", \"decision\": \"CONFIRM\", \"expectedRevision\": 0, \"note\": \"" + "가".repeat(1001) + "\" }"),
 				400, "INVALID_NOTE", "note");
-		expectProblem(decide("{ \"actionId\": \"dec-없는 조치\", \"decision\": \"CONFIRM\" }"), 404, "ACTION_NOT_FOUND",
+		expectProblem(decide("{ \"actionId\": \"dec-없는 조치\", \"decision\": \"CONFIRM\", \"expectedRevision\": 0 }"), 404, "ACTION_NOT_FOUND",
 				"actionId");
 
 		expectProblem(this.mvc.perform(get("/api/v1/action")), 400, "MISSING_ACTION_ID", "actionId");
@@ -358,13 +427,13 @@ class ActionDecisionsApiTests {
 	void 같은_사람이_같은_요청을_다시_보내면_성공으로_답하고_이력은_늘지_않는다() throws Exception {
 		Action action = prepare("dec-again").get(0);
 		String confirm = """
-				{ "actionId": %s, "decision": "CONFIRM", "note": "확인했다" }
+				{ "actionId": %s, "decision": "CONFIRM", "expectedRevision": 0, "note": "확인했다" }
 				""".formatted(json(action.id()));
 		decide(confirm).andExpect(status().isOk());
 
 		// 응답을 받지 못해 다시 누른 것이다. 성공한 일이 실패로 보이지 않는다 (D2 AD-325).
 		decide("""
-				{ "actionId": %s, "decision": "CONFIRM", "note": "다시 누름" }
+				{ "actionId": %s, "decision": "CONFIRM", "expectedRevision": 0, "note": "다시 누름" }
 				""".formatted(json(action.id()))).andExpect(status().isOk())
 			.andExpect(jsonPath("$.action.status").value("CONFIRMED"))
 			.andExpect(jsonPath("$.history", hasSize(1)))

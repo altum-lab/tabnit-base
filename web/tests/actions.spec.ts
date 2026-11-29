@@ -345,25 +345,35 @@ test("대기만 보는 목록에서 확정해도 방금 한 결과가 남고 목
   await expect(row(page, action.id)).toHaveCount(0);
 });
 
-test("다른 사람이 먼저 확정한 조치를 확정하려 하면 알리고 지금의 상태로 고친다", async ({ page, request, baseURL }) => {
+test("다른 사람이 먼저 확정한 조치를 옛 상태를 본 채 바꾸려 하면 알리고 지금의 상태로 고친다", async ({ page, request, baseURL }) => {
   const action = await freshAction(request);
   await page.goto(`/actions?packId=${WRITE_PACK}&status=ALL&changeEventId=${encodeURIComponent(action.changeEventId)}`);
   await open(page, action.id);
   const panel = detail(page, action.id);
   // 화면을 연 뒤에 다른 사람이 먼저 확정한다. 화면과 같은 사람이 다시 보낸 것은 거부가 아니라 성공이다 (D2 AD-325).
   const other = await apiAs(baseURL, E2E_OTHER_USER);
-  const elsewhere = await other.post("/api/v1/action-decisions", { data: { actionId: action.id, decision: "CONFIRM", note: "먼저 확인했다" } });
+  const elsewhere = await other.post("/api/v1/action-decisions", { data: { actionId: action.id, decision: "CONFIRM", expectedRevision: 0, note: "먼저 확인했다" } });
   expect(elsewhere.ok()).toBe(true);
   await other.dispose();
 
-  await panel.getByRole("button", { name: "확정" }).click();
+  // 화면은 아직 한 번도 안 바뀐 대기로 알고 있다. 보류를 누른다: 확정 → 보류는 표에 있는 바뀜이지만, 본 뒤에
+  // 조치가 바뀌어 서버가 거부한다 (B-24, D2 AD-449). 남이 한 확정을 모르고 되돌리지 않는다.
+  await panel.getByLabel("사유").fill("기다린다");
+  await panel.getByRole("button", { name: "보류" }).click();
 
   // 서버의 문구와 마지막 이력(누가 했는지)을 보여 주고, 화면의 상태와 이력을 지금의 것으로 고친다.
-  await expect(panel.getByRole("alert")).toContainText("바꿀 수 없습니다");
+  await expect(panel.getByRole("alert")).toContainText("보신 뒤에 바뀌었습니다");
+  await expect(panel.getByRole("alert")).toContainText("지금은 확정");
   await expect(row(page, action.id).getByTestId("status")).toHaveText("확정");
   await expect(panel.getByRole("table", { name: "이력" }).locator("tbody tr")).toHaveCount(1);
   await expect(panel.getByRole("table", { name: "이력" })).toContainText("먼저 확인했다");
   await expect(panel.getByRole("button", { name: "확정" })).toHaveCount(0);
+
+  // 지금의 상태(확정)를 본 뒤에 다시 누르면 보류로 돌릴 수 있다.
+  await panel.getByRole("button", { name: "보류" }).click();
+  await expect(row(page, action.id).getByTestId("status")).toHaveText("보류");
+  await expect(panel.getByRole("table", { name: "이력" }).locator("tbody tr")).toHaveCount(2);
+  await expect(panel.getByRole("table", { name: "이력" }).locator("tbody tr").nth(1)).toContainText("확정 → 보류");
 });
 
 test("상태로 거르고 고른 것이 주소에 남아 새로 고쳐도 그대로다", async ({ page, request }) => {

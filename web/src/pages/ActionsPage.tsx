@@ -459,7 +459,8 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
     setRefused(null);
     try {
       const { data, error, response } = await api.POST("/api/v1/action-decisions", {
-        body: { actionId: action.id, decision, note: note === "" ? null : note },
+        // 본 조치의 바뀐 횟수를 함께 보낸다: 그 사이 조치가 바뀌었으면 서버가 거부한다 (D2 AD-449).
+        body: { actionId: action.id, decision, expectedRevision: action.revision, note: note === "" ? null : note },
       });
       if (data) {
         // 방금 바꾼 결과가 가장 새것이다. 그 전에 보낸 이력 요청의 답이 늦게 와도 쓰지 않는다.

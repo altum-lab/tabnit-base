@@ -71,8 +71,10 @@ class ActionDecisionsTest {
         assertThat(records.detail(action.id())).contains(done);
         assertThat(confirmed.status()).isEqualTo(ActionStatus.CONFIRMED);
         assertThat(confirmed.id()).isEqualTo(action.id());
-        // 상태 말고는 바뀌지 않는다.
-        assertThat(confirmed).usingRecursiveComparison().ignoringFields("status").isEqualTo(action);
+        // 상태와 바뀐 횟수 말고는 바뀌지 않는다. 바뀐 횟수는 0 에서 1 이 된다 (B-24, D2 AD-449).
+        assertThat(confirmed).usingRecursiveComparison().ignoringFields("status", "revision").isEqualTo(action);
+        assertThat(action.revision()).isZero();
+        assertThat(confirmed.revision()).isEqualTo(1);
         assertThat(records.find(action.id())).contains(confirmed);
         assertThat(records.history(action.id())).containsExactly(new ActionDecision(1, ActionStatus.PENDING,
                 ActionStatus.CONFIRMED, "officer-1", WHEN, null));
@@ -669,6 +671,142 @@ class ActionDecisionsTest {
                 .isInstanceOf(ActionDecisionRejectedException.class)
                 .hasMessageContaining(end.label() + " 상태의 조치는 바꿀 수 없습니다");
             assertThat(records.history(id)).as(end.name()).hasSize(before);
+        }
+    }
+
+    // ── B-24 수용 기준: 본 뒤에 조치가 바뀌었으면 바꾸지 않는다 (D2 AD-449) ────────────────
+
+    @Test
+    void 본_뒤에_조치가_바뀌었으면_표에_있는_바뀜이어도_거부하고_아무것도_바뀌지_않는다() {
+        List<Action> made = actions("d-seen", 3);
+        String first = made.get(0).id();
+        String second = made.get(1).id();
+        assertThat(records.find(first).orElseThrow().revision()).isZero();
+
+        // 갑이 한 번도 안 바뀐 조치를 보고 보류했다. 을이 그것을 보고 확정했다. 갑의 보류가 늦게 다시 온다.
+        assertThat(decisions.transition(first, 0, ActionStatus.ON_HOLD, "officer-1", "기다린다", WHEN).action().revision()).isEqualTo(1);
+        assertThat(decisions.transition(first, 1, ActionStatus.CONFIRMED, "officer-2", null, WHEN.plusSeconds(1)).action().revision())
+            .isEqualTo(2);
+        assertThatThrownBy(() -> decisions.transition(first, 0, ActionStatus.ON_HOLD, "officer-1", "기다린다", WHEN.plusSeconds(2)))
+            .isInstanceOf(ActionDecisionRejectedException.class)
+            .hasMessageContaining("보신 뒤에 바뀌었습니다")
+            .hasMessageContaining("확정")
+            .satisfies(e -> {
+                ActionDecisionRejectedException rejected = (ActionDecisionRejectedException) e;
+                assertThat(rejected.stale()).isTrue();
+                assertThat(rejected.currentStatus()).isEqualTo(ActionStatus.CONFIRMED);
+                assertThat(rejected.expectedRevision()).isZero();
+                assertThat(rejected.requestedStatus()).isEqualTo(ActionStatus.ON_HOLD);
+                // 누가 지금의 상태로 바꿨는지를 알린다.
+                assertThat(rejected.lastDecision().decidedBy()).isEqualTo("officer-2");
+            });
+        assertThat(records.history(first)).hasSize(2);
+        assertThat(records.find(first).orElseThrow().status()).isEqualTo(ActionStatus.CONFIRMED);
+
+        // 거꾸로: 갑이 확정했고 을이 보류로 돌렸다. 갑의 확정이 늦게 다시 온다.
+        decisions.transition(second, 0, ActionStatus.CONFIRMED, "officer-1", null, WHEN);
+        decisions.transition(second, 1, ActionStatus.ON_HOLD, "officer-2", "미룬다", WHEN.plusSeconds(1));
+        assertThatThrownBy(() -> decisions.transition(second, 0, ActionStatus.CONFIRMED, "officer-1", null, WHEN.plusSeconds(2)))
+            .isInstanceOf(ActionDecisionRejectedException.class);
+        assertThat(records.history(second)).hasSize(2);
+        assertThat(records.find(second).orElseThrow().status()).isEqualTo(ActionStatus.ON_HOLD);
+
+        // 지금의 것을 다시 보고 보내면 된다.
+        assertThat(decisions.transition(second, 2, ActionStatus.CONFIRMED, "officer-1", null, WHEN.plusSeconds(3)).history())
+            .hasSize(3);
+        assertThatThrownBy(() -> decisions.transition(second, -1, ActionStatus.ON_HOLD, "officer-1", "x", WHEN))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 상태가_갔다가_같은_상태로_돌아왔어도_그_사이에_바뀐_것을_못_본_요청은_거부한다() {
+        List<Action> made = actions("d-seen-back", 2);
+        String first = made.get(0).id();
+        String second = made.get(1).id();
+
+        // 확정인 조치(1번 바뀜)를 갑이 보고 보류로 돌렸다. 을이 다시 확정했다. 갑의 보류가 늦게 다시 온다:
+        // 갑이 본 상태(확정)와 지금의 상태(확정)는 같지만, 그 사이에 두 번 바뀌었다. 을의 확정을 되돌리지 않는다.
+        decisions.transition(first, 0, ActionStatus.CONFIRMED, "officer-0", null, WHEN);
+        decisions.transition(first, 1, ActionStatus.ON_HOLD, "officer-1", "미룬다", WHEN.plusSeconds(1));
+        decisions.transition(first, 2, ActionStatus.CONFIRMED, "officer-2", null, WHEN.plusSeconds(2));
+        assertThatThrownBy(() -> decisions.transition(first, 1, ActionStatus.ON_HOLD, "officer-1", "미룬다", WHEN.plusSeconds(3)))
+            .isInstanceOf(ActionDecisionRejectedException.class)
+            .satisfies(e -> assertThat(((ActionDecisionRejectedException) e).stale()).isTrue());
+        assertThat(records.find(first).orElseThrow().status()).isEqualTo(ActionStatus.CONFIRMED);
+        assertThat(records.history(first)).hasSize(3);
+
+        // 끝나는 바뀜도 같다. 갑이 "을이 보류한 것"(1번 바뀜)을 띄워 둔 사이 병이 확정하고 정이 다른 사유로 다시 보류했다.
+        // 갑의 반려와 철회는 병의 확정과 정의 사유를 못 본 것이라 거부한다. 끝난 뒤에는 되돌릴 수 없다.
+        decisions.transition(second, 0, ActionStatus.ON_HOLD, "officer-2", "사유 하나", WHEN);
+        decisions.transition(second, 1, ActionStatus.CONFIRMED, "officer-3", null, WHEN.plusSeconds(1));
+        decisions.transition(second, 2, ActionStatus.ON_HOLD, "officer-4", "사유 둘", WHEN.plusSeconds(2));
+        for (ActionStatus end : List.of(ActionStatus.REJECTED, ActionStatus.WITHDRAWN)) {
+            assertThatThrownBy(() -> decisions.transition(second, 1, end, "officer-1", "까닭", WHEN.plusSeconds(3))).as(end.name())
+                .isInstanceOf(ActionDecisionRejectedException.class);
+        }
+        assertThat(records.find(second).orElseThrow().status()).isEqualTo(ActionStatus.ON_HOLD);
+        assertThat(records.history(second)).hasSize(3);
+    }
+
+    @Test
+    void 같은_사람이_같은_동작을_다시_보낸_것은_본_것이_옛것이어도_성공이고_이력은_늘지_않는다() {
+        String id = actions("d-seen-resend", 1).get(0).id();
+        ActionWithHistory first = decisions.transition(id, 0, ActionStatus.CONFIRMED, "officer-1", null, WHEN);
+
+        // 응답을 받지 못해 같은 요청을 그대로 다시 보냈다: 본 것은 여전히 바뀌기 전의 것이다 (D2 AD-325).
+        assertThat(decisions.transition(id, 0, ActionStatus.CONFIRMED, "officer-1", null, WHEN.plusSeconds(1))).isEqualTo(first);
+        // 다른 사람이 옛것을 보고 보낸 것은 본 것 때문에 거부다.
+        assertThatThrownBy(() -> decisions.transition(id, 0, ActionStatus.CONFIRMED, "officer-2", null, WHEN.plusSeconds(2)))
+            .isInstanceOf(ActionDecisionRejectedException.class)
+            .satisfies(e -> assertThat(((ActionDecisionRejectedException) e).stale()).isTrue());
+        // 다른 사람이 지금의 것을 보고 같은 확정을 보내면 표의 까닭으로 거부다 (성공으로 새지 않는다).
+        assertThatThrownBy(() -> decisions.transition(id, 1, ActionStatus.CONFIRMED, "officer-2", null, WHEN.plusSeconds(2)))
+            .isInstanceOf(ActionDecisionRejectedException.class)
+            .hasMessageContaining("완료, 보류 가운데 하나로")
+            .satisfies(e -> assertThat(((ActionDecisionRejectedException) e).stale()).isFalse());
+        // 본 것이 맞아도 표 밖의 바뀜은 표의 까닭으로 거부한다.
+        assertThatThrownBy(() -> decisions.transition(id, 1, ActionStatus.REJECTED, "officer-2", "까닭", WHEN.plusSeconds(3)))
+            .isInstanceOf(ActionDecisionRejectedException.class)
+            .hasMessageContaining("완료, 보류 가운데 하나로");
+        assertThat(records.history(id)).hasSize(1);
+    }
+
+    @Test
+    void 같은_것을_본_두_사람이_함께_바꾸면_하나만_되고_이력은_한_줄이다() throws Exception {
+        List<Action> all = actions("d-seen-race", 20);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (Action action : all) {
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<ActionWithHistory>> futures = new ArrayList<>();
+                // 확정과 보류는 서로 이어 갈 수 있는 바뀜이다. 본 것 없이 부르면 둘 다 된다. 본 것을 실으면 하나만 된다.
+                for (ActionStatus to : List.of(ActionStatus.CONFIRMED, ActionStatus.ON_HOLD)) {
+                    futures.add(pool.submit(() -> {
+                        go.await();
+                        try {
+                            return decisions.transition(action.id(), 0, to, "officer-" + to, "까닭", WHEN);
+                        }
+                        catch (ActionDecisionRejectedException e) {
+                            assertThat(e.stale()).isTrue();
+                            return null;
+                        }
+                    }));
+                }
+                go.countDown();
+                List<ActionWithHistory> won = new ArrayList<>();
+                for (Future<ActionWithHistory> future : futures) {
+                    if (future.get() != null) {
+                        won.add(future.get());
+                    }
+                }
+                assertThat(won).hasSize(1);
+                assertThat(records.history(action.id())).hasSize(1);
+                assertThat(records.find(action.id()).orElseThrow().status()).isEqualTo(won.get(0).action().status());
+                assertThat(records.find(action.id()).orElseThrow().revision()).isEqualTo(1);
+            }
+        }
+        finally {
+            pool.shutdownNow();
         }
     }
 

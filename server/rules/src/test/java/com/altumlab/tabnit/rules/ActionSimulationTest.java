@@ -151,7 +151,7 @@ class ActionSimulationTest {
         Action confirmed = new Action(stored.id(), stored.packId(), stored.changeEventId(), stored.ruleNo(),
                 stored.ruleLabel(), stored.actionText(), stored.priority(), stored.appliesTo(), stored.targetEntityId(),
                 stored.targetEntityType(), stored.basisEntityId(), stored.basisInputSourceId(), stored.basisEditionNo(),
-                stored.effectiveDate(), stored.dueDate(), ActionStatus.CONFIRMED, stored.createdAt());
+                stored.effectiveDate(), stored.dueDate(), ActionStatus.CONFIRMED, stored.createdAt(), 1);
         assertThat(again.sameContentAs(confirmed)).isTrue();
 
         // 기한, 우선순위, 이름, 문구 가운데 하나라도 다르면 다르다.

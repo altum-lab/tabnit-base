@@ -335,7 +335,7 @@ public class ActionGenerator {
             actions.add(new Action(join(change.changeEventId(), rule.ruleNo(), match.targetEntityId()), pack.packId(),
                     change.changeEventId(), rule.ruleNo(), rule.label(), rule.actionText(), match.priority(),
                     match.appliesTo(), match.targetEntityId(), match.targetEntityType(), change.primaryEntityId(),
-                    edition.inputSourceId(), edition.editionNo(), change.effectiveDate(), due, ActionStatus.PENDING, at));
+                    edition.inputSourceId(), edition.editionNo(), change.effectiveDate(), due, ActionStatus.PENDING, at, 0));
         }
         return actions;
     }

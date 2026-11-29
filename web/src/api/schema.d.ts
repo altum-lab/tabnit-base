@@ -503,8 +503,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 조치를 확정하거나 보류한다
-         * @description 대기인 조치는 확정하거나 보류할 수 있고, 보류인 조치는 확정할 수 있다. 확정은 되돌릴 수 없다. 누가 했는지와 언제 했는지는 요청에서 받지 않는다. 서버가 로그인한 사람과 서버의 시각으로 채워 이력에 남긴다. 지금의 상태로 바꾼 바로 그 사람이 같은 동작을 다시 보내면 (응답을 받지 못해 다시 누른 경우) 아무것도 바꾸지 않고 성공으로 답한다. 새 이력은 남지 않고 처음의 사유가 남는다. 담당자가 부른다
+         * 조치의 상태를 바꾼다 (확정, 완료, 보류, 반려, 철회)
+         * @description 전이의 표에 있는 바뀜만 된다: 대기는 확정·보류·반려·철회로, 확정은 완료·보류로, 보류는 확정·반려·철회로 간다. 완료, 반려, 철회는 끝이다. 조치마다 지금 할 수 있는 일은 조치의 allowedDecisions 에 온다. 요청은 보낸 사람이 본 조치의 바뀐 횟수(expectedRevision)를 싣는다: 본 뒤에 조치가 바뀌었으면 거부한다. 누가 했는지와 언제 했는지는 요청에서 받지 않는다. 서버가 로그인한 사람과 서버의 시각으로 채워 이력에 남긴다. 지금의 상태로 바꾼 바로 그 사람이 같은 동작을 다시 보내면 (응답을 받지 못해 다시 누른 경우) 아무것도 바꾸지 않고 성공으로 답한다. 새 이력은 남지 않고 처음의 사유가 남는다. 담당자가 부른다
          */
         post: operations["decideAction"];
         delete?: never;
@@ -1263,6 +1263,8 @@ export interface components {
              */
             dueDate: string;
             status: components["schemas"]["ActionStatus"];
+            /** @description 상태가 바뀐 횟수. 이력의 마지막 줄의 차례(seq)와 같고, 한 번도 바뀌지 않았으면 0 이다. 상태를 바꾸는 요청의 expectedRevision 에 그대로 싣는다 */
+            revision: number;
             /** @description 지금의 상태에서 할 수 있는 일. 서버의 전이의 표에서 온다: 화면은 이 값대로 단추를 보인다. 끝난 조치 (완료, 반려, 철회)면 비어 있다. 차례가 정해져 있다 */
             allowedDecisions: components["schemas"]["ActionDecisionKind"][];
             /**
@@ -1303,6 +1305,8 @@ export interface components {
             /** @description 조치의 id. 서버가 준 값을 그대로 보낸다 */
             actionId: string;
             decision: components["schemas"]["ActionDecisionKind"];
+            /** @description 보낸 사람이 본 조치의 바뀐 횟수. 서버가 준 조치의 revision 을 그대로 보낸다. 지금의 횟수가 이것과 다르면 (본 뒤에 조치가 바뀌었다. 갔다가 같은 상태로 돌아왔어도 같다) 표에 있는 바뀜이어도 409 로 거부한다. 지금의 상태로 바꾼 바로 그 사람이 같은 요청을 다시 보낸 것은 성공이다 */
+            expectedRevision: number;
             /** @description 사유. 보류, 반려, 철회에는 반드시 적는다. 확정과 완료에는 없어도 된다. 1,000자까지 (공백뿐이어도 한도는 같다). 눈에 보이는 글자가 없으면 없는 것으로 본다 */
             note?: string | null;
         };
@@ -1907,7 +1911,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -2801,7 +2805,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            /** @description 지금의 상태에서는 그렇게 바꿀 수 없다 (다른 사람이 이미 확정한 조치, 다른 사람이 보류한 조치를 다시 보류, 확정된 조치를 보류). 아무것도 바뀌지 않았다. 공통 오류 형식에 조치의 지금 상태와 마지막 이력을 더해 담는다. 자기가 바꾼 뒤 응답을 받지 못해 같은 동작을 다시 보낸 것은 이 응답이 아니라 200 이다 */
+            /** @description 지금의 상태에서는 그렇게 바꿀 수 없다 (전이의 표에 없는 바뀜: 끝난 조치를 바꾸기, 확정된 조치를 반려 등), 또는 보낸 사람이 본 뒤에 조치가 바뀌었다 (expectedRevision 이 지금의 revision 과 다르다). 아무것도 바뀌지 않았다. 공통 오류 형식에 조치의 지금 상태와 마지막 이력을 더해 담는다. 자기가 바꾼 뒤 응답을 받지 못해 같은 동작을 다시 보낸 것은 이 응답이 아니라 200 이다 */
             409: {
                 headers: {
                     [name: string]: unknown;

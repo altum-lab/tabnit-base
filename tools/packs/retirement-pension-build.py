@@ -391,6 +391,17 @@ def impact(event):
     ordered = sorted(within.items(), key=lambda kv: (kv[1][0], type_of(kv[0]), kv[0]))
     return ordered, truncated, day, prev
 
+# 담당자 배정 (D6 8절 assignments.ttl, D2 AD-450, AD-453). 규칙의 역할과 배정 표를 엔진과 따로 여기에 적는다:
+# packs/retirement-pension/rules/rules.ttl 의 tabnit:assigneeRole, assignments.ttl 과 같아야 한다.
+ROLE_OF = {"0001": "운용 관리", "0003": "운용 관리", "0002": "가입자 안내", "0004": "가입자 안내", "0006": "가입자 안내",
+           "0005": "사업장 안내", "0007": "사업장 안내", "0008": "사업장 안내"}
+ASSIGN = {"운용 관리": "rp-asset", "가입자 안내": "rp-member", "사업장 안내": "rp-employer"}
+
+def assignee(no, target, day, prev):
+    """조치의 담당자. 역할이 없는 규칙이면 None (미배정). 이 Pack 의 표에는 범위 값이 없다: 역할의 그 밖의 줄만 있다."""
+    role = ROLE_OF.get(no)
+    return None if role is None else ASSIGN[role]
+
 def actions(event):
     key, kind, prim, targets, date, source, edition_no, changed = event
     ordered, truncated, day, prev = impact(event)
@@ -421,7 +432,7 @@ def actions(event):
                           for who in sorted(linked & in_scope))
             if ok:
                 due_date = (D(date) + datetime.timedelta(days=due)).isoformat()
-                out.append((due_date, priority, no, target, prim, source, edition_no))
+                out.append((due_date, priority, no, target, prim, source, edition_no, assignee(no, target, day, prev)))
     # 제품이 내놓는 순서: 기한, 우선순위, 규칙 번호, 대상의 식별자 (D2 AD-243)
     return sorted(out)
 
@@ -589,9 +600,9 @@ def q_actions(qid, title, step, key, why):
     find(step, key)
     acts = ACTIONS[(step, key)]
     y.append("  - id: %s\n    kind: actions\n    title: %s\n    change: { step: %d, itemKey: [%s] }\n    # %s\n    expect:\n      actions:%s" % (qid, title, step, item_key(key), why, "" if acts else " []"))
-    for due, priority, no, target, prim, source, edition_no in acts:
-        y.append('        - { rule: "%s", priority: %d, target: %s, dueDate: %s, basis: { entity: %s, inputSource: %s, edition: %d } }'
-                 % (no, priority, ref(target), due, ref(prim), source, edition_no))
+    for due, priority, no, target, prim, source, edition_no, who in acts:
+        y.append('        - { rule: "%s", priority: %d, target: %s, dueDate: %s, assignee: %s, basis: { entity: %s, inputSource: %s, edition: %d } }'
+                 % (no, priority, ref(target), due, who or "null", ref(prim), source, edition_no))
     y.append("")
     return acts
 
@@ -760,9 +771,9 @@ for step in sorted(EVENTS):
         n_a += 1
         acts = ACTIONS[(step, e[0])]
         x.append("  - id: X-A-%04d\n    kind: actions\n    change: { step: %d, itemKey: [%s] }\n    expect:\n      actions:%s" % (n_a, step, item_key(e[0]), "" if acts else " []"))
-        for due, priority, no, target, prim, source, edition_no in acts:
-            x.append('        - { rule: "%s", priority: %d, target: %s, dueDate: %s, basis: { entity: %s, inputSource: %s, edition: %d } }'
-                     % (no, priority, ref(target), due, ref(prim), source, edition_no))
+        for due, priority, no, target, prim, source, edition_no, who in acts:
+            x.append('        - { rule: "%s", priority: %d, target: %s, dueDate: %s, assignee: %s, basis: { entity: %s, inputSource: %s, edition: %d } }'
+                     % (no, priority, ref(target), due, who or "null", ref(prim), source, edition_no))
 n_r = 0
 for entity in ALL_ENTITIES:
     days = {CURRENT}

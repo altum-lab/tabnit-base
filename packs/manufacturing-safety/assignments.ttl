@@ -1,0 +1,19 @@
+# 담당자 배정 표 (D6 8절 "assignments.ttl", D2 AD-450, AD-453).
+#
+# 규칙이 적은 역할(tabnit:assigneeRole)의 줄에서 담당자를 고른다. 범위 값(tabnit:scopeValue)이 없는 줄은 그 역할의
+# "그 밖"의 줄이다. 아이디는 모두 지어낸 것이다: 설치한 곳의 사용자 아이디로 바꿔 쓴다.
+
+@prefix tabnit: <urn:tabnit:vocab:> .
+@prefix ex:     <urn:tabnit:pack:manufacturing-safety:> .
+
+ex:배정-교육 a tabnit:Assignment ; tabnit:role "교육" ; tabnit:assignee "ms-training" .
+ex:배정-보건 a tabnit:Assignment ; tabnit:role "보건" ; tabnit:assignee "ms-health" .
+ex:배정-설비 a tabnit:Assignment ; tabnit:role "설비" ; tabnit:assignee "ms-facility" .
+ex:배정-물질관리 a tabnit:Assignment ; tabnit:role "물질 관리" ; tabnit:assignee "ms-chemical" .
+ex:배정-환경 a tabnit:Assignment ; tabnit:role "환경" ; tabnit:assignee "ms-env" .
+
+# 공정 안전은 공정의 소속 동으로 가른다 (규칙의 tabnit:assigneeScopeProperty ex:소속동).
+ex:배정-공정안전-가동 a tabnit:Assignment ; tabnit:role "공정 안전" ; tabnit:scopeValue "가동" ; tabnit:assignee "ms-process-ga" .
+ex:배정-공정안전-나동 a tabnit:Assignment ; tabnit:role "공정 안전" ; tabnit:scopeValue "나동" ; tabnit:assignee "ms-process-na" .
+ex:배정-공정안전-다동 a tabnit:Assignment ; tabnit:role "공정 안전" ; tabnit:scopeValue "다동" ; tabnit:assignee "ms-process-da" .
+ex:배정-공정안전-그밖 a tabnit:Assignment ; tabnit:role "공정 안전" ; tabnit:assignee "ms-process" .

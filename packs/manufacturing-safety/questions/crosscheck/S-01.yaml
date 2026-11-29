@@ -1005,87 +1005,87 @@ checks:
     change: { step: 21, itemKey: [SDS-01] }
     expect:
       actions:
-        - { rule: "0004", priority: 1, target: { type: 물질안전자료, key: SDS-01 }, dueDate: 2026-09-05, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E1 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E2 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E3 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E1 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E2 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E3 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E1 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E2 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E3 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E1 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E2 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E3 }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-가-A }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-나-B }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-다-A }, dueDate: 2026-09-09, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1001 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1002 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1003 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1004 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1005 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1006 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1007 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1008 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1009 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1010 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1011 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1012 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1013 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1032 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1033 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1034 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1035 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1036 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1037 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1052 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1053 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1054 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1055 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1056 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1001 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1002 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1003 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1004 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1005 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1006 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1007 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1008 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1009 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1010 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1011 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1012 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1013 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1032 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1033 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1034 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1035 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1036 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1037 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1052 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1053 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1054 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1055 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1056 }, dueDate: 2026-10-02, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0004", priority: 1, target: { type: 물질안전자료, key: SDS-01 }, dueDate: 2026-09-05, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E1 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E2 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E3 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E1 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E2 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E3 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E1 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E2 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E3 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E1 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E2 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E3 }, dueDate: 2026-09-09, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-가-A }, dueDate: 2026-09-09, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-나-B }, dueDate: 2026-09-09, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-다-A }, dueDate: 2026-09-09, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1001 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1002 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1003 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1004 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1005 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1006 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1007 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1008 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1009 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1010 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1011 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1012 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1013 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1032 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1033 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1034 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1035 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1036 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1037 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1052 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1053 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1054 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1055 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1056 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1001 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1002 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1003 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1004 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1005 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1006 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1007 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1008 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1009 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1010 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1011 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1012 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1013 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1032 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1033 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1034 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1035 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1036 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1037 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1052 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1053 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1054 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1055 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0005", priority: 1, target: { type: 작업인원, key: W-1056 }, dueDate: 2026-10-02, assignee: ms-health, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 2 } }
   - id: X-A-0002
     kind: actions
     change: { step: 21, itemKey: [SDS-04] }
     expect:
       actions:
-        - { rule: "0004", priority: 1, target: { type: 물질안전자료, key: SDS-04 }, dueDate: 2026-09-05, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1014 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1015 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1016 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1017 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1018 }, dueDate: 2026-09-16, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0004", priority: 1, target: { type: 물질안전자료, key: SDS-04 }, dueDate: 2026-09-05, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1014 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1015 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1016 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1017 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1018 }, dueDate: 2026-09-16, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-04 }, inputSource: safety-sheet, edition: 2 } }
   - id: X-A-0003
     kind: actions
     change: { step: 22, itemKey: [W-1003] }
     expect:
       actions:
-        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1003 }, dueDate: 2026-10-11, basis: { entity: { type: 작업인원, key: W-1003 }, inputSource: worker, edition: 2 } }
+        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1003 }, dueDate: 2026-10-11, assignee: ms-health, basis: { entity: { type: 작업인원, key: W-1003 }, inputSource: worker, edition: 2 } }
   - id: X-A-0004
     kind: actions
     change: { step: 22, itemKey: [W-1024] }
@@ -1111,7 +1111,7 @@ checks:
     change: { step: 22, itemKey: [W-1061] }
     expect:
       actions:
-        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1061 }, dueDate: 2026-10-11, basis: { entity: { type: 작업인원, key: W-1061 }, inputSource: worker, edition: 2 } }
+        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1061 }, dueDate: 2026-10-11, assignee: ms-health, basis: { entity: { type: 작업인원, key: W-1061 }, inputSource: worker, edition: 2 } }
   - id: X-A-0009
     kind: actions
     change: { step: 23, itemKey: [나-세정-03] }
@@ -1152,67 +1152,67 @@ checks:
     change: { step: 27, itemKey: [SDS-01] }
     expect:
       actions:
-        - { rule: "0004", priority: 1, target: { type: 물질안전자료, key: SDS-01 }, dueDate: 2026-11-23, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E1 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E2 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E3 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E1 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E2 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E3 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E1 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E2 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E3 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-03-E1 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-03-E2 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-03-E3 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-03-E4 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E1 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E2 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E3 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-가-A }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-나-B }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-다-A }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1001 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1002 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1003 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1004 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1005 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1006 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1007 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1008 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1009 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1010 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1011 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1012 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1013 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1032 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1033 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1034 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1035 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1036 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1037 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1053 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1054 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1055 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1056 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1061 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0004", priority: 1, target: { type: 물질안전자료, key: SDS-01 }, dueDate: 2026-11-23, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E1 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E2 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-01-E3 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E1 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E2 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-세정-02-E3 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E1 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E2 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-02-E3 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-03-E1 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-03-E2 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-03-E3 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-세정-03-E4 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E1 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E2 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 다-세정-01-E3 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-가-A }, dueDate: 2026-11-27, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-나-B }, dueDate: 2026-11-27, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0003", priority: 2, target: { type: 약품보관소, key: STO-다-A }, dueDate: 2026-11-27, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1001 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1002 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1003 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1004 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1005 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1006 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1007 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1008 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1009 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1010 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1011 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1012 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1013 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1032 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1033 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1034 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1035 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1036 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1037 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1053 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1054 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1055 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1056 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1061 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-01 }, inputSource: safety-sheet, edition: 3 } }
   - id: X-A-0017
     kind: actions
     change: { step: 27, itemKey: [SDS-06] }
     expect:
       actions:
-        - { rule: "0004", priority: 1, target: { type: 물질안전자료, key: SDS-06 }, dueDate: 2026-11-23, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-확산-02-E1 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-확산-02-E2 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-증착-01-E1 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-증착-01-E2 }, dueDate: 2026-11-27, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1025 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1026 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1027 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1039 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1040 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1041 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
-        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1042 }, dueDate: 2026-12-04, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0004", priority: 1, target: { type: 물질안전자료, key: SDS-06 }, dueDate: 2026-11-23, assignee: ms-chemical, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-확산-02-E1 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 가-확산-02-E2 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-증착-01-E1 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0002", priority: 2, target: { type: 공정설비, key: 나-증착-01-E2 }, dueDate: 2026-11-27, assignee: ms-facility, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1025 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1026 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1027 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1039 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1040 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1041 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
+        - { rule: "0001", priority: 1, target: { type: 작업인원, key: W-1042 }, dueDate: 2026-12-04, assignee: ms-training, basis: { entity: { type: 물질안전자료, key: SDS-06 }, inputSource: safety-sheet, edition: 3 } }
   - id: X-A-0018
     kind: actions
     change: { step: 28, itemKey: [SDS-13] }
@@ -1228,111 +1228,111 @@ checks:
     change: { step: 29, itemKey: [MAT-13] }
     expect:
       actions:
-        - { rule: "0007", priority: 1, target: { type: 화학물질, key: MAT-13 }, dueDate: 2026-12-17, basis: { entity: { type: 화학물질, key: MAT-13 }, inputSource: substance, edition: 3 } }
+        - { rule: "0007", priority: 1, target: { type: 화학물질, key: MAT-13 }, dueDate: 2026-12-17, assignee: ms-chemical, basis: { entity: { type: 화학물질, key: MAT-13 }, inputSource: substance, edition: 3 } }
   - id: X-A-0021
     kind: actions
     change: { step: 29, itemKey: [MAT-14] }
     expect:
       actions:
-        - { rule: "0007", priority: 1, target: { type: 화학물질, key: MAT-14 }, dueDate: 2026-12-17, basis: { entity: { type: 화학물질, key: MAT-14 }, inputSource: substance, edition: 3 } }
-        - { rule: "0012", priority: 2, target: { type: 화학물질, key: MAT-14 }, dueDate: 2027-01-09, basis: { entity: { type: 화학물질, key: MAT-14 }, inputSource: substance, edition: 3 } }
+        - { rule: "0007", priority: 1, target: { type: 화학물질, key: MAT-14 }, dueDate: 2026-12-17, assignee: ms-chemical, basis: { entity: { type: 화학물질, key: MAT-14 }, inputSource: substance, edition: 3 } }
+        - { rule: "0012", priority: 2, target: { type: 화학물질, key: MAT-14 }, dueDate: 2027-01-09, assignee: ms-chemical, basis: { entity: { type: 화학물질, key: MAT-14 }, inputSource: substance, edition: 3 } }
   - id: X-A-0022
     kind: actions
     change: { step: 30, itemKey: [다-세정-02] }
     expect:
       actions:
-        - { rule: "0010", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2027-01-09, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process, edition: 3 } }
-        - { rule: "0016", priority: 3, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2027-01-09, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process, edition: 3 } }
+        - { rule: "0010", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2027-01-09, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process, edition: 3 } }
+        - { rule: "0016", priority: 3, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2027-01-09, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process, edition: 3 } }
   - id: X-A-0023
     kind: actions
     change: { step: 31, itemKey: [다-세정-02-E1] }
     expect:
       actions:
-        - { rule: "0014", priority: 1, target: { type: 공정설비, key: 다-세정-02-E1 }, dueDate: 2026-12-20, basis: { entity: { type: 공정설비, key: 다-세정-02-E1 }, inputSource: equipment, edition: 3 } }
-        - { rule: "0017", priority: 1, target: { type: 공정설비, key: 다-세정-02-E1 }, dueDate: 2026-12-20, basis: { entity: { type: 공정설비, key: 다-세정-02-E1 }, inputSource: equipment, edition: 3 } }
+        - { rule: "0014", priority: 1, target: { type: 공정설비, key: 다-세정-02-E1 }, dueDate: 2026-12-20, assignee: ms-facility, basis: { entity: { type: 공정설비, key: 다-세정-02-E1 }, inputSource: equipment, edition: 3 } }
+        - { rule: "0017", priority: 1, target: { type: 공정설비, key: 다-세정-02-E1 }, dueDate: 2026-12-20, assignee: ms-facility, basis: { entity: { type: 공정설비, key: 다-세정-02-E1 }, inputSource: equipment, edition: 3 } }
   - id: X-A-0024
     kind: actions
     change: { step: 31, itemKey: [다-세정-02-E2] }
     expect:
       actions:
-        - { rule: "0014", priority: 1, target: { type: 공정설비, key: 다-세정-02-E2 }, dueDate: 2026-12-20, basis: { entity: { type: 공정설비, key: 다-세정-02-E2 }, inputSource: equipment, edition: 3 } }
-        - { rule: "0017", priority: 1, target: { type: 공정설비, key: 다-세정-02-E2 }, dueDate: 2026-12-20, basis: { entity: { type: 공정설비, key: 다-세정-02-E2 }, inputSource: equipment, edition: 3 } }
+        - { rule: "0014", priority: 1, target: { type: 공정설비, key: 다-세정-02-E2 }, dueDate: 2026-12-20, assignee: ms-facility, basis: { entity: { type: 공정설비, key: 다-세정-02-E2 }, inputSource: equipment, edition: 3 } }
+        - { rule: "0017", priority: 1, target: { type: 공정설비, key: 다-세정-02-E2 }, dueDate: 2026-12-20, assignee: ms-facility, basis: { entity: { type: 공정설비, key: 다-세정-02-E2 }, inputSource: equipment, edition: 3 } }
   - id: X-A-0025
     kind: actions
     change: { step: 31, itemKey: [다-세정-02-E3] }
     expect:
       actions:
-        - { rule: "0014", priority: 1, target: { type: 공정설비, key: 다-세정-02-E3 }, dueDate: 2026-12-20, basis: { entity: { type: 공정설비, key: 다-세정-02-E3 }, inputSource: equipment, edition: 3 } }
-        - { rule: "0017", priority: 1, target: { type: 공정설비, key: 다-세정-02-E3 }, dueDate: 2026-12-20, basis: { entity: { type: 공정설비, key: 다-세정-02-E3 }, inputSource: equipment, edition: 3 } }
+        - { rule: "0014", priority: 1, target: { type: 공정설비, key: 다-세정-02-E3 }, dueDate: 2026-12-20, assignee: ms-facility, basis: { entity: { type: 공정설비, key: 다-세정-02-E3 }, inputSource: equipment, edition: 3 } }
+        - { rule: "0017", priority: 1, target: { type: 공정설비, key: 다-세정-02-E3 }, dueDate: 2026-12-20, assignee: ms-facility, basis: { entity: { type: 공정설비, key: 다-세정-02-E3 }, inputSource: equipment, edition: 3 } }
   - id: X-A-0026
     kind: actions
     change: { step: 31, itemKey: [다-세정-02-E4] }
     expect:
       actions:
-        - { rule: "0017", priority: 1, target: { type: 공정설비, key: 다-세정-02-E4 }, dueDate: 2026-12-20, basis: { entity: { type: 공정설비, key: 다-세정-02-E4 }, inputSource: equipment, edition: 3 } }
+        - { rule: "0017", priority: 1, target: { type: 공정설비, key: 다-세정-02-E4 }, dueDate: 2026-12-20, assignee: ms-facility, basis: { entity: { type: 공정설비, key: 다-세정-02-E4 }, inputSource: equipment, edition: 3 } }
   - id: X-A-0027
     kind: actions
     change: { step: 32, itemKey: [W-1049] }
     expect:
       actions:
-        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-20, basis: { entity: { type: 작업인원, key: W-1049 }, inputSource: worker, edition: 3 } }
+        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-20, assignee: ms-health, basis: { entity: { type: 작업인원, key: W-1049 }, inputSource: worker, edition: 3 } }
   - id: X-A-0028
     kind: actions
     change: { step: 32, itemKey: [W-1050] }
     expect:
       actions:
-        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-20, basis: { entity: { type: 작업인원, key: W-1050 }, inputSource: worker, edition: 3 } }
+        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-20, assignee: ms-health, basis: { entity: { type: 작업인원, key: W-1050 }, inputSource: worker, edition: 3 } }
   - id: X-A-0029
     kind: actions
     change: { step: 32, itemKey: [W-1051] }
     expect:
       actions:
-        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-20, basis: { entity: { type: 작업인원, key: W-1051 }, inputSource: worker, edition: 3 } }
+        - { rule: "0006", priority: 2, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-20, assignee: ms-health, basis: { entity: { type: 작업인원, key: W-1051 }, inputSource: worker, edition: 3 } }
   - id: X-A-0030
     kind: actions
     change: { step: 33, itemKey: [다-세정-02, EMI-다-02] }
     expect:
       actions:
-        - { rule: "0015", priority: 2, target: { type: 대기배출구, key: EMI-다-02 }, dueDate: 2027-01-09, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-emission, edition: 2 } }
+        - { rule: "0015", priority: 2, target: { type: 대기배출구, key: EMI-다-02 }, dueDate: 2027-01-09, assignee: ms-env, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-emission, edition: 2 } }
   - id: X-A-0031
     kind: actions
     change: { step: 34, itemKey: [다-세정-02, MAT-01] }
     expect:
       actions:
-        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
   - id: X-A-0032
     kind: actions
     change: { step: 34, itemKey: [다-세정-02, MAT-13] }
     expect:
       actions:
-        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
   - id: X-A-0033
     kind: actions
     change: { step: 34, itemKey: [다-세정-02, MAT-14] }
     expect:
       actions:
-        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
-        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-31, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0008", priority: 2, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-17, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0009", priority: 1, target: { type: 제조공정, key: 다-세정-02 }, dueDate: 2026-12-24, assignee: ms-process-da, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0011", priority: 1, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-24, assignee: ms-training, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1049 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1050 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
+        - { rule: "0013", priority: 2, target: { type: 작업인원, key: W-1051 }, dueDate: 2026-12-31, assignee: ms-health, basis: { entity: { type: 제조공정, key: 다-세정-02 }, inputSource: process-substance, edition: 3 } }
   - id: X-R-00001
     kind: relations-as-of
     asOf: 2025-12-31

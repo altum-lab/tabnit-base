@@ -439,6 +439,11 @@ final class Evaluator {
             if (!(action.get("basis") instanceof Map<?, ?> basis)) {
                 throw new Failure("정답의 형식이 틀렸습니다: 조치에 근거와 그 판(basis)이 없습니다. 근거를 빼고 적은 정답은 받지 않습니다.");
             }
+            if (!action.containsKey("assignee")) {
+                // 담당자를 견주지 않고 넘어가는 정답을 받지 않는다 (D4, D2 AD-453). 미배정이 정답이면 null 을 적는다.
+                throw new Failure("정답의 형식이 틀렸습니다: 조치에 담당자(assignee)가 없습니다. 담당자의 아이디를 적고, 미배정이 정답이면"
+                        + " assignee: null 을 적으세요.");
+            }
             Map<String, Object> ground = new LinkedHashMap<>();
             ground.put("entity", Ids.entity(this.packId, basis.get("entity")));
             ground.put("inputSource", String.valueOf(basis.get("inputSource")));
@@ -448,6 +453,7 @@ final class Evaluator {
             row.put("priority", action.get("priority"));
             row.put("target", Ids.entity(this.packId, action.get("target")));
             row.put("dueDate", QuestionFile.date(action.get("dueDate"), "질문 " + question.id() + " 의 dueDate").toString());
+            row.put("assignee", action.get("assignee") == null ? null : String.valueOf(action.get("assignee")));
             row.put("basis", ground);
             expected.add(row);
         }
@@ -465,6 +471,7 @@ final class Evaluator {
             row.put("priority", action.get("priority"));
             row.put("target", ((Map<?, ?>) action.get("target")).get("entityId"));
             row.put("dueDate", action.get("dueDate"));
+            row.put("assignee", action.get("assignee"));
             row.put("basis", ground);
             actual.add(row);
         }

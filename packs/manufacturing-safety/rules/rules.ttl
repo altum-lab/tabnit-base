@@ -28,6 +28,7 @@
 
 ex:규칙-0001 a tabnit:Rule ;
     tabnit:ruleNo "0001" ;
+    tabnit:assigneeRole "교육" ;
     rdfs:label "자료 변경에 따른 인원 교육" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -51,6 +52,7 @@ ex:규칙-0001 a tabnit:Rule ;
 
 ex:규칙-0002 a tabnit:Rule ;
     tabnit:ruleNo "0002" ;
+    tabnit:assigneeRole "설비" ;
     rdfs:label "운영 중인 설비의 표지 교체" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -73,6 +75,7 @@ ex:규칙-0002 a tabnit:Rule ;
 
 ex:규칙-0003 a tabnit:Rule ;
     tabnit:ruleNo "0003" ;
+    tabnit:assigneeRole "물질 관리" ;
     rdfs:label "보관소의 표지와 자료 비치" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -89,6 +92,7 @@ ex:규칙-0003 a tabnit:Rule ;
 
 ex:규칙-0004 a tabnit:Rule ;
     tabnit:ruleNo "0004" ;
+    tabnit:assigneeRole "물질 관리" ;
     rdfs:label "게시물 교체" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -100,6 +104,7 @@ ex:규칙-0004 a tabnit:Rule ;
 
 ex:규칙-0005 a tabnit:Rule ;
     tabnit:ruleNo "0005" ;
+    tabnit:assigneeRole "보건" ;
     rdfs:label "특별관리 물질의 특수검진 대상 갱신" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -122,6 +127,7 @@ ex:규칙-0005 a tabnit:Rule ;
 
 ex:규칙-0006 a tabnit:Rule ;
     tabnit:ruleNo "0006" ;
+    tabnit:assigneeRole "보건" ;
     rdfs:label "배치가 바뀐 인원의 배치 전 검진" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Added , tabnit:Changed ;
@@ -134,6 +140,7 @@ ex:규칙-0006 a tabnit:Rule ;
 
 ex:규칙-0007 a tabnit:Rule ;
     tabnit:ruleNo "0007" ;
+    tabnit:assigneeRole "물질 관리" ;
     rdfs:label "새 물질의 자료 확보" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -145,6 +152,8 @@ ex:규칙-0007 a tabnit:Rule ;
 
 ex:규칙-0008 a tabnit:Rule ;
     tabnit:ruleNo "0008" ;
+    tabnit:assigneeRole "공정 안전" ;
+    tabnit:assigneeScopeProperty ex:소속동 ;
     rdfs:label "새로 쓰는 물질의 자료 게시" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -156,6 +165,8 @@ ex:규칙-0008 a tabnit:Rule ;
 
 ex:규칙-0009 a tabnit:Rule ;
     tabnit:ruleNo "0009" ;
+    tabnit:assigneeRole "공정 안전" ;
+    tabnit:assigneeScopeProperty ex:소속동 ;
     rdfs:label "새로 쓰는 물질의 위험성평가" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -167,6 +178,8 @@ ex:규칙-0009 a tabnit:Rule ;
 
 ex:규칙-0010 a tabnit:Rule ;
     tabnit:ruleNo "0010" ;
+    tabnit:assigneeRole "공정 안전" ;
+    tabnit:assigneeScopeProperty ex:소속동 ;
     rdfs:label "새 공정의 변경관리 심의" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -178,6 +191,7 @@ ex:규칙-0010 a tabnit:Rule ;
 
 ex:규칙-0011 a tabnit:Rule ;
     tabnit:ruleNo "0011" ;
+    tabnit:assigneeRole "교육" ;
     rdfs:label "새로 쓰는 물질의 취급 교육" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -193,6 +207,7 @@ ex:규칙-0011 a tabnit:Rule ;
 
 ex:규칙-0012 a tabnit:Rule ;
     tabnit:ruleNo "0012" ;
+    tabnit:assigneeRole "물질 관리" ;
     rdfs:label "특별관리 물질의 측정 계획" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -214,6 +229,7 @@ ex:규칙-0012 a tabnit:Rule ;
 
 ex:규칙-0013 a tabnit:Rule ;
     tabnit:ruleNo "0013" ;
+    tabnit:assigneeRole "보건" ;
     rdfs:label "새로 쓰는 물질의 보호구 지급" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -229,6 +245,7 @@ ex:규칙-0013 a tabnit:Rule ;
 
 ex:규칙-0014 a tabnit:Rule ;
     tabnit:ruleNo "0014" ;
+    tabnit:assigneeRole "설비" ;
     rdfs:label "물질을 다루는 설비의 설치검사" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -250,6 +267,7 @@ ex:규칙-0014 a tabnit:Rule ;
 
 ex:규칙-0015 a tabnit:Rule ;
     tabnit:ruleNo "0015" ;
+    tabnit:assigneeRole "환경" ;
     rdfs:label "배출 시설의 변경 신고" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -261,6 +279,8 @@ ex:규칙-0015 a tabnit:Rule ;
 
 ex:규칙-0016 a tabnit:Rule ;
     tabnit:ruleNo "0016" ;
+    tabnit:assigneeRole "공정 안전" ;
+    tabnit:assigneeScopeProperty ex:소속동 ;
     rdfs:label "새 공정의 폐액 처리 경로 확인" ;
     tabnit:priority 3 ;
     tabnit:whenChangeKind tabnit:Added ;
@@ -272,6 +292,7 @@ ex:규칙-0016 a tabnit:Rule ;
 
 ex:규칙-0017 a tabnit:Rule ;
     tabnit:ruleNo "0017" ;
+    tabnit:assigneeRole "설비" ;
     rdfs:label "새 설비의 안전검사" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Added ;

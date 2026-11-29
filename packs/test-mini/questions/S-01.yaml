@@ -249,11 +249,11 @@ questions:
     expect:
       actions:
         # 기한이 가장 이른 규칙 0003 의 조치가 먼저 온다 (03-08). 그 뒤는 기한 03-15 의 둘, 03-31 의 둘이다.
-        - { rule: "0003", priority: 1, target: { type: 운영지침, key: G-01 }, dueDate: 2026-03-08, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 의료사업, key: P-01 }, dueDate: 2026-03-15, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 의료사업, key: P-02 }, dueDate: 2026-03-15, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 민간기관, key: C-01 }, dueDate: 2026-03-31, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 보건기관, key: H-01 }, dueDate: 2026-03-31, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0003", priority: 1, target: { type: 운영지침, key: G-01 }, dueDate: 2026-03-08, assignee: null, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 의료사업, key: P-01 }, dueDate: 2026-03-15, assignee: null, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 의료사업, key: P-02 }, dueDate: 2026-03-15, assignee: null, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 민간기관, key: C-01 }, dueDate: 2026-03-31, assignee: null, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 보건기관, key: H-01 }, dueDate: 2026-03-31, assignee: null, basis: { entity: { type: 운영지침, key: G-01 }, inputSource: guideline, edition: 2 } }
 
   - id: Q-13
     kind: actions
@@ -265,10 +265,10 @@ questions:
     #   H-02 는 깊이 4 라 영향 범위에 없다.
     expect:
       actions:
-        - { rule: "0001", priority: 1, target: { type: 의료사업, key: P-01 }, dueDate: 2026-03-15, basis: { entity: { type: 운영지침, key: G-03 }, inputSource: guideline, edition: 2 } }
-        - { rule: "0001", priority: 1, target: { type: 의료사업, key: P-02 }, dueDate: 2026-03-15, basis: { entity: { type: 운영지침, key: G-03 }, inputSource: guideline, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 민간기관, key: C-01 }, dueDate: 2026-03-31, basis: { entity: { type: 운영지침, key: G-03 }, inputSource: guideline, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 보건기관, key: H-01 }, dueDate: 2026-03-31, basis: { entity: { type: 운영지침, key: G-03 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 의료사업, key: P-01 }, dueDate: 2026-03-15, assignee: null, basis: { entity: { type: 운영지침, key: G-03 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0001", priority: 1, target: { type: 의료사업, key: P-02 }, dueDate: 2026-03-15, assignee: null, basis: { entity: { type: 운영지침, key: G-03 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 민간기관, key: C-01 }, dueDate: 2026-03-31, assignee: null, basis: { entity: { type: 운영지침, key: G-03 }, inputSource: guideline, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 보건기관, key: H-01 }, dueDate: 2026-03-31, assignee: null, basis: { entity: { type: 운영지침, key: G-03 }, inputSource: guideline, edition: 2 } }
 
   - id: Q-14
     kind: actions
@@ -279,8 +279,8 @@ questions:
     # H-01 에 이르는 경로는 행에 참조로만 나온 P-01 에서 시작한다 (Q-11). 그래도 근거 조항은 이 행의 주 개체인 P-03 이다.
     expect:
       actions:
-        - { rule: "0002", priority: 2, target: { type: 민간기관, key: C-01 }, dueDate: 2026-05-01, basis: { entity: { type: 의료사업, key: P-03 }, inputSource: program, edition: 2 } }
-        - { rule: "0002", priority: 2, target: { type: 보건기관, key: H-01 }, dueDate: 2026-05-01, basis: { entity: { type: 의료사업, key: P-03 }, inputSource: program, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 민간기관, key: C-01 }, dueDate: 2026-05-01, assignee: null, basis: { entity: { type: 의료사업, key: P-03 }, inputSource: program, edition: 2 } }
+        - { rule: "0002", priority: 2, target: { type: 보건기관, key: H-01 }, dueDate: 2026-05-01, assignee: null, basis: { entity: { type: 의료사업, key: P-03 }, inputSource: program, edition: 2 } }
 
   # ── 속성 값의 시점 조회 (확정 2026-11-28, D2 AD-433. 카드 T-08, D2 AD-421) ─────────────
   # 정답을 만든 방법: 운영지침의 파일 셋(data/guideline-v1 ~ v3.csv)에서 그 지침의 행을 판마다 읽어 손으로 적었다.

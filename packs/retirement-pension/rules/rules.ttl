@@ -21,6 +21,7 @@
 
 ex:규칙-0001 a tabnit:Rule ;
     tabnit:ruleNo "0001" ;
+    tabnit:assigneeRole "운용 관리" ;
     rdfs:label "한도를 넘는 계좌의 위험자산 매수 제한" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -44,6 +45,7 @@ ex:규칙-0001 a tabnit:Rule ;
 
 ex:규칙-0002 a tabnit:Rule ;
     tabnit:ruleNo "0002" ;
+    tabnit:assigneeRole "가입자 안내" ;
     rdfs:label "한도 초과 가입자 통지" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -69,6 +71,7 @@ ex:규칙-0002 a tabnit:Rule ;
 
 ex:규칙-0003 a tabnit:Rule ;
     tabnit:ruleNo "0003" ;
+    tabnit:assigneeRole "운용 관리" ;
     rdfs:label "등급 미달 기관의 원리금보장 상품 신규 편입 중단" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -97,6 +100,7 @@ ex:규칙-0003 a tabnit:Rule ;
 
 ex:규칙-0004 a tabnit:Rule ;
     tabnit:ruleNo "0004" ;
+    tabnit:assigneeRole "가입자 안내" ;
     rdfs:label "등급 미달 기관의 상품에 닿은 가입자 안내" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -119,6 +123,7 @@ ex:규칙-0004 a tabnit:Rule ;
 
 ex:규칙-0005 a tabnit:Rule ;
     tabnit:ruleNo "0005" ;
+    tabnit:assigneeRole "사업장 안내" ;
     rdfs:label "등급 미달 기관의 상품에 닿은 사업장 안내" ;
     tabnit:priority 3 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -141,6 +146,7 @@ ex:규칙-0005 a tabnit:Rule ;
 
 ex:규칙-0006 a tabnit:Rule ;
     tabnit:ruleNo "0006" ;
+    tabnit:assigneeRole "가입자 안내" ;
     rdfs:label "퇴직 급여 지급 일정 수립" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Added , tabnit:Changed ;
@@ -159,6 +165,7 @@ ex:규칙-0006 a tabnit:Rule ;
 
 ex:규칙-0007 a tabnit:Rule ;
     tabnit:ruleNo "0007" ;
+    tabnit:assigneeRole "사업장 안내" ;
     rdfs:label "적립 부족 사업장 통보" ;
     tabnit:priority 1 ;
     tabnit:whenChangeKind tabnit:Changed ;
@@ -181,6 +188,7 @@ ex:규칙-0007 a tabnit:Rule ;
 
 ex:규칙-0008 a tabnit:Rule ;
     tabnit:ruleNo "0008" ;
+    tabnit:assigneeRole "사업장 안내" ;
     rdfs:label "부족분 해소 안내 준비" ;
     tabnit:priority 2 ;
     tabnit:whenChangeKind tabnit:Changed ;

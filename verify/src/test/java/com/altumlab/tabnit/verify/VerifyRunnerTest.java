@@ -209,7 +209,7 @@ class VerifyRunnerTest {
                     change: { step: 2, itemKey: [k-1] }
                     expect:
                       actions:
-                        - { rule: "0001", priority: 1, target: { type: TypeB, key: k-9 }, dueDate: 2026-03-15, basis: { entity: { type: TypeA, key: k-1 }, inputSource: src-a, edition: 2 } }
+                        - { rule: "0001", priority: 1, target: { type: TypeB, key: k-9 }, dueDate: 2026-03-15, assignee: user-a, basis: { entity: { type: TypeA, key: k-1 }, inputSource: src-a, edition: 2 } }
                   - id: Q-03
                     kind: impact
                     title: 영향 범위
@@ -316,7 +316,7 @@ class VerifyRunnerTest {
                     change: { step: 2, itemKey: [k-1] }
                     expect:
                       actions:
-                        - { rule: "0001", priority: 1, target: { type: TypeB, key: k-9 }, dueDate: 2026-03-15 }
+                        - { rule: "0001", priority: 1, target: { type: TypeB, key: k-9 }, dueDate: 2026-03-15, assignee: user-a }
                   - id: Q-04
                     kind: relations-as-of
                     title: 제품이 오류를 낸다
@@ -457,7 +457,7 @@ class VerifyRunnerTest {
                           depth: 1
                           path: { from: { type: TypeA, key: k-1 }, asOf: 2026-03-01, relations: [ { type: relatesTo, source: { type: TypeA, key: k-1 }, target: { type: TypeB, key: k-9 } } ] }
                 """;
-        String action = "{ rule: \"0001\", priority: %s, target: { type: TypeB, key: k-9 }, dueDate: %s, basis: { entity: { type: TypeA, key: k-1 }, inputSource: %s, edition: %s } }";
+        String action = "{ rule: \"0001\", priority: %s, target: { type: TypeB, key: k-9 }, dueDate: %s, assignee: user-a, basis: { entity: { type: TypeA, key: k-1 }, inputSource: %s, edition: %s } }";
         QuestionFile file = QuestionFile.read(write("S-08.yaml", SCENARIO + "questions:\n"
                 + impact("Q-01", "수를 적지 않았다", target, "")
                 + impact("Q-02", "유형별 수가 틀렸다", target, "      countsByType: { TypeB: 2 }\n")
@@ -472,6 +472,10 @@ class VerifyRunnerTest {
                 + actions("Q-11", action.formatted("1", "2026-03-16", "src-a", "2"))
                 + actions("Q-12", action.formatted("1", "2026-03-15", "src-b", "2"))
                 + actions("Q-13", action.formatted("1", "2026-03-15", "src-a", "3"))
+                // 담당자가 다르다, 미배정이라고 적었다, 담당자를 적지 않았다 (B-27, D4: 미배정이면 null 을 적는다).
+                + actions("Q-15", action.formatted("1", "2026-03-15", "src-a", "2").replace("assignee: user-a", "assignee: user-b"))
+                + actions("Q-16", action.formatted("1", "2026-03-15", "src-a", "2").replace("assignee: user-a", "assignee: null"))
+                + actions("Q-17", action.formatted("1", "2026-03-15", "src-a", "2").replace(" assignee: user-a,", ""))
                 + "  - { id: Q-14, kind: actions, title: 조치가 없다고 적었다, change: { step: 2, itemKey: [k-1] }, expect: { actions: [] } }\n"));
         FakeProduct product = new FakeProduct();
 
@@ -479,7 +483,13 @@ class VerifyRunnerTest {
 
         assertThat(results).extracting(result -> result.id() + ":" + result.passed())
             .containsExactly("Q-01:true", "Q-02:false", "Q-03:false", "Q-04:false", "Q-05:false", "Q-06:false", "Q-07:false",
-                    "Q-08:false", "Q-09:true", "Q-10:false", "Q-11:false", "Q-12:false", "Q-13:false", "Q-14:false");
+                    "Q-08:false", "Q-09:true", "Q-10:false", "Q-11:false", "Q-12:false", "Q-13:false", "Q-14:false", "Q-15:false",
+                    "Q-16:false", "Q-17:false");
+        // 담당자가 다르면 기대와 실제에 담당자가 보인다. 적지 않은 정답은 형식의 문제로 알린다.
+        // 결과는 질문의 id 순이다: Q-15 가 열다섯째, Q-17 이 열일곱째다.
+        assertThat(results.get(14).expected()).contains("user-b");
+        assertThat(results.get(14).actual()).contains("user-a");
+        assertThat(results.get(16).reason()).contains("assignee");
         // 견준 실패에는 기대와 실제가 붙는다.
         assertThat(results.get(1).expected()).contains("countsByType");
         assertThat(results.get(1).actual()).contains("countsByType");
@@ -1431,7 +1441,8 @@ class VerifyRunnerTest {
         @Override
         public Reply actions(String packId, String changeEventId) {
             this.asked.add("actions " + packId + " " + changeEventId);
-            Map<String, Object> action = Map.of("id", "a-1", "ruleNo", "0001", "priority", 1, "dueDate", "2026-03-15", "target",
+            Map<String, Object> action = Map.of("id", "a-1", "ruleNo", "0001", "priority", 1, "dueDate", "2026-03-15", "assignee",
+                    "user-a", "target",
                     Map.of("entityId", "p|TypeB|k-9", "entityType", "TypeB"), "basis",
                     Map.of("entity", Map.of("entityId", "p|TypeA|k-1", "entityType", "TypeA"), "inputSourceId", "src-a",
                             "editionNo", 2, "effectiveDate", "2026-03-01"));

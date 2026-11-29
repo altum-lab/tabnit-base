@@ -279,7 +279,7 @@ class ListExportsApiTests {
 		problem("/api/v1/relation-exports?entityId=" + entityId + "&asOf=2026-13-01&format=csv", 400, "INVALID_AS_OF");
 		problem("/api/v1/action-exports?format=csv", 400, "MISSING_PACK_ID");
 		problem("/api/v1/action-exports?packId=ex-bad-없는-Pack&format=csv", 404, "PACK_NOT_FOUND");
-		problem("/api/v1/action-exports?packId=" + packId + "&status=DONE&format=csv", 400, "INVALID_STATUS");
+		problem("/api/v1/action-exports?packId=" + packId + "&status=FINISHED&format=csv", 400, "INVALID_STATUS");
 		problem("/api/v1/action-exports?packId=" + packId, 400, "INVALID_FORMAT");
 		problem("/api/v1/impact-target-exports?format=csv", 400, "MISSING_CHANGE_EVENT_ID");
 		problem("/api/v1/impact-target-exports?changeEventId=없는-변동&format=csv", 404, "IMPACT_SCOPE_NOT_FOUND");

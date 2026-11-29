@@ -26,13 +26,35 @@ import { formatInstant } from "../time";
 //   그 문구를 보여 준다. 누가 했는지와 언제 했는지는 서버가 채운다.
 // - 고른 Pack, 상태, 변동은 주소에 둔다. 새로 고치거나 주소를 건네도 같은 목록이 열린다.
 
-const STATUS_LABEL: Record<string, string> = { PENDING: "대기", CONFIRMED: "확정", ON_HOLD: "보류" };
+const STATUS_LABEL: Record<string, string> = {
+  PENDING: "대기",
+  CONFIRMED: "확정",
+  DONE: "완료",
+  ON_HOLD: "보류",
+  REJECTED: "반려",
+  WITHDRAWN: "철회",
+};
+
+// 조치에 하는 일의 단추 이름. 어느 상태에서 무엇을 할 수 있는지는 서버가 조치마다 알려 준다 (allowedDecisions,
+// D2 AD-447): 화면은 그 값대로 단추를 보일 뿐 전이의 표를 갖지 않는다.
+type DecisionKind = Action["allowedDecisions"][number];
+
+const DECISION_LABEL: Record<DecisionKind, string> = {
+  CONFIRM: "확정",
+  COMPLETE: "완료",
+  HOLD: "보류",
+  REJECT: "반려",
+  WITHDRAW: "철회",
+};
 
 // 주소의 status 값. ALL 은 가리지 않는다는 뜻이고 서버에는 보내지 않는다.
 const STATUS_CHOICES = [
   { value: "PENDING", label: "대기" },
   { value: "ON_HOLD", label: "보류" },
   { value: "CONFIRMED", label: "확정" },
+  { value: "DONE", label: "완료" },
+  { value: "REJECTED", label: "반려" },
+  { value: "WITHDRAWN", label: "철회" },
   { value: "ALL", label: "전체" },
 ] as const;
 
@@ -367,7 +389,7 @@ export function ActionsPage() {
 
 type Loaded<T> = { kind: "loading" } | { kind: "loaded"; value: T } | { kind: "failed"; message: string };
 
-// 조치 하나의 근거 경로와 이력, 그리고 확정과 보류.
+// 조치 하나의 근거 경로와 이력, 그리고 상태 바꾸기 (확정, 완료, 보류, 반려, 철회).
 //
 // 조치의 상태는 목록의 그 줄 하나에만 둔다 (action). 여기서 서버가 새 조치를 주면 onAction 으로 올려 그 줄을 고친다:
 // 목록의 상태 칸과 여기의 단추가 서로 다른 상태를 보지 않는다.
@@ -432,7 +454,7 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
     }
   }, [action.appliesTo, loadScope]);
 
-  async function decide(decision: "CONFIRM" | "HOLD") {
+  async function decide(decision: DecisionKind) {
     setDeciding(true);
     setRefused(null);
     try {
@@ -459,9 +481,9 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
     }
   }
 
-  // 지금의 상태에 맞는 단추만 보여 준다 (대기: 확정과 보류, 보류: 확정, 확정: 없음. D7 7절).
+  // 서버가 이 조치에 할 수 있다고 알려 준 일만 단추로 보인다 (D7 7절, D2 AD-447). 끝난 조치면 비어 있다.
   // 되는지 안 되는지는 서버가 정한다: 서버가 거부하면 그 문구를 보여 준다.
-  const status = action.status;
+  const allowed = action.allowedDecisions;
 
   return (
     <div>
@@ -495,11 +517,13 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
         {history.kind === "loaded" && <History history={history.value} />}
       </section>
 
-      <section aria-label="확정과 보류">
-        <h2>확정과 보류</h2>
+      <section aria-label="상태 바꾸기">
+        <h2>상태 바꾸기</h2>
         {refused && <p role="alert">{refused}</p>}
-        {status === "CONFIRMED" ? (
-          <p>확정된 조치는 바꿀 수 없습니다.</p>
+        {allowed.length === 0 ? (
+          <p data-testid="action-final">
+            {STATUS_LABEL[action.status] ?? action.status} 상태의 조치는 바꿀 수 없습니다.
+          </p>
         ) : (
           <form onSubmit={(event) => event.preventDefault()}>
             <p>
@@ -512,16 +536,18 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
                 cols={60}
               />
               <br />
-              <small>보류에는 사유를 반드시 적습니다. 확정에는 적지 않아도 됩니다.</small>
+              <small>
+                보류, 반려, 철회에는 사유를 반드시 적습니다. 확정과 완료에는 적지 않아도 됩니다. 반려는 이 조치를 할 필요가
+                없을 때, 철회는 근거가 된 변동이 잘못 들어왔을 때 씁니다. 완료, 반려, 철회는 되돌릴 수 없습니다.
+              </small>
             </p>
-            <button type="button" disabled={deciding} onClick={() => void decide("CONFIRM")}>
-              확정
-            </button>{" "}
-            {status === "PENDING" && (
-              <button type="button" disabled={deciding} onClick={() => void decide("HOLD")}>
-                보류
-              </button>
-            )}
+            {allowed.map((decision) => (
+              <span key={decision}>
+                <button type="button" disabled={deciding} onClick={() => void decide(decision)}>
+                  {DECISION_LABEL[decision] ?? decision}
+                </button>{" "}
+              </span>
+            ))}
           </form>
         )}
       </section>

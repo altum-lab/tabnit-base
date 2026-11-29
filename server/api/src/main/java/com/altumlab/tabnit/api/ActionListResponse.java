@@ -17,7 +17,8 @@ record ActionListResponse(String packId, String status, String changeEventId, in
 	}
 
 	record Item(String id, String changeEventId, String ruleNo, String ruleLabel, String actionText, int priority,
-			LocalDate dueDate, String status, String appliesTo, EntityViews.Item target, Basis basis, Instant createdAt) {
+			LocalDate dueDate, String status, List<String> allowedDecisions, String appliesTo, EntityViews.Item target, Basis basis,
+			Instant createdAt) {
 	}
 
 	/**

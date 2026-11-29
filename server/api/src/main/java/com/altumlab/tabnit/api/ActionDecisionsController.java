@@ -1,6 +1,5 @@
 package com.altumlab.tabnit.api;
 
-import com.altumlab.tabnit.rules.ActionStatus;
 import com.altumlab.tabnit.rules.ActionWithHistory;
 import com.altumlab.tabnit.rules.ActionDecisionInputException;
 import com.altumlab.tabnit.rules.ActionDecisionRejectedException;
@@ -70,18 +69,18 @@ class ActionDecisionsController {
 		String decision = text(request.get("decision"), ActionDecisionsController::invalidDecision);
 		if (decision == null || decision.isEmpty()) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_DECISION", "decision",
-					"무엇을 할지가 없습니다. decision 에 CONFIRM (확정) 또는 HOLD (보류)를 넣어 다시 보내세요.");
+					"무엇을 할지가 없습니다. decision 에 " + ActionDecisionKind.CHOICES + " 가운데 하나를 넣어 다시 보내세요.");
 		}
-		boolean confirm = decision.equals("CONFIRM");
-		if (!confirm && !decision.equals("HOLD")) {
+		ActionDecisionKind kind = ActionDecisionKind.of(decision);
+		if (kind == null) {
 			throw invalidDecision();
 		}
 		AuditTrail.detail("decision", decision);
 		String note = text(request.get("note"), () -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_NOTE", "note",
 				"사유는 글자로 적어야 합니다. 사유를 글자로 적어 다시 보내세요."));
 		try {
-			return detail(confirm ? this.decisions.confirm(actionId, actor, note, this.clock.instant())
-					: this.decisions.hold(actionId, actor, note, this.clock.instant()));
+			// 그 상태로 갈 수 있는지는 rules 의 전이의 표가 정한다.
+			return detail(this.decisions.transition(actionId, kind.to(), actor, note, this.clock.instant()));
 		}
 		catch (ActionNotFoundException e) {
 			throw notFound();
@@ -90,13 +89,13 @@ class ActionDecisionsController {
 			// 지금의 상태와 마지막 이력은 rules 가 같은 때에 읽어 준 것이다. 누가 먼저 했는지는 화면이 마지막 이력으로
 			// 보여 준다 (D2 AD-253). 자기가 한 것을 다시 보낸 경우는 여기로 오지 않는다: rules 가 성공으로 답한다 (D2 AD-325).
 			throw new ActionDecisionConflictException(e.currentStatus(), e.lastDecision(),
-					"이 조치는 지금 " + label(e.currentStatus()) + " 상태라 " + label(e.requestedStatus())
-							+ "(으)로 바꿀 수 없습니다. 대기인 조치는 확정하거나 보류할 수 있고, 보류인 조치는 확정할 수 있습니다."
-							+ " 확정된 조치는 바꿀 수 없습니다. 목록을 새로 고쳐 지금의 상태를 확인하세요.");
+					"이 조치는 지금 " + e.currentStatus().label() + " 상태라 " + e.requestedStatus().label()
+							+ "(으)로 바꿀 수 없습니다. " + e.currentStatus().describeNext()
+							+ " 목록을 새로 고쳐 지금의 상태를 확인하세요.");
 		}
 		catch (ActionDecisionInputException e) {
 			if (e.field() == ActionDecisionInputException.Field.NOTE) {
-				// 사유가 틀렸다 (보류인데 없음, 너무 김, 쓸 수 없는 글자). 문구는 rules 가 쓴 사용자 문구다. 요청의 값은 담기지 않는다.
+				// 사유가 틀렸다 (보류·반려·철회인데 없음, 너무 김, 쓸 수 없는 글자). 문구는 rules 가 쓴 사용자 문구다. 요청의 값은 담기지 않는다.
 				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_NOTE", "note", e.getMessage());
 			}
 			if (e.field() == ActionDecisionInputException.Field.ACTION_ID) {
@@ -122,18 +121,9 @@ class ActionDecisionsController {
 		throw wrongType.get();
 	}
 
-	/** 화면에 보일 상태의 이름. */
-	private static String label(ActionStatus status) {
-		return switch (status) {
-			case PENDING -> "대기";
-			case CONFIRMED -> "확정";
-			case ON_HOLD -> "보류";
-		};
-	}
-
 	private static ApiProblemException invalidDecision() {
 		return new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DECISION", "decision",
-				"무엇을 할지의 값이 틀렸습니다. CONFIRM (확정) 또는 HOLD (보류)를 넣어 다시 보내세요.");
+				"무엇을 할지의 값이 틀렸습니다. " + ActionDecisionKind.CHOICES + " 가운데 하나를 넣어 다시 보내세요.");
 	}
 
 	private static void requireActionId(String actionId) {

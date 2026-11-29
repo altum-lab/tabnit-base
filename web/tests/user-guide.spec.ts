@@ -122,11 +122,14 @@ baseTest("담당자: 설명서 0절 ~ 6절을 차례대로 따라간다", async 
   await panel.getByLabel("사유").fill("설명서를 따라가는 시험이다");
   await panel.getByRole("button", { name: "보류" }).click();
   await baseExpect(row.getByTestId("status")).toHaveText("보류");
-  // 보류한 조치는 뒤에 확정할 수 있고, 확정한 조치는 바꿀 수 없다.
+  // 보류한 조치는 뒤에 확정할 수 있고, 확정한 조치는 끝냈을 때 완료한다. 완료한 조치는 바꿀 수 없다.
   await panel.getByRole("button", { name: "확정" }).click();
   await baseExpect(row.getByTestId("status")).toHaveText("확정");
   await expect(panel.getByRole("button", { name: "확정" })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "보류" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "완료" }).click();
+  await baseExpect(row.getByTestId("status")).toHaveText("완료");
+  await expect(panel.getByTestId("action-final")).toContainText("완료 상태의 조치는 바꿀 수 없습니다");
+  await expect(panel.getByRole("button")).toHaveCount(0);
   await expect(panel.getByRole("region", { name: "이력" })).toContainText(E2E_USER.loginId);
   // 상태를 바꾼 뒤에는 목록을 다시 받아야 파일로 받을 수 있다.
   const exports = page.getByRole("group", { name: "조치 목록 내보내기" });

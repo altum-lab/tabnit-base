@@ -31,7 +31,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * B-07 수용 기준: 조치를 확정하거나 보류하면 누가 언제 했는지 남는다.
  *
- * <p>상태는 대기에서 확정이나 보류로, 보류에서 확정으로만 바뀐다. 확정은 되돌릴 수 없다 (D2 AD-47).
+ * <p>상태는 전이의 표대로만 바뀐다 (D2 AD-47, AD-447 이 표를 넓혔다: 상태 여섯, 확정은 완료나 보류로 간다).
+ * B-23 의 수용 기준(상태 여섯과 전이의 표)은 아래쪽에 있다.
  * 모든 이름과 값은 지어낸 것이다. 시험마다 다른 Pack 식별자를 쓴다.
  */
 class ActionDecisionsTest {
@@ -102,12 +103,14 @@ class ActionDecisionsTest {
         decisions.confirm(confirmed, "officer-1", null, WHEN);
         decisions.hold(held, "officer-1", "기다린다", WHEN);
 
-        // 확정은 되돌릴 수 없고, 다시 확정할 수도 없다.
+        // 확정된 것을 다른 사람이 다시 확정할 수 없고, 반려하거나 철회할 수도 없다 (확정은 완료나 보류로만 간다, AD-447).
         assertThatThrownBy(() -> decisions.confirm(confirmed, "officer-2", null, WHEN.plusSeconds(1)))
             .isInstanceOf(ActionDecisionRejectedException.class)
             .hasMessageContaining("확정")
             .satisfies(e -> assertThat(((ActionDecisionRejectedException) e).currentStatus()).isEqualTo(ActionStatus.CONFIRMED));
-        assertThatThrownBy(() -> decisions.hold(confirmed, "officer-2", "미룬다", WHEN.plusSeconds(1)))
+        assertThatThrownBy(() -> decisions.reject(confirmed, "officer-2", "할 필요가 없다", WHEN.plusSeconds(1)))
+            .isInstanceOf(ActionDecisionRejectedException.class);
+        assertThatThrownBy(() -> decisions.withdraw(confirmed, "officer-2", "잘못 들어왔다", WHEN.plusSeconds(1)))
             .isInstanceOf(ActionDecisionRejectedException.class);
         // 보류된 것을 다시 보류할 수 없다.
         assertThatThrownBy(() -> decisions.hold(held, "officer-2", "또 미룬다", WHEN.plusSeconds(1)))
@@ -156,8 +159,8 @@ class ActionDecisionsTest {
         for (int i = 1; i <= 3; i++) {
             assertThat(decisions.confirm(action.id(), "officer-1", "다시 " + i, WHEN.plusSeconds(i))).isEqualTo(first);
         }
-        // 확정한 사람이라도 다른 동작(보류)은 다시 보낸 것이 아니다.
-        assertThatThrownBy(() -> decisions.hold(action.id(), "officer-1", "미룬다", WHEN.plusSeconds(9)))
+        // 확정한 사람이라도 다른 동작(반려)은 다시 보낸 것이 아니다: 확정에서 반려로는 가지 못한다.
+        assertThatThrownBy(() -> decisions.reject(action.id(), "officer-1", "할 필요가 없다", WHEN.plusSeconds(9)))
             .isInstanceOf(ActionDecisionRejectedException.class);
 
         // 아직 대기인 조치에 같은 사람의 같은 확정이 함께 온다: 하나가 바꾸고 나머지는 그 결과를 받는다.
@@ -194,9 +197,6 @@ class ActionDecisionsTest {
         decisions.confirm(first, "officer-2", null, WHEN.plusSeconds(1));
         decisions.confirm(second, "officer-1", null, WHEN);
 
-        // officer-1 이 보류했지만 그 뒤에 officer-2 가 확정했다. 지금의 상태는 보류가 아니다.
-        assertThatThrownBy(() -> decisions.hold(first, "officer-1", "기다린다", WHEN.plusSeconds(2)))
-            .isInstanceOf(ActionDecisionRejectedException.class);
         // 지금의 상태(확정)로 바꾼 사람은 officer-2 다. officer-1 이 확정을 보내면 거부한다.
         assertThatThrownBy(() -> decisions.confirm(first, "officer-1", null, WHEN.plusSeconds(2)))
             .isInstanceOf(ActionDecisionRejectedException.class)
@@ -209,6 +209,12 @@ class ActionDecisionsTest {
 
         assertThat(records.history(first)).hasSize(2);
         assertThat(records.history(second)).hasSize(1);
+        // officer-1 이 앞서 보류했지만 그 뒤에 officer-2 가 확정했다. 지금의 상태는 보류가 아니므로 officer-1 의 보류는
+        // 다시 보낸 것이 아니다: 확정에서 보류로 가는 새 바뀜이고 (AD-447) 이력이 한 줄 는다.
+        assertThat(decisions.hold(first, "officer-1", "기다린다", WHEN.plusSeconds(4)).history())
+            .extracting(ActionDecision::seq, ActionDecision::fromStatus, ActionDecision::toStatus)
+            .containsExactly(tuple(1, ActionStatus.PENDING, ActionStatus.ON_HOLD), tuple(2, ActionStatus.ON_HOLD, ActionStatus.CONFIRMED),
+                    tuple(3, ActionStatus.CONFIRMED, ActionStatus.ON_HOLD));
     }
 
     @Test
@@ -350,33 +356,26 @@ class ActionDecisionsTest {
                 CountDownLatch go = new CountDownLatch(1);
                 Future<ActionWithHistory> held = pool.submit(() -> {
                     go.await();
-                    try {
-                        return decisions.hold(action.id(), "officer-hold", "미룬다", WHEN);
-                    }
-                    catch (ActionDecisionRejectedException e) {
-                        return null;
-                    }
+                    return decisions.hold(action.id(), "officer-hold", "미룬다", WHEN);
                 });
                 Future<ActionWithHistory> confirmed = pool.submit(() -> {
                     go.await();
                     return decisions.confirm(action.id(), "officer-confirm", null, WHEN);
                 });
                 go.countDown();
-                // 확정은 언제나 된다 (대기에서든 보류에서든). 보류는 먼저 왔을 때만 된다.
+                // 둘 다 된다: 먼저 온 것이 대기에서 바꾸고, 뒤에 온 것은 그 상태에서 바꾼다 (보류 → 확정, 확정 → 보류. AD-447).
+                // 저마다 자기가 바꾼 상태를 돌려받고, 함께 돌려받는 이력의 마지막 줄이 자기가 한 것이다.
                 assertThat(confirmed.get().action().status()).isEqualTo(ActionStatus.CONFIRMED);
-                // 함께 돌려주는 이력의 마지막 줄이 자기가 한 것이다.
                 assertThat(confirmed.get().history().get(confirmed.get().history().size() - 1).decidedBy())
                     .isEqualTo("officer-confirm");
-                if (held.get() != null) {
-                    // 보류한 사람이 그 뒤에 확정된 상태를 돌려받지 않는다.
-                    assertThat(held.get().action().status()).isEqualTo(ActionStatus.ON_HOLD);
-                    assertThat(held.get().history()).extracting(ActionDecision::decidedBy).containsExactly("officer-hold");
-                }
+                assertThat(held.get().action().status()).isEqualTo(ActionStatus.ON_HOLD);
+                assertThat(held.get().history().get(held.get().history().size() - 1).decidedBy()).isEqualTo("officer-hold");
                 List<ActionDecision> history = records.history(action.id());
-                assertThat(history).hasSize(held.get() == null ? 1 : 2);
-                assertThat(records.find(action.id()).orElseThrow().status())
-                    .isEqualTo(history.get(history.size() - 1).toStatus())
-                    .isEqualTo(ActionStatus.CONFIRMED);
+                assertThat(history).hasSize(2);
+                // 이력은 이어져 있고, 조치의 상태는 이력의 마지막 줄과 같다.
+                assertThat(history.get(0).fromStatus()).isEqualTo(ActionStatus.PENDING);
+                assertThat(history.get(1).fromStatus()).isEqualTo(history.get(0).toStatus());
+                assertThat(records.find(action.id()).orElseThrow().status()).isEqualTo(history.get(1).toStatus());
             }
         }
         finally {
@@ -446,15 +445,14 @@ class ActionDecisionsTest {
                     row[3])).isInstanceOf(org.springframework.dao.DataAccessException.class);
         }
         assertThat(records.history(action.id())).isEmpty();
-        // 확정된 조치에 확정의 이력을 한 줄 더 넣는 것, 같은 차례를 두 번 쓰는 것을 저장소가 받지 않는다.
+        // 같은 차례를 두 번 쓰는 것을 저장소가 받지 않는다. ("조치마다 확정은 한 번"은 없어졌다: 확정한 조치를 보류로
+        // 돌렸다가 다시 확정할 수 있다, D2 AD-447. 끝나는 줄이 하나뿐인 것은 아래쪽의 시험이 본다.)
         decisions.confirm(action.id(), "officer-1", null, WHEN);
-        for (int seq : new int[] { 1, 2 }) {
-            assertThatThrownBy(() -> jdbc.update("""
-                    insert into action_history (action_id_hash, seq, from_status, to_status, decided_by, decided_at, note)
-                    values (?, ?, 'PENDING', 'CONFIRMED', 'who', ?, null)
-                    """, hash, seq, java.time.OffsetDateTime.ofInstant(WHEN, java.time.ZoneOffset.UTC)))
-                .isInstanceOf(org.springframework.dao.DataAccessException.class);
-        }
+        assertThatThrownBy(() -> jdbc.update("""
+                insert into action_history (action_id_hash, seq, from_status, to_status, decided_by, decided_at, note)
+                values (?, 1, 'PENDING', 'CONFIRMED', 'who', ?, null)
+                """, hash, java.time.OffsetDateTime.ofInstant(WHEN, java.time.ZoneOffset.UTC)))
+            .isInstanceOf(org.springframework.dao.DataAccessException.class);
         assertThat(records.history(action.id())).hasSize(1);
     }
 
@@ -492,6 +490,205 @@ class ActionDecisionsTest {
                 ActionDecisionInputException.Field.NOTE);
         assertThat(records.detail("없는 조치")).isEmpty();
         assertThat(records.history(action.id())).isEmpty();
+    }
+
+    // ── B-23 수용 기준: 상태 여섯과 전이의 표 (D2 AD-447) ──────────────────────────
+
+    /** 전이의 표. 여기에 없는 바뀜은 거부한다. 완료, 반려, 철회는 끝이다. */
+    private static final Map<ActionStatus, List<ActionStatus>> TABLE = Map.of(
+            ActionStatus.PENDING, List.of(ActionStatus.CONFIRMED, ActionStatus.ON_HOLD, ActionStatus.REJECTED, ActionStatus.WITHDRAWN),
+            ActionStatus.CONFIRMED, List.of(ActionStatus.DONE, ActionStatus.ON_HOLD),
+            ActionStatus.ON_HOLD, List.of(ActionStatus.CONFIRMED, ActionStatus.REJECTED, ActionStatus.WITHDRAWN),
+            ActionStatus.DONE, List.of(), ActionStatus.REJECTED, List.of(), ActionStatus.WITHDRAWN, List.of());
+
+    @Test
+    void 전이의_표에_있는_바뀜만_되고_표_밖의_바뀜은_지금의_상태를_알리며_거부한다() {
+        ActionStatus[] all = ActionStatus.values();
+        assertThat(all).containsExactly(ActionStatus.PENDING, ActionStatus.CONFIRMED, ActionStatus.DONE, ActionStatus.ON_HOLD,
+                ActionStatus.REJECTED, ActionStatus.WITHDRAWN);
+        List<Action> made = actions("d-table", all.length * all.length);
+        int next = 0;
+        for (ActionStatus from : all) {
+            for (ActionStatus to : all) {
+                String id = made.get(next++).id();
+                int before = bring(id, from);
+                String what = from + " → " + to;
+                if (TABLE.get(from).contains(to)) {
+                    ActionWithHistory changed = decisions.transition(id, to, "officer-2", "까닭", WHEN.plusSeconds(100));
+                    assertThat(changed.action().status()).as(what).isEqualTo(to);
+                    assertThat(changed.history()).as(what).hasSize(before + 1);
+                    // 누가, 언제, 앞뒤, 사유가 남는다.
+                    assertThat(changed.history().get(before)).as(what).isEqualTo(new ActionDecision(before + 1, from, to,
+                            "officer-2", WHEN.plusSeconds(100), "까닭"));
+                }
+                else {
+                    assertThatThrownBy(() -> decisions.transition(id, to, "officer-2", "까닭", WHEN.plusSeconds(100))).as(what)
+                        .isInstanceOf(ActionDecisionRejectedException.class)
+                        .satisfies(e -> {
+                            ActionDecisionRejectedException rejected = (ActionDecisionRejectedException) e;
+                            assertThat(rejected.currentStatus()).isEqualTo(from);
+                            assertThat(rejected.requestedStatus()).isEqualTo(to);
+                        });
+                    assertThat(records.history(id)).as(what).hasSize(before);
+                    assertThat(records.find(id).orElseThrow().status()).as(what).isEqualTo(from);
+                }
+            }
+        }
+    }
+
+    @Test
+    void 확정한_조치를_보류로_돌렸다가_다시_확정해_완료하면_이력이_차례로_넷_남는다() {
+        String id = actions("d-round", 1).get(0).id();
+
+        decisions.confirm(id, "officer-1", null, WHEN);
+        decisions.hold(id, "officer-2", "지금은 할 수 없어 미룬다", WHEN.plusSeconds(1));
+        decisions.confirm(id, "officer-1", "다시 열렸다", WHEN.plusSeconds(2));
+        ActionWithHistory done = decisions.complete(id, "officer-3", null, WHEN.plusSeconds(3));
+
+        assertThat(done.action().status()).isEqualTo(ActionStatus.DONE);
+        assertThat(done.history()).containsExactly(
+                new ActionDecision(1, ActionStatus.PENDING, ActionStatus.CONFIRMED, "officer-1", WHEN, null),
+                new ActionDecision(2, ActionStatus.CONFIRMED, ActionStatus.ON_HOLD, "officer-2", WHEN.plusSeconds(1), "지금은 할 수 없어 미룬다"),
+                new ActionDecision(3, ActionStatus.ON_HOLD, ActionStatus.CONFIRMED, "officer-1", WHEN.plusSeconds(2), "다시 열렸다"),
+                new ActionDecision(4, ActionStatus.CONFIRMED, ActionStatus.DONE, "officer-3", WHEN.plusSeconds(3), null));
+        // 끝난 조치는 바꿀 수 없다고 알린다.
+        assertThatThrownBy(() -> decisions.hold(id, "officer-1", "늦었다", WHEN.plusSeconds(4)))
+            .isInstanceOf(ActionDecisionRejectedException.class)
+            .hasMessageContaining("완료")
+            .hasMessageContaining("바꿀 수 없습니다");
+    }
+
+    @Test
+    void 보류와_반려와_철회에는_사유가_반드시_있고_확정과_완료에는_없어도_된다() {
+        List<Action> made = actions("d-notes", 4);
+        for (ActionStatus to : List.of(ActionStatus.ON_HOLD, ActionStatus.REJECTED, ActionStatus.WITHDRAWN)) {
+            String id = made.get(0).id();
+            for (String note : new String[] { null, "", "  \n" }) {
+                assertField(() -> decisions.transition(id, to, "officer-1", note, WHEN), ActionDecisionInputException.Field.NOTE);
+                assertThatThrownBy(() -> decisions.transition(id, to, "officer-1", note, WHEN))
+                    .hasMessageContaining(to.label() + "에는 사유가 반드시 있어야 합니다");
+            }
+        }
+        assertThat(records.history(made.get(0).id())).isEmpty();
+        assertThat(decisions.reject(made.get(1).id(), "officer-1", "할 필요가 없다", WHEN).action().status())
+            .isEqualTo(ActionStatus.REJECTED);
+        assertThat(decisions.withdraw(made.get(2).id(), "officer-1", "변동이 잘못 들어왔다", WHEN).action().status())
+            .isEqualTo(ActionStatus.WITHDRAWN);
+        decisions.confirm(made.get(3).id(), "officer-1", null, WHEN);
+        assertThat(decisions.complete(made.get(3).id(), "officer-1", null, WHEN.plusSeconds(1)).history().get(1).note()).isNull();
+        // 대기로 되돌리는 길은 없다.
+        assertThatThrownBy(() -> decisions.transition(made.get(1).id(), ActionStatus.PENDING, "officer-1", "x", WHEN))
+            .isInstanceOf(ActionDecisionRejectedException.class);
+    }
+
+    @Test
+    void 데이터베이스는_표_밖의_바뀜과_사유_없는_반려와_철회와_끝나는_줄_둘을_받지_않는다() {
+        Action action = actions("d-db-states", 1).get(0);
+        String hash = RulesHash.sha256Hex(action.id());
+        java.time.OffsetDateTime when = java.time.OffsetDateTime.ofInstant(WHEN, java.time.ZoneOffset.UTC);
+        String insert = """
+                insert into action_history (action_id_hash, seq, from_status, to_status, decided_by, decided_at, note)
+                values (?, ?, ?, ?, 'who', ?, ?)
+                """;
+        decisions.confirm(action.id(), "officer-1", null, WHEN);
+        // 표 밖의 바뀜, 사유 없는 보류와 반려와 철회, 여섯 밖의 상태.
+        Object[][] refused = { { "CONFIRMED", "REJECTED", "x" }, { "CONFIRMED", "WITHDRAWN", "x" }, { "CONFIRMED", "PENDING", "x" },
+                { "CONFIRMED", "CONFIRMED", null }, { "CONFIRMED", "ON_HOLD", null }, { "ON_HOLD", "REJECTED", null },
+                { "ON_HOLD", "WITHDRAWN", "  " }, { "ON_HOLD", "DONE", null }, { "DONE", "ON_HOLD", "x" },
+                { "REJECTED", "CONFIRMED", null }, { "WITHDRAWN", "CONFIRMED", null }, { "CONFIRMED", "CANCELLED", "x" } };
+        for (Object[] row : refused) {
+            assertThatThrownBy(() -> jdbc.update(insert, hash, 2, row[0], row[1], when, row[2])).as(java.util.Arrays.toString(row))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        }
+        assertThat(records.history(action.id())).hasSize(1);
+        // 조치의 상태도 여섯 밖의 값을 받지 않는다.
+        assertThatThrownBy(() -> jdbc.update("update action set status = 'CANCELLED' where id_hash = ?", hash))
+            .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        // 조치마다 끝나는 줄은 하나뿐이다: 완료한 조치에 끝나는 줄을 하나 더 넣을 수 없다.
+        decisions.complete(action.id(), "officer-1", null, WHEN.plusSeconds(1));
+        assertThatThrownBy(() -> jdbc.update(insert, hash, 3, "CONFIRMED", "DONE", when, null))
+            .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThatThrownBy(() -> jdbc.update(insert, hash, 3, "ON_HOLD", "REJECTED", when, "x"))
+            .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(records.history(action.id())).hasSize(2);
+        // 줄이 앞 줄에 이어지는지는 데이터베이스가 보지 않는다 (트리거를 쓰지 않는다, D2 AD-249): rules 의 코드가 지킨다.
+    }
+
+    @Test
+    void 반려와_철회가_함께_와도_하나만_되고_이력은_한_줄이다() throws Exception {
+        List<Action> all = actions("d-ends-race", 20);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (Action action : all) {
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<ActionWithHistory>> futures = new ArrayList<>();
+                for (ActionStatus to : List.of(ActionStatus.REJECTED, ActionStatus.WITHDRAWN)) {
+                    futures.add(pool.submit(() -> {
+                        go.await();
+                        try {
+                            return decisions.transition(action.id(), to, "officer-" + to, "까닭", WHEN);
+                        }
+                        catch (ActionDecisionRejectedException e) {
+                            return null;
+                        }
+                    }));
+                }
+                go.countDown();
+                List<ActionWithHistory> won = new ArrayList<>();
+                for (Future<ActionWithHistory> future : futures) {
+                    if (future.get() != null) {
+                        won.add(future.get());
+                    }
+                }
+                // 둘 다 끝이라 먼저 온 것만 된다. 진 쪽은 거부를 받는다.
+                assertThat(won).hasSize(1);
+                List<ActionDecision> history = records.history(action.id());
+                assertThat(history).hasSize(1);
+                assertThat(records.find(action.id()).orElseThrow().status()).isEqualTo(history.get(0).toStatus())
+                    .isEqualTo(won.get(0).action().status());
+            }
+        }
+        finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void 끝난_조치에_같은_사람이_같은_동작을_다시_보내면_이력_없이_성공이고_다른_사람이면_거부다() {
+        List<Action> made = actions("d-ends-resend", 3);
+        ActionStatus[] ends = { ActionStatus.DONE, ActionStatus.REJECTED, ActionStatus.WITHDRAWN };
+        for (int i = 0; i < ends.length; i++) {
+            String id = made.get(i).id();
+            ActionStatus end = ends[i];
+            int before = bring(id, end);
+            ActionWithHistory first = records.detail(id).orElseThrow();
+
+            // 끝낸 사람(officer-1)이 다시 보낸 것은 응답을 못 받아 다시 누른 것이다 (D2 AD-325).
+            assertThat(decisions.transition(id, end, "officer-1", "다시 보낸다", WHEN.plusSeconds(50))).as(end.name()).isEqualTo(first);
+            assertThatThrownBy(() -> decisions.transition(id, end, "officer-2", "까닭", WHEN.plusSeconds(51))).as(end.name())
+                .isInstanceOf(ActionDecisionRejectedException.class)
+                .hasMessageContaining(end.label() + " 상태의 조치는 바꿀 수 없습니다");
+            assertThat(records.history(id)).as(end.name()).hasSize(before);
+        }
+    }
+
+    /** 조치를 그 상태로 데려간다. 남긴 이력의 수를 돌려준다. */
+    private int bring(String id, ActionStatus status) {
+        switch (status) {
+            case PENDING -> {
+                return 0;
+            }
+            case CONFIRMED -> decisions.confirm(id, "officer-1", null, WHEN);
+            case ON_HOLD -> decisions.hold(id, "officer-1", "기다린다", WHEN);
+            case REJECTED -> decisions.reject(id, "officer-1", "할 필요가 없다", WHEN);
+            case WITHDRAWN -> decisions.withdraw(id, "officer-1", "변동이 잘못 들어왔다", WHEN);
+            case DONE -> {
+                decisions.confirm(id, "officer-1", null, WHEN);
+                decisions.complete(id, "officer-1", null, WHEN.plusSeconds(1));
+                return 2;
+            }
+        }
+        return 1;
     }
 
     private static void assertField(org.assertj.core.api.ThrowableAssert.ThrowingCallable call,

@@ -228,10 +228,12 @@ test("보류하고 확정하면 상태와 이력이 바뀐다", async ({ page, r
   await expect(row(page, action.id).getByTestId("status")).toHaveText("확정");
   await expect(history.locator("tbody tr")).toHaveCount(2);
   await expect(history.locator("tbody tr").nth(1)).toContainText("보류 → 확정");
-  // 확정된 조치는 더 바꿀 수 없다.
+  // 확정된 조치는 완료하거나 보류로 돌릴 수 있다 (D2 AD-447). 다시 확정하거나 반려, 철회하는 단추는 없다.
   await expect(panel.getByRole("button", { name: "확정" })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "보류" })).toHaveCount(0);
-  await expect(panel).toContainText("확정된 조치는 바꿀 수 없습니다");
+  await expect(panel.getByRole("button", { name: "완료" })).toHaveCount(1);
+  await expect(panel.getByRole("button", { name: "보류" })).toHaveCount(1);
+  await expect(panel.getByRole("button", { name: "반려" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "철회" })).toHaveCount(0);
 
   // 서버에 저장된 것이 같다.
   const stored = (await (await request.get("/api/v1/action", { params: { actionId: action.id } })).json()) as {
@@ -240,6 +242,83 @@ test("보류하고 확정하면 상태와 이력이 바뀐다", async ({ page, r
   };
   expect(stored.action.status).toBe("CONFIRMED");
   expect(stored.history.map((entry) => entry.toStatus)).toEqual(["ON_HOLD", "CONFIRMED"]);
+});
+
+// B-23 수용 기준: 상태가 대기, 확정, 완료, 보류, 반려, 철회다. 표 밖의 바뀜은 단추가 없다 (서버가 조치마다 알려 준
+// 것만 보인다). 모든 바뀜에 누가, 언제, 앞뒤, 사유가 남는다 (D7 7절, D2 AD-447).
+test("확정한 조치를 보류로 돌렸다가 다시 확정해 완료하면 이력이 넷 남고 더 바꿀 수 없다", async ({ page, request }) => {
+  const action = await freshAction(request);
+  await page.goto(`/actions?packId=${WRITE_PACK}&status=ALL&changeEventId=${encodeURIComponent(action.changeEventId)}`);
+  await open(page, action.id);
+  const panel = detail(page, action.id);
+  const names = () => panel.getByRole("button").allTextContents();
+
+  // 대기: 서버가 알려 준 일 넷이 그 차례로 보인다.
+  expect(await names()).toEqual(["확정", "보류", "반려", "철회"]);
+  await panel.getByRole("button", { name: "확정" }).click();
+  await expect(row(page, action.id).getByTestId("status")).toHaveText("확정");
+  expect(await names()).toEqual(["완료", "보류"]);
+
+  await panel.getByLabel("사유").fill("지금은 할 수 없어 미룬다");
+  await panel.getByRole("button", { name: "보류" }).click();
+  await expect(row(page, action.id).getByTestId("status")).toHaveText("보류");
+  expect(await names()).toEqual(["확정", "반려", "철회"]);
+
+  await panel.getByRole("button", { name: "확정" }).click();
+  await expect(row(page, action.id).getByTestId("status")).toHaveText("확정");
+  await panel.getByRole("button", { name: "완료" }).click();
+  await expect(row(page, action.id).getByTestId("status")).toHaveText("완료");
+
+  const history = panel.getByRole("table", { name: "이력" }).locator("tbody tr");
+  await expect(history).toHaveCount(4);
+  await expect(history.nth(0)).toContainText("대기 → 확정");
+  await expect(history.nth(1)).toContainText("확정 → 보류");
+  await expect(history.nth(1)).toContainText("지금은 할 수 없어 미룬다");
+  await expect(history.nth(2)).toContainText("보류 → 확정");
+  await expect(history.nth(3)).toContainText("확정 → 완료");
+  await expect(history.nth(3)).toContainText(E2E_USER.loginId);
+  // 끝난 조치에는 단추가 없다.
+  await expect(panel.getByTestId("action-final")).toContainText("완료 상태의 조치는 바꿀 수 없습니다");
+  await expect(panel.getByRole("button")).toHaveCount(0);
+  const stored = (await (await request.get("/api/v1/action", { params: { actionId: action.id } })).json()) as {
+    action: { status: string; allowedDecisions: string[] };
+    history: { toStatus: string }[];
+  };
+  expect(stored.action.status).toBe("DONE");
+  expect(stored.action.allowedDecisions).toEqual([]);
+  expect(stored.history.map((entry) => entry.toStatus)).toEqual(["CONFIRMED", "ON_HOLD", "CONFIRMED", "DONE"]);
+  // 상태로 거르는 목록에 완료가 있다.
+  await page.goto(`/actions?packId=${WRITE_PACK}&status=DONE&changeEventId=${encodeURIComponent(action.changeEventId)}`);
+  await expect(page.getByLabel("상태")).toHaveValue("DONE");
+  await expect(row(page, action.id).getByTestId("status")).toHaveText("완료");
+});
+
+test("반려와 철회는 사유를 적어야 하고 하고 나면 바꿀 수 없다", async ({ page, request }) => {
+  for (const [name, label, reason] of [
+    ["반려", "반려", "이미 처리한 대상이다"],
+    ["철회", "철회", "판이 잘못 올라왔다"],
+  ] as const) {
+    const action = await freshAction(request);
+    await page.goto(`/actions?packId=${WRITE_PACK}&status=ALL&changeEventId=${encodeURIComponent(action.changeEventId)}`);
+    await open(page, action.id);
+    const panel = detail(page, action.id);
+
+    // 사유 없이 누르면 서버가 알리고 아무것도 바뀌지 않는다.
+    await panel.getByRole("button", { name }).click();
+    await expect(panel.getByRole("alert")).toContainText(`${label}에는 사유가 반드시 있어야 합니다`);
+    await expect(row(page, action.id).getByTestId("status")).toHaveText("대기");
+
+    await panel.getByLabel("사유").fill(reason);
+    await panel.getByRole("button", { name }).click();
+
+    await expect(row(page, action.id).getByTestId("status")).toHaveText(label);
+    const history = panel.getByRole("table", { name: "이력" }).locator("tbody tr");
+    await expect(history).toHaveCount(1);
+    await expect(history.first()).toContainText(`대기 → ${label}`);
+    await expect(history.first()).toContainText(reason);
+    await expect(panel.getByTestId("action-final")).toContainText(`${label} 상태의 조치는 바꿀 수 없습니다`);
+    await expect(panel.getByRole("button")).toHaveCount(0);
+  }
 });
 
 test("대기만 보는 목록에서 확정해도 방금 한 결과가 남고 목록을 다시 받으면 빠진다", async ({ page, request }) => {
@@ -255,7 +334,7 @@ test("대기만 보는 목록에서 확정해도 방금 한 결과가 남고 목
   // 줄과 펼친 곳이 그대로 남아 방금 한 결과가 보인다. 목록의 상태 칸과 펼친 곳이 같은 상태다.
   await expect(row(page, action.id).getByTestId("status")).toHaveText("확정");
   await expect(panel.getByRole("table", { name: "이력" }).locator("tbody tr")).toHaveCount(1);
-  await expect(panel).toContainText("확정된 조치는 바꿀 수 없습니다");
+  await expect(panel.getByRole("button", { name: "완료" })).toHaveCount(1);
   // 목록이 받았을 때의 것이라고 알린다.
   await expect(page.getByTestId("list-outdated")).toBeVisible();
 

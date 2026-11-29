@@ -14,16 +14,17 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 조치의 확정과 보류 (D8 5절, D2 AD-47). 상태를 바꾸고 누가 언제 했는지를 이력에 남긴다. 둘은 트랜잭션 하나로 함께 된다.
+ * 조치의 상태를 바꾼다: 확정, 완료, 보류, 반려, 철회 (D8 5절, D2 AD-47, AD-447). 상태를 바꾸고 누가 언제 했는지를 이력에 남긴다. 둘은 트랜잭션 하나로 함께 된다.
  *
- * <p>상태는 대기에서 확정이나 보류로, 보류에서 확정으로만 바뀐다. 확정은 되돌릴 수 없다.
+ * <p>상태는 전이의 표({@link ActionStatus#next})대로만 바뀐다. 완료, 반려, 철회는 끝이다: 되돌릴 수 없다.
+ * 확정한 조치는 보류로 돌렸다가 다시 확정할 수 있다 (조치 하나가 여러 번 확정될 수 있다).
  * 지금의 상태로 바꾼 바로 그 사람이 같은 동작을 다시 보내면, 새 이력을 남기지 않고 지금의 조치를 돌려준다 (D2 AD-325).
  * 현재 시각을 읽지 않는다. 한 때는 밖에서 받는다. 누가 했는지는 아이디를 값으로 받는다: 그 아이디가 실제 사용자인지,
  * 확정할 권한이 있는지는 부르는 쪽이 확인한다 (D2 AD-246).
  *
  * <p>부르는 쪽이 이미 트랜잭션 안이면 그 트랜잭션에 든다. 그 트랜잭션의 격리 수준은 READ COMMITTED 여야 한다:
  * 더 높은 수준에서는, 그 트랜잭션이 시작한 뒤 다른 사람이 같은 조치를 바꿨을 때 거부가 아니라 저장소의 오류
- * ({@link ActionStorageException})가 되고 그 트랜잭션은 되돌려진다. 확정이 두 번 되지는 않는다.
+ * ({@link ActionStorageException})가 되고 그 트랜잭션은 되돌려진다. 같은 바뀜이 두 번 남지는 않는다.
  * 거부를 잡고 이어 가는 트랜잭션은 끝날 때까지 그 조치의 행을 잠근 채로 있다.
  */
 public class ActionDecisions {
@@ -61,7 +62,7 @@ public class ActionDecisions {
      * @return 바뀐 뒤의 조치와 그 이력. 같은 트랜잭션에서 읽은 것이다: 이력의 마지막 줄이 방금 한 것이다.
      *         같은 사람이 다시 보낸 확정이면 처음 한 것이 마지막 줄이다
      * @throws ActionNotFoundException 그런 조치가 없을 때
-     * @throws ActionDecisionRejectedException 다른 사람이 이미 확정한 조치일 때. 아무것도 바뀌지 않는다
+     * @throws ActionDecisionRejectedException 대기도 보류도 아닌 조치일 때 (다른 사람이 이미 확정했거나 끝난 조치다). 아무것도 바뀌지 않는다
      * @throws ActionDecisionInputException 넘긴 값이 틀렸을 때. 어느 항목인지를 담는다. {@link IllegalArgumentException} 이기도 하다
      */
     public ActionWithHistory confirm(String actionId, String decidedBy, String note, Instant decidedAt) {
@@ -69,13 +70,51 @@ public class ActionDecisions {
     }
 
     /**
-     * 조치를 보류한다. 대기인 조치만 보류할 수 있다.
+     * 조치를 보류한다. 대기이거나 확정인 조치만 보류할 수 있다 (확정한 조치를 보류로 돌릴 수 있다, D2 AD-447).
      *
      * @param note 사유. 반드시 있어야 한다 (D2 AD-247)
-     * @throws ActionDecisionRejectedException 이미 확정되었거나 다른 사람이 보류한 조치일 때. 아무것도 바뀌지 않는다
+     * @throws ActionDecisionRejectedException 다른 사람이 이미 보류했거나 끝난 조치일 때. 아무것도 바뀌지 않는다
      */
     public ActionWithHistory hold(String actionId, String decidedBy, String note, Instant decidedAt) {
         return decide(actionId, ActionStatus.ON_HOLD, decidedBy, note, decidedAt);
+    }
+
+    /**
+     * 확정한 조치를 끝냈다고 적는다 (완료). 확정인 조치만 완료할 수 있다. 완료는 끝이다 (D2 AD-447).
+     *
+     * @param note 사유. 없어도 된다
+     */
+    public ActionWithHistory complete(String actionId, String decidedBy, String note, Instant decidedAt) {
+        return decide(actionId, ActionStatus.DONE, decidedBy, note, decidedAt);
+    }
+
+    /**
+     * 조치를 반려한다: 이 조치는 할 필요가 없다. 대기이거나 보류인 조치만 반려할 수 있다. 반려는 끝이다 (D2 AD-447).
+     *
+     * @param note 사유. 반드시 있어야 한다
+     */
+    public ActionWithHistory reject(String actionId, String decidedBy, String note, Instant decidedAt) {
+        return decide(actionId, ActionStatus.REJECTED, decidedBy, note, decidedAt);
+    }
+
+    /**
+     * 조치를 철회한다: 근거가 된 변동이 잘못됐다. 대기이거나 보류인 조치만 철회할 수 있다. 철회는 끝이다 (D2 AD-447).
+     *
+     * @param note 사유. 반드시 있어야 한다
+     */
+    public ActionWithHistory withdraw(String actionId, String decidedBy, String note, Instant decidedAt) {
+        return decide(actionId, ActionStatus.WITHDRAWN, decidedBy, note, decidedAt);
+    }
+
+    /**
+     * 조치를 그 상태로 바꾼다. 전이의 표({@link ActionStatus#next})에 있는 바뀜만 된다.
+     *
+     * @param to 바꿀 상태
+     * @throws ActionDecisionRejectedException 지금의 상태에서 그 상태로 갈 수 없을 때. 아무것도 바뀌지 않는다
+     */
+    public ActionWithHistory transition(String actionId, ActionStatus to, String decidedBy, String note, Instant decidedAt) {
+        Objects.requireNonNull(to, "바꿀 상태는 반드시 있어야 합니다");
+        return decide(actionId, to, decidedBy, note, decidedAt);
     }
 
     private ActionWithHistory decide(String actionId, ActionStatus to, String decidedBy, String rawNote, Instant decidedAt) {
@@ -98,9 +137,9 @@ public class ActionDecisions {
                     "사유가 너무 깁니다. " + MAX_NOTE_LENGTH + "자까지 받습니다. 줄여 다시 보내세요.");
         }
         String note = rawNote == null || blank(rawNote) ? null : rawNote;
-        if (note == null && to == ActionStatus.ON_HOLD) {
+        if (note == null && to.requiresNote()) {
             throw new ActionDecisionInputException(ActionDecisionInputException.Field.NOTE,
-                    "보류에는 사유가 반드시 있어야 합니다. 왜 보류하는지 적어 다시 보내세요.");
+                    to.label() + "에는 사유가 반드시 있어야 합니다. 왜 그렇게 하는지 적어 다시 보내세요.");
         }
         if (note != null) {
             requireStorable(note, ActionDecisionInputException.Field.NOTE, "사유");
@@ -124,7 +163,7 @@ public class ActionDecisions {
                     return new ActionNotFoundException("조치 " + actionId + " 이(가) 없습니다. 조치의 식별자를 확인하세요.");
                 }
                 ActionStatus from = ActionStatus.valueOf(current.get(0));
-                if (!allowed(from, to)) {
+                if (!from.next().contains(to)) {
                     // 마지막 이력을 같은 잠금 아래에서 읽는다. 알리는 지금의 상태와 어긋나지 않는다.
                     List<ActionDecision> history = records.history(actionId);
                     ActionDecision last = history.isEmpty() ? null : history.get(history.size() - 1);
@@ -134,9 +173,8 @@ public class ActionDecisions {
                         return records.detail(actionId)
                             .orElseThrow(() -> new IllegalStateException("조치 " + actionId + " 을(를) 읽지 못했습니다."));
                     }
-                    return new ActionDecisionRejectedException(from, to, last, "조치 " + actionId + " 은(는) 지금 " + label(from)
-                            + " 상태라 " + label(to) + "(으)로 바꿀 수 없습니다. 대기인 조치는 확정하거나 보류할 수 있고, 보류인 조치는 확정할 수 있습니다."
-                            + " 확정된 조치는 바꿀 수 없습니다.");
+                    return new ActionDecisionRejectedException(from, to, last, "조치 " + actionId + " 은(는) 지금 " + from.label()
+                            + " 상태라 " + to.label() + "(으)로 바꿀 수 없습니다. " + from.describeNext());
                 }
                 jdbc.update("update action set status = ? where id_hash = ? and id = ?", to.name(), hash, actionId);
                 jdbc.update("""
@@ -186,19 +224,5 @@ public class ActionDecisions {
             throw new ActionDecisionInputException(field,
                     name + "에 저장할 수 없는 글자(NUL 이나 짝 없는 대리 문자)가 들어 있습니다. 그 글자를 빼고 다시 보내세요.");
         }
-    }
-
-    /** 대기에서 확정이나 보류로, 보류에서 확정으로만 간다 (D2 AD-47). */
-    private static boolean allowed(ActionStatus from, ActionStatus to) {
-        return (from == ActionStatus.PENDING && (to == ActionStatus.CONFIRMED || to == ActionStatus.ON_HOLD))
-                || (from == ActionStatus.ON_HOLD && to == ActionStatus.CONFIRMED);
-    }
-
-    private static String label(ActionStatus status) {
-        return switch (status) {
-            case PENDING -> "대기";
-            case CONFIRMED -> "확정";
-            case ON_HOLD -> "보류";
-        };
     }
 }

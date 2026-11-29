@@ -145,19 +145,26 @@ class SessionController {
 	}
 
 	private SessionResponse response(Authentication authentication) {
-		String role = authentication.getAuthorities()
+		// 로그인에 적힌 역할 가운데 제품이 아는 것. 역할을 선언한 차례다.
+		java.util.Set<String> held = authentication.getAuthorities()
 			.stream()
 			.map(GrantedAuthority::getAuthority)
 			.filter(authority -> authority.startsWith(ROLE_PREFIX))
 			.map(authority -> authority.substring(ROLE_PREFIX.length()))
-			.sorted()
-			.findFirst()
-			.orElseThrow(() -> new IllegalStateException("로그인한 사람에게 역할이 없습니다"));
+			.collect(java.util.stream.Collectors.toSet());
+		java.util.List<com.altumlab.tabnit.common.Role> roles = java.util.Arrays.stream(com.altumlab.tabnit.common.Role.values())
+			.filter(role -> held.contains(role.name()))
+			.toList();
+		if (roles.isEmpty()) {
+			throw new IllegalStateException("로그인한 사람에게 역할이 없습니다");
+		}
 		// 계정이 없는 사람 (시험이 지어낸 로그인)은 바꿀 것이 없다.
 		boolean mustChange = this.accounts.state(authentication.getName())
 			.map(com.altumlab.tabnit.common.UserAccountState::mustChangePassword)
 			.orElse(false);
-		return new SessionResponse(authentication.getName(), role, this.installationZone.getId(), mustChange);
+		return new SessionResponse(authentication.getName(), roles.stream().map(Enum::name).toList(),
+				com.altumlab.tabnit.common.Role.permissionsOf(roles).stream().map(Enum::name).toList(), this.installationZone.getId(),
+				mustChange);
 	}
 
 }

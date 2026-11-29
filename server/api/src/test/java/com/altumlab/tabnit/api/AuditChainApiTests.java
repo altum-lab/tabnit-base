@@ -37,7 +37,7 @@ class AuditChainApiTests {
 
 	private static final String PATH = "/api/v1/audit-chain-check";
 
-	private static final RequestPostProcessor ADMIN = user("ac-admin").roles("ADMIN");
+	private static final RequestPostProcessor ADMIN = user("ac-admin").roles(TestRoles.ADMIN_NAMES);
 
 	@Autowired
 	WebApplicationContext context;
@@ -89,7 +89,7 @@ class AuditChainApiTests {
 
 	@Test
 	void 데이터베이스에서_한_줄을_고치면_어느_줄인지_알리고_그것도_감사_기록에_남는다() throws Exception {
-		this.mvc.perform(get("/api/v1/packs").with(user("ac-victim").roles("OFFICER"))).andExpect(status().isOk());
+		this.mvc.perform(get("/api/v1/packs").with(user("ac-victim").roles(TestRoles.OFFICER_NAMES))).andExpect(status().isOk());
 		long victim = this.jdbc.queryForObject("select max(id) from audit_log where actor = 'ac-victim'", Long.class);
 		long before = this.audit.lastId();
 		// 고치기를 막는 장치를 끄고 한 줄을 고친다 (데이터베이스의 주인이 할 수 있는 일이다). 다른 시험이 같은 저장소를
@@ -123,7 +123,7 @@ class AuditChainApiTests {
 	@Test
 	void 담당자는_검증하지_못하고_로그인하지_않으면_401_이다() throws Exception {
 		long before = this.audit.lastId();
-		this.mvc.perform(get(PATH).with(user("ac-officer").roles("OFFICER"))).andExpect(status().isForbidden());
+		this.mvc.perform(get(PATH).with(user("ac-officer").roles(TestRoles.OFFICER_NAMES))).andExpect(status().isForbidden());
 		// 거부도 감사 기록에 남는다.
 		assertThat(this.audit.after(before)).anySatisfy(row -> {
 			assertThat(row.actor()).isEqualTo("ac-officer");

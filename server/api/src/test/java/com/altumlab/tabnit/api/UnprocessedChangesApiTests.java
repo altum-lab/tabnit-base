@@ -46,9 +46,9 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 class UnprocessedChangesApiTests {
 
-	private static final RequestPostProcessor OFFICER = user("unp-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("unp-officer").roles(TestRoles.OFFICER_NAMES);
 
-	private static final RequestPostProcessor ADMIN = user("unp-admin").roles("ADMIN");
+	private static final RequestPostProcessor ADMIN = user("unp-admin").roles(TestRoles.ADMIN_NAMES);
 
 	/** 시험용 Pack 의 처음 자료. 시나리오의 앞 여섯 단계와 같다. */
 	private static final String[][] FIRST = { { "program", "program-v1.csv" }, { "guideline", "guideline-v1.csv" },

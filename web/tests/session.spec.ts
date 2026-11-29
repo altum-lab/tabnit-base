@@ -44,11 +44,11 @@ test("로그인하면 열려던 화면이 나오고 누구로 들어왔는지 �
 
   await expect(page.getByRole("heading", { name: "조치", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/actions\?packId=e2e-actions/);
-  await expect(page.getByTestId("session-user")).toHaveText(`${E2E_USER.loginId} (담당자)`);
+  await expect(page.getByTestId("session-user")).toHaveText(`${E2E_USER.loginId} (데이터 관리자, 현업 담당자)`);
   await expect(page.getByLabel("Pack")).toHaveValue("e2e-actions");
 
   await page.reload();
-  await expect(page.getByTestId("session-user")).toHaveText(`${E2E_USER.loginId} (담당자)`);
+  await expect(page.getByTestId("session-user")).toHaveText(`${E2E_USER.loginId} (데이터 관리자, 현업 담당자)`);
   await expect(page.getByRole("heading", { name: "로그인" })).toHaveCount(0);
 });
 

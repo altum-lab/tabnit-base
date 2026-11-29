@@ -6,6 +6,7 @@ import { formatInstant } from "../time";
 import { PackLoader } from "./PackLoader";
 import { PackLoadHistory } from "./PackLoadHistory";
 import { VerificationRunner } from "./VerificationRunner";
+import { can } from "../roles";
 
 // Pack 정의 화면 (카드 B-19, D7 8절 "Pack 의 정의", D2 AD-415). 적재된 Pack 의 정의를 본다.
 // 서버의 listPacks 와 getPackDefinition (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -13,7 +14,7 @@ import { VerificationRunner } from "./VerificationRunner";
 // 이 화면은 계산하지 않고 고치지 않는다.
 // - 항목과 순서는 서버가 준 것이다. 다시 정렬하지 않는다. 수는 서버가 준 목록의 길이를 적은 것이다.
 // - 정의를 고치는 단추가 없다. 정의를 고치려면 Pack 의 파일을 고쳐 다시 적재한다.
-// - 관리자에게는 서버에 놓인 Pack 을 골라 적재하는 칸이 함께 보인다 (PackLoader, 카드 D-22). 담당자에게는 없다.
+// - Pack 관리 권한이 있는 사람 (규칙 관리자)에게는 서버에 놓인 Pack 을 골라 적재하는 칸이 함께 보인다 (PackLoader, 카드 D-22).
 // - 제약은 Pack 의 파일의 글(SHACL) 그대로 보인다. 항목으로 풀지 않는다.
 
 type Packs =
@@ -60,7 +61,8 @@ export function PackDefinitionPage() {
   // 늦게 온 답이 새 답을 덮지 않게 한다.
   const latest = useRef(0);
 
-  const admin = useContext(SessionContext)?.role === "ADMIN";
+  // Pack 을 적재하고 검증 질문을 돌리는 것은 "Pack 관리" 권한이 있는 사람이 한다 (D2 AD-486).
+  const admin = can(useContext(SessionContext), "PACK_MANAGE");
   const mounted = useRef(true);
 
   // Pack 의 목록을 받는 차례. 늦게 온 옛 답이 새 답을 덮지 않게 한다 (적재를 잇달아 하면 목록을 잇달아 받는다).
@@ -135,7 +137,7 @@ export function PackDefinitionPage() {
       {packs.kind === "loading" && <p role="status">Pack 의 목록을 불러오는 중입니다…</p>}
       {packs.kind === "failed" && <p role="alert">{packs.message}</p>}
       {packs.kind === "loaded" && packs.packs.length === 0 && (
-        <p>적재된 Pack 이 없습니다. 관리자가 Pack 을 적재한 뒤에 볼 수 있습니다.</p>
+        <p>적재된 Pack 이 없습니다. 규칙 관리자가 Pack 을 적재한 뒤에 볼 수 있습니다.</p>
       )}
       {packs.kind === "loaded" && packs.packs.length > 0 && (
         <p>
@@ -156,7 +158,7 @@ export function PackDefinitionPage() {
       {view.kind === "failed" && <p role="alert">{view.message}</p>}
       {view.kind === "loaded" && <Definition definition={view.definition} />}
 
-      {/* 관리자에게만 보인다 (카드 E-23). 고른 Pack 의 검증 질문을 지금의 저장소에 묻는다. */}
+      {/* Pack 관리 권한이 있는 사람에게만 보인다 (카드 E-23, E-29). 고른 Pack 의 검증 질문을 지금의 저장소에 묻는다. */}
       {admin && packId && <VerificationRunner packId={packId} />}
     </section>
   );

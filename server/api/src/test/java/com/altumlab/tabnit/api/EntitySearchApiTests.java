@@ -58,7 +58,7 @@ class EntitySearchApiTests {
 			{ "partner-health", "partner-health-v1.csv", "보건기관" },
 			{ "partner-private", "partner-private-v1.csv", "민간기관" }, { "team", "team-v1.csv", "전담팀" } };
 
-	private static final RequestPostProcessor OFFICER = user("es-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("es-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

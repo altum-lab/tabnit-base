@@ -57,7 +57,7 @@ class VerificationFailureApiTests {
 	private static final Pattern STEP = Pattern
 		.compile("inputSource:\\s*([^,\\s]+)\\s*,\\s*file:\\s*([^,\\s]+)\\s*,\\s*effectiveDate:\\s*(\\d{4}-\\d{2}-\\d{2})");
 
-	private static final RequestPostProcessor ADMIN = user("vf-admin").roles("ADMIN");
+	private static final RequestPostProcessor ADMIN = user("vf-admin").roles(TestRoles.ADMIN_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

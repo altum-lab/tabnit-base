@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 감사 기록의 해시 체인을 검증하는 API (규격의 verifyAuditChain, D7 "감사 기록의 검증", D2 AD-445). 관리자만 부른다:
+ * 감사 기록의 해시 체인을 검증하는 API (규격의 verifyAuditChain, D7 "감사 기록의 검증", D2 AD-445). 감사 보기 권한이 있는 사람만 부른다:
  * 역할은 {@link SecurityConfiguration} 이 확인한다.
  *
  * <p>검증은 common 이 한다. 여기서는 부르고 돌려준다. 어긋난 곳이 있어도 답은 200 이다: 검증이라는 일은 해냈다.

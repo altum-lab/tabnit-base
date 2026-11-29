@@ -14,6 +14,7 @@ import { PackDefinitionPage } from "./pages/PackDefinitionPage";
 import { RelationsPage } from "./pages/RelationsPage";
 import { PasswordChangePage } from "./pages/PasswordChangePage";
 import { UsersPage } from "./pages/UsersPage";
+import { can, type Permission, roleLabels } from "./roles";
 
 // 화면의 뼈대. 주소로 화면을 가른다 (D2 AD-257).
 //
@@ -23,16 +24,16 @@ import { UsersPage } from "./pages/UsersPage";
 // 로그인하지 않으면 어느 주소에서도 로그인 화면만 보인다 (E-02, D7 9절). 로그인했는지는 서버에 묻는다:
 // 화면은 세션을 들고 있지 않다. 주소는 바꾸지 않으므로 로그인하면 열려던 화면이 나온다.
 
-// adminOnly: 관리자에게만 메뉴에 보인다 (감사 기록, D2 AD-414). 감추는 것은 편의일 뿐이다: 주소로 열면 그 화면이
+// needs: 그 권한이 있는 사람에게만 메뉴에 보인다 (감사 기록, D2 AD-414). 감추는 것은 편의일 뿐이다: 주소로 열면 그 화면이
 // 볼 수 없다고 알리고, 권한은 서버가 확인한다.
-const SCREENS = [
-  { path: "/changes", label: "변동 감지", element: <ChangesPage />, adminOnly: false },
-  { path: "/impact", label: "영향 범위", element: <ImpactPage />, adminOnly: false },
-  { path: "/actions", label: "조치", element: <ActionsPage />, adminOnly: false },
-  { path: "/relations", label: "관계 지도", element: <RelationsPage />, adminOnly: false },
-  { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, adminOnly: false },
-  { path: "/audit", label: "감사 기록", element: <AuditPage />, adminOnly: true },
-  { path: "/users", label: "사용자", element: <UsersPage />, adminOnly: true },
+const SCREENS: { path: string; label: string; element: React.ReactElement; needs: Permission | null }[] = [
+  { path: "/changes", label: "변동 감지", element: <ChangesPage />, needs: null },
+  { path: "/impact", label: "영향 범위", element: <ImpactPage />, needs: null },
+  { path: "/actions", label: "조치", element: <ActionsPage />, needs: null },
+  { path: "/relations", label: "관계 지도", element: <RelationsPage />, needs: null },
+  { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, needs: null },
+  { path: "/audit", label: "감사 기록", element: <AuditPage />, needs: "AUDIT_READ" },
+  { path: "/users", label: "사용자", element: <UsersPage />, needs: "USER_MANAGE" },
 ];
 
 // 위 띠의 수신함 링크와 안 읽은 알림의 수 (카드 B-28, D2 AD-455). 수는 서버가 센 것이다 (getNotificationCount).
@@ -68,7 +69,6 @@ function InboxLink() {
   );
 }
 
-const ROLE_LABELS: Record<Session["role"], string> = { ADMIN: "관리자", OFFICER: "담당자" };
 
 const SESSION_ENDED_NOTICE = "로그인이 끝났습니다. 다시 로그인하세요.";
 
@@ -156,7 +156,7 @@ export function App() {
           <Brand />
           <p>
             <span data-testid="session-user">
-              {state.session.loginId} ({ROLE_LABELS[state.session.role]})
+              {state.session.loginId} ({roleLabels(state.session.roles)})
             </span>{" "}
             <button type="button" onClick={() => void logout()}>
               로그아웃
@@ -177,7 +177,7 @@ export function App() {
         <Brand />
         <nav aria-label="화면">
           <ul>
-            {SCREENS.filter((screen) => !screen.adminOnly || state.session.role === "ADMIN").map((screen) => (
+            {SCREENS.filter((screen) => !screen.needs || can(state.session, screen.needs)).map((screen) => (
               <li key={screen.path}>
                 <NavLink to={screen.path}>{screen.label}</NavLink>
               </li>
@@ -187,7 +187,7 @@ export function App() {
         <p>
           <InboxLink />{" "}
           <span data-testid="session-user">
-            {state.session.loginId} ({ROLE_LABELS[state.session.role]})
+            {state.session.loginId} ({roleLabels(state.session.roles)})
           </span>{" "}
           <NavLink to="/password">비밀번호 바꾸기</NavLink>{" "}
           <button type="button" onClick={() => void logout()}>

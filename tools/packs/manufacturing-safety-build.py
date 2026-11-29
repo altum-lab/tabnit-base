@@ -977,6 +977,22 @@ EV_TARGETS, _, EV_DAY, EV_PREV = IMPACTS[(STEP_A, SDS_KEY)]
 EV_ACTIONS = ACTIONS[(STEP_A, SDS_KEY)]
 MOVED = eid(T_WRK, "W-1003")             # 2026-10-01 에 다른 공정으로 옮기는 인원
 OFFICER, AUDITEE, ADMIN = "acceptance-officer", "acceptance-auditee", "acceptance-admin"
+# 역할을 권한의 묶음으로 바꾸기 전의 담당자가 하던 일 (보기, 판 올리기, 조치 결정)을 하는 역할들 (D2 AD-486).
+# 실행기가 만드는 관리자 (acceptance-admin)는 네 역할을 모두 갖는다.
+FORMER_OFFICER = ["DATA_MANAGER", "FIELD_OFFICER"]
+# 역할 하나만 가진 사용자 넷 (5-1-c 의 허용 표가 쓴다. D2 AD-486).
+ROLE_USERS = {"DATA_MANAGER": "acceptance-data-manager", "RULE_MANAGER": "acceptance-rule-manager",
+              "FIELD_OFFICER": "acceptance-field-officer", "SYSTEM_OPERATOR": "acceptance-system-operator"}
+
+
+def role_row(method, path, only):
+    """허용 표의 한 줄. only 가 없으면 네 역할 모두 허용이고, 있으면 그 역할만 허용이다."""
+    row = {"method": method, "path": path}
+    if method == "POST":
+        row["body"] = "{}"
+    for key in ("data", "rule", "field", "operator"):
+        row[key] = "allowed" if only in (None, key) else "forbidden"
+    return row
 
 # 표 모양의 JSON 으로 옮긴 물질안전자료 (카드 C-18, D2 AD-482). 판마다 같은 내용의 JSON 파일을 questions/acceptance/data/ 에
 # 쓴다. 수는 수로, 참·거짓은 true 와 false 로 적는다 (CSV 의 "예", "아니오"): 형식을 아는 칸으로 읽히는 것까지 본다.
@@ -1325,7 +1341,7 @@ feature("4-4", "알림", "관리 화면의 알림, 모의 메일 발송 기록 (
            "보낸 기록의 값의 이름은 정하지 않는다: 규격의 '보내지 않았다' (NOT_SENT)가 아니어야 한다는 것만 요구한다"],
           status="not-yet", reason="제품은 메일을 보내지 않고 보낼 내용과 '보내지 않았다'를 남긴다 (D2 AD-455, AD-456)",
           user=notified, expect={"mailStatusIsNot": "NOT_SENT"}),
-], users=[{"loginId": a, "role": "OFFICER"} for a in assignees])
+], users=[{"loginId": a, "roles": ["FIELD_OFFICER"]} for a in assignees])
 
 # 4-5
 t_due, t_priority, t_no, t_target, _, _, _, _ = EV_ACTIONS[0]
@@ -1336,7 +1352,7 @@ feature("4-5", "확정·처리 상태 추적", "확정, 보류, 완료의 조작
           user=OFFICER, change={"step": STEP_A, "itemKey": SDS_KEY.split("|")}, ruleNo=t_no, target=kref(t_target),
           decisions=[{"decision": "HOLD", "note": "합격 기준의 시험: 보류한다"}, {"decision": "CONFIRM", "note": None}, {"decision": "COMPLETE", "note": None}],
           expect={"history": [{"from": "PENDING", "to": "ON_HOLD"}, {"from": "ON_HOLD", "to": "CONFIRMED"}, {"from": "CONFIRMED", "to": "DONE"}]}),
-], users=[{"loginId": OFFICER, "role": "OFFICER"}])
+], users=[{"loginId": OFFICER, "roles": FORMER_OFFICER}])
 
 # 4-6: 규칙 하나를 꺼 둔 Pack 의 사본으로 처음부터 넣는다.
 off_rule = rules_used[-1]
@@ -1372,11 +1388,35 @@ feature("5-1", "로그인·사용자·권한", "읽기만 하는 토큰의 쓰�
                 {"method": "GET", "path": "/api/v1/users", "officer": "forbidden", "admin": "allowed"},
                 {"method": "POST", "path": "/api/v1/change-reprocessings", "body": "{\"packId\":\"{packId}\"}", "officer": "forbidden", "admin": "allowed"},
                 {"method": "POST", "path": "/api/v1/change-event-withdrawals", "body": "{}", "officer": "forbidden", "admin": "allowed"}]),
+    check("5-1-c", "네 역할이 부를 수 있는 API 가 허용 표와 같다", "role-table",
+          ["docs/D7-api-contract.md 2절 '역할과 권한'의 두 표 (권한 여덟, 역할 넷과 그 권한). D2 AD-486",
+           "역할 하나만 가진 사용자 넷으로 부른다: 보기는 넷 모두, 판 올리기는 데이터 관리자, Pack 관리는 규칙 관리자, 조치 결정은 현업 담당자, 변동 관리·사용자 관리·감사 보기는 시스템 운영자",
+           "허용은 '권한 때문에 막히지 않는다'다: 처리했거나 (200), 권한을 지난 뒤에 입력이나 상태나 본문의 형식 때문에 거부한 것 (400, 409, 415, 422). 거부는 403 이다",
+           "바꾸는 요청은 빈 본문으로 보낸다: 권한을 지나면 입력이 틀렸다고 거부하므로 저장된 것이 바뀌지 않는다. 판 올리기는 파일 없이 보내므로 권한을 지나면 본문의 형식 때문에 거부한다 (415)"],
+          usersByRole={"data": ROLE_USERS["DATA_MANAGER"], "rule": ROLE_USERS["RULE_MANAGER"], "field": ROLE_USERS["FIELD_OFFICER"], "operator": ROLE_USERS["SYSTEM_OPERATOR"]},
+          rows=[role_row("GET", "/api/v1/packs", None),
+                role_row("GET", "/api/v1/actions?packId={packId}", None),
+                role_row("GET", "/api/v1/change-events?packId={packId}", None),
+                role_row("GET", "/api/v1/notifications", None),
+                role_row("POST", "/api/v1/editions", "data"),
+                role_row("POST", "/api/v1/mapping-tests", "data"),
+                role_row("POST", "/api/v1/pack-loads", "rule"),
+                role_row("GET", "/api/v1/pack-folders", "rule"),
+                role_row("POST", "/api/v1/action-decisions", "field"),
+                role_row("POST", "/api/v1/action-bulk-decisions", "field"),
+                role_row("POST", "/api/v1/action-assignments", "field"),
+                role_row("POST", "/api/v1/change-reprocessings", "operator"),
+                role_row("POST", "/api/v1/change-event-withdrawals", "operator"),
+                role_row("GET", "/api/v1/users", "operator"),
+                role_row("POST", "/api/v1/users", "operator"),
+                role_row("POST", "/api/v1/user-updates", "operator"),
+                role_row("GET", "/api/v1/audit-records", "operator"),
+                role_row("GET", "/api/v1/audit-chain-check", "operator")]),
     check("5-1-b", "읽기만 하는 토큰으로 쓰는 호출을 하면 거부한다", "seam", ["기준의 글 그대로: 읽기만 하는 토큰의 쓰기 호출은 403 이어야 한다"],
           status="not-yet", reason="밖의 시스템이 쓰는 토큰과 읽기만 하는 권한이 제품에 없다. 범위 대조 문서의 카드 3-1, 4-3 (질문 13)",
           seam="read-only-token-write", input={"method": "POST", "path": "/api/v1/pack-loads"}, expect={"status": 403}),
 ], [unwritten("가린 필드의 미노출", "어느 속성을 어느 권한에게 가리는지를 Pack 이 적는 방식과 역할이 정해지지 않았다", [13, 21, 23])],
-    users=[{"loginId": OFFICER, "role": "OFFICER"}])
+    users=[{"loginId": OFFICER, "roles": FORMER_OFFICER}] + [{"loginId": ROLE_USERS[role], "roles": [role]} for role in sorted(ROLE_USERS)])
 
 # 5-2
 feature("5-2", "감사 로그", "감사 로그의 조회 결과: 감사 로그 100% 기록 (5-3 과 한 줄)", [
@@ -1390,7 +1430,7 @@ feature("5-2", "감사 로그", "감사 로그의 조회 결과: 감사 로그 1
                     {"method": "GET", "path": "/api/v1/actions?packId={packId}", "status": 200},
                     {"method": "POST", "path": "/api/v1/pack-loads", "body": "{\"packId\":\"없는-Pack\"}", "status": 403},
                     {"method": "GET", "path": "/api/v1/audit-records", "status": 403}]),
-], users=[{"loginId": AUDITEE, "role": "OFFICER"}])
+], users=[{"loginId": AUDITEE, "roles": FORMER_OFFICER}])
 
 # 5-3
 feature("5-3", "백업·복원", "조작 → 백업 → 변경 → 복원: 복원 상태 = 백업 시점 (5-2 와 한 줄)", [], [

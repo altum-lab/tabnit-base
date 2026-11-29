@@ -83,7 +83,7 @@ class ActionDecisionsApiTests {
 		// 모든 요청을 로그인한 사람의 것으로 보낸다. 위조 요청 방어의 토큰도 함께 싣는다.
 		this.mvc = MockMvcBuilders.webAppContextSetup(this.context)
 			.apply(springSecurity())
-			.defaultRequest(get("/").with(user(ACTOR).roles("OFFICER")).with(csrf()))
+			.defaultRequest(get("/").with(user(ACTOR).roles(TestRoles.OFFICER_NAMES)).with(csrf()))
 			.build();
 	}
 
@@ -444,7 +444,7 @@ class ActionDecisionsApiTests {
 	}
 
 	private ResultActions decideAs(String loginId, String body) throws Exception {
-		return this.mvc.perform(post("/api/v1/action-decisions").with(user(loginId).roles("OFFICER"))
+		return this.mvc.perform(post("/api/v1/action-decisions").with(user(loginId).roles(TestRoles.OFFICER_NAMES))
 			.contentType(MediaType.APPLICATION_JSON)
 			.content(body));
 	}

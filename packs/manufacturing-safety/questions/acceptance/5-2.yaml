@@ -13,7 +13,10 @@
   "users": [
     {
       "loginId": "acceptance-auditee",
-      "role": "OFFICER"
+      "roles": [
+        "DATA_MANAGER",
+        "FIELD_OFFICER"
+      ]
     }
   ],
   "checks": [

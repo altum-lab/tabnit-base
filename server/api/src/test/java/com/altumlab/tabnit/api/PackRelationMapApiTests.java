@@ -60,7 +60,7 @@ class PackRelationMapApiTests {
 			{ "guideline", "guideline-v2.csv", "2026-03-01" },
 			{ "guideline-program", "guideline-program-v2.csv", "2026-03-01" } };
 
-	private static final RequestPostProcessor OFFICER = user("pm-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("pm-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

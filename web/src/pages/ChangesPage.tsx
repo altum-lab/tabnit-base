@@ -615,7 +615,7 @@ function processingLabel(processing: ChangeProcessing): string {
     return "처리됨";
   }
   if (processing.status === "WITHDRAWN") {
-    // 관리자가 철회한 변동이다 (D2 AD-460). 처리하지 않고 다시 처리할 것에도 들지 않는다.
+    // 변동 관리 권한이 있는 사람이 철회한 변동이다 (D2 AD-460, AD-486). 처리하지 않고 다시 처리할 것에도 들지 않는다.
     return "철회됨";
   }
   if (processing.status === "FAILED") {

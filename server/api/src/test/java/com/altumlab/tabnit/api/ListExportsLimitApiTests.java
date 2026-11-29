@@ -32,7 +32,7 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest(properties = "tabnit.exports.max-rows=2")
 class ListExportsLimitApiTests {
 
-	private static final RequestPostProcessor OFFICER = user("exl-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("exl-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

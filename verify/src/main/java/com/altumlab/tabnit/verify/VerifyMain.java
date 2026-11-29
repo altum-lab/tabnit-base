@@ -170,7 +170,7 @@ public final class VerifyMain {
                 String loginId = "verify-admin";
                 // 비밀번호는 실행마다 새로 만든다. 제품의 규칙(12자 이상, 72바이트 이하)에 맞는 길이다.
                 String password = UUID.randomUUID().toString();
-                product.getBean(UserAccounts.class).create(loginId, password, Role.ADMIN, START);
+                product.getBean(UserAccounts.class).create(loginId, password, Role.ALL, START);
                 int port = Integer.parseInt(product.getEnvironment().getProperty("local.server.port"));
                 HttpProduct http = new HttpProduct(port);
                 Product.Reply login = http.login(loginId, password);

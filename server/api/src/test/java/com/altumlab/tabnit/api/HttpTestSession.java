@@ -37,7 +37,7 @@ final class HttpTestSession {
 
 	/** 사용자를 만들고 로그인한 세션을 돌려준다. */
 	static HttpTestSession loggedIn(int port, UserAccounts accounts, String loginId) throws Exception {
-		accounts.create(loginId, PASSWORD, Role.OFFICER, Instant.parse("2026-01-01T00:00:00Z"));
+		accounts.create(loginId, PASSWORD, TestRoles.OFFICER, Instant.parse("2026-01-01T00:00:00Z"));
 		HttpTestSession session = new HttpTestSession(port);
 		session.send("GET", "/api/v1/session", null, null);
 		HttpResponse<String> response = session.send("POST", "/api/v1/session", "application/json",

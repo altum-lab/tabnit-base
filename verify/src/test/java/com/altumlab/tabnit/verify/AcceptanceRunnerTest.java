@@ -54,7 +54,7 @@ class AcceptanceRunnerTest {
                 title: 지어낸 기능
                 criterion: 지어낸 기준
                 scenario: S-01
-                users: [ { loginId: someone, role: OFFICER } ]
+                users: [ { loginId: someone, roles: [ FIELD_OFFICER, DATA_MANAGER ] } ]
                 checks:
                   - id: 9-1-a
                     title: 통과해야 하는 확인
@@ -76,7 +76,7 @@ class AcceptanceRunnerTest {
                   - { part: 남은 부분, reason: 정해지지 않았다, questions: [ 8, 15 ] }
                 """));
         assertThat(file.feature()).isEqualTo("9-1");
-        assertThat(file.users()).containsExactly(new AcceptanceFile.User("someone", "OFFICER"));
+        assertThat(file.users()).containsExactly(new AcceptanceFile.User("someone", List.of("DATA_MANAGER", "FIELD_OFFICER")));
         assertThat(file.checks()).extracting(AcceptanceFile.Check::id).containsExactly("9-1-a", "9-1-b");
         assertThat(file.checks().get(1).status()).isEqualTo(AcceptanceFile.NOT_YET);
         assertThat(file.checks().get(1).reason()).isEqualTo("길이 없다");

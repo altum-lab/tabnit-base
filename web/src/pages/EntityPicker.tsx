@@ -172,7 +172,7 @@ export function EntityPicker({ asOf, onPick, extras = [], disabled = false, type
         </p>
       )}
       {packs.kind === "loaded" && packs.packs.length === 0 && (
-        <p>적재된 Pack 이 없습니다. 관리자가 Pack 을 적재한 뒤에 찾을 수 있습니다.</p>
+        <p>적재된 Pack 이 없습니다. 규칙 관리자가 Pack 을 적재한 뒤에 찾을 수 있습니다.</p>
       )}
 
       {packs.kind === "loaded" && packs.packs.length > 0 && (

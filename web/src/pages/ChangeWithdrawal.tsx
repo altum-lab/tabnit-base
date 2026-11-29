@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
+import { can } from "../roles";
 
 // 변동 이벤트를 철회하고 그 철회를 되돌린다 (카드 B-31, D2 AD-460). 변동 감지 화면의 변동 이벤트 목록 아래에 나온다.
 // 서버의 listChangeEventWithdrawals, listActionGroups, withdrawChangeEvent 를 부른다.
@@ -117,7 +118,8 @@ export function ChangeWithdrawal({ packId, changeEventId, onChanged }: Props) {
     }
   }
 
-  const admin = session?.role === "ADMIN";
+  // 변동을 철회하고 되돌리는 것은 "변동 관리" 권한이 있는 사람이 한다 (D2 AD-460, AD-486).
+  const admin = can(session, "CHANGE_MANAGE");
   return (
     <section aria-labelledby="change-withdrawal-title" data-withdrawal-of={changeEventId}>
       <h3 id="change-withdrawal-title">변동의 철회</h3>
@@ -184,7 +186,7 @@ export function ChangeWithdrawal({ packId, changeEventId, onChanged }: Props) {
               )}
             </p>
           ) : (
-            <p data-testid="withdrawal-admin-only">변동을 철회하거나 되돌리는 것은 관리자가 합니다.</p>
+            <p data-testid="withdrawal-admin-only">변동을 철회하거나 되돌리는 것은 시스템 운영자가 합니다.</p>
           )}
           {view.history.withdrawals.length > 0 && (
             <table aria-label="철회의 차례">

@@ -51,7 +51,7 @@ class EditionComparisonApiTests {
 	/** 운영지침의 속성이 파일의 어느 칸인가 (시험용 Pack 의 mappings/guideline.ttl). 속성의 이름의 글자 코드 순이다. */
 	private static final Map<String, Integer> COLUMN_OF = new TreeMap<>(Map.of("점검주기일", 2, "지침제목", 1));
 
-	private static final RequestPostProcessor OFFICER = user("ec-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("ec-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

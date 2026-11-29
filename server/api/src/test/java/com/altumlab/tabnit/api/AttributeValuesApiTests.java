@@ -57,7 +57,7 @@ class AttributeValuesApiTests {
 	private static final String[][] GUIDELINES = { { "guideline-v1.csv", "2026-01-01" }, { "guideline-v2.csv", "2026-03-01" },
 			{ "guideline-v3.csv", "2026-05-01" } };
 
-	private static final RequestPostProcessor OFFICER = user("av-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("av-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

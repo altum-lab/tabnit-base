@@ -77,7 +77,7 @@ final class LargePackRun {
                 // 첫 관리자는 common 의 공개 API 로 만든다. 이 계정은 이 실행의 저장소와 함께 사라진다.
                 String loginId = "large-admin";
                 String password = UUID.randomUUID().toString();
-                product.getBean(UserAccounts.class).create(loginId, password, Role.ADMIN, Instant.parse("2026-07-01T00:00:00Z"));
+                product.getBean(UserAccounts.class).create(loginId, password, Role.ALL, Instant.parse("2026-07-01T00:00:00Z"));
                 int port = Integer.parseInt(product.getEnvironment().getProperty("local.server.port"));
                 HttpProduct http = new HttpProduct(port);
                 if (http.login(loginId, password).status() != 200) {
@@ -85,7 +85,7 @@ final class LargePackRun {
                 }
                 // 조치의 담당자. 그 사람의 수신함을 잴 때 이 계정으로 묻는다 (D2 AD-455).
                 String assigneePassword = UUID.randomUUID().toString();
-                product.getBean(UserAccounts.class).create(LargePack.ASSIGNEE, assigneePassword, Role.OFFICER,
+                product.getBean(UserAccounts.class).create(LargePack.ASSIGNEE, assigneePassword, java.util.Set.of(Role.FIELD_OFFICER),
                         Instant.parse("2026-07-01T00:00:00Z"));
                 HttpProduct assignee = new HttpProduct(port);
                 if (assignee.login(LargePack.ASSIGNEE, assigneePassword).status() != 200) {

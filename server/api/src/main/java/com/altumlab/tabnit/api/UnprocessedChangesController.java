@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  * listUnprocessedChanges 와 reprocessChanges, 규칙은 D7 5절 "처리되지 않은 변동과 다시 처리"다 (D2 AD-321, AD-345).
  *
  * <p>받고, 확인하고, 넘기고, 돌려준다. 무엇이 처리되지 않은 것이고 어떤 차례인지는 link 가, 다시 처리는 처리 서비스가
- * 한다. 다시 처리는 관리자만 한다 (역할은 보안 설정이 확인한다).
+ * 한다. 다시 처리는 변동 관리 권한이 있는 사람만 한다 (권한은 보안 설정이 확인한다).
  */
 @RestController
 class UnprocessedChangesController {

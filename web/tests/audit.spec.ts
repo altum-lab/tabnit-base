@@ -90,7 +90,7 @@ test("담당자에게는 감사 기록의 메뉴가 없고 주소로 열어도 �
   await expect(page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "감사 기록" })).toHaveCount(0);
 
   await page.goto("/audit");
-  await expect(page.getByRole("alert")).toContainText("관리자만 볼 수 있습니다");
+  await expect(page.getByRole("alert")).toContainText("시스템 운영자의 역할이 있는 사용자만 볼 수 있습니다");
   await expect(page.getByRole("table", { name: "감사 기록" })).toHaveCount(0);
 
   const response = await request.get("/api/v1/audit-records");

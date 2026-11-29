@@ -30,7 +30,7 @@ export interface paths {
         };
         /**
          * Pack 의 자료가 조회 시점에 Pack 의 제약을 어긴 곳을 돌려준다
-         * @description 물을 때 조회 시점에 유효한 자료에 제약(Pack 의 constraints.ttl, SHACL)을 걸어 답한다. 위반을 저장하지 않는다. 조회 시점에 유효한 값이나 관계가 하나라도 있는 개체만 검사한다 (값도 관계도 없는 개체는 그 날짜에 없는 것으로 본다). 위반은 보고만 한다: 조치로 이어지지 않는다. 담당자와 관리자가 부를 수 있다
+         * @description 물을 때 조회 시점에 유효한 자료에 제약(Pack 의 constraints.ttl, SHACL)을 걸어 답한다. 위반을 저장하지 않는다. 조회 시점에 유효한 값이나 관계가 하나라도 있는 개체만 검사한다 (값도 관계도 없는 개체는 그 날짜에 없는 것으로 본다). 위반은 보고만 한다: 조치로 이어지지 않는다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listConstraintViolations"];
         put?: never;
@@ -50,7 +50,7 @@ export interface paths {
         };
         /**
          * Pack 의 개체를 글자로 찾는다
-         * @description 검색어가 다음 가운데 하나에 맞는 개체를 돌려준다: 키에 검색어가 들어 있다, id 전체가 검색어와 같다, 조회 시점에 유효한 속성 값에 검색어가 들어 있다 (표시 이름도 속성 값이다). 영어 글자의 대소문자만 가리지 않는다. 검색어의 % 와 _ 는 글자 그대로다. 검색어가 없으면 그 Pack 의 개체 전부다. 개체에는 유효기간이 없어서 키와 id 로는 어느 조회 시점에나 찾는다. 담당자와 관리자가 부를 수 있다
+         * @description 검색어가 다음 가운데 하나에 맞는 개체를 돌려준다: 키에 검색어가 들어 있다, id 전체가 검색어와 같다, 조회 시점에 유효한 속성 값에 검색어가 들어 있다 (표시 이름도 속성 값이다). 영어 글자의 대소문자만 가리지 않는다. 검색어의 % 와 _ 는 글자 그대로다. 검색어가 없으면 그 Pack 의 개체 전부다. 개체에는 유효기간이 없어서 키와 id 로는 어느 조회 시점에나 찾는다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["searchEntities"];
         put?: never;
@@ -70,7 +70,7 @@ export interface paths {
         };
         /**
          * 개체 하나의 속성 값을 조회 시점으로 돌려준다
-         * @description 조회 시점에 유효한 값만 준다 (시작일 포함, 종료일 제외). 그 날짜에 값이 없는 속성은 목록에 없고, 하나도 없으면 빈 목록이다. 순서는 속성의 이름, 시작일의 글자 코드 순이다. 나눠 주지 않는다. 담당자와 관리자가 부를 수 있다
+         * @description 조회 시점에 유효한 값만 준다 (시작일 포함, 종료일 제외). 그 날짜에 값이 없는 속성은 목록에 없고, 하나도 없으면 빈 목록이다. 순서는 속성의 이름, 시작일의 글자 코드 순이다. 나눠 주지 않는다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getAttributeValuesAsOf"];
         put?: never;
@@ -90,7 +90,7 @@ export interface paths {
         };
         /**
          * 가운데 개체 없이 Pack 의 지도를 조회 시점으로 돌려준다
-         * @description 조회 시점에 유효한 관계와 그 관계에 닿은 개체다. 이어진 개체가 한도(maxNodes) 이하이면 개체와 관계를 그대로 주고, 넘으면 유형별 묶음만 준다 (grouped 가 true, nodes 와 edges 는 비어 있다). 유형별 묶음과 수는 언제나 준다: 유형마다의 개체 수를 더한 것이 connectedEntities 와 같다. 관계가 하나도 없는 개체는 지도에 넣지 않고 수만 준다 (isolatedEntities). 담당자와 관리자가 부를 수 있다
+         * @description 조회 시점에 유효한 관계와 그 관계에 닿은 개체다. 이어진 개체가 한도(maxNodes) 이하이면 개체와 관계를 그대로 주고, 넘으면 유형별 묶음만 준다 (grouped 가 true, nodes 와 edges 는 비어 있다). 유형별 묶음과 수는 언제나 준다: 유형마다의 개체 수를 더한 것이 connectedEntities 와 같다. 관계가 하나도 없는 개체는 지도에 넣지 않고 수만 준다 (isolatedEntities). 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getPackRelationMap"];
         put?: never;
@@ -110,7 +110,7 @@ export interface paths {
         };
         /**
          * 두 개체 사이의 가장 짧은 경로를 조회 시점에 유효한 관계로 찾는다
-         * @description 관계의 방향을 가리지 않고 잇는다 (들어오는 관계와 나가는 관계를 모두 따라간다). 영향 범위의 근거 경로와 다른 계산이다. 길이가 같은 가장 짧은 경로가 여럿이면 출발 개체 쪽부터 관계의 id 를 차례로 견줘 글자 코드 순으로 앞선 하나를 준다. 최대 길이와 훑는 개체의 수에 한도가 있다: 한도 때문에 찾지 못했으면 limitReached 가 true 다. 담당자와 관리자가 부를 수 있다
+         * @description 관계의 방향을 가리지 않고 잇는다 (들어오는 관계와 나가는 관계를 모두 따라간다). 영향 범위의 근거 경로와 다른 계산이다. 길이가 같은 가장 짧은 경로가 여럿이면 출발 개체 쪽부터 관계의 id 를 차례로 견줘 글자 코드 순으로 앞선 하나를 준다. 최대 길이와 훑는 개체의 수에 한도가 있다: 한도 때문에 찾지 못했으면 limitReached 가 true 다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getRelationPath"];
         put?: never;
@@ -130,7 +130,7 @@ export interface paths {
         };
         /**
          * 개체 하나를 가운데 두고, 조회 시점에 유효한 관계로 이어진 이웃을 노드와 간선으로 돌려준다
-         * @description 관계 지도 화면이 쓴다. 영향이 퍼지는 방향을 보지 않는다: 들어오는 관계와 나가는 관계를 모두 따라간다. 담당자와 관리자가 부를 수 있다
+         * @description 관계 지도 화면이 쓴다. 영향이 퍼지는 방향을 보지 않는다: 들어오는 관계와 나가는 관계를 모두 따라간다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getRelationMap"];
         put?: never;
@@ -149,8 +149,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 감사 기록을 걸러 본다 (관리자만)
-         * @description 저장된 줄을 그대로 준다. 처리에 들어간 요청은 두 줄이다 (하기 전의 STARTED, 끝난 뒤의 SUCCESS 나 FAILED. 결과의 줄이 startedId 로 시작의 줄을 가리킨다). 권한이 없어 들어가지 못한 요청은 DENIED 한 줄이다. 순서는 id 의 내림차순이다 (가장 최근에 남긴 것부터). 관리자만 부를 수 있다: 담당자가 부르면 403 이다. 보는 것도 감사 기록에 남는다. 감사 기록을 고치거나 지우는 API 는 없다
+         * 감사 기록을 걸러 본다 (감사 보기 권한)
+         * @description 저장된 줄을 그대로 준다. 처리에 들어간 요청은 두 줄이다 (하기 전의 STARTED, 끝난 뒤의 SUCCESS 나 FAILED. 결과의 줄이 startedId 로 시작의 줄을 가리킨다). 권한이 없어 들어가지 못한 요청은 DENIED 한 줄이다. 순서는 id 의 내림차순이다 (가장 최근에 남긴 것부터). 감사 보기 권한 (AUDIT_READ)이 있어야 부른다: 없으면 403 이다. 보는 것도 감사 기록에 남는다. 감사 기록을 고치거나 지우는 API 는 없다
          */
         get: operations["listAuditRecords"];
         put?: never;
@@ -169,8 +169,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 감사 기록의 해시 체인을 검증한다 (관리자만)
-         * @description 감사 기록의 줄마다 앞 줄의 해시를 이은 해시가 있다. 일련번호 순으로 처음부터 줄마다 둘을 본다: 적어 둔 앞 줄의 해시가 실제 앞 줄의 해시와 같은가, 내용으로 다시 계산한 해시가 적어 둔 해시와 같은가. 처음 어긋난 줄에서 멈추고 그 줄의 번호와 까닭을 준다. 줄을 고치지 않는다. 관리자만 부를 수 있다: 담당자가 부르면 403 이다. 검증한 것도 감사 기록에 남는다 (이 요청의 시작의 줄은 검증에 들어가고, 결과의 줄은 그 뒤에 이어진다). 맨 끝의 줄들이 지워진 것은 이것만으로는 알 수 없다: 답의 lastId 와 lastHash 를 밖에 적어 두고 다음에 견준다
+         * 감사 기록의 해시 체인을 검증한다 (감사 보기 권한)
+         * @description 감사 기록의 줄마다 앞 줄의 해시를 이은 해시가 있다. 일련번호 순으로 처음부터 줄마다 둘을 본다: 적어 둔 앞 줄의 해시가 실제 앞 줄의 해시와 같은가, 내용으로 다시 계산한 해시가 적어 둔 해시와 같은가. 처음 어긋난 줄에서 멈추고 그 줄의 번호와 까닭을 준다. 줄을 고치지 않는다. 감사 보기 권한 (AUDIT_READ)이 있어야 부른다: 없으면 403 이다. 검증한 것도 감사 기록에 남는다 (이 요청의 시작의 줄은 검증에 들어가고, 결과의 줄은 그 뒤에 이어진다). 맨 끝의 줄들이 지워진 것은 이것만으로는 알 수 없다: 답의 lastId 와 lastHash 를 밖에 적어 두고 다음에 견준다
          */
         get: operations["verifyAuditChain"];
         put?: never;
@@ -220,7 +220,7 @@ export interface paths {
         put?: never;
         /**
          * 자기 비밀번호를 스스로 바꾼다
-         * @description 누구의 것인지는 요청에서 받지 않는다: 로그인한 사람이다. 지금의 비밀번호를 확인한다 (틀리면 로그인을 틀린 것과 같이 세고, 여러 번 틀리면 잠시 막힌다). 새 비밀번호는 12자 이상, 72바이트 이하이고 지금 것과 달라야 한다. 바꾸면 비밀번호를 바꿔야 한다는 표시가 풀리고, 다른 곳에 열린 로그인은 끝나고, 이 로그인은 이어진다. 비밀번호를 바꿔야 하는 사람도 부를 수 있다. 담당자와 관리자가 부른다
+         * @description 누구의 것인지는 요청에서 받지 않는다: 로그인한 사람이다. 지금의 비밀번호를 확인한다 (틀리면 로그인을 틀린 것과 같이 세고, 여러 번 틀리면 잠시 막힌다). 새 비밀번호는 12자 이상, 72바이트 이하이고 지금 것과 달라야 한다. 바꾸면 비밀번호를 바꿔야 한다는 표시가 풀리고, 다른 곳에 열린 로그인은 끝나고, 이 로그인은 이어진다. 비밀번호를 바꿔야 하는 사람도 부를 수 있다. 로그인한 사람이면 부른다 (권한을 가리지 않는다)
          */
         post: operations["changeOwnPassword"];
         delete?: never;
@@ -238,13 +238,13 @@ export interface paths {
         };
         /**
          * 사용자의 목록을 돌려준다
-         * @description 관리자만 부를 수 있다. 아이디의 글자 코드 순이다. 비밀번호에 관한 것은 주지 않는다
+         * @description 사용자 관리 권한 (USER_MANAGE)이 있어야 부른다. 아이디의 글자 코드 순이다. 비밀번호에 관한 것은 주지 않는다
          */
         get: operations["listUsers"];
         put?: never;
         /**
          * 사용자를 만든다
-         * @description 관리자만 부를 수 있다. 비밀번호는 관리자가 정해 그 사람에게 알려 주는 임시 비밀번호다: 그 사람은 처음 로그인한 뒤 비밀번호를 바꿔야 다른 일을 할 수 있다. 아이디는 영어 소문자나 숫자로 시작하고 영어 소문자, 숫자, 점, 밑줄, 붙임표만 써서 3자에서 50자다. 비밀번호는 12자 이상, 72바이트 이하다
+         * @description 사용자 관리 권한 (USER_MANAGE)이 있어야 부른다. 비밀번호는 관리자가 정해 그 사람에게 알려 주는 임시 비밀번호다: 그 사람은 처음 로그인한 뒤 비밀번호를 바꿔야 다른 일을 할 수 있다. 아이디는 영어 소문자나 숫자로 시작하고 영어 소문자, 숫자, 점, 밑줄, 붙임표만 써서 3자에서 50자다. 비밀번호는 12자 이상, 72바이트 이하다
          */
         post: operations["createUser"];
         delete?: never;
@@ -264,7 +264,7 @@ export interface paths {
         put?: never;
         /**
          * 사용자의 역할을 바꾸거나, 로그인 막힘을 풀거나, 비밀번호를 다시 정하거나, 쓰지 않음으로 바꾼다
-         * @description 관리자만 부를 수 있다. change 로 무엇을 할지 고른다. ROLE 역할을 바꾼다 (role 이 있어야 한다). UNLOCK 로그인 막힘을 푼다. PASSWORD 임시 비밀번호로 다시 정한다 (password 가 있어야 한다. 그 사람은 다음에 로그인한 뒤 바꿔야 한다). DEACTIVATE 쓰지 않음으로 바꾼다 (로그인하지 못하고 담당자로 고를 사람의 목록에서 빠진다. 계정은 지우지 않는다). ACTIVATE 다시 쓴다. 역할이나 비밀번호나 쓰는지가 바뀌면 그 사람의 열린 로그인은 바로 끝난다 (막힘을 푸는 것은 끝내지 않는다). 쓰는 관리자가 한 사람뿐이면 그 사람의 역할을 내리거나 쓰지 않음으로 바꾸지 못한다. 자기 자신의 역할을 내리거나, 자기를 쓰지 않음으로 바꾸거나, 자기 비밀번호를 이 길로 다시 정하지 못한다
+         * @description 사용자 관리 권한 (USER_MANAGE)이 있어야 부른다. change 로 무엇을 할지 고른다. ROLES 가진 역할을 바꾼다 (roles 가 있어야 한다: 준 역할들이 전부가 된다). UNLOCK 로그인 막힘을 푼다. PASSWORD 임시 비밀번호로 다시 정한다 (password 가 있어야 한다. 그 사람은 다음에 로그인한 뒤 바꿔야 한다). DEACTIVATE 쓰지 않음으로 바꾼다 (로그인하지 못하고 담당자로 고를 사람의 목록에서 빠진다. 계정은 지우지 않는다). ACTIVATE 다시 쓴다. 역할이나 비밀번호나 쓰는지가 바뀌면 그 사람의 열린 로그인은 바로 끝난다 (막힘을 푸는 것은 끝내지 않는다). 사용자를 관리할 수 있는 쓰는 사용자가 한 사람뿐이면 그 사람에게서 그 역할을 빼거나 그 사람을 쓰지 않음으로 바꾸지 못한다. 자기에게서 사용자를 관리하는 역할을 빼거나, 자기를 쓰지 않음으로 바꾸거나, 자기 비밀번호를 이 길로 다시 정하지 못한다
          */
         post: operations["updateUser"];
         delete?: never;
@@ -282,7 +282,7 @@ export interface paths {
         };
         /**
          * 적재된 Pack 과 그 입력 자료의 목록을 돌려준다
-         * @description 판을 올릴 때 Pack 과 입력 자료를 고르는 데 쓴다. 입력 자료마다 지금의 가장 새 판을 함께 준다: 다음에 올리는 판의 적용일은 그 판의 적용일보다 늦어야 한다. 담당자와 관리자가 부를 수 있다
+         * @description 판을 올릴 때 Pack 과 입력 자료를 고르는 데 쓴다. 입력 자료마다 지금의 가장 새 판을 함께 준다: 다음에 올리는 판의 적용일은 그 판의 적용일보다 늦어야 한다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listPacks"];
         put?: never;
@@ -302,7 +302,7 @@ export interface paths {
         };
         /**
          * 적재된 Pack 하나의 정의를 읽는다
-         * @description 개체 유형, 속성, 관계 유형과 영향 방향, 입력 자료와 매핑, 규칙, 제약을 한 번에 준다. 읽기만 한다: 정의를 고치는 API 는 없다 (고치려면 Pack 의 파일을 고쳐 다시 적재한다). 목록의 순서는 이름의 글자 코드 순이고 규칙은 번호 순, 입력 자료는 식별자 순이다. 담당자와 관리자가 부를 수 있다
+         * @description 개체 유형, 속성, 관계 유형과 영향 방향, 입력 자료와 매핑, 규칙, 제약을 한 번에 준다. 읽기만 한다: 정의를 고치는 API 는 없다 (고치려면 Pack 의 파일을 고쳐 다시 적재한다). 목록의 순서는 이름의 글자 코드 순이고 규칙은 번호 순, 입력 자료는 식별자 순이다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getPackDefinition"];
         put?: never;
@@ -322,7 +322,7 @@ export interface paths {
         };
         /**
          * 적재된 Pack 의 검증 질문을 지금의 저장소에 물어 질문마다의 통과와 실패를 돌려준다
-         * @description 읽기만 한다: 자료를 바꾸지 않고 결과를 저장하지 않는다. 질문은 서버의 Pack 폴더의 그 Pack 의 questions/ 에서 읽는다 (전수 대조는 돌리지 않는다). 시나리오마다, 저장소의 그 Pack 의 판이 시나리오의 단계와 꼭 같을 때만 묻는다 (입력 자료, 판 번호, 적용일, 파일의 내용, 받은 차례). 다르면 그 시나리오는 통과와 실패를 내지 않고 matched 가 false 이며 어느 단계가 다른지를 mismatch 에 적는다. 견주는 코드는 명령줄 실행기와 같다. 두 번 물어 답이 같은지도 함께 준다. 관리자만 부를 수 있다
+         * @description 읽기만 한다: 자료를 바꾸지 않고 결과를 저장하지 않는다. 질문은 서버의 Pack 폴더의 그 Pack 의 questions/ 에서 읽는다 (전수 대조는 돌리지 않는다). 시나리오마다, 저장소의 그 Pack 의 판이 시나리오의 단계와 꼭 같을 때만 묻는다 (입력 자료, 판 번호, 적용일, 파일의 내용, 받은 차례). 다르면 그 시나리오는 통과와 실패를 내지 않고 matched 가 false 이며 어느 단계가 다른지를 mismatch 에 적는다. 견주는 코드는 명령줄 실행기와 같다. 두 번 물어 답이 같은지도 함께 준다. Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다
          */
         get: operations["getVerificationResults"];
         put?: never;
@@ -341,8 +341,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 서버의 Pack 폴더에 놓인 Pack 의 폴더를 읽는다 (관리자만)
-         * @description 적재할 수 있는 것을 고르는 데 쓴다. 폴더의 이름과 이미 적재됐는지만 준다: 폴더 안을 읽어 검증하지 않는다 (Pack 으로 맞는지는 적재할 때 안다). 적재가 받는 이름(영어 소문자, 숫자, 붙임표)의 폴더만 담는다. 파일, 숨은 폴더, 바로가기는 담지 않는다. 순서는 이름의 글자 코드 순이다. 서버의 폴더 경로를 담지 않는다. 관리자만 부를 수 있다
+         * 서버의 Pack 폴더에 놓인 Pack 의 폴더를 읽는다 (Pack 관리 권한)
+         * @description 적재할 수 있는 것을 고르는 데 쓴다. 폴더의 이름과 이미 적재됐는지만 준다: 폴더 안을 읽어 검증하지 않는다 (Pack 으로 맞는지는 적재할 때 안다). 적재가 받는 이름(영어 소문자, 숫자, 붙임표)의 폴더만 담는다. 파일, 숨은 폴더, 바로가기는 담지 않는다. 순서는 이름의 글자 코드 순이다. 서버의 폴더 경로를 담지 않는다. Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다
          */
         get: operations["listPackFolders"];
         put?: never;
@@ -362,7 +362,7 @@ export interface paths {
         };
         /**
          * Pack 의 적재 하나에서 바뀐 것을 앞뒤 값과 함께 돌려준다
-         * @description 적재 하나(listPackLoads 의 seq)에서 더한 항목, 뺀 항목, 값이 바뀐 항목을 준다. 값이 바뀐 것은 값마다 한 줄이고 앞의 값과 뒤의 값이 있다. 순서는 항목의 종류 (Pack 자신, 개체 유형, 관계 유형, 속성, 언어별 이름표, 제약, 매핑, 규칙, 배정 표), 항목의 이름의 글자 코드 순, 값의 차례다. 담당자와 관리자가 부를 수 있다
+         * @description 적재 하나(listPackLoads 의 seq)에서 더한 항목, 뺀 항목, 값이 바뀐 항목을 준다. 값이 바뀐 것은 값마다 한 줄이고 앞의 값과 뒤의 값이 있다. 순서는 항목의 종류 (Pack 자신, 개체 유형, 관계 유형, 속성, 언어별 이름표, 제약, 매핑, 규칙, 배정 표), 항목의 이름의 글자 코드 순, 값의 차례다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listPackLoadChanges"];
         put?: never;
@@ -382,13 +382,13 @@ export interface paths {
         };
         /**
          * Pack 의 적재 이력을 돌려준다
-         * @description 저장된 정의가 바뀐 적재마다 한 줄이다: 처음 적재한 것과 고친 것으로 바꾼 것. 같은 내용을 같은 버전으로 다시 적재한 것과 거부된 적재는 없다 (감사 기록에는 남는다). 새것부터 준다. 이 기능보다 먼저 적재된 Pack 은 그 뒤의 적재부터 있다. 담당자와 관리자가 부를 수 있다
+         * @description 저장된 정의가 바뀐 적재마다 한 줄이다: 처음 적재한 것과 고친 것으로 바꾼 것. 같은 내용을 같은 버전으로 다시 적재한 것과 거부된 적재는 없다 (감사 기록에는 남는다). 새것부터 준다. 이 기능보다 먼저 적재된 Pack 은 그 뒤의 적재부터 있다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listPackLoads"];
         put?: never;
         /**
          * 서버의 Pack 폴더에 있는 Pack 하나를 적재한다
-         * @description 관리자만 부를 수 있다. 설치할 때 정한 Pack 폴더(설치 설정 tabnit.packs-dir) 바로 아래의 폴더를 이름으로 고른다. 폴더의 이름이 Pack 의 id 다. 서버가 그 폴더를 읽어 검증하고 정의를 적재한다. 문제가 하나라도 있으면 아무것도 적재하지 않는다. 같은 Pack 을 다시 적재하면 바뀐 것만 고친다. Pack 이 따른 형식의 버전이 이 제품이 읽는 것과 다르면 거부한다 (422). 내용을 고친 Pack 은 버전을 올려야 한다: 버전이 같거나 낮으면 거부한다 (409). 정의가 바뀐 적재는 누가 했는지와 함께 적재 이력에 남는다 (listPackLoads)
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 설치할 때 정한 Pack 폴더(설치 설정 tabnit.packs-dir) 바로 아래의 폴더를 이름으로 고른다. 폴더의 이름이 Pack 의 id 다. 서버가 그 폴더를 읽어 검증하고 정의를 적재한다. 문제가 하나라도 있으면 아무것도 적재하지 않는다. 같은 Pack 을 다시 적재하면 바뀐 것만 고친다. Pack 이 따른 형식의 버전이 이 제품이 읽는 것과 다르면 거부한다 (422). 내용을 고친 Pack 은 버전을 올려야 한다: 버전이 같거나 낮으면 거부한다 (409). 정의가 바뀐 적재는 누가 했는지와 함께 적재 이력에 남는다 (listPackLoads)
          */
         post: operations["loadPack"];
         delete?: never;
@@ -406,13 +406,13 @@ export interface paths {
         };
         /**
          * Pack 에 받아들인 판의 목록을 최근에 받은 것부터 돌려준다
-         * @description 지난 판을 다시 보는 데 쓴다. 받아들인 판만 나온다: 거부된 투입과 내용이 같아 판이 되지 않은 투입은 나오지 않는다. 담당자와 관리자가 부를 수 있다
+         * @description 지난 판을 다시 보는 데 쓴다. 받아들인 판만 나온다: 거부된 투입과 내용이 같아 판이 되지 않은 투입은 나오지 않는다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listEditions"];
         put?: never;
         /**
          * 파일 하나를 입력 자료의 새 판으로 올리고, 바뀐 항목과 그 처리 결과를 돌려준다
-         * @description 받아들인 판은 앞 판과 비교해 바뀐 항목(변동)을 찾고, 이어서 변동마다 영향 범위를 계산해 조치를 만들어 저장한다. 응답이 오면 그 판의 조치가 만들어져 있다. 한 Pack 에서는 한 번에 하나만 처리한다. 뒤에 온 요청은 앞의 것이 끝날 때까지 기다린다. 담당자와 관리자가 부를 수 있다.
+         * @description 받아들인 판은 앞 판과 비교해 바뀐 항목(변동)을 찾고, 이어서 변동마다 영향 범위를 계산해 조치를 만들어 저장한다. 응답이 오면 그 판의 조치가 만들어져 있다. 한 Pack 에서는 한 번에 하나만 처리한다. 뒤에 온 요청은 앞의 것이 끝날 때까지 기다린다. 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다.
          */
         post: operations["submitEdition"];
         delete?: never;
@@ -432,7 +432,7 @@ export interface paths {
         put?: never;
         /**
          * 파일을 올리지 않고 매핑에 돌려, 지금 올리면 어떻게 되는가를 돌려준다
-         * @description 판을 올릴 때와 같은 차례로 가린다 (크기, 바로 앞 판과 내용이 같은가, 적용일의 차례, 파일을 읽고 매핑을 돌린 결과). 받아들일 항목의 수, 알림, 앞 판과 견줘 바뀐 항목의 수, 거부한다면 그 까닭은 같은 상태에서 실제로 올렸을 때의 것과 같다. 아무것도 저장하지 않는다: 판, 원본, 투입 기록, 개체, 관계, 속성 값이 남지 않고 변동을 처리하지 않는다. 영향 범위와 조치는 미리 보지 않는다. 그 Pack 의 다른 올리기를 기다리지 않는다: 돌려 본 뒤에 다른 판이 들어오면 실제로 올린 결과는 달라질 수 있다. 저장하다가만 나는 실패는 가리지 못한다 (계획은 통과했는데 저장소가 받지 않는 경우). 담당자와 관리자가 부를 수 있다.
+         * @description 판을 올릴 때와 같은 차례로 가린다 (크기, 바로 앞 판과 내용이 같은가, 적용일의 차례, 파일을 읽고 매핑을 돌린 결과). 받아들일 항목의 수, 알림, 앞 판과 견줘 바뀐 항목의 수, 거부한다면 그 까닭은 같은 상태에서 실제로 올렸을 때의 것과 같다. 아무것도 저장하지 않는다: 판, 원본, 투입 기록, 개체, 관계, 속성 값이 남지 않고 변동을 처리하지 않는다. 영향 범위와 조치는 미리 보지 않는다. 그 Pack 의 다른 올리기를 기다리지 않는다: 돌려 본 뒤에 다른 판이 들어오면 실제로 올린 결과는 달라질 수 있다. 저장하다가만 나는 실패는 가리지 못한다 (계획은 통과했는데 저장소가 받지 않는 경우). 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다.
          */
         post: operations["testMapping"];
         delete?: never;
@@ -450,7 +450,7 @@ export interface paths {
         };
         /**
          * 지난 판 하나의 바뀐 항목과 그 처리 상태와 알림을, 올린 직후의 답과 같은 모양으로 돌려준다
-         * @description 저장된 것을 읽어 돌려준다. 다시 계산하지 않는다. 담당자와 관리자가 부를 수 있다
+         * @description 저장된 것을 읽어 돌려준다. 다시 계산하지 않는다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getEdition"];
         put?: never;
@@ -470,7 +470,7 @@ export interface paths {
         };
         /**
          * 같은 입력 자료의 두 판을 견줘 추가, 변경, 삭제된 항목과 값의 앞뒤를 돌려준다
-         * @description 읽기만 한다: 견준 것을 저장하지 않고 변동 이벤트, 영향 범위, 조치를 만들지 않는다. 판마다 저장된 기록 (그 행이 무엇을 만들었는가)을 판을 올릴 때와 같은 계산으로 견준다. 그래서 바로 앞 판과 견준 결과는 그 판을 올릴 때 저장한 변동과 같다. 적힌 방향 그대로 견준다: 뒤의 판을 앞에 적으면 추가와 삭제, 값의 앞뒤가 거꾸로다. 값이 바뀌었다가 되돌아온 속성은 변경으로 나오고 앞뒤의 값이 같다 (끊긴 뒤 새로 만든 값이다). 담당자와 관리자가 부를 수 있다
+         * @description 읽기만 한다: 견준 것을 저장하지 않고 변동 이벤트, 영향 범위, 조치를 만들지 않는다. 판마다 저장된 기록 (그 행이 무엇을 만들었는가)을 판을 올릴 때와 같은 계산으로 견준다. 그래서 바로 앞 판과 견준 결과는 그 판을 올릴 때 저장한 변동과 같다. 적힌 방향 그대로 견준다: 뒤의 판을 앞에 적으면 추가와 삭제, 값의 앞뒤가 거꾸로다. 값이 바뀌었다가 되돌아온 속성은 변경으로 나오고 앞뒤의 값이 같다 (끊긴 뒤 새로 만든 값이다). 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["compareEditions"];
         put?: never;
@@ -490,13 +490,13 @@ export interface paths {
         };
         /**
          * 변동 이벤트를 철회하고 되돌린 차례를 돌려준다
-         * @description 누가 언제 왜 철회했고 되돌렸는지를 차례대로 준다. 철회한 적이 없으면 빈 목록이다. 담당자와 관리자가 부를 수 있다
+         * @description 누가 언제 왜 철회했고 되돌렸는지를 차례대로 준다. 철회한 적이 없으면 빈 목록이다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listChangeEventWithdrawals"];
         put?: never;
         /**
          * 변동 이벤트를 철회하거나 그 철회를 되돌린다
-         * @description 관리자만 부를 수 있다. 잘못 들어온 변동을 철회한다 (change 가 WITHDRAW): 변동 이벤트가 철회됨이 되고, 그 변동에서 나온 조치 가운데 대기와 보류인 것이 모두 철회된다. 확정한 조치와 끝난 조치 (완료, 반려, 철회)는 그대로다. 처리된 변동과 처리되지 않은 변동 (대기, 실패)을 모두 철회할 수 있다: 철회된 변동은 다시 처리할 것에 들지 않는다. 철회를 되돌리면 (RESTORE) 변동 이벤트는 철회하기 전의 상태로 돌아가고, 그 철회로 거둔 조치만 거두기 전의 상태 (대기 또는 보류)로 되살아난다. 사람이 조치에 직접 철회한 것은 되살아나지 않는다. 변동과 조치는 함께 바뀌거나 함께 안 바뀐다. 조치마다 이력이 한 줄 남고 담당자에게 알림이 간다. 올린 판의 자료 (관계, 속성 값)는 바뀌지 않는다: 자료를 바로잡으려면 고친 판을 올린다
+         * @description 변동 관리 권한 (CHANGE_MANAGE)이 있어야 부른다. 잘못 들어온 변동을 철회한다 (change 가 WITHDRAW): 변동 이벤트가 철회됨이 되고, 그 변동에서 나온 조치 가운데 대기와 보류인 것이 모두 철회된다. 확정한 조치와 끝난 조치 (완료, 반려, 철회)는 그대로다. 처리된 변동과 처리되지 않은 변동 (대기, 실패)을 모두 철회할 수 있다: 철회된 변동은 다시 처리할 것에 들지 않는다. 철회를 되돌리면 (RESTORE) 변동 이벤트는 철회하기 전의 상태로 돌아가고, 그 철회로 거둔 조치만 거두기 전의 상태 (대기 또는 보류)로 되살아난다. 사람이 조치에 직접 철회한 것은 되살아나지 않는다. 변동과 조치는 함께 바뀌거나 함께 안 바뀐다. 조치마다 이력이 한 줄 남고 담당자에게 알림이 간다. 올린 판의 자료 (관계, 속성 값)는 바뀌지 않는다: 자료를 바로잡으려면 고친 판을 올린다
          */
         post: operations["withdrawChangeEvent"];
         delete?: never;
@@ -514,7 +514,7 @@ export interface paths {
         };
         /**
          * Pack 의 변동 이벤트를 판을 거치지 않고 목록으로 돌려준다
-         * @description 줄마다 변동이 나온 판, 상태, 조치의 수, 저장된 영향 범위의 영향 대상의 수가 있다. 변동마다 영향 범위가 하나이므로 이 목록이 영향 범위의 이력이기도 하다. 순서는 가장 최근에 받은 판의 변동부터이고 (판의 목록과 같은 차례), 한 판 안에서는 항목의 키의 글자 코드 순이다. 변동 대상과 바뀐 값은 담지 않는다: 판 하나(getEdition)에서 본다. 담당자와 관리자가 부를 수 있다
+         * @description 줄마다 변동이 나온 판, 상태, 조치의 수, 저장된 영향 범위의 영향 대상의 수가 있다. 변동마다 영향 범위가 하나이므로 이 목록이 영향 범위의 이력이기도 하다. 순서는 가장 최근에 받은 판의 변동부터이고 (판의 목록과 같은 차례), 한 판 안에서는 항목의 키의 글자 코드 순이다. 변동 대상과 바뀐 값은 담지 않는다: 판 하나(getEdition)에서 본다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listChangeEvents"];
         put?: never;
@@ -556,7 +556,7 @@ export interface paths {
         put?: never;
         /**
          * Pack 의 처리되지 않은 변동을 지금의 자료와 지금의 규칙으로 다시 처리한다
-         * @description 관리자만 부를 수 있다. 그 Pack 의 처리되지 않은 변동(실패, 대기)을 모두, 정해진 차례로 처음부터 다시 계산한다. Pack 이나 자료를 고친 뒤에 부른다. 변동 하나가 다시 실패해도 나머지는 처리한다. 처리할 것이 없으면 빈 목록이다
+         * @description 변동 관리 권한 (CHANGE_MANAGE)이 있어야 부른다. 그 Pack 의 처리되지 않은 변동(실패, 대기)을 모두, 정해진 차례로 처음부터 다시 계산한다. Pack 이나 자료를 고친 뒤에 부른다. 변동 하나가 다시 실패해도 나머지는 처리한다. 처리할 것이 없으면 빈 목록이다
          */
         post: operations["reprocessChanges"];
         delete?: never;
@@ -574,7 +574,7 @@ export interface paths {
         };
         /**
          * Pack 의 조치 목록을 근거 조항과 그 판과 함께 돌려준다
-         * @description 담당자와 관리자가 부를 수 있다
+         * @description 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listActions"];
         put?: never;
@@ -594,7 +594,7 @@ export interface paths {
         };
         /**
          * 조치 하나를 그 이력과 함께 돌려준다
-         * @description 담당자와 관리자가 부를 수 있다
+         * @description 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getAction"];
         put?: never;
@@ -696,7 +696,7 @@ export interface paths {
         put?: never;
         /**
          * 조치의 담당자를 손으로 바꾼다
-         * @description 조치의 담당자를 등록된 사용자로 바꾼다. 미배정인 조치를 누군가에게 맡기는 것도 이것이다. 미배정으로 되돌리지는 않는다. 끝난 조치 (완료, 반려, 철회)의 담당자는 바꾸지 못한다. 사유를 반드시 적는다. 누가 바꿨는지와 언제 바꿨는지는 요청에서 받지 않는다: 서버가 채워 배정의 이력에 남긴다. 요청은 보낸 사람이 본 조치의 배정이 바뀐 횟수(expectedAssignmentRevision)를 싣는다: 본 뒤에 배정이 바뀌었으면 거부한다. 바로 그 요청을 같은 사람이 다시 보낸 것은 성공이고 이력은 늘지 않는다. 조치의 상태와 상태의 이력, 바뀐 횟수(revision)는 바뀌지 않는다. 담당자와 관리자가 부른다
+         * @description 조치의 담당자를 등록된 사용자로 바꾼다. 미배정인 조치를 누군가에게 맡기는 것도 이것이다. 미배정으로 되돌리지는 않는다. 끝난 조치 (완료, 반려, 철회)의 담당자는 바꾸지 못한다. 사유를 반드시 적는다. 누가 바꿨는지와 언제 바꿨는지는 요청에서 받지 않는다: 서버가 채워 배정의 이력에 남긴다. 요청은 보낸 사람이 본 조치의 배정이 바뀐 횟수(expectedAssignmentRevision)를 싣는다: 본 뒤에 배정이 바뀌었으면 거부한다. 바로 그 요청을 같은 사람이 다시 보낸 것은 성공이고 이력은 늘지 않는다. 조치의 상태와 상태의 이력, 바뀐 횟수(revision)는 바뀌지 않는다. 조치 결정 권한 (ACTION_DECIDE)이 있어야 부른다
          */
         post: operations["assignAction"];
         delete?: never;
@@ -714,7 +714,7 @@ export interface paths {
         };
         /**
          * Pack 의 조치를 변동 이벤트와 규칙으로 묶어 돌려준다
-         * @description 같은 변동 이벤트와 같은 규칙에서 나온 조치를 한 줄로 묶어 조치의 수와 상태마다의 수를 준다. 읽을 때 묶는 것이다: 조치 하나하나는 그대로다. 거르는 인자는 listActions 와 같고, 거른 조치만 묶고 센다 (거른 조치가 하나도 없는 묶음은 오지 않는다). 묶음에 든 조치는 listActions 에 그 묶음의 changeEventId 와 ruleNo 를 주어 본다. 담당자와 관리자가 부를 수 있다
+         * @description 같은 변동 이벤트와 같은 규칙에서 나온 조치를 한 줄로 묶어 조치의 수와 상태마다의 수를 준다. 읽을 때 묶는 것이다: 조치 하나하나는 그대로다. 거르는 인자는 listActions 와 같고, 거른 조치만 묶고 센다 (거른 조치가 하나도 없는 묶음은 오지 않는다). 묶음에 든 조치는 listActions 에 그 묶음의 changeEventId 와 ruleNo 를 주어 본다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["listActionGroups"];
         put?: never;
@@ -736,7 +736,7 @@ export interface paths {
         put?: never;
         /**
          * 여러 조치를 한 번에 확정하거나 완료한다
-         * @description 모두 되거나 모두 안 된다: 하나라도 없거나, 보낸 사람이 본 뒤에 바뀌었거나 (expectedRevision), 지금의 상태에서 갈 수 없으면 아무것도 바꾸지 않고 안 된 조치를 모두 알린다. 한 번에 할 수 있는 것은 확정과 완료뿐이다: 사유가 반드시 있어야 하는 보류, 반려, 철회는 조치마다 decideAction 으로 한다. 조치마다 하는 일은 decideAction 과 같다: 조치마다 이력이 한 줄 남고 알림이 간다. 사유를 주면 모든 조치의 이력에 같은 것이 남는다. 같은 사람이 같은 요청을 다시 보내면 아무것도 바꾸지 않고 성공으로 답한다. 담당자와 관리자가 부를 수 있다
+         * @description 모두 되거나 모두 안 된다: 하나라도 없거나, 보낸 사람이 본 뒤에 바뀌었거나 (expectedRevision), 지금의 상태에서 갈 수 없으면 아무것도 바꾸지 않고 안 된 조치를 모두 알린다. 한 번에 할 수 있는 것은 확정과 완료뿐이다: 사유가 반드시 있어야 하는 보류, 반려, 철회는 조치마다 decideAction 으로 한다. 조치마다 하는 일은 decideAction 과 같다: 조치마다 이력이 한 줄 남고 알림이 간다. 사유를 주면 모든 조치의 이력에 같은 것이 남는다. 같은 사람이 같은 요청을 다시 보내면 아무것도 바꾸지 않고 성공으로 답한다. 조치 결정 권한 (ACTION_DECIDE)이 있어야 부른다
          */
         post: operations["decideActions"];
         delete?: never;
@@ -774,7 +774,7 @@ export interface paths {
         };
         /**
          * 개체의 관계 가운데 조회 시점에 유효한 것을 파일로 내보낸다
-         * @description 인자와 순서는 getRelationsAsOf 와 같고 offset, limit 이 없다. 담당자와 관리자가 부를 수 있다
+         * @description 인자와 순서는 getRelationsAsOf 와 같고 offset, limit 이 없다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["exportRelations"];
         put?: never;
@@ -794,7 +794,7 @@ export interface paths {
         };
         /**
          * Pack 의 조치를 파일로 내보낸다
-         * @description 거르는 인자와 순서는 listActions 와 같고 offset, limit 이 없다. 담당자와 관리자가 부를 수 있다
+         * @description 거르는 인자와 순서는 listActions 와 같고 offset, limit 이 없다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["exportActions"];
         put?: never;
@@ -814,7 +814,7 @@ export interface paths {
         };
         /**
          * 변동 이벤트의 저장된 영향 범위의 영향 대상을 파일로 내보낸다
-         * @description 순서는 getChangeImpactScope 의 영향 대상과 같고 offset, limit 이 없다. 대상마다 근거 경로를 함께 담는다. 담당자와 관리자가 부를 수 있다
+         * @description 순서는 getChangeImpactScope 의 영향 대상과 같고 offset, limit 이 없다. 대상마다 근거 경로를 함께 담는다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["exportImpactTargets"];
         put?: never;
@@ -834,7 +834,7 @@ export interface paths {
         };
         /**
          * 변동 이벤트 하나에 지금 적재된 규칙을 저장하지 않고 돌려, 만들어질 조치와 저장된 조치와의 차이를 돌려준다
-         * @description 변동을 처리할 때와 같은 길로 돌린다: 그 판의 적용일과 전날로 영향 범위를 지금 계산하고, 지금 적재된 규칙을 평가해 조치를 만든다. 같은 상태에서 실제로 처리했을 때 만들어지는 조치와 식별자, 규칙, 문구, 우선순위, 기한, 대상, 근거가 같다. 아무것도 저장하거나 바꾸지 않는다: 영향 범위, 조치, 조치의 이력, 변동 이벤트의 상태. 처리된 변동도 다시 돌린다 (규칙을 고쳐 다시 적재한 뒤 무엇이 달라지는지 본다). 그 Pack 의 다른 처리를 기다리지 않는다. 담당자와 관리자가 부를 수 있다.
+         * @description 변동을 처리할 때와 같은 길로 돌린다: 그 판의 적용일과 전날로 영향 범위를 지금 계산하고, 지금 적재된 규칙을 평가해 조치를 만든다. 같은 상태에서 실제로 처리했을 때 만들어지는 조치와 식별자, 규칙, 문구, 우선순위, 기한, 대상, 근거가 같다. 아무것도 저장하거나 바꾸지 않는다: 영향 범위, 조치, 조치의 이력, 변동 이벤트의 상태. 처리된 변동도 다시 돌린다 (규칙을 고쳐 다시 적재한 뒤 무엇이 달라지는지 본다). 그 Pack 의 다른 처리를 기다리지 않는다. 보기 권한 (READ)이 있어야 부른다.
          */
         get: operations["simulateRules"];
         put?: never;
@@ -854,7 +854,7 @@ export interface paths {
         };
         /**
          * 개체 하나에서 출발해 조회 시점의 영향 범위를 계산해 근거 경로와 함께 돌려준다
-         * @description 저장하지 않는다: 부를 때마다 지금의 자료로 계산한다. 영향 범위, 조치, 변동 이벤트를 만들지 않는다. 관계 유형마다의 영향 방향과 최대 깊이는 그 개체의 Pack 의 정의를 쓴다. 조회 시점에 유효한 관계만 따라간다. includePreviousDay 를 주면 그 전날에 유효한 관계도 함께 따라가 합친다: 그 날짜가 적용일인 변동의 저장된 영향 범위(getChangeImpactScope)와 같은 방식이다. 담당자와 관리자가 부를 수 있다
+         * @description 저장하지 않는다: 부를 때마다 지금의 자료로 계산한다. 영향 범위, 조치, 변동 이벤트를 만들지 않는다. 관계 유형마다의 영향 방향과 최대 깊이는 그 개체의 Pack 의 정의를 쓴다. 조회 시점에 유효한 관계만 따라간다. includePreviousDay 를 주면 그 전날에 유효한 관계도 함께 따라가 합친다: 그 날짜가 적용일인 변동의 저장된 영향 범위(getChangeImpactScope)와 같은 방식이다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getImpactFromEntity"];
         put?: never;
@@ -874,7 +874,7 @@ export interface paths {
         };
         /**
          * 변동 이벤트 하나의 저장된 영향 범위를 근거 경로와 함께 돌려준다
-         * @description 판을 올린 직후에 그때의 자료로 한 번 계산해 저장한 것이다. 뒤에 자료가 바뀌어도 달라지지 않는다. 판의 적용일 전날과 적용일, 두 날짜의 관계로 따라간 결과를 합친 것이다. 조치의 근거 경로는 여기서 그 조치의 대상(entityId)으로 찾는다. 담당자와 관리자가 부를 수 있다
+         * @description 판을 올린 직후에 그때의 자료로 한 번 계산해 저장한 것이다. 뒤에 자료가 바뀌어도 달라지지 않는다. 판의 적용일 전날과 적용일, 두 날짜의 관계로 따라간 결과를 합친 것이다. 조치의 근거 경로는 여기서 그 조치의 대상(entityId)으로 찾는다. 보기 권한 (READ)이 있어야 부른다
          */
         get: operations["getChangeImpactScope"];
         put?: never;
@@ -1174,8 +1174,8 @@ export interface components {
         /** @description 사용자 하나. 비밀번호에 관한 것은 없다 */
         User: {
             loginId: string;
-            /** @enum {string} */
-            role: "ADMIN" | "OFFICER";
+            /** @description 가진 역할. 역할을 선언한 차례다 */
+            roles: components["schemas"]["Role"][];
             /** @description 쓰는 사용자인가. 거짓이면 로그인하지 못한다 */
             active: boolean;
             /** @description 지금 로그인이 막혀 있는가 (여러 번 틀려서). 서버의 시계로 본다 */
@@ -1195,15 +1195,24 @@ export interface components {
             /** @description 무엇이 바뀌었는가. 이미 그 상태였으면 (같은 역할, 이미 쓰지 않음) 거짓이고 그 사람의 로그인도 끝나지 않는다 */
             changed: boolean;
         };
+        /**
+         * @description 역할: 권한의 묶음 (D2 AD-470, AD-486). DATA_MANAGER 데이터 관리자 (READ, EDITION_WRITE), RULE_MANAGER 규칙 관리자 (READ, PACK_MANAGE), FIELD_OFFICER 현업 담당자 (READ, ACTION_DECIDE), SYSTEM_OPERATOR 시스템 운영자 (READ, CHANGE_MANAGE, USER_MANAGE, AUDIT_READ, SYSTEM). 한 사람이 여럿을 가질 수 있다
+         * @enum {string}
+         */
+        Role: "DATA_MANAGER" | "RULE_MANAGER" | "FIELD_OFFICER" | "SYSTEM_OPERATOR";
+        /**
+         * @description 권한. READ 보기 (조회, 규칙 돌려 보기, 내보내기, 자기 수신함), EDITION_WRITE 판 올리기 (판 올리기, 매핑에 돌려 보기), ACTION_DECIDE 조치 결정 (상태를 바꾸기, 담당자 바꾸기), PACK_MANAGE Pack 관리 (적재, 서버의 Pack 폴더 보기, 검증 질문 돌리기), CHANGE_MANAGE 변동 관리 (다시 처리, 변동 이벤트의 철회), USER_MANAGE 사용자 관리, AUDIT_READ 감사 보기 (감사 기록, 해시 체인의 검증), SYSTEM 시스템 (운영용 상태 주소)
+         * @enum {string}
+         */
+        Permission: "READ" | "EDITION_WRITE" | "ACTION_DECIDE" | "PACK_MANAGE" | "CHANGE_MANAGE" | "USER_MANAGE" | "AUDIT_READ" | "SYSTEM";
         /** @description 로그인한 사람 */
         Session: {
             /** @description 아이디 */
             loginId: string;
-            /**
-             * @description 역할. ADMIN 관리자, OFFICER 담당자
-             * @enum {string}
-             */
-            role: "ADMIN" | "OFFICER";
+            /** @description 가진 역할. 역할을 선언한 차례다 */
+            roles: components["schemas"]["Role"][];
+            /** @description 가진 역할들의 권한의 합. 권한을 선언한 차례다. 화면이 메뉴와 단추를 이것으로 가린다 */
+            permissions: components["schemas"]["Permission"][];
             /** @description 설치 설정의 시간대 (예. Asia/Seoul). 화면은 시각을 이 시간대로 바꿔 보여 준다. API 의 시각은 모두 협정 세계시 그대로다. 서버가 조회 시점의 "오늘"을 정할 때 쓰는 시간대와 같다 */
             timeZone: string;
             /** @description 비밀번호를 바꿔야 하는가. 참이면 바꾸기 전에는 내 정보를 묻는 것, 로그아웃, changeOwnPassword 밖의 API 가 403 PASSWORD_CHANGE_REQUIRED 로 막힌다 */
@@ -2988,8 +2997,8 @@ export interface operations {
                     loginId: string;
                     /** @description 임시 비밀번호. 응답과 감사 기록에 담기지 않는다 */
                     password: string;
-                    /** @enum {string} */
-                    role: "ADMIN" | "OFFICER";
+                    /** @description 줄 역할. 하나 이상 */
+                    roles: components["schemas"]["Role"][];
                 };
             };
         };
@@ -3022,12 +3031,9 @@ export interface operations {
                 "application/json": {
                     loginId: string;
                     /** @enum {string} */
-                    change: "ROLE" | "UNLOCK" | "PASSWORD" | "DEACTIVATE" | "ACTIVATE";
-                    /**
-                     * @description change 가 ROLE 일 때
-                     * @enum {string}
-                     */
-                    role?: "ADMIN" | "OFFICER";
+                    change: "ROLES" | "UNLOCK" | "PASSWORD" | "DEACTIVATE" | "ACTIVATE";
+                    /** @description change 가 ROLES 일 때. 그 사람이 갖게 될 역할 전부 */
+                    roles?: components["schemas"]["Role"][];
                     /** @description change 가 PASSWORD 일 때. 임시 비밀번호. 응답과 감사 기록에 담기지 않는다 */
                     password?: string;
                 };

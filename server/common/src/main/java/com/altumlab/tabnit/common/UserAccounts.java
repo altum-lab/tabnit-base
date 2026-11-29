@@ -9,6 +9,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.springframework.dao.DuplicateKeyException;
@@ -29,6 +30,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>현재 시각을 읽지 않는다. 지금이 언제인지는 밖에서 받는다. 세션과 HTTP 는 이 클래스가 모른다 (api 가 맡는다).
  */
 public class UserAccounts {
+
+    /** 계정이 가진 역할을 이름의 글자 코드 순으로 쉼표로 이어 읽는 열. app_user 를 읽는 질의에 넣는다. */
+    private static final String ROLES = "(select string_agg(r.role, ',' order by r.role) from app_user_role r"
+            + " where r.login_id = app_user.login_id) as roles";
 
     /** 아이디: 영어 소문자나 숫자로 시작하고 영어 소문자, 숫자, 점, 밑줄, 붙임표만. 3자에서 50자. */
     private static final Pattern LOGIN_ID = Pattern.compile("[a-z0-9][a-z0-9._-]{2,49}");
@@ -86,40 +91,48 @@ public class UserAccounts {
      * @param createdAt 만든 때. 밖에서 받는다
      * @throws UserAccountRejectedException 아이디나 비밀번호가 규칙에 맞지 않거나 이미 있는 아이디일 때
      */
-    public UserAccount create(String loginId, String password, Role role, Instant createdAt) {
-        return create(loginId, password, role, createdAt, false);
+    public UserAccount create(String loginId, String password, Set<Role> roles, Instant createdAt) {
+        return create(loginId, password, roles, createdAt, false);
     }
 
     /**
      * 관리자가 화면에서 계정을 만든다 (D2 AD-459). 비밀번호는 관리자가 정해 알려 주는 임시 비밀번호다: 그 사람은 처음
      * 로그인한 뒤 비밀번호를 바꿔야 한다.
      */
-    public UserAccount createByAdmin(String loginId, String temporaryPassword, Role role, Instant createdAt) {
-        return create(loginId, temporaryPassword, role, createdAt, true);
+    public UserAccount createByAdmin(String loginId, String temporaryPassword, Set<Role> roles, Instant createdAt) {
+        return create(loginId, temporaryPassword, roles, createdAt, true);
     }
 
-    private UserAccount create(String loginId, String password, Role role, Instant createdAt, boolean mustChangePassword) {
+    private UserAccount create(String loginId, String password, Set<Role> given, Instant createdAt, boolean mustChangePassword) {
         Objects.requireNonNull(loginId, "아이디는 반드시 있어야 합니다");
         Objects.requireNonNull(password, "비밀번호는 반드시 있어야 합니다");
-        Objects.requireNonNull(role, "역할은 반드시 있어야 합니다");
+        Objects.requireNonNull(given, "역할은 반드시 있어야 합니다");
         Objects.requireNonNull(createdAt, "만든 때는 반드시 있어야 합니다");
+        Set<Role> roles = Role.canonical(given);
         if (!LOGIN_ID.matcher(loginId).matches()) {
             throw new UserAccountRejectedException("아이디를 쓸 수 없습니다. 영어 소문자나 숫자로 시작하고 영어 소문자, 숫자, 점(.), 밑줄(_), 붙임표(-)만 써서"
                     + " 3자에서 50자로 정하세요.");
         }
         requireStorablePassword(password);
+        String hash = encoder.encode(password);
         try {
-            jdbc.update("""
-                    insert into app_user (login_id, password_hash, role, failed_count, locked_until, created_at,
-                                          must_change_password)
-                    values (?, ?, ?, 0, null, ?, ?)
-                    """, loginId, encoder.encode(password), role.name(),
-                    OffsetDateTime.ofInstant(createdAt.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC), mustChangePassword);
+            // 계정과 그 역할을 함께 넣는다: 역할이 없는 계정이 남지 않는다.
+            transaction.executeWithoutResult(status -> {
+                jdbc.update("""
+                        insert into app_user (login_id, password_hash, failed_count, locked_until, created_at,
+                                              must_change_password)
+                        values (?, ?, 0, null, ?, ?)
+                        """, loginId, hash,
+                        OffsetDateTime.ofInstant(createdAt.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC), mustChangePassword);
+                for (Role role : roles) {
+                    jdbc.update("insert into app_user_role (login_id, role) values (?, ?)", loginId, role.name());
+                }
+            });
         }
         catch (DuplicateKeyException e) {
             throw new UserAccountRejectedException("아이디 " + loginId + " 은(는) 이미 있습니다. 다른 아이디로 정하세요.");
         }
-        return new UserAccount(loginId, role);
+        return new UserAccount(loginId, roles);
     }
 
     /** 비밀번호의 규칙: 12자 이상, 72바이트 이하, NUL 글자 없음. 만들 때와 바꿀 때가 같다. 문구에 비밀번호를 담지 않는다. */
@@ -236,32 +249,37 @@ public class UserAccounts {
     }
 
     /**
-     * 역할을 바꾼다 (D2 AD-459). 그 전에 열린 로그인은 끝난다. 쓰는 관리자가 한 사람뿐이면 그 사람의 역할을 내리지 못한다.
+     * 가진 역할을 바꾼다 (D2 AD-459, AD-486). 준 역할들이 그 사람의 역할 전부가 된다. 그 전에 열린 로그인은 끝난다.
+     * 사용자를 관리할 수 있는 쓰는 계정이 한 사람뿐이면 그 사람에게서 그 권한을 빼지 못한다.
      *
-     * @return 바꿨는가. 이미 그 역할이면 아무것도 바꾸지 않고 거짓
-     * @throws UserAccountRejectedException 그런 아이디의 계정이 없거나, 마지막 관리자의 역할을 내리려 할 때
+     * @return 바꿨는가. 이미 그 역할들이면 아무것도 바꾸지 않고 거짓
+     * @throws UserAccountRejectedException 그런 아이디의 계정이 없거나, 사용자를 관리할 마지막 사람에게서 그 권한을 빼려 할 때
      */
-    public boolean changeRole(String loginId, Role role) {
+    public boolean changeRoles(String loginId, Set<Role> given) {
         Objects.requireNonNull(loginId, "아이디는 반드시 있어야 합니다");
-        Objects.requireNonNull(role, "역할은 반드시 있어야 합니다");
+        Objects.requireNonNull(given, "역할은 반드시 있어야 합니다");
+        Set<Role> roles = Role.canonical(given);
         return Boolean.TRUE.equals(transaction.execute(status -> {
             UserAccountState now = lockedState(loginId);
-            if (now.role() == role) {
+            if (now.roles().equals(roles)) {
                 return false;
             }
-            if (now.role() == Role.ADMIN && now.active()) {
-                requireAnotherAdmin(loginId, "역할을 내릴");
+            if (managesUsers(now.roles()) && !managesUsers(roles) && now.active()) {
+                requireAnotherUserManager(loginId, "사용자를 관리하는 역할을 뺄");
             }
-            jdbc.update("update app_user set role = ?, session_epoch = session_epoch + 1 where login_id = ?", role.name(),
-                    loginId);
+            jdbc.update("delete from app_user_role where login_id = ?", loginId);
+            for (Role role : roles) {
+                jdbc.update("insert into app_user_role (login_id, role) values (?, ?)", loginId, role.name());
+            }
+            jdbc.update("update app_user set session_epoch = session_epoch + 1 where login_id = ?", loginId);
             return true;
         }));
     }
 
     /**
      * 계정을 쓰지 않음으로, 또는 다시 씀으로 바꾼다 (D2 AD-459). 쓰지 않는 계정은 로그인하지 못하고 그 전에 열린 로그인은
-     * 끝난다. 계정은 지우지 않는다: 이력과 감사 기록의 아이디가 가리킨다. 쓰는 관리자가 한 사람뿐이면 그 사람을 쓰지
-     * 않음으로 바꾸지 못한다.
+     * 끝난다. 계정은 지우지 않는다: 이력과 감사 기록의 아이디가 가리킨다. 사용자를 관리할 수 있는 쓰는 계정이 한 사람뿐이면
+     * 그 사람을 쓰지 않음으로 바꾸지 못한다.
      *
      * @return 바꿨는가. 이미 그 상태면 거짓
      */
@@ -272,8 +290,8 @@ public class UserAccounts {
             if (now.active() == active) {
                 return false;
             }
-            if (!active && now.role() == Role.ADMIN) {
-                requireAnotherAdmin(loginId, "쓰지 않음으로 바꿀");
+            if (!active && managesUsers(now.roles())) {
+                requireAnotherUserManager(loginId, "쓰지 않음으로 바꿀");
             }
             jdbc.update("update app_user set active = ?, session_epoch = session_epoch + 1 where login_id = ?", active,
                     loginId);
@@ -281,21 +299,51 @@ public class UserAccounts {
         }));
     }
 
-    /** 관리자를 바꾸는 일을 하나씩 하게 잠근 뒤 그 계정을 읽는다. 트랜잭션 안에서 부른다. */
+    /** 사용자의 역할과 쓰는지를 바꾸는 일을 하나씩 하게 잠근 뒤 그 계정을 읽는다. 트랜잭션 안에서 부른다. */
     private UserAccountState lockedState(String loginId) {
-        // 두 관리자가 서로의 역할을 함께 내려 관리자가 하나도 남지 않는 일을 막는다.
+        // 사용자를 관리하는 두 사람이 서로의 역할을 함께 빼서 관리할 사람이 하나도 남지 않는 일을 막는다.
         jdbc.query("select pg_advisory_xact_lock(hashtext('tabnit-app-user-admins'))", rs -> {
         });
         return state(loginId).orElseThrow(() -> noSuchAccount(loginId));
     }
 
-    private void requireAnotherAdmin(String loginId, String what) {
-        Integer others = jdbc.queryForObject(
-                "select count(*) from app_user where role = 'ADMIN' and active and login_id <> ?", Integer.class, loginId);
+    private static boolean managesUsers(Set<Role> roles) {
+        return Role.permissionsOf(roles).contains(Permission.USER_MANAGE);
+    }
+
+    private void requireAnotherUserManager(String loginId, String what) {
+        // 사용자를 관리하는 권한을 가진 역할. 역할을 선언한 차례다.
+        List<String> managing = Role.holding(Permission.USER_MANAGE).stream().map(Role::name).toList();
+        String marks = String.join(", ", java.util.Collections.nCopies(managing.size(), "?"));
+        List<Object> arguments = new java.util.ArrayList<>(managing);
+        arguments.add(loginId);
+        Integer others = jdbc.queryForObject("select count(*) from app_user u where u.active and u.login_id <> ? and exists"
+                + " (select 1 from app_user_role r where r.login_id = u.login_id and r.role in (" + marks + "))", Integer.class,
+                reordered(arguments));
         if (others == null || others == 0) {
-            throw new UserAccountRejectedException("아이디 " + loginId + " 은(는) 쓰는 관리자 가운데 마지막 사람이라 " + what
-                    + " 수 없습니다. 먼저 다른 사람을 관리자로 만드세요.");
+            throw new UserAccountRejectedException("아이디 " + loginId + " 은(는) 사용자를 관리할 수 있는 쓰는 계정 가운데 마지막 사람이라 "
+                    + what + " 수 없습니다. 먼저 다른 사람에게 그 역할을 주세요.");
         }
+    }
+
+    /** 아이디를 맨 앞으로 옮긴다 (질의의 물음표의 차례). */
+    private static Object[] reordered(List<Object> rolesThenLoginId) {
+        List<Object> ordered = new java.util.ArrayList<>();
+        ordered.add(rolesThenLoginId.get(rolesThenLoginId.size() - 1));
+        ordered.addAll(rolesThenLoginId.subList(0, rolesThenLoginId.size() - 1));
+        return ordered.toArray();
+    }
+
+    /** 저장된 역할의 글 (쉼표로 이은 이름)을 읽는다. 역할이 없는 계정은 없다. */
+    private static Set<Role> roles(String loginId, String stored) {
+        if (stored == null || stored.isEmpty()) {
+            throw new IllegalStateException("아이디 " + loginId + " 의 계정에 역할이 하나도 없습니다. 저장소를 확인하세요.");
+        }
+        java.util.EnumSet<Role> roles = java.util.EnumSet.noneOf(Role.class);
+        for (String name : stored.split(",")) {
+            roles.add(Role.valueOf(name));
+        }
+        return roles;
     }
 
     /** 계정의 지금 상태. 없으면 비어 있다. */
@@ -305,8 +353,8 @@ public class UserAccounts {
             return Optional.empty();
         }
         return jdbc.query(
-                "select login_id, role, active, must_change_password, session_epoch from app_user where login_id = ?",
-                (rs, row) -> new UserAccountState(rs.getString("login_id"), Role.valueOf(rs.getString("role")),
+                "select login_id, " + ROLES + ", active, must_change_password, session_epoch from app_user where login_id = ?",
+                (rs, row) -> new UserAccountState(rs.getString("login_id"), roles(rs.getString("login_id"), rs.getString("roles")),
                         rs.getBoolean("active"), rs.getBoolean("must_change_password"), rs.getInt("session_epoch")),
                 loginId)
             .stream()
@@ -316,12 +364,13 @@ public class UserAccounts {
     /** 모든 계정. 아이디의 글자 코드 순이다. 관리자가 본다 (D2 AD-459). 비밀번호에 관한 것은 주지 않는다. */
     public List<UserAccountDetail> list() {
         return jdbc.query("""
-                select login_id, role, active, must_change_password, locked_until, created_at
+                select login_id, %s, active, must_change_password, locked_until, created_at
                   from app_user
                  order by login_id
-                """, (rs, row) -> {
+                """.formatted(ROLES), (rs, row) -> {
             OffsetDateTime locked = rs.getObject("locked_until", OffsetDateTime.class);
-            return new UserAccountDetail(rs.getString("login_id"), Role.valueOf(rs.getString("role")), rs.getBoolean("active"),
+            return new UserAccountDetail(rs.getString("login_id"), roles(rs.getString("login_id"), rs.getString("roles")),
+                    rs.getBoolean("active"),
                     rs.getBoolean("must_change_password"), locked == null ? null : locked.toInstant(),
                     rs.getObject("created_at", OffsetDateTime.class).toInstant());
         });
@@ -347,8 +396,9 @@ public class UserAccounts {
         if (!LOGIN_ID.matcher(loginId).matches()) {
             return Optional.empty();
         }
-        return jdbc.query("select login_id, role from app_user where login_id = ?",
-                (rs, row) -> new UserAccount(rs.getString("login_id"), Role.valueOf(rs.getString("role"))), loginId)
+        return jdbc.query("select login_id, " + ROLES + " from app_user where login_id = ?",
+                (rs, row) -> new UserAccount(rs.getString("login_id"), roles(rs.getString("login_id"), rs.getString("roles"))),
+                loginId)
             .stream()
             .findFirst();
     }
@@ -376,9 +426,9 @@ public class UserAccounts {
         return transaction.execute(status -> {
             // 그 계정의 행을 잠근다. 함께 온 시도가 틀린 횟수를 빠뜨리지 않는다.
             List<Stored> rows = jdbc.query(
-                    "select password_hash, role, failed_count, locked_until, active, session_epoch from app_user"
+                    "select password_hash, " + ROLES + ", failed_count, locked_until, active, session_epoch from app_user"
                             + " where login_id = ? for update",
-                    (rs, row) -> new Stored(rs.getString("password_hash"), Role.valueOf(rs.getString("role")),
+                    (rs, row) -> new Stored(rs.getString("password_hash"), roles(loginId, rs.getString("roles")),
                             rs.getInt("failed_count"), rs.getObject("locked_until", OffsetDateTime.class),
                             rs.getBoolean("active"), rs.getInt("session_epoch")),
                     loginId);
@@ -403,8 +453,12 @@ public class UserAccounts {
             int failures = stored.lockedUntil() != null ? 0 : stored.failedCount();
             if (matched) {
                 jdbc.update("update app_user set failed_count = 0, locked_until = null where login_id = ?", loginId);
-                // 역할과 세대를 같은 잠금 아래에서 읽은 것으로 함께 준다: 그 사이에 역할이 바뀌면 세대가 다르다.
-                return new LoginAttempt(LoginAttempt.Outcome.SUCCEEDED, new UserAccount(loginId, stored.role()), null,
+                // 역할은 행을 잠근 뒤에 새 문장으로 다시 읽는다. 위의 문장이 역할을 바꾸는 일의 끝을 기다렸다면 세대는 바뀐
+                // 행의 것이지만 그 문장의 하위 질의는 기다리기 전의 역할을 봤을 수 있다. 다시 읽으면 역할과 세대가 같은
+                // 때의 것이다 (역할을 바꾸는 일은 이 행을 고치므로 잠금이 풀릴 때까지 끼어들지 못한다).
+                Set<Role> roles = jdbc.query("select " + ROLES + " from app_user where login_id = ?",
+                        (rs, row) -> roles(loginId, rs.getString("roles")), loginId).get(0);
+                return new LoginAttempt(LoginAttempt.Outcome.SUCCEEDED, new UserAccount(loginId, roles), null,
                         stored.sessionEpoch());
             }
             if (failures + 1 >= maxFailures) {
@@ -424,7 +478,7 @@ public class UserAccounts {
         return new LoginAttempt(LoginAttempt.Outcome.FAILED, null, null, null);
     }
 
-    private record Stored(String passwordHash, Role role, int failedCount, OffsetDateTime lockedUntil, boolean active,
+    private record Stored(String passwordHash, Set<Role> roles, int failedCount, OffsetDateTime lockedUntil, boolean active,
             int sessionEpoch) {
     }
 }

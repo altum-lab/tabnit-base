@@ -1,6 +1,7 @@
 package com.altumlab.tabnit.common;
 
 import java.time.Instant;
+import java.util.Set;
 
 /**
  * 관리자가 보는 계정 하나 (D2 AD-459). 비밀번호와 그 해시는 담지 않는다.
@@ -11,6 +12,10 @@ import java.time.Instant;
  *        있는지는 읽는 쪽이 지금과 견준다 (이 모듈은 현재 시각을 읽지 않는다)
  * @param createdAt 만든 때
  */
-public record UserAccountDetail(String loginId, Role role, boolean active, boolean mustChangePassword, Instant lockedUntil,
+public record UserAccountDetail(String loginId, Set<Role> roles, boolean active, boolean mustChangePassword, Instant lockedUntil,
         Instant createdAt) {
+
+    public UserAccountDetail {
+        roles = Role.canonical(roles);
+    }
 }

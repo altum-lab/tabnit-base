@@ -2,6 +2,7 @@ package com.altumlab.tabnit.api;
 
 import com.altumlab.tabnit.common.AuditLogException;
 import com.altumlab.tabnit.common.LoginAttempt;
+import com.altumlab.tabnit.common.Permission;
 import com.altumlab.tabnit.common.Role;
 import com.altumlab.tabnit.common.UserAccounts;
 import jakarta.servlet.DispatcherType;
@@ -43,18 +44,30 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * <p>서버 세션과 쿠키로 로그인한 상태를 유지한다 (D2 AD-262). 세션, 쿠키, 위조 요청 방어는 Spring Security 의 것을 쓰고
  * 직접 짜지 않는다 (D2 AD-263). 아이디와 비밀번호가 맞는지, 막혀 있는지는 common 의 {@link UserAccounts} 가 정한다.
  *
- * <p>어느 API 를 어느 역할이 부를 수 있는지도 여기 한 곳에 적는다 (E-06, D7 2절). 역할은 층으로 쌓인다: 관리자는
- * 담당자의 일을 모두 한다 (D2 AD-270). 새 API 는 따로 적지 않으면 담당자와 관리자의 것이다. 관리자만 하는 일은
- * 여기에 적는다.
+ * <p>어느 API 가 어느 권한을 요구하는지도 여기 한 곳에 적는다 (E-06, E-29, D7 2절 "역할과 권한"). API 는 권한의
+ * 이름으로 지키고, 사람은 권한의 묶음인 역할을 갖는다 (D2 AD-470, AD-486). 새 API 는 따로 적지 않으면 "보기"의 것이다:
+ * 저장된 것을 바꾸는 API 는 여기에 그 권한을 적는다.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {
 
 	static final String SESSION_PATH = "/api/v1/session";
 
-	private static final String ADMIN = Role.ADMIN.name();
+	// 저장된 것을 바꾸는 API 가운데 컨트롤러가 주소를 상수로 두지 않은 것. 컨트롤러의 주소와 같아야 한다 (RolesApiTests 가 본다).
+	private static final String EDITIONS_PATH = "/api/v1/editions";
 
-	private static final String OFFICER = Role.OFFICER.name();
+	private static final String MAPPING_TESTS_PATH = "/api/v1/mapping-tests";
+
+	private static final String ACTION_DECISIONS_PATH = "/api/v1/action-decisions";
+
+	private static final String ACTION_BULK_DECISIONS_PATH = "/api/v1/action-bulk-decisions";
+
+	private static final String ACTION_ASSIGNMENTS_PATH = "/api/v1/action-assignments";
+
+	/** 그 권한을 가진 역할의 이름. 권한의 규칙은 "이 역할들 가운데 하나를 가졌는가"로 적는다. */
+	private static String[] holding(Permission permission) {
+		return Role.holding(permission).stream().map(Role::name).toArray(String[]::new);
+	}
 
 	private static final Logger log = LoggerFactory.getLogger(SecurityConfiguration.class);
 
@@ -80,7 +93,9 @@ class SecurityConfiguration {
 			// 비밀번호는 담지 않는다.
 			UsernamePasswordAuthenticationToken token = UsernamePasswordAuthenticationToken.authenticated(
 					attempt.account().loginId(), null,
-					List.of(new SimpleGrantedAuthority(SessionController.ROLE_PREFIX + attempt.account().role().name())));
+					attempt.account().roles().stream()
+						.map(role -> new SimpleGrantedAuthority(SessionController.ROLE_PREFIX + role.name()))
+						.toList());
 			// 역할과 같은 때에 읽은 로그인의 세대. 로그인 API 가 세션에 적는다 (D2 AD-459).
 			token.setDetails(attempt.sessionEpoch());
 			return token;
@@ -103,34 +118,37 @@ class SecurityConfiguration {
 			.requestMatchers("/actuator/health", "/actuator/health/**")
 			.permitAll()
 			// 로그아웃은 로그아웃 필터가 맡아 여기까지 오지 않는다: 역할이 무엇이든 로그아웃한다.
-			// 관리자만 하는 일.
+			// Pack 관리: 적재, 서버에 놓인 Pack 의 폴더 보기 (D2 AD-416), 검증 질문 돌리기 (D2 AD-422).
 			.requestMatchers(HttpMethod.POST, PackLoadsController.PATH)
-			.hasRole(ADMIN)
-			// 서버에 놓인 Pack 의 폴더를 보는 것 (D2 AD-416).
+			.hasAnyRole(holding(Permission.PACK_MANAGE))
 			.requestMatchers(PackLoadsController.FOLDERS_PATH)
-			.hasRole(ADMIN)
-			.requestMatchers(HttpMethod.POST, UnprocessedChangesController.REPROCESS_PATH)
-			.hasRole(ADMIN)
-			// 감사 기록을 보는 것 (D2 AD-414). 방식을 가리지 않고 묶는다: 다른 방식의 API 는 없다.
-			.requestMatchers(AuditRecordsController.PATH)
-			.hasRole(ADMIN)
-			// 감사 기록의 해시 체인을 검증하는 것 (D2 AD-445).
-			.requestMatchers(AuditChainController.PATH)
-			.hasRole(ADMIN)
-			// 검증 질문을 화면에서 돌리는 것 (D2 AD-422).
+			.hasAnyRole(holding(Permission.PACK_MANAGE))
 			.requestMatchers(VerificationController.PATH)
-			.hasRole(ADMIN)
-			// 변동 이벤트를 철회하고 되돌리는 것 (D2 AD-460). 그 차례를 보는 것은 담당자도 한다.
+			.hasAnyRole(holding(Permission.PACK_MANAGE))
+			// 변동 관리: 다시 처리, 변동 이벤트의 철회와 되돌리기 (D2 AD-460). 철회의 차례를 보는 것은 "보기"다.
+			.requestMatchers(HttpMethod.POST, UnprocessedChangesController.REPROCESS_PATH)
+			.hasAnyRole(holding(Permission.CHANGE_MANAGE))
 			.requestMatchers(HttpMethod.POST, ChangeEventWithdrawalsController.PATH)
-			.hasRole(ADMIN)
-			// 사용자를 보고, 만들고, 바꾸는 것 (D2 AD-459).
+			.hasAnyRole(holding(Permission.CHANGE_MANAGE))
+			// 감사 보기: 감사 기록 (D2 AD-414), 해시 체인의 검증 (D2 AD-445). 방식을 가리지 않고 묶는다.
+			.requestMatchers(AuditRecordsController.PATH)
+			.hasAnyRole(holding(Permission.AUDIT_READ))
+			.requestMatchers(AuditChainController.PATH)
+			.hasAnyRole(holding(Permission.AUDIT_READ))
+			// 사용자 관리 (D2 AD-459).
 			.requestMatchers(UsersController.PATH, UsersController.UPDATES_PATH)
-			.hasRole(ADMIN)
+			.hasAnyRole(holding(Permission.USER_MANAGE))
 			.requestMatchers("/actuator/**")
-			.hasRole(ADMIN)
-			// 그 밖의 API 는 담당자와 관리자가 한다. 둘 다 아닌 역할은 아무것도 부르지 못한다.
+			.hasAnyRole(holding(Permission.SYSTEM))
+			// 판 올리기: 판을 올린다, 올리지 않고 매핑에 돌려 본다.
+			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH)
+			.hasAnyRole(holding(Permission.EDITION_WRITE))
+			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.
+			.requestMatchers(HttpMethod.POST, ACTION_DECISIONS_PATH, ACTION_BULK_DECISIONS_PATH, ACTION_ASSIGNMENTS_PATH)
+			.hasAnyRole(holding(Permission.ACTION_DECIDE))
+			// 그 밖의 API 는 "보기"다 (자기 수신함의 읽음 표시 포함). 역할이 하나도 없는 사람은 아무것도 부르지 못한다.
 			.requestMatchers("/api/**")
-			.hasAnyRole(OFFICER, ADMIN)
+			.hasAnyRole(holding(Permission.READ))
 			// 화면의 파일. 화면이 떠야 로그인할 수 있다.
 			.requestMatchers(HttpMethod.GET, "/**")
 			.permitAll()
@@ -185,10 +203,17 @@ class SecurityConfiguration {
 				// 로그인 API 로 열린 로그인만 본다. 세대가 적혀 있지 않은 것은 이 서버가 연 로그인이 아니다.
 				if (opened instanceof Integer epoch && who != null && who.isAuthenticated()) {
 					java.util.Optional<com.altumlab.tabnit.common.UserAccountState> state = accounts.state(who.getName());
-					boolean sameRole = who.getAuthorities()
+					// 로그인할 때의 역할들과 지금의 역할들이 꼭 같은가.
+					java.util.Set<String> held = who.getAuthorities()
 						.stream()
-						.anyMatch(authority -> authority.getAuthority()
-							.equals(SessionController.ROLE_PREFIX + state.map(found -> found.role().name()).orElse("")));
+						.map(org.springframework.security.core.GrantedAuthority::getAuthority)
+						.filter(authority -> authority.startsWith(SessionController.ROLE_PREFIX))
+						.collect(java.util.stream.Collectors.toSet());
+					boolean sameRole = state.map(found -> found.roles()
+						.stream()
+						.map(role -> SessionController.ROLE_PREFIX + role.name())
+						.collect(java.util.stream.Collectors.toSet())
+						.equals(held)).orElse(false);
 					// 세대가 같아도 역할이 다르면 끝낸다: 세대만으로 놓치는 틈이 있어도 옛 역할로 일하지 못한다.
 					if (state.isEmpty() || !state.get().active() || state.get().sessionEpoch() != epoch || !sameRole) {
 						// 역할이나 비밀번호가 바뀌었거나 쓰지 않음으로 바뀌었다. 이 로그인을 끝낸다.

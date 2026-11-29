@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Pack 을 적재하는 API. 규격은 docs/api/openapi.yaml 의 loadPack, 규칙은 D7 10절이다.
  *
- * <p>관리자만 부를 수 있다. 그 확인은 보안 설정이 요청을 받기 전에 한다 (D7 2절).
+ * <p>Pack 관리 권한이 있는 사람만 부를 수 있다. 그 확인은 보안 설정이 요청을 받기 전에 한다 (D7 2절).
  * 받고, 넘기고, 돌려준다. 읽고 검증하고 저장하는 것은 pack 이 한다.
  */
 @RestController
@@ -52,7 +52,7 @@ class PackLoadsController {
 	}
 
 	/**
-	 * 서버의 Pack 폴더에 놓인 폴더를 읽는다 (규격의 listPackFolders, D7 10절, D2 AD-416). 관리자만 부른다.
+	 * 서버의 Pack 폴더에 놓인 폴더를 읽는다 (규격의 listPackFolders, D7 10절, D2 AD-416). Pack 관리 권한이 있는 사람만 부른다.
 	 * 폴더 안을 읽어 검증하지 않는다: 이름과, 이미 적재됐는지만 준다. 서버의 폴더 경로를 담지 않는다.
 	 */
 	@GetMapping(FOLDERS_PATH)
@@ -87,7 +87,7 @@ class PackLoadsController {
 
 	/**
 	 * Pack 의 적재 이력 (규격의 listPackLoads, D7 8절 "Pack 의 적재 이력", D2 AD-458). 무엇을 남기는지와 차례는 pack 이
-	 * 정한다. 담당자와 관리자가 읽는다.
+	 * 정한다. 보기 권한이 있는 사람이 읽는다.
 	 */
 	@GetMapping(PATH)
 	@Audited(action = "listPackLoads", params = "packId")

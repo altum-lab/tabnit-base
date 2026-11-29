@@ -13,27 +13,39 @@
   "users": [
     {
       "loginId": "ms-chemical",
-      "role": "OFFICER"
+      "roles": [
+        "FIELD_OFFICER"
+      ]
     },
     {
       "loginId": "ms-env",
-      "role": "OFFICER"
+      "roles": [
+        "FIELD_OFFICER"
+      ]
     },
     {
       "loginId": "ms-facility",
-      "role": "OFFICER"
+      "roles": [
+        "FIELD_OFFICER"
+      ]
     },
     {
       "loginId": "ms-health",
-      "role": "OFFICER"
+      "roles": [
+        "FIELD_OFFICER"
+      ]
     },
     {
       "loginId": "ms-process-da",
-      "role": "OFFICER"
+      "roles": [
+        "FIELD_OFFICER"
+      ]
     },
     {
       "loginId": "ms-training",
-      "role": "OFFICER"
+      "roles": [
+        "FIELD_OFFICER"
+      ]
     }
   ],
   "checks": [

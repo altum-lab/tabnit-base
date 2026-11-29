@@ -46,8 +46,8 @@ test("관리자가 만든 사용자는 임시 비밀번호로 로그인해 비�
   const loginId = fresh("e2e-um");
   const admin = await adminPage(browser, baseURL);
   await create(admin, loginId);
-  // 목록에 보인다: 담당자, 씀, 임시 비밀번호.
-  await expect(row(admin, loginId).getByTestId("user-role")).toHaveText("담당자");
+  // 목록에 보인다: 현업 담당자 (만들 때 고른 역할), 씀, 임시 비밀번호.
+  await expect(row(admin, loginId).getByTestId("user-role")).toHaveText("현업 담당자");
   await expect(row(admin, loginId).getByTestId("user-active")).toHaveText("씀");
   await expect(row(admin, loginId).getByTestId("user-password")).toHaveText("임시 (바꿔야 함)");
   // 같은 아이디로 다시 만들면 서버가 알린다.
@@ -103,14 +103,18 @@ test("역할을 바꾸면 그 사람의 열린 로그인이 끝나고, 쓰지 �
   await user.getByRole("button", { name: "비밀번호 바꾸기" }).click();
   await expect(user.getByRole("navigation", { name: "화면" })).toBeVisible();
 
-  // 관리자로 올린다: 그 사람이 열어 둔 화면은 다음에 서버를 부를 때 로그인 화면으로 돌아간다.
-  await row(admin, loginId).getByRole("button", { name: "관리자(으)로 바꾸기" }).click();
-  await expect(admin.getByTestId("users-result")).toContainText("역할을 관리자(으)로 바꿨습니다");
-  await expect(row(admin, loginId).getByTestId("user-role")).toHaveText("관리자");
+  // 역할을 하나 더 준다 (시스템 운영자): 그 사람이 열어 둔 화면은 다음에 서버를 부를 때 로그인 화면으로 돌아간다.
+  // 한 사람이 역할을 여럿 갖는다 (E-29, D2 AD-486).
+  await row(admin, loginId).getByRole("button", { name: "역할 바꾸기" }).click();
+  await expect(row(admin, loginId).getByLabel("현업 담당자")).toBeChecked();
+  await row(admin, loginId).getByLabel("시스템 운영자").check();
+  await row(admin, loginId).getByRole("button", { name: "역할 정하기" }).click();
+  await expect(admin.getByTestId("users-result")).toContainText("역할을 현업 담당자, 시스템 운영자(으)로 바꿨습니다");
+  await expect(row(admin, loginId).getByTestId("user-role")).toHaveText("현업 담당자, 시스템 운영자");
   // 그 사람의 화면이 이미 다른 요청으로 로그인 화면에 가 있을 수 있다: 메뉴를 누르지 않고 주소로 화면을 연다.
   await user.goto("/actions");
   await expect(user.getByRole("heading", { name: "로그인" })).toBeVisible();
-  // 다시 로그인하면 관리자의 메뉴가 보인다.
+  // 다시 로그인하면 사용자를 관리하는 사람의 메뉴가 보인다.
   await signIn(user, loginId, CHOSEN);
   await expect(user.getByRole("link", { name: "사용자" })).toBeVisible();
 
@@ -135,7 +139,14 @@ test("역할을 바꾸면 그 사람의 열린 로그인이 끝나고, 쓰지 �
   // 나 자신의 줄에는 하던 일이 끊기는 단추가 없다.
   const mine = row(admin, E2E_OTHER_USER.loginId);
   await expect(mine).toContainText("(나)");
-  await expect(mine.getByRole("button")).toHaveCount(0);
+  // 나 자신의 줄에는 역할 바꾸기만 있다 (E-29: 역할을 더할 수 있다). 사용자를 관리하는 역할을 빼면 서버가 거부한다.
+  await expect(mine.getByRole("button")).toHaveCount(1);
+  await mine.getByRole("button", { name: "역할 바꾸기" }).click();
+  await mine.getByLabel("시스템 운영자").uncheck();
+  await mine.getByRole("button", { name: "역할 정하기" }).click();
+  await expect(admin.getByTestId("users-result")).toHaveRole("alert");
+  await expect(admin.getByTestId("users-result")).toContainText("자기에게서 사용자를 관리하는 역할을 빼거나");
+  await mine.getByRole("button", { name: "그만두기" }).click();
 });
 
 test("로그인한 사람이 위 띠의 비밀번호 바꾸기에서 스스로 바꾸고 그 로그인은 이어진다", async ({ browser, baseURL }) => {

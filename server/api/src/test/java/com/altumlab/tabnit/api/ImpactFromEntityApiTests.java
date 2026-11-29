@@ -50,7 +50,7 @@ class ImpactFromEntityApiTests {
 	private static final Pattern STEP = Pattern
 		.compile("inputSource:\\s*([^,\\s]+)\\s*,\\s*file:\\s*([^,\\s]+)\\s*,\\s*effectiveDate:\\s*(\\d{4}-\\d{2}-\\d{2})");
 
-	private static final RequestPostProcessor OFFICER = user("im-officer").roles("OFFICER");
+	private static final RequestPostProcessor OFFICER = user("im-officer").roles(TestRoles.OFFICER_NAMES);
 
 	@Autowired
 	WebApplicationContext context;

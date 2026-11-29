@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 
-// Pack 을 골라 적재하는 칸 (카드 D-22, D7 10절, D2 AD-416). 관리자에게만 보인다.
+// Pack 을 골라 적재하는 칸 (카드 D-22, D7 10절, D2 AD-416). Pack 관리 권한이 있는 사람에게만 보인다.
 // 서버의 listPackFolders 와 loadPack (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
 //
 // 이 칸은 Pack 을 읽거나 검증하지 않는다. 무엇이 놓여 있는지, 적재됐는지, 문제와 경고는 서버가 준 것이다.

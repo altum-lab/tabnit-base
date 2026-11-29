@@ -149,6 +149,11 @@ ensure_env() {
   if docker volume inspect tabnit_db-data >/dev/null 2>&1; then
     fail "이 서버에 앞서 설치한 데이터가 있는데 이 폴더에 .env 가 없습니다. 앞서 설치한 폴더의 .env 를 (받은 인증서를 썼다면 tls/ 도) 이 폴더로 복사한 뒤 다시 실행하세요. 새로 만들면 데이터베이스에 붙을 수 없습니다."
   fi
+  # 데이터는 없는데 앞서 만든 인증서 저장소만 남아 있어도 새로 만들지 않는다: 그 저장소의 비밀번호도 앞의 .env 에만 있다.
+  # 그대로 띄우면 앱이 저장소를 열지 못해 뜨지 않는다.
+  if docker volume inspect tabnit_tls >/dev/null 2>&1; then
+    fail "이 서버에 앞서 설치할 때 만든 인증서 저장소가 남아 있는데 이 폴더에 .env 가 없습니다. 앞서 설치한 폴더의 .env 를 이 폴더로 복사한 뒤 다시 실행하세요. 앞서 설치한 것을 쓰지 않고 처음부터 설치하려면 docker volume rm tabnit_tls 로 그 저장소를 지운 뒤 다시 실행하세요."
+  fi
   local arguments tls_password=""
   if [ "$tls_mode" = "given" ]; then
     arguments="--server.port=8443 --server.ssl.certificate=file:/app/tls/cert.pem --server.ssl.certificate-private-key=file:/app/tls/key.pem"

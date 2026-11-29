@@ -514,10 +514,11 @@ Content-Type: multipart/form-data
 - 식별자는 주소에 넣지 않고 폼의 항목으로 받는다. [AD-78]
 - **변경 묶음** (`kind=PARTIAL`)도 같은 주소, 같은 권한 (판 올리기 `EDITION_WRITE`), 같은 응답이다 [AD-489]. 받아들이면 판이 하나 생기고 (응답의 `kind` 가 `PARTIAL`) 그 판의 변동이 같은 차례로 처리된다. 전체 판과 다른 것:
   - 적용일은 바로 앞 판과 같아도 된다. 앞서면 422 `EDITION_REJECTED` (`reasonCode` 는 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `reasonDetail` 은 앞 판의 적용일)다.
-  - 바꾸는 것이 없으면 판을 만들지 않는다: 앞 판이 있으면 200 이고 `outcome` 이 `UNCHANGED` (그 앞 판을 준다. 건너뛴 행의 알림은 응답의 `notices` 에만 있고 저장하지 않는다), 앞 판이 없으면 422 `EDITION_REJECTED` (`NOTHING_TO_CHANGE`. 건너뛴 행이 있으면 `reasonDetail` 이 `skipped=건너뛴 행의 수; first=처음 건너뛴 행의 번호:이유의 코드` 다)다.
+  - 바꾸는 것이 없으면 판을 만들지 않는다: 앞 판이 있으면 200 이고 `outcome` 이 `UNCHANGED` (그 앞 판을 준다: `editionId`, `editionNo`, `kind`, `effectiveDate` 는 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. 묶음으로 올렸어도 앞 판이 전체 판이면 `kind` 는 `FULL` 이다. 건너뛴 행의 알림은 응답의 `notices` 에만 있고 저장하지 않는다), 앞 판이 없으면 422 `EDITION_REJECTED` (`NOTHING_TO_CHANGE`. 건너뛴 행이 있으면 `reasonDetail` 이 `skipped=건너뛴 행의 수; first=처음 건너뛴 행의 번호:이유의 코드` 다. 건너뛴 행만 센다: 다른 종류의 알림은 세지 않는다)다.
   - 같은 바이트의 파일이라도 종류가 다르면 내용이 같은 것으로 치지 않는다: 묶음으로 올린 파일을 전체 판으로 다시 올리면 전체 판으로 처리한다 (담기지 않은 행이 삭제다).
   - 거부의 코드 둘 (`EFFECTIVE_DATE_BEFORE_PREVIOUS`, `NOTHING_TO_CHANGE`)과 알림의 코드 둘 (`REMOVE_UNKNOWN_KEY`, `INVALID_CHANGE_MARK`)이 더해졌다. 문구는 api 가 코드마다 가진다 (다른 코드와 같다).
   - 앞 판이 없는 입력 자료의 첫 묶음은 담긴 행이 모두 바뀐 항목 (추가)이다.
+  - 변경 묶음의 적용일은 `0001-01-02` 부터 받는다 (전체 판은 `0001-01-01` 부터). 변동의 영향을 적용일의 전날로도 보기 때문이다 [AD-100]. 첫 날이면 400 `INVALID_EDITION` (`field` 는 `effectiveDate`)이다.
   - 감사 기록의 `detail` 에 `kind=PARTIAL` 이 남는다 (전체 판의 감사 기록은 앞과 같다: `kind` 를 적지 않는다).
   - 화면은 변경 묶음을 올리지 않는다 (판 올리기 화면은 전체 판만 올린다). 돌려 보기 (`testMapping`)는 전체 판으로만 돌려 본다.
 - 파일 크기의 한도는 설치 설정 `spring.servlet.multipart.max-file-size` 하나로 정한다. 기본은 20MB 다. 요청 전체의 한도(`max-request-size`)는 그보다 조금 크게 둔다. 한도를 넘는 파일은 서버가 본문을 다 읽기 전에 거부한다 (413). 이 경우는 투입 기록에 남지 않는다. (구현하면서 정한 것, "결정 필요" 8번)
@@ -554,8 +555,8 @@ Content-Type: multipart/form-data
 
 항목의 이름과 묶음은 제안이다. 값은 지어낸 것이다.
 
-- `outcome`: `ACCEPTED` 는 새 판을 만들었다. `UNCHANGED` 는 내용이 바로 앞 판과 같아 판을 만들지 않았다 [AD-155]: 이때 `editionId`, `editionNo`, `effectiveDate` 는 그 앞 판의 것이고 `changes` 와 `notices` 는 비어 있다.
-- `changes`: 앞 판과 비교해 바뀐 항목. **순서**는 항목의 키의 글자 코드 순이다. 첫 판이면 비어 있다. [AD-148] [AD-122]
+- `outcome`: `ACCEPTED` 는 새 판을 만들었다. `UNCHANGED` 는 판을 만들지 않았다: 내용이 바로 앞 판과 같거나 (같은 종류의 같은 파일 [AD-155]), 변경 묶음이 바꾸는 것이 없다 [AD-489]. 이때 `editionId`, `editionNo`, `kind`, `effectiveDate` 는 그 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. `notices` 는 내용이 같을 때는 비어 있고, 바꾸는 것이 없는 변경 묶음이면 그 묶음을 읽으며 나온 알림이 있다 (저장하지 않는다).
+- `changes`: 앞 판과 비교해 바뀐 항목. **순서**는 항목의 키의 글자 코드 순이다. 전체 판의 첫 판이면 비어 있다 [AD-148]. 변경 묶음은 앞 판이 없어도 담긴 행이 모두 추가로 나온다 [AD-489]. [AD-122]
 - `changes[].primaryEntity`, `changes[].targetEntities`, `changes[].changedValues[].entity`: 식별자 항목(`primaryEntityId`, `targetEntityIds`, `entityId`)과 같은 개체를 유형, 유형의 이름표, 키, 표시 이름과 함께 준다 (2절 "개체"). 차례는 식별자 항목과 같다. 표시 이름은 그 판의 적용일의 값이다: 그 판에서 없어진 개체는 값이 없어 null 이고 화면은 키를 보인다. 처리되지 않은 변동의 답의 `primaryEntity` 도 같고, 날짜는 그 변동이 나온 판의 적용일이다. [AD-381]
 - `changes[].changedValues[].beforeDisplay`, `afterDisplay`: 화면에 보일 글자다. 참·거짓 속성이면 true 는 "예", false 는 "아니오"이고 그 밖의 속성은 `before`, `after` 와 같다. 없던 값과 없어진 값은 null 이다. 화면은 이 글자를 그대로 보이고 값을 바꿔 적지 않는다. [AD-381]
 - `changes[].changedValues`: 그 행에서 바뀐 속성 값. 속성마다 이전 값(`before`)과 새 값(`after`)이다. 값은 저장한 글자 그대로다 (2절 "값의 표기"). 변경된 행은 두 판에서 그 행이 만든 것이 다른 속성 값이고 (값은 같고 유효기간만 달라진 것도 들어간다: 두 값이 같다), 추가된 행은 넣은 것 전부이며 `before` 가 null, 삭제된 행은 넣었던 것 전부이며 `after` 가 null 이다. `attributeLabel` 은 Pack 이 정한 속성의 이름표다: 없으면 속성의 이름이다. **순서**는 개체의 `id`, 속성의 이름의 글자 코드 순이다. **이전 값을 알 수 없으면 목록 전체가 null 이다** (바뀐 값을 남기기 전에 들어간 판과 견준 변동): 빈 목록은 바뀐 속성 값이 없다는 뜻이고 null 은 모른다는 뜻이다. 바뀐 관계는 여기에 없다. [AD-367] [AD-291]

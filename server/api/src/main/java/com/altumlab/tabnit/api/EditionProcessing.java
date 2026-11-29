@@ -171,6 +171,12 @@ class EditionProcessing {
 	EditionProcessingResult submit(String packId, String inputSourceId, String fileName, byte[] content,
 			LocalDate effectiveDate, com.altumlab.tabnit.link.EditionKind kind) {
 		Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
+		Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
+		if (kind == com.altumlab.tabnit.link.EditionKind.PARTIAL && effectiveDate.equals(LocalDate.of(1, 1, 1))) {
+			// 변경 묶음의 변동은 적용일의 전날도 본다: 받는 범위의 첫 날에는 처리할 수 없다 (link 도 받지 않는다).
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_EDITION", "effectiveDate",
+					"변경 묶음의 적용일은 0001-01-02 부터 받습니다. 적용일을 확인해 다시 보내세요.");
+		}
 		Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
 		Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
 		Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");

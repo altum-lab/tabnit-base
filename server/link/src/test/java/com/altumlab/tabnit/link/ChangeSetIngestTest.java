@@ -252,6 +252,24 @@ class ChangeSetIngestTest {
         assertThat(records.latestEdition("cs-first-empty", "src")).isEmpty();
     }
 
+    @Test
+    void 받는_범위의_첫_날은_변경_묶음의_적용일로_받지_않는다() {
+        PackDefinition pack = pack("cs-earliest", full());
+        LocalDate first = LocalDate.of(1, 1, 1);
+
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> putSet(pack, 1, first, SET_HEADER + "B-1,첫째,1,O-1,\n"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("0001-01-02");
+
+        // 투입이 아니다: 판도 투입 기록도 남지 않는다. 그 다음 날은 받는다. 전체 판은 첫 날도 받는다.
+        assertThat(records.ingestRecords("cs-earliest", "src")).isEmpty();
+        assertThat(putSet(pack, 1, first.plusDays(1), SET_HEADER + "B-1,첫째,1,O-1,\n").outcome())
+            .isEqualTo(IngestOutcome.ACCEPTED);
+        PackDefinition whole = pack("cs-earliest-full", full());
+        assertThat(put(whole, 1, first, HEADER + "B-1,첫째,1,O-1\n").outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+    }
+
     // ── 적용일의 차례 ────────────────────────────────────────────
 
     @Test
@@ -419,6 +437,16 @@ class ChangeSetIngestTest {
         IngestResult noKey = ingest.ingest(pack, "src", "묶음 5.json", ("""
                 [ { "title": "키가 없다", "tabnit_change": "REMOVE" } ]
                 """).getBytes(StandardCharsets.UTF_8), D3.plusDays(1), AT.plusSeconds(5), EditionKind.PARTIAL);
+
+        // 지우는 객체에 모르는 표시가 섞여도 파일을 거부하지 않는다: 그 행만 건너뛰고 나머지는 지운다.
+        IngestResult withUnknown = ingest.ingest(pack, "src", "묶음 7.json", ("""
+                [ { "code": "B-2", "tabnit_change": "REMOVE" }, { "code": "B-9", "tabnit_change": "remove" } ]
+                """).getBytes(StandardCharsets.UTF_8), D3.plusDays(1), AT.plusSeconds(5), EditionKind.PARTIAL);
+        assertThat(withUnknown.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents(withUnknown.editionId())).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-2", ChangeKind.REMOVED));
+        assertThat(records.notices(withUnknown.editionId())).extracting(IngestNotice::rowNo, IngestNotice::code)
+            .containsExactly(tuple(2, "INVALID_CHANGE_MARK"));
 
         assertThat(mixed.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
         assertThat(records.changeEvents("cs-json|src|2")).extracting(ChangeEvent::itemKey, ChangeEvent::kind)

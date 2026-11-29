@@ -210,7 +210,8 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 		}
 		return new EditionSubmissionResponse(result.ingest().outcome().name(), edition.id(), edition.packId(),
 				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.kind().name(),
-				edition.effectiveDate(), mapping == null ? 0 : mapping.items().size(), changes, notices, retried,
+				edition.effectiveDate(), accepted && mapping != null ? mapping.items().size() : 0, changes, notices,
+				retried,
 				result.processingNotStarted());
 	}
 }

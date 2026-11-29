@@ -157,6 +157,7 @@ class ChangeSetApiTests {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.outcome").value("UNCHANGED"))
 			.andExpect(jsonPath("$.editionId").value(packId + "|guideline|2"))
+			.andExpect(jsonPath("$.itemCount").value(0))
 			.andExpect(jsonPath("$.notices", hasSize(0)));
 		// 판을 만들지 않은 묶음의 건너뛴 행도 답에는 알린다 (저장하지 않는다).
 		upload(packId, "guideline", "2026-03-01", "PARTIAL",
@@ -164,6 +165,9 @@ class ChangeSetApiTests {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.outcome").value("UNCHANGED"))
 			.andExpect(jsonPath("$.editionId").value(packId + "|guideline|2"))
+			// 판을 만들지 않았다: 받아들인 항목의 수는 0 이고 바뀐 항목이 없다.
+			.andExpect(jsonPath("$.itemCount").value(0))
+			.andExpect(jsonPath("$.changes", hasSize(0)))
 			.andExpect(jsonPath("$.notices", hasSize(2)))
 			.andExpect(jsonPath("$.notices[0].code").value("REMOVE_UNKNOWN_KEY"))
 			.andExpect(jsonPath("$.notices[0].rowNo").value(2))
@@ -211,6 +215,12 @@ class ChangeSetApiTests {
 			.andExpect(status().isUnprocessableEntity())
 			.andExpect(jsonPath("$.reasonCode").value("NOTHING_TO_CHANGE"))
 			.andExpect(jsonPath("$.reasonDetail").value("skipped=2; first=2:INVALID_CHANGE_MARK"));
+		// 받는 범위의 첫 날의 묶음은 받지 않는다 (변동의 영향은 전날도 본다). 판도 투입 기록도 남지 않는다.
+		upload(packId, "guideline", "0001-01-01", "PARTIAL", GUIDELINE_SET_2.getBytes(StandardCharsets.UTF_8))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_EDITION"))
+			.andExpect(jsonPath("$.field").value("effectiveDate"));
+		assertThat(new EditionRecords(this.dataSource).latestEdition(packId, "guideline")).isEmpty();
 		// 앞 판보다 앞선 적용일의 묶음.
 		upload(packId, "guideline", "2026-03-01", null, first).andExpect(status().isOk());
 		upload(packId, "guideline", "2026-02-28", "PARTIAL", GUIDELINE_SET_2.getBytes(StandardCharsets.UTF_8))

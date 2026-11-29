@@ -99,6 +99,13 @@ public class EditionIngest {
     public IngestResult ingest(PackDefinition pack, String inputSourceId, String fileName, byte[] content,
             LocalDate effectiveDate, Instant receivedAt, EditionKind kind) {
         Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
+        Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
+        if (kind == EditionKind.PARTIAL && !effectiveDate.isAfter(EARLIEST)) {
+            // 변경 묶음은 앞 판이 없어도, 앞 판과 같은 날에도 변동을 만든다. 변동의 영향은 적용일의 전날과 적용일로 보므로
+            // (D2 AD-100) 받는 범위의 첫 날에는 변동을 처리할 수 없다. 전체 판은 그 날에 변동을 만들 수 없다 (첫 판이다).
+            throw new IllegalArgumentException("변경 묶음의 적용일은 " + EARLIEST.plusDays(1) + " 부터 받습니다: " + effectiveDate
+                    + ". 적용일을 확인하세요.");
+        }
         Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
         Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
@@ -290,7 +297,10 @@ public class EditionIngest {
             if (before == null) {
                 // 가리킬 앞 판이 없다. 아무것도 넣지 않는 첫 묶음은 받지 않는다.
                 // 건너뛴 행 때문이면 그 수와 처음 건너뛴 행을 값으로 알린다 (알림은 판이 없어 저장하지 않는다).
-                List<IngestNotice> skipped = plan.outcome.notices();
+                List<IngestNotice> skipped = plan.outcome.notices()
+                    .stream()
+                    .filter(notice -> "SKIPPED_ROW".equals(notice.kind()))
+                    .toList();
                 return reject(attempt, "NOTHING_TO_CHANGE", skipped.isEmpty() ? null
                         : "skipped=" + skipped.size() + "; first=" + skipped.get(0).rowNo() + ":" + skipped.get(0).code());
             }

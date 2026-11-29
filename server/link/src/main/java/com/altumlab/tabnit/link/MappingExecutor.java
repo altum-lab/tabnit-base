@@ -141,7 +141,7 @@ public class MappingExecutor {
             }
             file = CsvTableReader.read(content);
         }
-        // 지우는 행만 든 변경 묶음은 키 열만 읽는다: 매핑의 다른 열이 파일에 없어도 된다 (D6 7절 "변경 묶음").
+        // 넣거나 고치는 행이 없는 변경 묶음은 키 열만 읽는다: 매핑의 다른 열이 파일에 없어도 된다 (D6 7절 "변경 묶음").
         // 넣거나 고치는 행이 하나라도 있으면 전체 판과 같이 모든 열이 있어야 한다.
         TreeSet<String> needed = used;
         if (kind == EditionKind.PARTIAL && onlyRemoves(file)) {
@@ -213,14 +213,21 @@ public class MappingExecutor {
     }
 
     /** 매핑이 쓰는 열과 반드시 있어야 하는 열이 모두 파일에 있는지 본다 (D2 AD-174). */
-    /** 행이 하나 이상이고 모든 행이 예약 열에 지운다고 적혀 있는가. 값을 읽지 못한 칸이 있으면 아니다. */
+    /**
+     * 넣거나 고치는 행이 하나도 없는 묶음인가: 행이 하나 이상이고, 예약 열이 있고, 어느 행도 그 열이 비었거나
+     * UPSERT 가 아니다. 지우는 행은 키 열만 읽고, 모르는 표시를 적은 행과 그 칸을 읽지 못한 행은 건너뛰므로
+     * (그 행만. 알림으로 남는다) 매핑의 다른 열을 읽을 행이 없다.
+     */
     private static boolean onlyRemoves(TableFile file) {
         if (!file.hasColumn(EditionKind.CHANGE_COLUMN) || file.rows().isEmpty()) {
             return false;
         }
         for (TableRow row : file.rows()) {
-            if (file.unreadable(row, EditionKind.CHANGE_COLUMN) != null
-                    || !EditionKind.REMOVE.equals(file.value(row, EditionKind.CHANGE_COLUMN))) {
+            if (file.unreadable(row, EditionKind.CHANGE_COLUMN) != null) {
+                continue;
+            }
+            String mark = file.value(row, EditionKind.CHANGE_COLUMN);
+            if (mark.isEmpty() || mark.equals(EditionKind.UPSERT)) {
                 return false;
             }
         }

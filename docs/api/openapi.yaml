@@ -4552,7 +4552,9 @@ components:
         itemCount:
           type: integer
           minimum: 0
-          description: 받아들인 항목(행)의 수. UNCHANGED 면 0
+          description: >-
+            받아들인 항목(행)의 수. UNCHANGED 면 0. 변경 묶음을 받아들였으면 그 판의 항목 전체의 수다 (담긴 행에 더해
+            앞 판에서 이어 둔 항목을 센다)
         changes:
           type: array
           description: >-
@@ -4564,7 +4566,7 @@ components:
           type: array
           description: >-
             투입의 알림 (건너뛴 행 등). 내용이 앞 판과 같아 UNCHANGED 면 비어 있다. 바꾸는 것이 없어 UNCHANGED 인 변경
-            묶음은 건너뛴 행의 알림이 여기에만 있다 (판이 없어 저장하지 않는다)
+            묶음은 그 묶음을 읽으며 나온 알림이 여기에만 있다 (판이 없어 저장하지 않는다)
           items:
             $ref: '#/components/schemas/EditionNotice'
         retriedChanges:

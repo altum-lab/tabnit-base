@@ -99,8 +99,7 @@ public class EditionIngest {
     public IngestResult ingest(PackDefinition pack, String inputSourceId, String fileName, byte[] content,
             LocalDate effectiveDate, Instant receivedAt, EditionKind kind) {
         Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
-        Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
-        if (kind == EditionKind.PARTIAL && !effectiveDate.isAfter(EARLIEST)) {
+        if (kind == EditionKind.PARTIAL && effectiveDate != null && !effectiveDate.isAfter(EARLIEST)) {
             // 변경 묶음은 앞 판이 없어도, 앞 판과 같은 날에도 변동을 만든다. 변동의 영향은 적용일의 전날과 적용일로 보므로
             // (D2 AD-100) 받는 범위의 첫 날에는 변동을 처리할 수 없다. 전체 판은 그 날에 변동을 만들 수 없다 (첫 판이다).
             throw new IllegalArgumentException("변경 묶음의 적용일은 " + EARLIEST.plusDays(1) + " 부터 받습니다: " + effectiveDate

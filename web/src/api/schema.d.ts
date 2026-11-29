@@ -2323,11 +2323,11 @@ export interface components {
              * @description 그 판의 적용일. UNCHANGED 면 앞 판의 것이다
              */
             effectiveDate: string;
-            /** @description 받아들인 항목(행)의 수. UNCHANGED 면 0 */
+            /** @description 받아들인 항목(행)의 수. UNCHANGED 면 0. 변경 묶음을 받아들였으면 그 판의 항목 전체의 수다 (담긴 행에 더해 앞 판에서 이어 둔 항목을 센다) */
             itemCount: number;
             /** @description 앞 판과 비교해 바뀐 항목. 전체 판의 첫 판이거나 UNCHANGED 면 비어 있다. 변경 묶음은 앞 판이 없어도 담긴 행이 모두 추가로 나온다 */
             changes: components["schemas"]["EditionChange"][];
-            /** @description 투입의 알림 (건너뛴 행 등). 내용이 앞 판과 같아 UNCHANGED 면 비어 있다. 바꾸는 것이 없어 UNCHANGED 인 변경 묶음은 건너뛴 행의 알림이 여기에만 있다 (판이 없어 저장하지 않는다) */
+            /** @description 투입의 알림 (건너뛴 행 등). 내용이 앞 판과 같아 UNCHANGED 면 비어 있다. 바꾸는 것이 없어 UNCHANGED 인 변경 묶음은 그 묶음을 읽으며 나온 알림이 여기에만 있다 (판이 없어 저장하지 않는다) */
             notices: components["schemas"]["EditionNotice"][];
             /** @description 이 요청이 함께 다시 처리한, 앞선 판의 변동. 전에 처리에 실패해 남아 있던 것이다. 보통 비어 있다 */
             retriedChanges: components["schemas"]["RetriedChange"][];

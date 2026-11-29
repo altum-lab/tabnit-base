@@ -116,6 +116,14 @@ public class MappingExecutor {
             .orElseThrow(() -> new IllegalArgumentException("Pack " + pack.packId() + " 에 입력 자료 " + inputSourceId
                     + " 의 매핑이 없습니다. 입력 자료의 식별자를 확인하세요."));
         TreeSet<String> used = usedColumns(mapping);
+        if (kind == EditionKind.PARTIAL && used.contains(EditionKind.CHANGE_COLUMN)) {
+            // Pack 을 읽을 때 거부하는 매핑이다 (D6 7절). 그 검사가 생기기 전에 적재해 저장된 Pack 에는 남아 있을 수 있다:
+            // 그 열의 값을 넣는지 지우는지의 표시로 읽으면 안 된다.
+            throw new TableFileRejectedException("RESERVED_COLUMN_IN_MAPPING", EditionKind.CHANGE_COLUMN, "입력 자료 "
+                    + inputSourceId + " 의 매핑이 변경 묶음의 예약 열 " + EditionKind.CHANGE_COLUMN
+                    + " 을(를) 읽습니다. 이 입력 자료에는 변경 묶음을 넣을 수 없습니다. 매핑의 그 열 이름을 바꾸고 Pack 을 다시"
+                    + " 적재하세요.");
+        }
         TableFile file;
         if (mapping.fileFormat() == MappingFileFormat.XLSX) {
             if (mapping.sheetName() == null) {

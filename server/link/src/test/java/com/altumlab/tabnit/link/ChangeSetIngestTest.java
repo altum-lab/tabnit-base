@@ -487,6 +487,28 @@ class ChangeSetIngestTest {
     }
 
     @Test
+    void 매핑이_예약_열의_이름을_읽는_입력_자료에는_변경_묶음을_받지_않는다() {
+        // Pack 을 읽을 때 거부하는 매핑이다. 그 검사가 생기기 전에 적재해 저장된 Pack 을 흉내 낸다.
+        MappingDefinition reading = new MappingDefinition("src", MappingFileFormat.CSV, null, null, List.of(), List.of("code"),
+                BASE_BY_CODE, List.of(new MappedEntity("Base", "code",
+                        List.of(new MappedAttribute("title", "tabnit_change", null, null, null, null, null, null)))),
+                List.of());
+        PackDefinition pack = pack("cs-reserved", reading);
+        // 전체 판은 지금처럼 받는다: 그 열을 속성의 값으로 읽는다.
+        assertThat(ingest.ingest(pack, "src", "판 1.csv", "code,tabnit_change\nB-1,REMOVE\n".getBytes(StandardCharsets.UTF_8), D1,
+                AT.plusSeconds(1)).outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+
+        IngestResult set = ingest.ingest(pack, "src", "묶음 2.csv", "code,tabnit_change\nB-1,REMOVE\n".getBytes(StandardCharsets.UTF_8),
+                D2, AT.plusSeconds(2), EditionKind.PARTIAL);
+
+        // 값을 표시로 읽어 지우지 않는다. 묶음을 거부하고 아무것도 바뀌지 않는다.
+        assertThat(set.outcome()).isEqualTo(IngestOutcome.REJECTED);
+        assertThat(set.reasonCode()).isEqualTo("RESERVED_COLUMN_IN_MAPPING");
+        assertThat(set.reasonDetail()).isEqualTo("tabnit_change");
+        assertThat(values.valueAsOf("cs-reserved|Base|B-1", "title", D2).orElseThrow().value()).isEqualTo("REMOVE");
+    }
+
+    @Test
     void 키가_빈_행과_틀린_행은_묶음에서도_그_행만_건너뛴다() {
         PackDefinition pack = pack("cs-bad-rows", full());
         put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\n");

@@ -28,6 +28,9 @@ final class EditionRejections {
 			case "MISSING_COLUMN" -> "파일에 있어야 하는 열이 없습니다" + value + ". 파일의 열 이름을 확인해 고친 뒤 다시 올리세요.";
 			case "EFFECTIVE_DATE_NOT_AFTER_PREVIOUS" ->
 				"적용일이 바로 앞 판의 적용일보다 늦지 않습니다" + value + ". 앞 판보다 늦은 적용일로 다시 올리세요.";
+			case "RESERVED_COLUMN_IN_MAPPING" -> "이 입력 자료의 매핑이 변경 묶음의 예약 열을 읽고 있어 변경 묶음을 받을 수 없습니다" + value
+					+ ". 관리자에게 알려 주세요: 매핑의 그 열 이름을 바꾸고 Pack 을 다시 적재해야 합니다. 그때까지는 전체 판으로"
+					+ " 올리세요.";
 			case "EFFECTIVE_DATE_BEFORE_PREVIOUS" ->
 				"변경 묶음의 적용일이 바로 앞 판의 적용일보다 앞섭니다" + value + ". 앞 판과 같거나 늦은 적용일로 다시 올리세요.";
 			case "NOTHING_TO_CHANGE" -> "이 입력 자료에는 아직 판이 없는데, 올린 변경 묶음에 넣을 것이 없습니다" + value

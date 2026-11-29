@@ -624,7 +624,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 - 거부된 파일의 원본은 보관하지 않는다. [AD-152]
 - 저장소가 받지 않아 실패한 투입도 거부로 남긴다. 판의 트랜잭션이 되돌려진 뒤 따로 여는 트랜잭션으로 적는다. [AD-185]
 - 받아들였거나 내용이 같았으면 판이 있고 이유가 없다. 거부했으면 판이 없고 이유의 코드가 있다 (데이터베이스가 지킨다).
-- 거부한 이유의 코드 (제안, D7 을 쓸 때 확정): 파일 읽기와 매핑 실행의 파일 수준 코드(D6 7절) 그대로, 그리고 `FILE_TOO_LARGE` (값: 받은 바이트 수), `EFFECTIVE_DATE_NOT_AFTER_PREVIOUS` (값: 앞 판의 적용일), `EFFECTIVE_DATE_BEFORE_PREVIOUS` (변경 묶음. 값: 앞 판의 적용일), `NOTHING_TO_CHANGE` (앞 판이 없는데 바꾸는 것이 없는 변경 묶음. 값: 건너뛴 행이 있으면 `skipped=수; first=행 번호:코드`, 없으면 없음), `RECEIVED_BEFORE_PREVIOUS` (값: 앞 판의 받은 때), `EDITION_DIFF_NOT_READY` (값: 앞 판의 식별자), `CANNOT_END` (값: 끝낼 수 없는 것 가운데 식별자가 가장 앞선 것), `STORAGE_FAILURE`. `MISSING_COLUMN` 의 값은 없는 열의 이름들이다. `EDITION_DIFF_NOT_READY` 는 이제 쓰지 않는다 [AD-194].
+- 거부한 이유의 코드 (제안, D7 을 쓸 때 확정): 파일 읽기와 매핑 실행의 파일 수준 코드(D6 7절) 그대로, 그리고 `FILE_TOO_LARGE` (값: 받은 바이트 수), `EFFECTIVE_DATE_NOT_AFTER_PREVIOUS` (값: 앞 판의 적용일), `EFFECTIVE_DATE_BEFORE_PREVIOUS` (변경 묶음. 값: 앞 판의 적용일), `RESERVED_COLUMN_IN_MAPPING` (매핑이 예약 열을 읽는 입력 자료에 온 변경 묶음. 값: 그 열의 이름), `NOTHING_TO_CHANGE` (앞 판이 없는데 바꾸는 것이 없는 변경 묶음. 값: 건너뛴 행이 있으면 `skipped=수; first=행 번호:코드`, 없으면 없음), `RECEIVED_BEFORE_PREVIOUS` (값: 앞 판의 받은 때), `EDITION_DIFF_NOT_READY` (값: 앞 판의 식별자), `CANNOT_END` (값: 끝낼 수 없는 것 가운데 식별자가 가장 앞선 것), `STORAGE_FAILURE`. `MISSING_COLUMN` 의 값은 없는 열의 이름들이다. `EDITION_DIFF_NOT_READY` 는 이제 쓰지 않는다 [AD-194].
 - 매핑이 없는 입력 자료로 넣으려 한 것은 투입이 아니다. 오류로 알리고 기록하지 않는다. 범위 밖의 적용일(0001-01-01 ~ 9999-12-31)과 받은 때, NUL 글자가 든 파일의 이름도 그렇다. [AD-190]
 - 크기 한도를 넘는 파일도 해시를 계산해 남긴다. [AD-193]
 - 투입 기록의 목록은 받은 때, 일련번호 순으로 돌려준다. 받은 때가 같으면 부른 차례다. 일련번호의 값은 견주지 않는다: 되돌려진 트랜잭션도 번호를 쓰므로 같은 입력에도 값이 다를 수 있다. [AD-193]

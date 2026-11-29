@@ -752,3 +752,168 @@ test("조치를 맡기고 확정하면 담당자의 수신함에 알림이 생�
   await admin.dispose();
   await context.close();
 });
+
+// B-29 수용 기준: 같은 변동과 같은 규칙의 조치를 한 줄로 묶어 대상의 수와 함께 보이고, 묶음을 한 번에 확정한다.
+type Group = {
+  changeEventId: string;
+  ruleNo: string;
+  actionText: string;
+  total: number;
+  counts: { status: string; count: number }[];
+  earliestDueDate: string;
+};
+
+async function listGroups(request: APIRequestContext, params: Record<string, string>) {
+  const response = await request.get("/api/v1/action-groups", { params: { limit: "200", ...params } });
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as { total: number; groups: Group[] };
+}
+
+function groupRow(page: Page, ruleNo: string): Locator {
+  return page.locator(`tr[data-group-rule="${cssEscape(ruleNo)}"]`);
+}
+
+test("묶어 보기를 켜면 변동과 규칙으로 묶은 줄이 서버가 준 순서와 수로 나오고, 묶음을 한 번에 확정하고 완료한다", async ({ page, request }) => {
+  const action = await freshAction(request);
+  const filter = { packId: WRITE_PACK, changeEventId: action.changeEventId };
+  const groups = await listGroups(request, filter);
+  const members = await listActions(request, filter);
+  // 묶음의 수를 더하면 조치의 수다.
+  expect(groups.groups.reduce((sum, group) => sum + group.total, 0)).toBe(members.total);
+
+  // 처음에는 조치 하나하나의 목록이다. 묶어 보기를 켜면 주소에 남는다.
+  await page.goto(`/actions?packId=${WRITE_PACK}&status=ALL&changeEventId=${encodeURIComponent(action.changeEventId)}`);
+  await expect(page.getByRole("table", { name: "조치 목록" })).toBeVisible();
+  // 고른 것은 주소에 있고 화면은 주소를 따라 그린다: 누른 뒤에 주소와 표시를 기다린다.
+  await page.getByLabel("묶어 보기").click();
+  await expect(page).toHaveURL(/view=groups/);
+  await expect(page.getByLabel("묶어 보기")).toBeChecked();
+  const table = page.getByRole("table", { name: "조치 묶음 목록" });
+  await expect(table).toBeVisible();
+  await expect(page.getByRole("table", { name: "조치 목록" })).toHaveCount(0);
+  await expect(page.getByTestId("group-total")).toHaveText(`${groups.total}개`);
+  // 서버가 준 순서 그대로다.
+  expect(await table.locator("tbody tr[data-group-rule]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-group-rule")))).toEqual(
+    groups.groups.map((group) => group.ruleNo),
+  );
+  const group = groups.groups.find((candidate) => candidate.ruleNo === action.ruleNo);
+  if (!group) {
+    throw new Error("새 조치의 묶음이 서버의 답에 없습니다.");
+  }
+  const line = groupRow(page, group.ruleNo);
+  await expect(line.getByTestId("group-count")).toHaveText(`${group.total}건`);
+  await expect(line.getByTestId("group-statuses")).toHaveText(`대기 ${group.total}`);
+  await expect(line).toContainText(group.actionText);
+  // 새로 고쳐도 묶어 보기다.
+  await page.reload();
+  await expect(page.getByLabel("묶어 보기")).toBeChecked();
+
+  // 묶음을 펼치면 그 안의 조치가 서버가 준 순서로 보인다.
+  await groupRow(page, group.ruleNo).getByRole("button", { name: "조치 보기" }).click();
+  const inside = await listActions(request, { ...filter, ruleNo: group.ruleNo });
+  const shown = page.locator(`[data-members-of="${cssEscape(group.ruleNo)}"]`);
+  await expect(shown.locator("tr[data-member-id]")).toHaveCount(inside.total);
+  expect(await shown.locator("tr[data-member-id]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-member-id")))).toEqual(
+    inside.actions.map((member) => member.id),
+  );
+
+  // 한 번에 확정한다. 누르면 한 번 더 묻는다. 그만두면 아무것도 바뀌지 않는다.
+  await groupRow(page, group.ruleNo).getByRole("button", { name: `대기 ${group.total}건 확정` }).click();
+  await expect(groupRow(page, group.ruleNo).getByTestId("bulk-ask")).toContainText(`${group.total}건을 확정합니다`);
+  await groupRow(page, group.ruleNo).getByRole("button", { name: "그만두기" }).click();
+  expect((await listActions(request, { ...filter, ruleNo: group.ruleNo, status: "PENDING" })).total).toBe(group.total);
+  await groupRow(page, group.ruleNo).getByRole("button", { name: `대기 ${group.total}건 확정` }).click();
+  await groupRow(page, group.ruleNo).getByRole("button", { name: "확정하기" }).click();
+  await expect(page.getByTestId("bulk-result")).toHaveText(`조치 ${group.total}건을 확정했습니다.`);
+  await expect(groupRow(page, group.ruleNo).getByTestId("group-statuses")).toHaveText(`확정 ${group.total}`);
+  await expect(shown.getByTestId("member-status").first()).toHaveText("확정");
+  // 서버에서도 모두 확정이고 조치마다 이력이 한 줄 남았다.
+  const confirmed = await listActions(request, { ...filter, ruleNo: group.ruleNo, status: "CONFIRMED" });
+  expect(confirmed.total).toBe(group.total);
+  const detail = (await (await request.get("/api/v1/action", { params: { actionId: action.id } })).json()) as {
+    history: { toStatus: string; decidedBy: string }[];
+  };
+  expect(detail.history.map((entry) => [entry.toStatus, entry.decidedBy])).toEqual([["CONFIRMED", E2E_USER.loginId]]);
+
+  // 이어서 한 번에 완료한다. 완료는 되돌릴 수 없다고 알린다.
+  await groupRow(page, group.ruleNo).getByRole("button", { name: `확정 ${group.total}건 완료` }).click();
+  await expect(groupRow(page, group.ruleNo).getByTestId("bulk-ask")).toContainText("완료는 되돌릴 수 없습니다");
+  await groupRow(page, group.ruleNo).getByRole("button", { name: "완료하기" }).click();
+  await expect(page.getByTestId("bulk-result")).toHaveText(`조치 ${group.total}건을 완료했습니다.`);
+  await expect(groupRow(page, group.ruleNo).getByTestId("group-statuses")).toHaveText(`완료 ${group.total}`);
+  // 끝난 묶음에는 한 번에 할 일이 없다.
+  await expect(groupRow(page, group.ruleNo).getByRole("button", { name: /건 (확정|완료)$/ })).toHaveCount(0);
+
+  // 묶음에서 조치의 목록으로 건너가면 그 규칙의 조치만 보이고, 파일의 행의 수도 같다.
+  await shown.getByRole("link", { name: /조치의 목록에서 보기/ }).click();
+  await expect(page.getByTestId("rule-filter")).toContainText(`규칙 ${group.ruleNo}`);
+  await expect(page.getByTestId("action-total")).toHaveText(`${inside.total}건`);
+  expect(await shownActionIds(page)).toEqual(inside.actions.map((member) => member.id));
+});
+
+test("묶음을 한 번에 확정하려는 사이 다른 사람이 하나를 바꿨으면 아무것도 바꾸지 않고 알린다", async ({ page, request, baseURL }) => {
+  const action = await freshAction(request);
+  const filter = { packId: WRITE_PACK, changeEventId: action.changeEventId, ruleNo: action.ruleNo };
+  const before = await listActions(request, filter);
+  await page.goto(`/actions?packId=${WRITE_PACK}&status=ALL&view=groups&changeEventId=${encodeURIComponent(action.changeEventId)}`);
+  const line = groupRow(page, action.ruleNo);
+  await line.getByRole("button", { name: `대기 ${before.total}건 확정` }).click();
+  await expect(line.getByTestId("bulk-ask")).toBeVisible();
+
+  // 화면이 조치를 받아 보내는 사이에 다른 사람이 하나를 보류한다: 화면이 받은 것이 옛것이 된다.
+  const other = await apiAs(baseURL, E2E_OTHER_USER);
+  let held = false;
+  await page.route("**/api/v1/action-bulk-decisions", async (route) => {
+    if (!held) {
+      held = true;
+      const response = await other.post("/api/v1/action-decisions", {
+        data: { actionId: action.id, decision: "HOLD", expectedRevision: 0, note: "먼저 미뤘다" },
+      });
+      expect(response.ok()).toBe(true);
+    }
+    await route.continue();
+  });
+  await line.getByRole("button", { name: "확정하기" }).click();
+
+  const result = page.getByTestId("bulk-result");
+  await expect(result).toHaveRole("alert");
+  await expect(result).toContainText("아무것도 바꾸지 않았습니다");
+  await expect(result).toContainText("보신 뒤에 바뀌었습니다");
+  // 아무것도 확정되지 않았다. 묶음은 지금의 상태로 다시 왔다.
+  expect((await listActions(request, { ...filter, status: "CONFIRMED" })).total).toBe(0);
+  await expect(groupRow(page, action.ruleNo).getByTestId("group-statuses")).toContainText("보류 1");
+  await other.dispose();
+});
+
+test("묶음의 수를 본 뒤 누르기 전에 수가 바뀌었으면 보내지 않고 다시 확인하게 한다", async ({ page, request, baseURL }) => {
+  const action = await freshAction(request);
+  const filter = { packId: WRITE_PACK, changeEventId: action.changeEventId, ruleNo: action.ruleNo };
+  const before = await listActions(request, filter);
+  await page.goto(`/actions?packId=${WRITE_PACK}&status=ALL&view=groups&changeEventId=${encodeURIComponent(action.changeEventId)}`);
+  const line = groupRow(page, action.ruleNo);
+  await line.getByRole("button", { name: `대기 ${before.total}건 확정` }).click();
+  await expect(line.getByTestId("bulk-ask")).toContainText(`${before.total}건을 확정합니다`);
+
+  // 묻는 말을 보는 사이에 다른 사람이 하나를 확정했다: 대기의 수가 본 것과 달라졌다.
+  const other = await apiAs(baseURL, E2E_OTHER_USER);
+  const elsewhere = await other.post("/api/v1/action-decisions", {
+    data: { actionId: action.id, decision: "CONFIRM", expectedRevision: 0 },
+  });
+  expect(elsewhere.ok()).toBe(true);
+  let sent = false;
+  await page.route("**/api/v1/action-bulk-decisions", async (route) => {
+    sent = true;
+    await route.continue();
+  });
+  await line.getByRole("button", { name: "확정하기" }).click();
+
+  const result = page.getByTestId("bulk-result");
+  await expect(result).toHaveRole("alert");
+  await expect(result).toContainText(`${before.total}건에서 ${before.total - 1}건으로 바뀌었습니다`);
+  await expect(result).toContainText("아무것도 바꾸지 않았습니다");
+  // 한 번에 바꾸는 요청을 보내지 않았다. 확정된 것은 다른 사람이 한 하나뿐이다.
+  expect(sent).toBe(false);
+  expect((await listActions(request, { ...filter, status: "CONFIRMED" })).total).toBe(1);
+  await expect(groupRow(page, action.ruleNo).getByTestId("group-statuses")).toContainText("확정 1");
+  await other.dispose();
+});

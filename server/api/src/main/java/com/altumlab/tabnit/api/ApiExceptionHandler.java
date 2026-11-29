@@ -81,6 +81,16 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 		return problem;
 	}
 
+	/** 한 번에 바꾸려던 조치 가운데 안 되는 것이 있어 모두 하지 않았다. 안 된 조치를 모두 담는다 (D7 7절 "묶어 보기"). */
+	@ExceptionHandler(ActionBulkDecisionConflictException.class)
+	ProblemDetail handle(ActionBulkDecisionConflictException e) {
+		ProblemDetail problem = problem(HttpStatus.CONFLICT, title(HttpStatus.CONFLICT), "ACTION_BULK_DECISION_CONFLICT", null,
+				e.getMessage());
+		problem.setProperty("requested", e.requested());
+		problem.setProperty("refusals", e.refusals());
+		return problem;
+	}
+
 	/** 본문을 읽지 못한 요청 (JSON 이 아니다, 비었다). 프레임워크의 형식에 code 를 더한다. 내부의 까닭은 담지 않는다. */
 	@Override
 	protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex, HttpHeaders headers,

@@ -810,6 +810,160 @@ class ActionDecisionsTest {
         }
     }
 
+    // ── B-29 수용 기준: 묶음을 한 번에 확정한다. 하나라도 안 되면 모두 안 한다 (D2 AD-457) ─────────
+
+    private static List<ActionDecisions.Seen> seen(List<Action> actions) {
+        return actions.stream().map(action -> new ActionDecisions.Seen(action.id(), action.revision())).toList();
+    }
+
+    @Test
+    void 여러_조치를_한_번에_확정하고_완료하면_조치마다_이력이_한_줄씩_남고_준_차례대로_돌려준다() {
+        List<Action> made = actions("d-bulk", 6);
+        // 준 차례는 뒤섞여 있다: 돌려주는 차례는 준 차례 그대로다.
+        List<Action> given = List.of(made.get(4), made.get(0), made.get(5), made.get(2), made.get(1), made.get(3));
+
+        List<ActionWithHistory> confirmed = decisions.transitionAll(seen(given), ActionStatus.CONFIRMED, "officer-1", null, WHEN);
+
+        assertThat(confirmed).extracting(result -> result.action().id()).containsExactlyElementsOf(given.stream().map(Action::id).toList());
+        assertThat(confirmed).allSatisfy(result -> {
+            assertThat(result.action().status()).isEqualTo(ActionStatus.CONFIRMED);
+            assertThat(result.action().revision()).isEqualTo(1);
+            assertThat(result.history()).containsExactly(new ActionDecision(1, ActionStatus.PENDING, ActionStatus.CONFIRMED,
+                    "officer-1", WHEN, null));
+        });
+        // 이어서 한 번에 완료한다: 방금 받은 것(한 번 바뀐 것)을 본 것으로 싣는다.
+        List<ActionWithHistory> done = decisions.transitionAll(
+                confirmed.stream().map(result -> new ActionDecisions.Seen(result.action().id(), result.action().revision())).toList(),
+                ActionStatus.DONE, "officer-2", "모두 끝냈다", WHEN.plusSeconds(1));
+        assertThat(done).allSatisfy(result -> {
+            assertThat(result.action().status()).isEqualTo(ActionStatus.DONE);
+            assertThat(result.history()).hasSize(2);
+            assertThat(result.history().get(1).note()).isEqualTo("모두 끝냈다");
+        });
+        // 같은 사람이 같은 묶음을 그대로 다시 보낸 것은 성공이고 이력은 늘지 않는다 (D2 AD-325).
+        List<ActionWithHistory> again = decisions.transitionAll(
+                confirmed.stream().map(result -> new ActionDecisions.Seen(result.action().id(), result.action().revision())).toList(),
+                ActionStatus.DONE, "officer-2", "모두 끝냈다", WHEN.plusSeconds(2));
+        assertThat(again).isEqualTo(done);
+    }
+
+    @Test
+    void 한_번에_바꾸다가_하나라도_안_되면_아무것도_바꾸지_않고_어느_조치가_왜_안_됐는지_모두_알린다() {
+        List<Action> made = actions("d-bulk-refuse", 5);
+        // 둘째는 그 사이 다른 사람이 보류했다 (본 것이 옛것이다). 넷째는 반려되어 끝났다 (본 것이 옛것이다).
+        decisions.hold(made.get(1).id(), "officer-9", "미룬다", WHEN);
+        decisions.reject(made.get(3).id(), "officer-9", "할 필요가 없다", WHEN);
+        List<ActionDecisions.Seen> given = new ArrayList<>(seen(made));
+        given.add(new ActionDecisions.Seen("d-bulk-refuse-없는 조치", 0));
+
+        assertThatThrownBy(() -> decisions.transitionAll(given, ActionStatus.CONFIRMED, "officer-1", null, WHEN.plusSeconds(1)))
+            .isInstanceOf(ActionBulkRejectedException.class)
+            .satisfies(e -> {
+                ActionBulkRejectedException rejected = (ActionBulkRejectedException) e;
+                assertThat(rejected.requested()).isEqualTo(6);
+                // 안 된 것을 준 차례대로 모두 알린다.
+                assertThat(rejected.refusals()).extracting(ActionBulkRejectedException.Refusal::actionId,
+                        ActionBulkRejectedException.Refusal::reason, ActionBulkRejectedException.Refusal::currentStatus)
+                    .containsExactly(
+                            tuple(made.get(1).id(), ActionBulkRejectedException.Reason.STALE, ActionStatus.ON_HOLD),
+                            tuple(made.get(3).id(), ActionBulkRejectedException.Reason.STALE, ActionStatus.REJECTED),
+                            tuple("d-bulk-refuse-없는 조치", ActionBulkRejectedException.Reason.NOT_FOUND, null));
+            });
+        // 될 수 있던 것도 바뀌지 않았다.
+        for (int i : new int[] { 0, 2, 4 }) {
+            assertThat(records.find(made.get(i).id()).orElseThrow().status()).isEqualTo(ActionStatus.PENDING);
+            assertThat(records.history(made.get(i).id())).isEmpty();
+        }
+        assertThat(records.history(made.get(1).id())).hasSize(1);
+
+        // 지금의 것을 보고 보내도 표 밖의 바뀜이 하나라도 있으면 모두 안 한다 (반려된 조치는 확정할 수 없다).
+        List<ActionDecisions.Seen> current = made.stream()
+            .map(action -> records.find(action.id()).orElseThrow())
+            .map(action -> new ActionDecisions.Seen(action.id(), action.revision()))
+            .toList();
+        assertThatThrownBy(() -> decisions.transitionAll(current, ActionStatus.CONFIRMED, "officer-1", null, WHEN.plusSeconds(2)))
+            .isInstanceOf(ActionBulkRejectedException.class)
+            .satisfies(e -> assertThat(((ActionBulkRejectedException) e).refusals())
+                .extracting(ActionBulkRejectedException.Refusal::actionId, ActionBulkRejectedException.Refusal::reason)
+                .containsExactly(tuple(made.get(3).id(), ActionBulkRejectedException.Reason.NOT_ALLOWED)));
+        assertThat(records.find(made.get(0).id()).orElseThrow().status()).isEqualTo(ActionStatus.PENDING);
+        // 안 되는 것을 빼고 보내면 된다 (보류한 것은 확정할 수 있다).
+        List<ActionDecisions.Seen> fine = current.stream().filter(item -> !item.actionId().equals(made.get(3).id())).toList();
+        assertThat(decisions.transitionAll(fine, ActionStatus.CONFIRMED, "officer-1", null, WHEN.plusSeconds(3))).hasSize(4);
+    }
+
+    @Test
+    void 한_번에_바꾸는_요청의_틀린_입력은_무엇이_틀렸는지_알리고_아무것도_바꾸지_않는다() {
+        List<Action> made = actions("d-bulk-input", 2);
+        assertThatThrownBy(() -> decisions.transitionAll(List.of(), ActionStatus.CONFIRMED, "officer-1", null, WHEN))
+            .isInstanceOf(IllegalArgumentException.class);
+        // 같은 조치를 두 번 적었다.
+        assertThatThrownBy(() -> decisions.transitionAll(List.of(new ActionDecisions.Seen(made.get(0).id(), 0),
+                new ActionDecisions.Seen(made.get(0).id(), 0)), ActionStatus.CONFIRMED, "officer-1", null, WHEN))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("두 번");
+        // 너무 많다.
+        List<ActionDecisions.Seen> many = new ArrayList<>();
+        for (int i = 0; i <= ActionDecisions.MAX_BULK; i++) {
+            many.add(new ActionDecisions.Seen("d-bulk-input-" + i, 0));
+        }
+        assertThatThrownBy(() -> decisions.transitionAll(many, ActionStatus.CONFIRMED, "officer-1", null, WHEN))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining(String.valueOf(ActionDecisions.MAX_BULK));
+        // 꼭 한도만큼은 받는다 (없는 조치라 모두 거부된다: 수를 세는 데까지 갔다).
+        assertThatThrownBy(() -> decisions.transitionAll(many.subList(0, ActionDecisions.MAX_BULK), ActionStatus.CONFIRMED,
+                "officer-1", null, WHEN)).isInstanceOf(ActionBulkRejectedException.class)
+            .satisfies(e -> assertThat(((ActionBulkRejectedException) e).refusals()).hasSize(ActionDecisions.MAX_BULK));
+        assertThatThrownBy(() -> decisions.transitionAll(List.of(new ActionDecisions.Seen(made.get(0).id(), -1)),
+                ActionStatus.CONFIRMED, "officer-1", null, WHEN)).isInstanceOf(IllegalArgumentException.class);
+        // 사유가 있어야 하는 바뀜에 사유가 없다.
+        assertField(() -> decisions.transitionAll(seen(made), ActionStatus.ON_HOLD, "officer-1", null, WHEN),
+                ActionDecisionInputException.Field.NOTE);
+        assertThat(records.history(made.get(0).id())).isEmpty();
+        assertThat(records.history(made.get(1).id())).isEmpty();
+    }
+
+    @Test
+    void 조치를_변동과_규칙으로_묶어_상태별_수와_함께_돌려주고_거르는_것은_조치의_목록과_같다() {
+        // 규칙 셋, 변동 하나: 묶음 셋이다 (규칙마다 조치 하나). 대상이 여럿인 묶음은 ActionAssigneeTest 가 쓰는 꼴과 같다.
+        List<Action> made = actions("d-groups", 3);
+        decisions.confirm(made.get(1).id(), "officer-1", null, WHEN);
+        decisions.confirm(made.get(2).id(), "officer-1", null, WHEN);
+        decisions.complete(made.get(2).id(), "officer-1", null, WHEN.plusSeconds(1));
+
+        ActionGroupPage all = records.packActionGroups("d-groups", null, null, ActionAssigneeFilter.ANY, 0, 50);
+
+        assertThat(all.total()).isEqualTo(3);
+        // 차례: 가장 이른 기한, 우선순위, 규칙 번호, 변동 이벤트.
+        assertThat(all.groups()).extracting(ActionGroup::ruleNo).containsExactly("0001", "0002", "0003");
+        assertThat(all.groups()).allSatisfy(group -> {
+            assertThat(group.changeEventId()).isEqualTo("d-groups-ev");
+            assertThat(group.total()).isEqualTo(1);
+            assertThat(group.earliestDueDate()).isEqualTo(group.latestDueDate());
+        });
+        assertThat(all.groups().get(0).ruleLabel()).isEqualTo("규칙 1");
+        assertThat(all.groups().get(0).actionText()).isEqualTo("할 일 1");
+        // 상태별 수는 상태의 차례대로이고 0 인 상태는 없다.
+        assertThat(all.groups().get(0).countsByStatus()).containsExactly(Map.entry(ActionStatus.PENDING, 1));
+        assertThat(all.groups().get(1).countsByStatus()).containsExactly(Map.entry(ActionStatus.CONFIRMED, 1));
+        assertThat(all.groups().get(2).countsByStatus()).containsExactly(Map.entry(ActionStatus.DONE, 1));
+        // 상태로 거르면 그 상태의 조치만 센다: 조치가 하나도 남지 않는 묶음은 빠진다.
+        ActionGroupPage pending = records.packActionGroups("d-groups", ActionStatus.PENDING, null, ActionAssigneeFilter.ANY, 0, 50);
+        assertThat(pending.groups()).extracting(ActionGroup::ruleNo).containsExactly("0001");
+        assertThat(pending.total()).isEqualTo(1);
+        // 나눠 받은 것을 이으면 한 번에 받은 것과 같다.
+        assertThat(records.packActionGroups("d-groups", null, null, ActionAssigneeFilter.ANY, 0, 2).groups())
+            .isEqualTo(all.groups().subList(0, 2));
+        assertThat(records.packActionGroups("d-groups", null, null, ActionAssigneeFilter.ANY, 2, 2).groups())
+            .isEqualTo(all.groups().subList(2, 3));
+        assertThat(records.packActionGroups("d-groups", null, "d-groups-ev", ActionAssigneeFilter.UNASSIGNED, 0, 50).total()).isEqualTo(3);
+        assertThat(records.packActionGroups("d-groups", null, "없는 변동", ActionAssigneeFilter.ANY, 0, 50).groups()).isEmpty();
+        // 조치의 목록을 규칙 번호로 거른다: 묶음을 펼칠 때 쓴다.
+        assertThat(records.packActions("d-groups", null, "d-groups-ev", ActionAssigneeFilter.ANY, "0002", 0, 50).actions())
+            .extracting(Action::id).containsExactly(made.get(1).id());
+        assertThat(records.packActions("d-groups", null, null, ActionAssigneeFilter.ANY, "9999", 0, 50).total()).isZero();
+    }
+
     /** 조치를 그 상태로 데려간다. 남긴 이력의 수를 돌려준다. */
     private int bring(String id, ActionStatus status) {
         switch (status) {

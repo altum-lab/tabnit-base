@@ -280,14 +280,21 @@ public class ActionRecords {
     /** 위와 같고, 담당자로도 거른다 (D2 AD-450). */
     public ActionPage packActions(String packId, ActionStatus status, String changeEventId, ActionAssigneeFilter assignee,
             int offset, int limit) {
+        return packActions(packId, status, changeEventId, assignee, null, offset, limit);
+    }
+
+    /** 거르는 조건을 질의의 where 로 만든다. 값은 {@code arguments} 에 차례대로 넣는다. */
+    private static String where(String packId, ActionStatus status, String changeEventId, ActionAssigneeFilter assignee,
+            String ruleNo, List<Object> arguments) {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(assignee, "담당자로 거르는 조건은 반드시 있어야 합니다. 거르지 않으려면 ANY 를 넘깁니다");
-        requirePage(offset, limit);
         if (changeEventId != null) {
             ActionGenerator.requireStorable(changeEventId, "변동 이벤트의 식별자");
         }
+        if (ruleNo != null) {
+            ActionGenerator.requireStorable(ruleNo, "규칙 번호");
+        }
         StringBuilder where = new StringBuilder(" where a.pack_id = ?\n");
-        List<Object> arguments = new ArrayList<>();
         arguments.add(packId);
         if (status != null) {
             where.append(" and a.status = ?\n");
@@ -304,6 +311,85 @@ public class ActionRecords {
             where.append(" and a.assignee = ?\n");
             arguments.add(assignee.assignee());
         }
+        if (ruleNo != null) {
+            where.append(" and a.rule_no = ?\n");
+            arguments.add(ruleNo);
+        }
+        return where.toString();
+    }
+
+    /**
+     * Pack 하나의 조치를 변동 이벤트와 규칙으로 묶어 나눠 돌려준다 (D2 AD-457). 거르는 것은
+     * {@link #packActions(String, ActionStatus, String, ActionAssigneeFilter, int, int)} 와 같다: 거른 조치만 묶고 센다.
+     * 거른 조치가 하나도 없는 묶음은 없다. 묶음의 수를 더하면 같은 조건의 조치의 전체 수다.
+     *
+     * @return 가장 이른 기한, 우선순위, 규칙 번호, 변동 이벤트의 식별자 순. 나눠 받은 것을 이으면 순서까지 같다
+     */
+    public ActionGroupPage packActionGroups(String packId, ActionStatus status, String changeEventId,
+            ActionAssigneeFilter assignee, int offset, int limit) {
+        requirePage(offset, limit);
+        List<Object> arguments = new ArrayList<>();
+        String where = where(packId, status, changeEventId, assignee, null, arguments);
+        List<Object> paged = new ArrayList<>(arguments);
+        paged.add(limit);
+        paged.add(offset);
+        // 이름표와 할 일은 한 묶음 안에서 같다 (조치를 만들 때 규칙의 것을 그대로 넣는다). 그래도 고를 때는 글자 코드
+        // 순으로 고른다: 저장소의 기본 정렬에 기대지 않는다.
+        // 상태마다의 수를 한 질의로 센다. 상태의 이름은 코드의 것이다 (밖에서 온 값이 아니다).
+        ActionStatus[] statuses = ActionStatus.values();
+        StringBuilder counts = new StringBuilder();
+        for (int i = 0; i < statuses.length; i++) {
+            counts.append(", count(*) filter (where a.status = '").append(statuses[i].name()).append("') as status_").append(i);
+        }
+        try {
+            // 전체 수와 그 쪽은 한 시점의 것으로 읽는다.
+            return snapshot.execute(tx -> {
+                Integer total = jdbc.queryForObject("select count(*) from (select 1 from action a\n" + where
+                        + " group by a.change_event_hash, a.rule_no) g", Integer.class, arguments.toArray());
+                List<ActionGroup> groups = jdbc.query("""
+                        select s.change_event_id, a.rule_no, min(a.rule_label collate "C") as rule_label,
+                               min(a.action_text collate "C") as action_text,
+                               min(a.priority) as priority, count(*) as total, min(a.due_date) as earliest_due_date,
+                               max(a.due_date) as latest_due_date
+                        """ + counts + """
+
+                          from action a
+                          join impact_scope s on s.change_event_hash = a.change_event_hash
+                        """ + where + """
+                         group by a.change_event_hash, s.change_event_id, a.rule_no
+                         order by min(a.due_date), min(a.priority), a.rule_no, s.change_event_id
+                         limit ? offset ?
+                        """, (rs, row) -> {
+                            Map<ActionStatus, Integer> byStatus = new java.util.EnumMap<>(ActionStatus.class);
+                            for (int i = 0; i < statuses.length; i++) {
+                                int count = rs.getInt("status_" + i);
+                                if (count > 0) {
+                                    byStatus.put(statuses[i], count);
+                                }
+                            }
+                            return new ActionGroup(packId, rs.getString("change_event_id"), rs.getString("rule_no"),
+                                    rs.getString("rule_label"), rs.getString("action_text"), rs.getInt("priority"),
+                                    rs.getInt("total"), byStatus, rs.getObject("earliest_due_date", LocalDate.class),
+                                    rs.getObject("latest_due_date", LocalDate.class));
+                        }, paged.toArray());
+                return new ActionGroupPage(groups, total == null ? 0 : total);
+            });
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new ActionStorageException("Pack " + packId + " 의 조치의 묶음을 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
+    }
+
+    /**
+     * 위와 같고, 규칙 번호로도 거른다 (D2 AD-457): 묶음 하나에 든 조치를 볼 때 변동 이벤트와 함께 준다.
+     *
+     * @param ruleNo 이 규칙의 조치만. 거르지 않으려면 null
+     */
+    public ActionPage packActions(String packId, ActionStatus status, String changeEventId, ActionAssigneeFilter assignee,
+            String ruleNo, int offset, int limit) {
+        requirePage(offset, limit);
+        List<Object> arguments = new ArrayList<>();
+        String where = where(packId, status, changeEventId, assignee, ruleNo, arguments);
         List<Object> paged = new ArrayList<>(arguments);
         paged.add(limit);
         paged.add(offset);

@@ -13,6 +13,7 @@ import {
 import { CONNECTION_FAILED, isProblem, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
 import { ImpactPathView } from "./ImpactPathView";
+import { ActionGroups } from "./ActionGroups";
 import { ExportButtons } from "./ExportButtons";
 import { Pager } from "./Pager";
 import { SessionContext } from "../session";
@@ -102,6 +103,10 @@ export function ActionsPage() {
     assignee === "ME" && session ? { assignee: session.loginId } : assignee === "UNASSIGNED" ? { unassigned: true } : {};
   // 건너뛸 수. 주소에 둔다: 새로 고치거나 주소를 건네도 같은 쪽이 열린다. 틀린 값은 서버가 알린다.
   const offset = params.get("offset");
+  // 묶어 보기 (D2 AD-457). 주소에 둔다. 처음에는 조치 하나하나의 목록이다.
+  const grouped = params.get("view") === "groups";
+  // 규칙 하나의 조치만 본다: 묶음에서 건너왔을 때다.
+  const ruleNo = params.get("ruleNo");
 
   const [packs, setPacks] = useState<Packs>({ kind: "loading" });
   const [list, setList] = useState<List>({ kind: "idle" });
@@ -134,7 +139,8 @@ export function ActionsPage() {
       // 가장 나중에 보낸 요청의 답만 쓴다. Pack 을 비웠을 때도 번호를 올려, 앞 Pack 의 늦은 답이 덮지 않게 한다.
       const request = ++latestList.current;
       setChangedSinceLoad(false);
-      if (!packId) {
+      if (!packId || grouped) {
+        // 묶어 볼 때는 묶음의 목록이 따로 받는다.
         setList({ kind: "idle" });
         return;
       }
@@ -146,6 +152,7 @@ export function ActionsPage() {
               packId,
               ...(status === "ALL" ? {} : { status }),
               ...(changeEventId ? { changeEventId } : {}),
+              ...(ruleNo ? { ruleNo } : {}),
               ...assigneeQuery,
               // 글자 그대로 보낸다. 수인지와 범위는 서버가 확인해 알린다.
               ...(offset ? { offset: offset as unknown as number } : {}),
@@ -167,7 +174,7 @@ export function ActionsPage() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [packId, status, changeEventId, assignee, session?.loginId, offset],
+    [packId, status, changeEventId, assignee, session?.loginId, offset, grouped, ruleNo],
   );
 
   useEffect(() => {
@@ -202,14 +209,34 @@ export function ActionsPage() {
     setParams(updated);
   }
 
-  function choose(next: { packId?: string; status?: StatusChoice; changeEventId?: null; assignee?: AssigneeChoice }) {
+  function choose(next: {
+    packId?: string;
+    status?: StatusChoice;
+    changeEventId?: null;
+    assignee?: AssigneeChoice;
+    grouped?: boolean;
+    ruleNo?: null;
+  }) {
     const updated = new URLSearchParams(params);
     // 거르는 것을 바꾸면 처음부터 본다.
     updated.delete("offset");
     if (next.packId !== undefined) {
       updated.set("packId", next.packId);
-      // Pack 을 바꾸면 앞 Pack 의 변동으로 거르던 것은 뜻이 없다.
+      // Pack 을 바꾸면 앞 Pack 의 변동과 규칙으로 거르던 것은 뜻이 없다.
       updated.delete("changeEventId");
+      updated.delete("ruleNo");
+    }
+    if (next.grouped !== undefined) {
+      if (next.grouped) {
+        updated.set("view", "groups");
+        // 묶어 볼 때는 규칙 하나로 거르지 않는다.
+        updated.delete("ruleNo");
+      } else {
+        updated.delete("view");
+      }
+    }
+    if (next.ruleNo === null) {
+      updated.delete("ruleNo");
     }
     if (next.status !== undefined) {
       updated.set("status", next.status);
@@ -285,9 +312,40 @@ export function ActionsPage() {
                   {choice.label}
                 </option>
               ))}
-            </select>
+            </select>{" "}
+            <label>
+              <input
+                type="checkbox"
+                checked={grouped}
+                onChange={(e) => choose({ grouped: e.target.checked })}
+                disabled={!packId}
+              />{" "}
+              묶어 보기
+            </label>
           </p>
         </form>
+      )}
+
+      {ruleNo && !grouped && (
+        <p data-testid="rule-filter">
+          규칙 하나의 조치만 보고 있습니다 (규칙 {ruleNo}).{" "}
+          <button type="button" onClick={() => choose({ ruleNo: null })}>
+            규칙으로 거르지 않기
+          </button>
+        </p>
+      )}
+
+      {packId && grouped && (
+        <ActionGroups
+          filters={{
+            packId,
+            status: status === "ALL" ? null : status,
+            changeEventId,
+            assignee: assigneeQuery,
+            offset,
+          }}
+          onMove={move}
+        />
       )}
 
       {changeEventId && (
@@ -342,6 +400,7 @@ export function ActionsPage() {
                       packId,
                       ...(status === "ALL" ? {} : { status }),
                       ...(changeEventId ? { changeEventId } : {}),
+                      ...(ruleNo ? { ruleNo } : {}),
                       ...assigneeQuery,
                       format,
                     },

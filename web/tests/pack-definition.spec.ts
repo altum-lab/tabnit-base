@@ -90,6 +90,8 @@ test("고치는 단추가 없고 Pack 을 고르기 전에는 정의가 없다",
 
   await page.getByLabel("Pack", { exact: true }).selectOption("e2e-actions");
   await expect(page.getByTestId("definition")).toBeVisible();
+  // 적재 이력이 다 뜬 뒤에 본다: 뜨기 전에 보면 그 안의 단추를 놓친다. 이 Pack 은 한 번 적재되어 바뀐 것이 없다.
+  await expect(page.getByRole("region", { name: "적재 이력" }).locator("tr[data-load-seq]")).toHaveCount(1);
   // 이 화면의 단추는 없다 (위 띠의 로그아웃은 화면의 것이 아니다).
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);

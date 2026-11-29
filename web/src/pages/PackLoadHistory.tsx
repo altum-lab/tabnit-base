@@ -101,16 +101,19 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
       )}
       {view.kind === "loaded" && view.history.total > 0 && (
         <>
-          <Pager
-            total={view.history.total}
-            offset={view.history.offset}
-            limit={view.history.limit}
-            shown={view.history.loads.length}
-            onMove={(next) => {
-              setOpened([]);
-              setOffset(next);
-            }}
-          />
+          {/* 한 쪽에 다 들어오면 쪽을 넘기는 단추를 보이지 않는다: 이 화면에는 고치는 단추가 없다. */}
+          {(view.history.offset > 0 || view.history.total > view.history.loads.length) && (
+            <Pager
+              total={view.history.total}
+              offset={view.history.offset}
+              limit={view.history.limit}
+              shown={view.history.loads.length}
+              onMove={(next) => {
+                setOpened([]);
+                setOffset(next);
+              }}
+            />
+          )}
           <table aria-labelledby="pack-loads-title">
             <thead>
               <tr>
@@ -213,7 +216,9 @@ function Changes({ packId, seq }: { packId: string; seq: number }) {
   const list = view.list;
   return (
     <>
-      <Pager total={list.total} offset={list.offset} limit={list.limit} shown={list.changes.length} onMove={setOffset} />
+      {(list.offset > 0 || list.total > list.changes.length) && (
+        <Pager total={list.total} offset={list.offset} limit={list.limit} shown={list.changes.length} onMove={setOffset} />
+      )}
       <table aria-label={`${seq}번째 적재에서 바뀐 것`}>
         <thead>
           <tr>

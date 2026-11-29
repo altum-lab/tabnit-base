@@ -159,6 +159,10 @@ class PackLoadsController {
 		// 누가 적재했는지는 요청에서 받지 않는다: 로그인한 사람이다. 적재 이력에 남는다 (D2 AD-458).
 		PackLoadResult result = this.loading.load(name, authentication == null ? null : authentication.getName());
 		AuditTrail.detail("outcome", result.outcome().name());
+		if (result.signatureVerified()) {
+			// 서명한 Pack 을 검증해 받았다. 이 항목이 없는 적재는 서명이 없는 Pack 을 받은 것이다 (D2 AD-490).
+			AuditTrail.detail("signature", "VERIFIED");
+		}
 		if (!result.warnings().isEmpty()) {
 			// 감사 기록에는 경고의 수만 남긴다. 경고의 문구는 응답으로 간다.
 			AuditTrail.detail("warnings", Integer.toString(result.warnings().size()));

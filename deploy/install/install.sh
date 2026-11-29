@@ -35,6 +35,13 @@
 #   TABNIT_PORT       여는 포트. 없으면 8443
 #   TABNIT_TIME_ZONE  조회 시점이 없을 때의 "오늘"을 정하는 시간대. 없으면 Asia/Seoul
 #
+# Pack 의 서명 (D2 AD-490): 설치한 뒤 이 폴더의 .env 에 아래 두 줄을 직접 더하고 bash install.sh 로 다시 띄운다
+# (.env 의 다른 줄은 고치지 않는다). 이 둘은 환경 변수로 주어도 쓰지 않는다: .env 에 적은 것만 쓴다.
+#   TABNIT_PACK_SIGNATURE_PUBLIC_KEYS  Pack 을 만든 곳의 공개 열쇠 (ECDSA P-256). PEM 의 머리와 꼬리를 뺀 base64 를 한 줄로
+#                                      적는다. 여럿이면 쉼표로 나눈다. 없으면 서명한 Pack 을 받지 않는다
+#   TABNIT_PACK_SIGNATURE_REQUIRED     true 면 서명이 없는 Pack 을 거부한다. 없으면 받는다. 운영에서는 true 를 권한다
+#   열쇠가 틀렸거나 열쇠 없이 true 로 하면 앱이 뜨지 않는다 (bash install.sh logs 에 까닭이 나온다).
+#
 # HTTPS: 앱이 직접 HTTPS 로 연다 (D2 AD-363).
 #   - 인증서가 있으면 이 폴더의 tls/cert.pem (인증서, 사슬 포함)과 tls/key.pem (개인 키, 암호 없음)으로 둔 뒤 설치한다.
 #   - 없으면 이 스크립트가 자체 서명 인증서를 만든다. 브라우저가 경고를 띄운다: 시험과 시연에 쓴다.
@@ -69,6 +76,7 @@ version="$(tr -d ' \n\r' < "$here/VERSION")"
 compose() {
   env -u TABNIT_VERSION -u TABNIT_DB_PASSWORD -u TABNIT_TLS_MODE -u TABNIT_TLS_PASSWORD -u TABNIT_APP_ARGS \
     -u TABNIT_HOST -u TABNIT_PORT -u TABNIT_TIME_ZONE \
+    -u TABNIT_PACK_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_SIGNATURE_REQUIRED \
     docker compose --project-directory "$here" -f "$here/compose.yaml" --env-file "$env_file" "$@"
 }
 
@@ -358,6 +366,11 @@ wait_until_up() {
   done
   fail "앱이 뜨지 않았습니다. bash install.sh logs 로 원인을 확인하세요."
 }
+
+# Pack 의 서명 설정은 .env 에 적은 것만 쓴다. 환경 변수로 준 것을 조용히 버리지 않고 알린다.
+if [ -n "${TABNIT_PACK_SIGNATURE_PUBLIC_KEYS:-}${TABNIT_PACK_SIGNATURE_REQUIRED:-}" ]; then
+  echo "   (주의) Pack 의 서명 설정 (TABNIT_PACK_SIGNATURE_PUBLIC_KEYS, TABNIT_PACK_SIGNATURE_REQUIRED)을 환경 변수로 주셨습니다. 환경 변수의 값은 쓰지 않습니다: 이 폴더의 .env 에 두 줄을 적은 뒤 bash install.sh 로 다시 띄우세요." >&2
+fi
 
 case "${1:-install}" in
   install)

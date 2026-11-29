@@ -23,7 +23,7 @@ const TEMPORARY = "지어낸-임시-비밀번호-설명서";
 const CHOSEN = "스스로-정한-비밀번호-설명서";
 const REFUSAL = "이 일을 할 권한이 없습니다";
 const ROLES = ["데이터 관리자", "규칙 관리자", "현업 담당자", "시스템 운영자"];
-const COMMON_MENU = ["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의"];
+const COMMON_MENU = ["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의", "용어 사전"];
 
 function nextDay(date: string) {
   const next = new Date(`${date}T00:00:00Z`);
@@ -355,6 +355,21 @@ baseTest("4부 규칙 관리자: Pack 을 적재하고 검증 질문을 돌린�
   await expect(page.getByTestId("definition-loaded-at")).toBeVisible();
   await expect(page.getByTestId("pack-version")).toBeVisible();
   await expect(page.getByRole("heading", { name: "적재 이력" })).toBeVisible();
+
+  // 1부의 6절의 "용어 사전": Pack 을 고르면 한 표에 종류, 이름표, 이름, 뜻이 보이고, 찾을 글자를 적으면 그 글자가 든 줄만 남는다.
+  await go(page, "용어 사전");
+  await page.getByLabel("Pack", { exact: true }).selectOption("e2e-actions");
+  const terms = page.getByRole("table", { name: "용어" });
+  for (const column of ["종류", "이름표", "이름", "뜻"]) {
+    await expect(terms.getByRole("columnheader", { name: column, exact: true }), `용어 사전의 칸: ${column}`).toBeVisible();
+  }
+  const termsBefore = await terms.locator("tbody tr").count();
+  await page.getByLabel("찾을 글자").fill("관계 유형");
+  await baseExpect(page.getByTestId("glossary-shown")).toBeVisible();
+  const termsAfter = await terms.locator("tbody tr").count();
+  expect(termsAfter, "찾을 글자를 적으면 줄이 준다").toBeLessThan(termsBefore);
+  expect(termsAfter, "찾은 줄이 있다").toBeGreaterThan(0);
+  await go(page, "Pack 정의");
 
   // 14절. 검증 질문을 돌린다.
   await page.getByLabel("Pack", { exact: true }).selectOption("e2e-verified");

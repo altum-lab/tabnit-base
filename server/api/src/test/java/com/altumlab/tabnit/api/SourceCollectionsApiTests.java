@@ -38,7 +38,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * 카드 C-24 수용 기준: 데이터베이스의 표 하나를 읽어 판으로 넣는다. 파일로 넣은 것과 결과가 같다 (D7 "소스에서 읽어 오기",
- * D2 AD-491). 규격은 docs/api/openapi.yaml 의 collectSource 다.
+ * D2 AD-492). 규격은 docs/api/openapi.yaml 의 collectSource 다.
  *
  * <p>밖의 데이터베이스는 시험의 PostgreSQL 컨테이너다: 시험용 Pack 의 예시 입력 파일의 행을 그대로 옮긴 표를 둔다. 같은 파일을
  * 다른 Pack 의 사본에 파일로 올린 것과 견준다. 모든 이름과 값은 지어낸 것이다.

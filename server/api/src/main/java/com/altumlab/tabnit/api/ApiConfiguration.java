@@ -366,7 +366,7 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new com.altumlab.tabnit.connect.ConnectionTester(ApiConfiguration::sourceSecret, timeout);
 	}
 
-	/** 소스에서 표를 읽어 오는 것 (카드 C-24, D2 AD-491). 연결 테스트와 같은 비밀 값의 길과 제한 시간을 쓴다. */
+	/** 소스에서 표를 읽어 오는 것 (카드 C-24, D2 AD-492). 연결 테스트와 같은 비밀 값의 길과 제한 시간을 쓴다. */
 	@Bean
 	com.altumlab.tabnit.connect.TableCollector tableCollector(
 			@Value("${tabnit.sources.connection-timeout:5s}") java.time.Duration timeout,

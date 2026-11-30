@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
  * @param url REST API 의 소스가 읽을 주소
  * @param secretName 설치 설정에 둔 비밀 값의 이름. 없어도 된다. 데이터베이스는 비밀번호, REST API 는 접속 키다
  * @param inputSourceId 읽어 온 것이 들어갈 입력 자료. 그 Pack 에 있는지는 부르는 쪽이 확인한다
- * @param orderColumns 데이터베이스의 소스에서 행의 차례를 정하는 열 (D2 AD-491). 그 열들의 값으로 글자 코드 순으로 놓는다.
+ * @param orderColumns 데이터베이스의 소스에서 행의 차례를 정하는 열 (D2 AD-492). 그 열들의 값으로 글자 코드 순으로 놓는다.
  *        비어 있어도 등록은 되지만 읽어 오지는 못한다. REST API 의 소스에는 없다
  */
 public record SourceDefinition(String packId, String name, SourceKind kind, DatabaseKind databaseKind, String host, Integer port,

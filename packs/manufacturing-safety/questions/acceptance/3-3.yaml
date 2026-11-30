@@ -16,8 +16,7 @@
       "id": "3-3-a",
       "title": "서명이 맞는 변동 피드를 넣으면 담긴 변동의 수만큼 변동 이벤트가 생긴다",
       "kind": "seam",
-      "status": "not-yet",
-      "reason": "변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
+      "status": "pass",
       "seam": "ingest-feed",
       "input": {
         "inputSource": "worker",
@@ -46,8 +45,7 @@
       "id": "3-3-b",
       "title": "서명이 훼손된 변동 피드는 거부하고 변동 이벤트가 생기지 않는다",
       "kind": "seam",
-      "status": "not-yet",
-      "reason": "변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
+      "status": "pass",
       "seam": "ingest-feed",
       "input": {
         "inputSource": "worker",

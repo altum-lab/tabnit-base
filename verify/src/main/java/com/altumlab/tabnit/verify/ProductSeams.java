@@ -56,6 +56,9 @@ final class ProductSeams {
         if ("register-entity".equals(seam) && context != null && context.admin() != null) {
             return registerEntity(input, context);
         }
+        if ("ingest-feed".equals(seam) && context != null && context.admin() != null) {
+            return ingestFeed(input, context);
+        }
         if ("register-source".equals(seam) && "database".equals(input.get("kind")) && context != null && context.admin() != null) {
             return registerDatabaseSource(input, context.admin(), context.packId(), context.packDir());
         }
@@ -63,6 +66,162 @@ final class ProductSeams {
             return registerRestSource(input, context.admin(), context.packId(), context.packDir());
         }
         throw new NoProductPath(seam);
+    }
+
+    /**
+     * 서명이 붙은 변동 피드를 넣는다 (카드 C-21, D7 5절 "변동 피드").
+     *
+     * <p>피드에 담는 것은 두 입력 파일 사이에 바뀐 항목이다: 뒤의 파일에서 더해지거나 달라진 행과, 앞의 파일에만 있는 행
+     * (지운다고 적는다). 그 수를 세려면 앞의 파일만 들어 있는 상태에 넣어야 한다. 이 실행의 Pack 에는 시나리오의 판이 모두
+     * 들어 있으므로, Pack 의 사본을 다른 식별자로 하나 더 적재해 거기에 앞의 파일을 첫 판으로 올리고 피드를 넣는다: 이 실행의
+     * Pack 의 판을 바꾸지 않는다. 피드의 목록에는 이 실행의 열쇠로 서명한다 (제품은 그 공개 열쇠를 설치 설정으로 받았다).
+     *
+     * @param input inputSource (입력 자료), before 와 after (Pack 폴더 안의 CSV 파일), signature (VALID: 서명이 맞다,
+     *        TAMPERED: 서명한 뒤에 내용을 한 글자 고쳤다)
+     * @return accepted: 받아들였는가. eventCount: 피드를 넣은 뒤 그 사본의 변동 이벤트의 수
+     */
+    private static Map<String, Object> ingestFeed(Map<String, Object> input, AcceptanceChecks.Context context) throws IOException {
+        String how = String.valueOf(input.get("signature"));
+        if (!how.equals("VALID") && !how.equals("TAMPERED")) {
+            throw new IllegalStateException("ingest-feed 가 모르는 signature 입니다: " + how);
+        }
+        if (context.signer() == null) {
+            throw new IllegalStateException("이 실행에는 서명할 열쇠가 없습니다.");
+        }
+        String inputSource = String.valueOf(input.get("inputSource"));
+        HttpProduct admin = context.admin();
+        // Pack 의 사본: 폴더의 이름과 정의 파일 안의 식별자를 바꾼다. 서명 파일은 옮기지 않는다.
+        String feedPackId = context.packId() + "-feed-" + how.toLowerCase(java.util.Locale.ROOT);
+        Path copy = context.packDir().resolveSibling(feedPackId);
+        try (java.util.stream.Stream<Path> files = Files.walk(context.packDir())) {
+            for (Path source : files.sorted().toList()) {
+                Path target = copy.resolve(context.packDir().relativize(source).toString());
+                if (Files.isDirectory(source)) {
+                    Files.createDirectories(target);
+                }
+                else if (source.getFileName().toString().startsWith("MANIFEST.")) {
+                    continue;
+                }
+                else if (source.toString().endsWith(".ttl")) {
+                    Files.writeString(target, Files.readString(source, StandardCharsets.UTF_8).replace(context.packId(), feedPackId),
+                            StandardCharsets.UTF_8);
+                }
+                else {
+                    Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+        Product.Reply loaded = admin.loadPack(feedPackId);
+        if (loaded.status() != 200) {
+            throw new IllegalStateException("피드를 넣을 Pack 의 사본을 적재하지 못했습니다: HTTP " + loaded.status() + " " + loaded.body());
+        }
+        // 항목의 키가 되는 열은 제품의 Pack 의 정의에서 읽는다.
+        Product.Reply definition = admin.get("/api/v1/pack-definition?packId=" + HttpProduct.encoded(feedPackId));
+        List<String> keyColumns = new ArrayList<>();
+        for (Object source : AcceptanceChecks.list(AcceptanceChecks.field(definition.body(), "inputSources"))) {
+            if (inputSource.equals(AcceptanceChecks.field(source, "inputSourceId"))) {
+                AcceptanceChecks.list(AcceptanceChecks.field(source, "itemKeyColumns")).forEach(column -> keyColumns.add(String.valueOf(column)));
+            }
+        }
+        if (definition.status() != 200 || keyColumns.isEmpty()) {
+            throw new IllegalStateException("입력 자료 " + inputSource + " 의 항목의 키를 읽지 못했습니다: HTTP " + definition.status());
+        }
+        Map<String, Object> beforeInput = new LinkedHashMap<>();
+        beforeInput.put("rowsFrom", input.get("before"));
+        Map<String, Object> afterInput = new LinkedHashMap<>();
+        afterInput.put("rowsFrom", input.get("after"));
+        List<List<String>> before = rows(beforeInput, context.packDir());
+        List<List<String>> after = rows(afterInput, context.packDir());
+        List<String> columns = after.get(0);
+        if (!before.get(0).equals(columns) || !columns.containsAll(keyColumns)) {
+            throw new IllegalStateException("두 입력 파일의 열이 다르거나 키의 열이 없습니다: " + before.get(0) + " / " + columns);
+        }
+        // 앞의 파일을 첫 판으로 올린다.
+        java.time.LocalDate first = java.time.LocalDate.parse("2026-01-01");
+        Path beforeFile = context.packDir().resolve(String.valueOf(input.get("before"))).normalize();
+        Product.Reply base = admin.submitEdition(feedPackId, inputSource, first, beforeFile.getFileName().toString(),
+                Files.readAllBytes(beforeFile));
+        if (base.status() != 200) {
+            throw new IllegalStateException("피드의 바탕이 될 판을 올리지 못했습니다: HTTP " + base.status() + " " + base.body());
+        }
+        // 피드: 더해지거나 달라진 행은 그대로, 앞의 파일에만 있는 행은 키만 적고 지운다고 적는다. 뒤의 파일의 차례, 그 다음에
+        // 앞의 파일의 차례다.
+        Map<String, List<String>> beforeByKey = new LinkedHashMap<>();
+        for (List<String> row : before.subList(1, before.size())) {
+            beforeByKey.put(keyOf(row, columns, keyColumns), row);
+        }
+        StringBuilder feed = new StringBuilder(csvLine(columns, "tabnit_change"));
+        java.util.Set<String> kept = new java.util.TreeSet<>();
+        for (List<String> row : after.subList(1, after.size())) {
+            String key = keyOf(row, columns, keyColumns);
+            kept.add(key);
+            if (!row.equals(beforeByKey.get(key))) {
+                feed.append(csvLine(row, ""));
+            }
+        }
+        for (Map.Entry<String, List<String>> gone : beforeByKey.entrySet()) {
+            if (!kept.contains(gone.getKey())) {
+                List<String> onlyKey = new ArrayList<>();
+                for (int i = 0; i < columns.size(); i++) {
+                    onlyKey.add(keyColumns.contains(columns.get(i)) ? gone.getValue().get(i) : "");
+                }
+                feed.append(csvLine(onlyKey, "REMOVE"));
+            }
+        }
+        byte[] content = feed.toString().getBytes(StandardCharsets.UTF_8);
+        java.time.LocalDate day = first.plusDays(1);
+        String manifest;
+        try {
+            manifest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(content)) + "  "
+                    + feedPackId + "/" + inputSource + "/" + day;
+        }
+        catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException("SHA-256 을 쓸 수 없습니다.", e);
+        }
+        String signature = context.signer().signature(manifest.getBytes(StandardCharsets.UTF_8));
+        if (how.equals("TAMPERED")) {
+            // 서명한 뒤에 내용의 마지막 글자 하나를 고친다 (줄바꿈의 앞). 서명과 목록은 그대로다.
+            content[content.length - 2] = (byte) (content[content.length - 2] == 'X' ? 'Y' : 'X');
+        }
+        Product.Reply reply = admin.submitChangeFeed(feedPackId, inputSource, day, "feed.csv", content, manifest, signature);
+        boolean accepted = reply.status() == 200 && "ACCEPTED".equals(AcceptanceChecks.field(reply.body(), "outcome"));
+        if (!accepted && !(reply.status() == 422 && reply.body() instanceof Map<?, ?> body
+                && String.valueOf(body.get("reasonCode")).startsWith("FEED_"))) {
+            // 이 확인이 보려는 것은 "서명 때문에 거부한다"다. 다른 까닭의 거부나 오류는 견주지 않고 멈춘다.
+            throw new IllegalStateException("피드가 서명이 아닌 까닭으로 받아들여지지 않았습니다: HTTP " + reply.status() + " " + reply.body());
+        }
+        // 변동 이벤트의 수는 저장된 것을 센다 (그 사본에는 이 피드의 것만 있다: 첫 판은 변동을 만들지 않는다).
+        Product.Reply events = admin.get("/api/v1/change-events?packId=" + HttpProduct.encoded(feedPackId));
+        if (events.status() != 200) {
+            throw new IllegalStateException("변동 이벤트의 목록을 읽지 못했습니다: HTTP " + events.status() + " " + events.body());
+        }
+        Map<String, Object> answer = new LinkedHashMap<>();
+        answer.put("accepted", accepted);
+        answer.put("eventCount", AcceptanceChecks.number(AcceptanceChecks.field(events.body(), "total")));
+        return answer;
+    }
+
+    /** 항목의 키: 키의 열의 값을 열의 차례대로 이은 것. 견주는 데만 쓴다. */
+    private static String keyOf(List<String> row, List<String> columns, List<String> keyColumns) {
+        StringBuilder key = new StringBuilder();
+        for (String column : keyColumns) {
+            int index = columns.indexOf(column);
+            key.append(index < row.size() ? row.get(index) : "").append('\u0001');
+        }
+        return key.toString();
+    }
+
+    /** CSV 의 한 줄. 쉼표, 큰따옴표, 줄바꿈이 든 칸은 큰따옴표로 감싼다. 끝에 칸 하나를 더한다. */
+    private static String csvLine(List<String> cells, String last) {
+        List<String> all = new ArrayList<>(cells);
+        all.add(last);
+        StringBuilder line = new StringBuilder();
+        for (int i = 0; i < all.size(); i++) {
+            String cell = all.get(i);
+            boolean quote = cell.indexOf(',') >= 0 || cell.indexOf('"') >= 0 || cell.indexOf('\n') >= 0;
+            line.append(i == 0 ? "" : ",").append(quote ? '"' + cell.replace("\"", "\"\"") + '"' : cell);
+        }
+        return line.append('\n').toString();
     }
 
     /**

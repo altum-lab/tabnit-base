@@ -109,7 +109,7 @@
     | 권한 | 할 수 있는 일 |
     |---|---|
     | `READ` 보기 | 조회 모두 (관계, 지도, 경로, 영향 범위, 변동, 조치, Pack 의 정의와 적재 이력, 철회의 차례, 소스의 목록), 규칙 돌려 보기, 내보내기, 자기 수신함과 그 읽음 표시, 담당자로 고를 사람의 목록 |
-    | `EDITION_WRITE` 판 올리기 | 판 올리기, 올리지 않고 매핑에 돌려 보기, 소스에서 읽어 오기 [AD-492], 개체를 하나씩 등록하기 (4절 "개체 등록"), 격리된 행의 판정 (5절 "품질 게이트와 격리") |
+    | `EDITION_WRITE` 판 올리기 | 판 올리기, 올리지 않고 매핑에 돌려 보기, 소스에서 읽어 오기 [AD-492], 개체를 하나씩 등록하기 (4절 "개체 등록"), 격리된 행의 판정 (5절 "품질 게이트와 격리"), 변동 피드 (5절 "변동 피드") |
     | `ACTION_DECIDE` 조치 결정 | 조치의 상태를 바꾸기 (하나씩, 묶어서), 담당자 바꾸기 |
     | `PACK_MANAGE` Pack 관리 | Pack 적재, 서버에 놓인 Pack 의 폴더 보기, 검증 질문 돌리기 |
     | `CHANGE_MANAGE` 변동 관리 | 처리되지 않은 변동을 다시 처리하기, 변동 이벤트의 철회와 되돌리기 |
@@ -218,6 +218,7 @@
 | 같은 입력 자료의 두 판을 견준다 (추가, 변경, 삭제와 값의 앞뒤) [AD-418] | 변동 감지 화면의 지난 판 | LINK-04 (카드 C-16. 기능 리스트의 3-4) | 담당자, 관리자 | 5절 "두 판의 비교"와 규격 파일 (`compareEditions`). 구현했다 (C-16) |
 | 제약의 위반을 본다 [AD-92] [AD-390] | 변동 감지 화면 안의 목록 (D-18. 구현했다) | (보드에 기능이 없다. 카드 B-17) | 담당자, 관리자 | 4절 "제약의 위반"과 규격 파일 (`listConstraintViolations`). 구현했다 (B-17) |
 | 밖의 시스템이 쓰는 토큰을 보고, 만들고, 폐기한다 [AD-488] | (화면은 없다. API 와 설치 스크립트의 명령) | COM-01, COM-02 (카드 E-30. 기능 리스트의 2-5, 5-1) | 사용자 관리 권한 (시스템 운영자) | 9절 "밖의 시스템이 쓰는 토큰"과 규격 파일 (`listApiTokens`, `createApiToken`, `revokeApiToken`). 구현했다 (E-30) |
+| 서명이 붙은 변동 피드를 넣는다 [AD-472] [AD-497] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 (카드 C-21. 기능 리스트의 3-3) | 판 올리기 권한 | 5절 "변동 피드"와 규격 파일 (`submitChangeFeed`). 구현했다 (C-21) |
 | 격리된 행을 보고 승인하거나 반려한다 [AD-471] [AD-496] | 변동 감지 화면의 "격리된 행" | LINK-03 (카드 C-22. 기능 리스트의 1-4) | 보기: 보기 권한. 판정: 판 올리기 권한 | 5절 "품질 게이트와 격리"와 규격 파일 (`listQuarantinedRows`, `decideQuarantinedRow`). 구현했다 (C-22) |
 | 개체 하나를 등록한다 (제약을 어기면 거부, 이미 있으면 409) [AD-476] [AD-495] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-20. 기능 리스트의 1-5, 2-5) | 판 올리기 권한 | 4절 "개체 등록"과 규격 파일 (`registerEntity`). 구현했다 (C-20) |
 
@@ -754,6 +755,37 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 - 변동 이벤트의 상태를 주는 곳 (변동 이벤트의 목록, 판을 올린 답, 규칙을 돌려 본 답)은 모두 `WITHDRAWN` 을 줄 수 있다. 목록은 그 상태로 거른다.
 - 감사 기록: `withdrawChangeEvent` (`target` 에 `changeEventId=`, `detail` 에 `change=` 와 `changedActions=`. 사유는 남기지 않는다), `listChangeEventWithdrawals`. 거부된 요청에도 남는다.
 - 화면: 변동 감지 화면의 변동 이벤트 목록의 줄마다 "철회" (철회된 것은 "철회 보기"). 누르면 표의 아래에 지금의 상태, 그 변동의 조치가 상태마다 몇 건인지, 무엇이 바뀌는지의 설명, 철회의 차례가 나온다. 관리자에게는 사유의 칸과 "이 변동을 철회하기" 또는 "철회 되돌리기"가 있다.
+
+### 변동 피드
+
+서명이 붙은 변동 피드를 넣는다 [AD-467] [AD-472] [AD-497] (카드 C-21). 피드는 서명이 붙은 변경 묶음이다: 파일과 서명을 만드는 법은 D6 7절 "변동 피드"다. 서명을 검증하는 것과 묶음을 넣는 것은 link 가 한다.
+
+- `POST /api/v1/change-feeds` (`submitChangeFeed`, 판 올리기 권한). `multipart/form-data` 로 받는다.
+
+| 항목 | 반드시 | 뜻 |
+|---|---|---|
+| `packId`, `inputSourceId`, `effectiveDate` | 예 | 넣을 곳과 적용일. 판 올리기와 같다. 목록에 적힌 것과 같아야 한다 |
+| `file` | 예 | 변경 묶음의 파일 |
+| `manifest` | 예 | 목록 한 줄. 받은 글자 그대로에 서명을 견준다 (끝의 줄바꿈까지). 1,024자까지 |
+| `signature` | 예 | 목록에 대한 서명 (DER 를 base64 로). 앞뒤의 빈칸과 줄바꿈은 뗀다. 1,024자까지 |
+
+- **서명은 반드시 있어야 한다.** 서명이 없는 변경 묶음은 이 길로 받지 않는다 (판 올리기에 `kind=PARTIAL` 로 넣는다).
+- 서명이 맞으면 그 파일을 변경 묶음으로 넣는다: 그 뒤는 판 올리기와 같다 (같은 차례로 변동을 처리하고, 답은 `EditionSubmission` 이다. `kind` 는 `PARTIAL`).
+- 서명 때문에 받지 않으면 **422** 이고 판 올리기의 거부와 같은 모양이다 (`code` 는 `EDITION_REJECTED`, `reasonCode` 가 `FEED_` 로 시작한다). 아무것도 넣지 않았고 투입 기록 (`ingest_record`)에도 남지 않는다: 감사 기록에 남는다.
+
+| `reasonCode` | 까닭 |
+|---|---|
+| `FEED_NO_TRUSTED_KEY` | 이 설치에 피드의 서명을 검증할 공개 열쇠가 없다 (설치 설정 `tabnit.feed-signature.public-keys`) |
+| `FEED_SIGNATURE_MISMATCH` | 서명이 목록과 맞지 않는다 (목록이나 서명이 바뀌었다, 믿지 않는 열쇠로 서명했다, 서명의 모양이 틀렸다) |
+| `FEED_INVALID_MANIFEST` | 목록의 모양이 틀렸다 (한 줄이 아니다, 해시가 소문자 16진수 64자가 아니다, 넣을 곳이 없다, 너무 길다) |
+| `FEED_CONTENT_MISMATCH` | 파일의 내용이 목록에 적힌 것과 다르다 (파일이 바뀌었다) |
+| `FEED_TARGET_MISMATCH` | 목록에 적힌 넣을 곳이 이 요청의 `packId`, `inputSourceId`, `effectiveDate` 와 다르다 |
+
+- 보는 차례는 위의 표의 차례다. 서명이 맞지 않는 목록은 읽지 않는다.
+- 그 밖의 오류: `manifest` 가 없다 400 `MISSING_MANIFEST`, `signature` 가 없거나 빈칸뿐이다 400 `MISSING_SIGNATURE`, 그리고 판 올리기의 것 (`MISSING_PACK_ID`, `MISSING_INPUT_SOURCE_ID`, `MISSING_EFFECTIVE_DATE`, `INVALID_EFFECTIVE_DATE`, `MISSING_FILE`, 404 `PACK_NOT_FOUND`·`INPUT_SOURCE_NOT_FOUND`, 413 `FILE_TOO_LARGE`, 변경 묶음의 거부 422). 요청의 모양을 먼저 보고, 그 다음에 서명을 보고, 그 다음에 Pack 과 입력 자료를 본다: 서명이 맞지 않는 요청에는 그 Pack 이 있는지를 알리지 않는다.
+- 감사 기록: `submitChangeFeed` (`target` 에 `packId=`, `inputSourceId=`, `effectiveDate=`. `detail` 에, 서명 때문에 거부했으면 `outcome=REJECTED` 와 `reasonCode=FEED_…`, 서명이 맞았으면 `signature=VERIFIED` 와 판 올리기의 `outcome=`, `editionId=`). 목록과 서명과 파일의 내용은 남기지 않는다.
+- 화면은 없다: 밖의 시스템이 토큰으로 부르거나 운영하는 사람이 명령줄에서 부른다.
+- 하지 않은 것: 여러 입력 자료의 묶음을 한 번에 받는 꾸러미, 누가 서명했는지 (어느 열쇠인지)를 남기는 것, 열쇠의 폐기 목록과 기한, 한 번 넣은 피드를 다시 넣지 못하게 막는 것 (같은 곳에 다시 넣으면 바꾸는 것이 없어 판이 생기지 않을 뿐이다).
 
 ### 품질 게이트와 격리
 

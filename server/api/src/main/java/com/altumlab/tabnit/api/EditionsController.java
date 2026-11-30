@@ -249,8 +249,8 @@ class EditionsController {
 		return submitted(packId, inputSourceId, fileName, content, date, com.altumlab.tabnit.link.EditionKind.FULL);
 	}
 
-	/** 위와 같고, 판의 종류 (전체 판, 변경 묶음)를 받는다 (카드 C-19). */
-	private EditionSubmissionResponse submitted(String packId, String inputSourceId, String fileName, byte[] content,
+	/** 위와 같고, 판의 종류 (전체 판, 변경 묶음)를 받는다 (카드 C-19). 변동 피드 (카드 C-21)도 이 길을 지난다. */
+	EditionSubmissionResponse submitted(String packId, String inputSourceId, String fileName, byte[] content,
 			LocalDate date, com.altumlab.tabnit.link.EditionKind editionKind) {
 		EditionProcessingResult result = this.processing.submit(packId, inputSourceId, fileName, content, date,
 				editionKind);
@@ -316,7 +316,7 @@ class EditionsController {
 	}
 
 	/** 올리기와 돌려 보기가 함께 받는 값을 본다. 적용일을 돌려준다. */
-	private static LocalDate effectiveDate(String packId, String inputSourceId, String effectiveDate) {
+	static LocalDate effectiveDate(String packId, String inputSourceId, String effectiveDate) {
 		require(packId, "MISSING_PACK_ID", "packId", "Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
 		require(inputSourceId, "MISSING_INPUT_SOURCE_ID", "inputSourceId",
 				"입력 자료의 식별자가 없습니다. inputSourceId 에 입력 자료의 식별자를 넣어 다시 보내세요.");
@@ -339,7 +339,7 @@ class EditionsController {
 	}
 
 	/** 올린 파일의 바이트. 파일이 없으면 거부한다. */
-	private static byte[] content(MultipartFile file) {
+	static byte[] content(MultipartFile file) {
 		if (file == null) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_FILE", "file",
 					"파일이 없습니다. file 에 올릴 파일을 넣어 다시 보내세요.");
@@ -366,7 +366,7 @@ class EditionsController {
 	}
 
 	/** 올린 파일의 이름. 브라우저에 따라 폴더까지 붙여 보내므로 마지막 부분만 남긴다. 없으면 null. */
-	private static String fileName(MultipartFile file) {
+	static String fileName(MultipartFile file) {
 		String name = file.getOriginalFilename();
 		if (name == null) {
 			return null;

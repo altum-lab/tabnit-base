@@ -58,14 +58,28 @@ final class HttpProduct implements Product {
         return postFile("/api/v1/mapping-tests", packId, inputSourceId, effectiveDate, fileName, content);
     }
 
+    /** 서명이 붙은 변동 피드를 넣는다 (D7 5절 "변동 피드"). 목록의 끝은 줄바꿈이 아니어야 한다 (폼의 값이라 그대로 간다). */
+    Reply submitChangeFeed(String packId, String inputSourceId, LocalDate effectiveDate, String fileName, byte[] content,
+            String manifest, String signature) {
+        return postFile("/api/v1/change-feeds", packId, inputSourceId, effectiveDate, fileName, content,
+                Map.of("manifest", manifest, "signature", signature));
+    }
+
     private Reply postFile(String path, String packId, String inputSourceId, LocalDate effectiveDate, String fileName,
             byte[] content) {
+        return postFile(path, packId, inputSourceId, effectiveDate, fileName, content, Map.of());
+    }
+
+    private Reply postFile(String path, String packId, String inputSourceId, LocalDate effectiveDate, String fileName,
+            byte[] content, Map<String, String> more) {
         String boundary = "----tabnit-verify-boundary";
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("packId", packId);
         fields.put("inputSourceId", inputSourceId);
         fields.put("effectiveDate", effectiveDate.toString());
+        // 이름의 글자 코드 순으로 더한다: 보내는 바이트가 늘 같다.
+        fields.putAll(new java.util.TreeMap<>(more));
         try {
             for (Map.Entry<String, String> field : fields.entrySet()) {
                 body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field.getKey() + "\"\r\n\r\n"

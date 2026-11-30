@@ -1312,13 +1312,11 @@ feature("3-3", "오프라인 변동 피드 반입", "서명 훼손 파일은 거
           + ["%s: %s" % (event_src(STEP_B, e[0]), {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]]) for e in wrk_events]
           + ["피드는 일부만 담은 변경 묶음이다 (D2 AD-467). 서명은 제품이 검증만 하고 공개 열쇠는 설치 설정에 둔다 (D2 AD-472)",
              "피드의 파일의 모양과 서명의 방식은 이 정답이 정하지 않는다: 카드 C-19 와 B-32 가 정한다"],
-          status="not-yet", reason="변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
           seam="ingest-feed", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2), "signature": "VALID"},
           expect={"accepted": True, "eventCount": len(wrk_events)}),
     check("3-3-b", "서명이 훼손된 변동 피드는 거부하고 변동 이벤트가 생기지 않는다", "seam",
           ["3-3-a 와 같은 피드의 내용을 한 글자 고친 것 (서명은 그대로): 서명이 맞지 않는다",
            "정답: 거부하고 변동 이벤트는 0건이다 (기준의 글 그대로)"],
-          status="not-yet", reason="변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
           seam="ingest-feed", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2), "signature": "TAMPERED"},
           expect={"accepted": False, "eventCount": 0}),
 ])

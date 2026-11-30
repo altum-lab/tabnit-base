@@ -313,6 +313,21 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new EditionRecords(dataSource);
 	}
 
+	/**
+	 * 변동 피드의 서명을 검증할 공개 열쇠 (카드 C-21, D2 AD-472, AD-497). Pack 의 서명의 열쇠와 따로 둔다: 피드를 보내는
+	 * 쪽의 열쇠로 Pack 을 적재할 수 없고 그 반대도 안 된다. 적지 않으면 피드를 받지 않는다. 열쇠를 읽지 못하면 서버가 뜨지
+	 * 않는다: 틀린 설정으로 서명을 보지 않은 채 돌지 않는다.
+	 */
+	@Bean
+	ChangeFeedsController.TrustedKeys changeFeedKeys(@Value("${tabnit.feed-signature.public-keys:}") String publicKeys) {
+		try {
+			return new ChangeFeedsController.TrustedKeys(PackSignaturePolicy.of(publicKeys, false).trustedKeys());
+		}
+		catch (IllegalArgumentException e) {
+			throw new IllegalStateException("설치 설정 tabnit.feed-signature.public-keys 를 확인하세요. " + e.getMessage(), e);
+		}
+	}
+
 	@Bean
 	com.altumlab.tabnit.link.QuarantinedRows quarantinedRows(DataSource dataSource) {
 		return new com.altumlab.tabnit.link.QuarantinedRows(dataSource);

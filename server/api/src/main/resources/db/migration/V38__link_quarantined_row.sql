@@ -30,10 +30,12 @@ create table quarantined_row (
     threshold            numeric(3, 2)    not null,
     -- 어긴 속성의 이름을 식별자와 같은 규칙으로 이은 글자 (세로 막대로 잇는다). 글자 코드 순이다.
     failed_attributes    text collate "C" not null,
-    -- 그 행의, 매핑이 읽는 열의 값. 열의 이름에서 읽은 글자로 가는 JSON 객체 하나다. 승인하면 이것을 넣는다.
+    -- 그 행의, 매핑이 읽는 열의 칸을 적은 글. JSON 객체 하나다: columns (열의 이름), values (읽은 글자), typed (파일이
+    -- 형식을 아는 칸의 자리)가 같은 차례의 목록이다. 매핑이 읽지 않는 열은 적지 않는다. 승인하면 이것을 넣는다.
     cells                text             not null,
     -- PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다 (넣지 않는다).
-    -- SUPERSEDED 판정하기 전에 그 입력 자료에 새 판이 들어와 닫혔다 (새 판이 그 행을 다시 판단했다).
+    -- SUPERSEDED 판정하기 전에 그 입력 자료의 새 판이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은
+    -- 담긴 키의 행을 다시 판단한다).
     status               text collate "C" not null default 'PENDING',
     decided_by           text collate "C",
     decided_at           timestamptz,
@@ -62,5 +64,5 @@ create table quarantined_row (
     constraint quarantined_row_released_ck check (released_edition_id is null or status = 'APPROVED')
 );
 
--- Pack 의 격리된 행을 상태로 걸러 차례대로 읽는다. 새 판이 들어오면 그 입력 자료의 기다리는 것을 닫는다.
+-- Pack 의 격리된 행을 상태로 걸러 차례대로 읽는다. 새 판이 들어오면 그 입력 자료의 기다리는 것 가운데 다시 판단한 것을 닫는다.
 create index quarantined_row_pack_ix on quarantined_row (pack_id, status, input_source_id, edition_id, row_no);

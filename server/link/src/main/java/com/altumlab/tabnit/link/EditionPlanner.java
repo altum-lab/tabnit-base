@@ -278,6 +278,7 @@ final class EditionPlanner {
                 carriedRowNo.put(itemKey, rowNos.stream().min(Integer::compare).orElseThrow());
             }
         });
+        plan.itemKeysInFile.addAll(rowNosByItemKey.keySet());
         // 품질 게이트: 읽을 수 있는 행의 점수를 매겨 기준에 못 미치는 행은 넣지 않는다 (D3 6절 "품질 게이트").
         quarantine(rows, carriedRowNo);
         if (partial) {
@@ -371,7 +372,9 @@ final class EditionPlanner {
                     + score.score().toPlainString() + "; threshold=" + threshold.toPlainString() + "; failed="
                     + LinkOrder.join(score.failedAttributes())));
             quarantined.add(new QuarantinedRow(row.rowNo, row.itemKey, score.score(), threshold, score.failedAttributes()));
-            plan.quarantinedCells.put(row.rowNo, ReleasedRows.cells(file, row.source));
+            // 매핑이 읽는 열만 적어 둔다: 읽지 않는 열의 값은 남기지 않고, 변경 묶음의 예약 열도 남기지 않는다 (승인은
+            // 언제나 넣는 것이다. 전체 판에서 무시된 예약 열의 "지운다"가 승인할 때 살아나지 않는다).
+            plan.quarantinedCells.put(row.rowNo, ReleasedRows.cells(file, row.source, MappingExecutor.usedColumns(mapping)));
         }
     }
 

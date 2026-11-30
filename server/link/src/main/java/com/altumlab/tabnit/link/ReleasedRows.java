@@ -13,6 +13,9 @@ import tools.jackson.core.json.JsonFactory;
 /**
  * 격리된 행의 칸을 적어 두고, 승인했을 때 그대로 다시 읽는다 (카드 C-22, D5 5절 quarantined_row 의 cells, D2 AD-496).
  *
+ * <p><b>매핑이 읽는 열의 칸만</b> 적는다. 매핑이 읽지 않는 열의 값은 남기지 않는다 (Pack 이 읽지 않기로 한 값이 격리된
+ * 행의 목록에 보이지 않는다). 변경 묶음의 예약 열도 매핑이 읽는 열이 아니라 남지 않는다: 승인한 행은 언제나 넣는 행이다.
+ *
  * <p>칸은 읽개가 읽은 그대로 적는다: 열의 이름, 읽은 글자, 파일이 형식을 아는 칸의 자리 (엑셀의 수와 날짜). 승인한 행은 이
  * 글에서 표 한 줄로 되살려 넣는다: 파일을 다시 읽지 않으므로 입력 자료의 파일 형식 (CSV, 엑셀, JSON)에 닿지 않고, 격리할
  * 때 읽은 값과 넣는 값이 같다. 이 글이 승인한 행을 넣은 판의 원본이다.
@@ -22,7 +25,10 @@ import tools.jackson.core.json.JsonFactory;
  */
 final class ReleasedRows {
 
-    private static final JsonFactory JSON = new JsonFactory();
+    /** link 가 스스로 적은 글을 읽는다: 받은 파일의 크기 한도 안에서 칸이 아무리 길어도 되읽는다. */
+    private static final JsonFactory JSON = JsonFactory.builder()
+        .streamReadConstraints(tools.jackson.core.StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).build())
+        .build();
 
     /** 되살린 행의 번호: 열 이름의 줄 바로 다음 줄이다. */
     static final int ROW_NO = 2;
@@ -30,22 +36,36 @@ final class ReleasedRows {
     private ReleasedRows() {
     }
 
-    /** 행 하나의 칸을 적는다. */
-    static String cells(TableFile file, TableRow row) {
-        StringBuilder text = new StringBuilder("{\"columns\":[");
+    /**
+     * 행 하나의 칸을 적는다.
+     *
+     * @param kept 적어 둘 열: 매핑이 읽는 열이다. 파일의 열의 차례대로 적는다
+     */
+    static String cells(TableFile file, TableRow row, Set<String> kept) {
+        // 적어 둘 열의 파일에서의 자리. 파일의 열의 차례 그대로다.
+        List<Integer> places = new ArrayList<>();
         for (int i = 0; i < file.columns().size(); i++) {
-            text.append(i == 0 ? "" : ",").append(quoted(file.columns().get(i)));
+            if (kept.contains(file.columns().get(i))) {
+                places.add(i);
+            }
+        }
+        StringBuilder text = new StringBuilder("{\"columns\":[");
+        for (int n = 0; n < places.size(); n++) {
+            text.append(n == 0 ? "" : ",").append(quoted(file.columns().get(places.get(n))));
         }
         text.append("],\"values\":[");
-        for (int i = 0; i < file.columns().size(); i++) {
+        for (int n = 0; n < places.size(); n++) {
+            int i = places.get(n);
             boolean readable = i < row.values().size() && !row.unreadable().containsKey(i);
-            text.append(i == 0 ? "" : ",").append(quoted(readable ? row.values().get(i) : ""));
+            text.append(n == 0 ? "" : ",").append(quoted(readable ? row.values().get(i) : ""));
         }
+        // 형식을 아는 칸의 자리는 적어 둔 열 안에서의 자리다.
         text.append("],\"typed\":[");
         boolean first = true;
-        for (int index : new TreeSet<>(row.typed())) {
-            if (index < file.columns().size() && !row.unreadable().containsKey(index)) {
-                text.append(first ? "" : ",").append(index);
+        for (int n = 0; n < places.size(); n++) {
+            int i = places.get(n);
+            if (row.typed().contains(i) && !row.unreadable().containsKey(i)) {
+                text.append(first ? "" : ",").append(n);
                 first = false;
             }
         }

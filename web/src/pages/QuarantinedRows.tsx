@@ -12,7 +12,7 @@ import { can } from "../roles";
 
 type List =
   | { kind: "loading" }
-  | { kind: "loaded"; rows: QuarantinedRow[]; total: number }
+  | { kind: "loaded"; rows: QuarantinedRow[]; total: number; offset: number; limit: number }
   | { kind: "failed"; message: string };
 
 type Decision =
@@ -80,6 +80,8 @@ export function QuarantinedRows({
   const [decision, setDecision] = useState<Decision>({ kind: "idle" });
   const [pendingOnly, setPendingOnly] = useState(true);
   const [note, setNote] = useState("");
+  // 목록의 자리. 서버가 나눠 준다 (D7 2절 "나눠 주기"): 화면은 건너뛸 수만 정해 보낸다.
+  const [offset, setOffset] = useState(0);
   const latestRequest = useRef(0);
 
   const load = useCallback(async () => {
@@ -88,14 +90,14 @@ export function QuarantinedRows({
     setList({ kind: "loading" });
     try {
       const { data, error, response } = await api.GET("/api/v1/quarantined-rows", {
-        params: { query: pendingOnly ? { packId, status: "PENDING" } : { packId } },
+        params: { query: pendingOnly ? { packId, status: "PENDING", offset } : { packId, offset } },
       });
       if (request !== latestRequest.current) {
         return;
       }
       setList(
         data
-          ? { kind: "loaded", rows: data.rows, total: data.total }
+          ? { kind: "loaded", rows: data.rows, total: data.total, offset: data.offset, limit: data.limit }
           : { kind: "failed", message: messageOf(error, response.status) },
       );
     } catch {
@@ -103,11 +105,18 @@ export function QuarantinedRows({
         setList({ kind: "failed", message: CONNECTION_FAILED });
       }
     }
-  }, [packId, pendingOnly]);
+  }, [packId, pendingOnly, offset]);
 
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  useEffect(() => {
+    // 판정해 줄어든 목록의 끝을 지나 있으면 (이 쪽의 마지막 행을 판정했다) 앞 쪽으로 돌아간다.
+    if (list.kind === "loaded" && list.rows.length === 0 && list.total > 0 && list.offset > 0) {
+      setOffset(Math.max(0, list.offset - list.limit));
+    }
+  }, [list]);
 
   useEffect(() => {
     // 다른 Pack 의 판정 결과가 이 Pack 의 것처럼 보이지 않게 지운다.
@@ -147,7 +156,15 @@ export function QuarantinedRows({
       </p>
       <p>
         <label>
-          <input type="checkbox" checked={pendingOnly} onChange={(event) => setPendingOnly(event.target.checked)} /> 판정을
+          <input
+            type="checkbox"
+            checked={pendingOnly}
+            onChange={(event) => {
+              setPendingOnly(event.target.checked);
+              setOffset(0);
+            }}
+          />{" "}
+          판정을
           기다리는 행만 보기
         </label>
       </p>
@@ -243,10 +260,19 @@ export function QuarantinedRows({
             </tbody>
           </table>
           {list.total > list.rows.length && (
-            <p>
-              <small>
-                모두 {list.total}개 가운데 앞의 {list.rows.length}개를 보이고 있습니다. 판정하면 다음 행이 올라옵니다.
-              </small>
+            <p data-testid="quarantined-paging">
+              {/* 전체 수와 자리는 서버가 준 값이다. */}
+              모두 {list.total}개 가운데 {list.offset + 1}번째부터 {list.offset + list.rows.length}번째까지입니다.{" "}
+              <button type="button" onClick={() => setOffset(Math.max(0, list.offset - list.limit))} disabled={list.offset === 0}>
+                앞의 행
+              </button>{" "}
+              <button
+                type="button"
+                onClick={() => setOffset(list.offset + list.limit)}
+                disabled={list.offset + list.rows.length >= list.total}
+              >
+                다음 행
+              </button>
             </p>
           )}
           {!mayDecide && <p data-testid="quarantine-decide-not-allowed">판정은 판을 올리는 권한이 있는 사람이 합니다.</p>}

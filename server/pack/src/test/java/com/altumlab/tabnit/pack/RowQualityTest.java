@@ -170,6 +170,64 @@ class RowQualityTest {
             .containsExactly(new BigDecimal("0.88"), new BigDecimal("0.13"));
     }
 
+    @Test
+    void 날짜와_소수와_참_거짓의_속성에_건_제약도_값의_형식대로_걸린다() {
+        String constraints = PREFIXES + """
+                ex:FormShape a sh:NodeShape ;
+                    sh:targetClass ex:Form ;
+                    sh:property [ sh:path ex:since ; sh:minInclusive "2026-01-01"^^xsd:date ] ;
+                    sh:property [ sh:path ex:rate ; sh:minInclusive 0 ; sh:maxInclusive 1 ] ;
+                    sh:property [ sh:path ex:active ; sh:hasValue true ] .
+                """;
+        PackDefinition pack = new PackDefinition("rq", "이름표", 1, Instant.parse("2026-01-01T00:00:00Z"),
+                List.of(new EntityTypeDefinition("Form", "꼴", List.of(), null)), List.of(),
+                List.of(new AttributeDefinition("since", "부터", "Form", ValueFormat.DATE),
+                        new AttributeDefinition("rate", "비율", "Form", ValueFormat.DECIMAL),
+                        new AttributeDefinition("active", "쓰는가", "Form", ValueFormat.BOOLEAN)),
+                List.of(), List.of(), List.of(), constraints);
+        Set<String> all = Set.of("since", "rate", "active");
+
+        assertThat(RowQuality.score(pack, List.of(
+                row(entity("Form", all, Map.of("since", "2026-01-01", "rate", "0.5", "active", "true"))),
+                // 날짜가 앞서고, 비율이 1 을 넘고 (글자가 아니라 수로 견준다: 10 은 9 보다 크다), 쓰지 않는다.
+                row(entity("Form", all, Map.of("since", "2025-12-31", "rate", "10", "active", "false"))),
+                row(entity("Form", all, Map.of("since", "2026-12-31", "rate", "0.05", "active", "false"))))))
+            .extracting(RowQuality.Score::score, RowQuality.Score::failedAttributes)
+            .containsExactly(org.assertj.core.groups.Tuple.tuple(new BigDecimal("1.00"), List.of()),
+                    org.assertj.core.groups.Tuple.tuple(new BigDecimal("0.00"), List.of("active", "rate", "since")),
+                    org.assertj.core.groups.Tuple.tuple(new BigDecimal("0.67"), List.of("active")));
+    }
+
+    @Test
+    void 상위_유형이_여러_단계이거나_여럿이거나_한_조상으로_모여도_걸린_속성을_한_번씩_센다() {
+        // Top ← Left ← Leaf, Top ← Right ← Leaf: Leaf 는 상위가 둘이고 둘이 같은 조상을 갖는다. 이름에 빈칸이 든 유형도 있다.
+        String constraints = PREFIXES + """
+                ex:TopShape a sh:NodeShape ; sh:targetClass ex:Top ; sh:property [ sh:path ex:top ; sh:minCount 1 ] .
+                ex:LeftShape a sh:NodeShape ; sh:targetClass ex:Left ; sh:property [ sh:path ex:left ; sh:minCount 1 ] .
+                ex:RightShape a sh:NodeShape ; sh:targetClass ex:Right ; sh:property [ sh:path ex:right ; sh:minCount 1 ] ;
+                    sh:property [ sh:path ex:top ; sh:maxLength 3 ] .
+                """;
+        PackDefinition pack = new PackDefinition("rq", "이름표", 1, Instant.parse("2026-01-01T00:00:00Z"),
+                List.of(new EntityTypeDefinition("Top", "위", List.of(), null),
+                        new EntityTypeDefinition("Left", "왼쪽", List.of("Top"), null),
+                        new EntityTypeDefinition("Right", "오른쪽", List.of("Top"), null),
+                        new EntityTypeDefinition("Leaf", "잎", List.of("Left", "Right"), null),
+                        new EntityTypeDefinition("Twig", "잔가지", List.of("Leaf"), null)),
+                List.of(),
+                List.of(new AttributeDefinition("top", "위의 것", "Top", ValueFormat.STRING),
+                        new AttributeDefinition("left", "왼쪽의 것", "Left", ValueFormat.STRING),
+                        new AttributeDefinition("right", "오른쪽의 것", "Right", ValueFormat.STRING)),
+                List.of(), List.of(), List.of(), constraints);
+
+        assertThat(RowQuality.constrainedAttributes(pack)).containsExactly(Map.entry("Leaf", Set.of("left", "right", "top")),
+                Map.entry("Left", Set.of("left", "top")), Map.entry("Right", Set.of("right", "top")),
+                Map.entry("Top", Set.of("top")), Map.entry("Twig", Set.of("left", "right", "top")));
+        Set<String> all = Set.of("top", "left", "right");
+        // 잔가지 (세 단계 아래): 위의 것이 길고 (오른쪽의 제약) 왼쪽의 것이 없다. 셋 가운데 하나를 지켰다.
+        assertThat(RowQuality.score(pack, List.of(row(entity("Twig", all, Map.of("top", "긴 이름이다", "right", "값"))))))
+            .containsExactly(new RowQuality.Score(new BigDecimal("0.33"), 3, List.of("left", "top")));
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────
 
     private static PackDefinition pack(String constraints) {

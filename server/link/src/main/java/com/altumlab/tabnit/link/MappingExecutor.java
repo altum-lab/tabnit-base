@@ -210,7 +210,7 @@ public class MappingExecutor {
     }
 
     /** 매핑이 쓰는 열. 글자 코드 순이다. */
-    private static TreeSet<String> usedColumns(MappingDefinition mapping) {
+    static TreeSet<String> usedColumns(MappingDefinition mapping) {
         TreeSet<String> needed = new TreeSet<>(LinkOrder.STRINGS);
         needed.addAll(mapping.requiredColumns());
         needed.addAll(mapping.itemKeyColumns());

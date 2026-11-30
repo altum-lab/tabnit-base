@@ -400,14 +400,25 @@ public class EditionIngest {
                 insert into edition_notice (edition_id, notice_no, kind, row_no, code, subject, detail)
                 values (?, ?, ?, ?, ?, ?, ?)
                 """, notices);
-        // 격리 (카드 C-22, D5 5절 quarantined_row). 새 판이 들어왔으므로 그 입력 자료의 앞 판들의, 판정을 기다리던 격리를
-        // 닫는다: 이 판이 그 행들을 다시 판단했다 (고쳐졌으면 들어갔고, 그대로이면 아래에서 새로 격리된다). 승인한 행을 넣는
-        // 판은 닫지 않는다: 같은 판에서 함께 격리된 다른 행의 판정이 남아 있다.
-        if (attempt.releaseOf() == null) {
+        // 격리 (카드 C-22, D5 5절 quarantined_row). 새 판이 다시 판단한 행의, 판정을 기다리던 격리를 닫는다 (고쳐졌으면
+        // 들어갔고, 그대로이면 아래에서 새로 격리된다). 전체 판은 그 입력 자료의 모든 행을 다시 판단했다: 모두 닫는다.
+        // 변경 묶음은 담긴 행만 판단했다: 그 묶음에 담긴 키의 것만 닫는다 (담기지 않은 행은 판정을 기다린 채로 남는다).
+        // 승인한 행을 넣는 판은 닫지 않는다: 그 행은 승인이 스스로 고친다.
+        if (attempt.releaseOf() == null && attempt.kind() == EditionKind.FULL) {
             jdbc.update("""
                     update quarantined_row set status = 'SUPERSEDED', closed_by_edition_id = ?
                      where pack_id = ? and input_source_id = ? and status = 'PENDING'
                     """, editionId, attempt.packId(), attempt.inputSourceId());
+        }
+        else if (attempt.releaseOf() == null) {
+            List<Object[]> closed = new ArrayList<>();
+            for (String itemKey : plan.itemKeysInFile) {
+                closed.add(new Object[] { editionId, attempt.packId(), attempt.inputSourceId(), itemKey });
+            }
+            jdbc.batchUpdate("""
+                    update quarantined_row set status = 'SUPERSEDED', closed_by_edition_id = ?
+                     where pack_id = ? and input_source_id = ? and status = 'PENDING' and item_key = ?
+                    """, closed);
         }
         List<Object[]> held = new ArrayList<>();
         for (QuarantinedRow row : outcome.quarantined()) {
@@ -427,7 +438,8 @@ public class EditionIngest {
     /**
      * 격리된 행을 승인한다: 그 행을 변경 묶음 하나로 넣는다 (D3 6절 "품질 게이트", D2 AD-496).
      *
-     * <p>적용일은 그 행이 담겨 온 판의 적용일이다. 점수를 다시 매기지 않는다. 넣은 것과 판정의 기록이 한 트랜잭션이다:
+     * <p>적용일은 그 행이 담겨 온 판의 적용일이다 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그 마지막 판의
+     * 적용일이다). 점수를 다시 매기지 않는다. 넣은 것과 판정의 기록이 한 트랜잭션이다:
      * 넣지 못하면 판정도 남지 않는다. 넣어도 바뀌는 것이 없으면 (앞 판이 이어 둔 그 항목과 내용이 같다) 판을 만들지 않고
      * 승인으로만 남긴다.
      *
@@ -463,7 +475,15 @@ public class EditionIngest {
                 String cells = jdbc.queryForObject("select cells from quarantined_row where id = ?", String.class,
                         quarantinedRowId);
                 byte[] content = ReleasedRows.content(cells);
-                Attempt attempt = new Attempt(row.packId(), row.inputSourceId(), null, row.effectiveDate(), at,
+                // 적용일은 그 행이 담겨 온 판의 적용일이다. 그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 (그 묶음은
+                // 이 행의 격리를 닫지 않았다: 이 키를 담지 않았다) 그 마지막 판의 적용일이다: 변경 묶음은 마지막 판보다
+                // 앞선 날로 들어올 수 없다.
+                LocalDate effectiveDate = row.effectiveDate();
+                List<Edition> latest = latestEdition(row.packId(), row.inputSourceId());
+                if (!latest.isEmpty() && latest.get(0).effectiveDate().isAfter(effectiveDate)) {
+                    effectiveDate = latest.get(0).effectiveDate();
+                }
+                Attempt attempt = new Attempt(row.packId(), row.inputSourceId(), null, effectiveDate, at,
                         LinkHash.sha256Hex(content), EditionKind.PARTIAL, row.editionId());
                 IngestResult result;
                 try {
@@ -539,9 +559,23 @@ public class EditionIngest {
         }
     }
 
-    /** 트랜잭션 안에서: 판정을 기다리는 그 행을 잡는다. 끝날 때까지 다른 판정이 끼어들지 못한다. */
+    /**
+     * 트랜잭션 안에서: 판정을 기다리는 그 행을 잡는다. 끝날 때까지 다른 판정이 끼어들지 못한다.
+     *
+     * <p>잠그는 차례는 판을 넣을 때와 같다: 입력 자료를 먼저 잡고 그 다음에 행을 잡는다. 새 판의 투입은 입력 자료를 잡은
+     * 채로 그 입력 자료의 기다리는 행을 닫는다: 차례가 다르면 승인과 새 판이 겹칠 때 서로를 기다리다 한쪽이 실패한다.
+     * 입력 자료를 잡고 나면 새 판이 끼어들지 못하므로, 그 뒤에 읽은 상태가 판정이 끝날 때까지의 상태다.
+     */
     private QuarantinedRowRecord pending(String quarantinedRowId) {
         // NUL 이 든 식별자의 행은 있을 수 없다. 저장소에 묻지 않고 없는 것으로 답한다.
+        if (quarantinedRowId.indexOf('\u0000') < 0) {
+            // 격리된 행의 Pack 과 입력 자료는 바뀌지 않는다: 잡지 않고 읽어도 된다.
+            jdbc.query("select pack_id, input_source_id from quarantined_row where id = ?",
+                    rs -> {
+                        jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", ignored -> {
+                        }, LinkOrder.join(List.of(rs.getString("pack_id"), rs.getString("input_source_id"))));
+                    }, quarantinedRowId);
+        }
         List<String> locked = quarantinedRowId.indexOf('\u0000') >= 0 ? List.of()
                 : jdbc.queryForList("select status from quarantined_row where id = ? for update", String.class,
                         quarantinedRowId);

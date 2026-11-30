@@ -1555,7 +1555,8 @@ paths:
       summary: 격리된 행을 승인하거나 반려한다
       description: >-
         판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 승인 (APPROVE)하면 그 행이 격리할 때 읽은 값 그대로 변경 묶음
-        하나로 들어온다: 적용일은 그 행이 담겨 온 판의 적용일이고, 점수를 다시 매기지 않으며, 판 올리기와 같은 차례로 그
+        하나로 들어온다: 적용일은 그 행이 담겨 온 판의 적용일이고 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그
+        마지막 판의 적용일이다), 점수를 다시 매기지 않으며, 판 올리기와 같은 차례로 그
         변동을 처리한다 (영향 범위, 규칙, 조치). 넣은 것과 판정의 기록은 함께 되거나 함께 안 된다. 반려 (REJECT)하면 넣지
         않는다. 판정을 기다리는 (PENDING) 행만 판정한다: 이미 판정했거나, 그 입력 자료에 새 판이 들어와 닫힌 행은 409 다
       requestBody:
@@ -5666,7 +5667,7 @@ components:
       type: string
       description: >-
         격리된 행의 상태. PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다. SUPERSEDED 판정하기 전에 그
-        입력 자료에 새 판이 들어와 닫혔다 (새 판이 그 행을 다시 판단했다)
+        입력 자료의 새 판이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 담긴 키의 행을 다시 판단한다)
       enum: [PENDING, APPROVED, REJECTED, SUPERSEDED]
     FailedAttribute:
       type: object
@@ -5736,7 +5737,7 @@ components:
             $ref: '#/components/schemas/FailedAttribute'
         cells:
           type: array
-          description: 그 행의 칸. 파일의 열의 차례 그대로다. 승인하면 이 값이 들어간다
+          description: 그 행의 칸 가운데 매핑이 읽는 열의 것. 파일의 열의 차례 그대로다. 승인하면 이 값이 들어간다
           items:
             type: object
             required: [column, value]

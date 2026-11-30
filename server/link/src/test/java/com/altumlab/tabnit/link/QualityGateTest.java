@@ -396,6 +396,95 @@ class QualityGateTest {
         assertThat(values.valueAsOf("qg-chars|Base|B\\|1", "title", D1).orElseThrow().value()).isEqualTo(title);
     }
 
+    // ── 검토가 짚은 것 ────────────────────────────────────────────
+
+    @Test
+    void 변경_묶음은_담긴_키의_격리만_닫고_남은_행은_그_뒤에도_승인할_수_있다() {
+        PackDefinition pack = pack("qg-partial-close", "0.85");
+        // 전체 판: B-2, B-3, B-4 가 격리된다.
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-1\nB-3,셋째,0,O-1\nB-4,넷째,0,O-1\n");
+
+        // 더 늦은 날의 묶음: B-3 을 고쳐 담고, B-4 를 지운다고 적고 (앞 판에 없는 키라 건너뛴다), B-9 를 더한다. B-2 는 담지 않았다.
+        IngestResult set = ingest.ingest(pack, "src", "묶음.csv",
+                ("code,title,count,other,tabnit_change\nB-3,셋째,3,O-1,\nB-4,,,,REMOVE\nB-9,아홉째,9,O-1,\n")
+                    .getBytes(StandardCharsets.UTF_8),
+                D2, AT.plusSeconds(2), EditionKind.PARTIAL);
+
+        assertThat(set.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        // 담긴 키 (B-3, B-4)의 격리만 닫혔다. 담지 않은 B-2 는 판정을 기다린다.
+        assertThat(quarantined.list("qg-partial-close", null, 0, 10))
+            .extracting(QuarantinedRowRecord::itemKey, QuarantinedRowRecord::status, QuarantinedRowRecord::closedByEditionId)
+            .containsExactly(tuple("B-2", QuarantineStatus.PENDING, null),
+                    tuple("B-3", QuarantineStatus.SUPERSEDED, "qg-partial-close|src|2"),
+                    tuple("B-4", QuarantineStatus.SUPERSEDED, "qg-partial-close|src|2"));
+        assertThatThrownBy(() -> ingest.approve(pack, "qg-partial-close|src|1|4", "reviewer-9", null, AT.plusSeconds(30)))
+            .isInstanceOfSatisfying(QuarantineDecisionRejectedException.class,
+                    e -> assertThat(e.code()).isEqualTo("ALREADY_DECIDED"));
+
+        // 남은 B-2 를 승인한다: 마지막 판 (묶음)이 더 늦은 날이므로 그 날로 들어간다 (앞선 날로는 넣을 수 없다).
+        QuarantineDecision decision = ingest.approve(pack, "qg-partial-close|src|1|3", "reviewer-9", null, AT.plusSeconds(60));
+
+        assertThat(decision.ingest().outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.findEdition(decision.ingest().editionId()).orElseThrow().effectiveDate()).isEqualTo(D2);
+        assertThat(values.valueAsOf("qg-partial-close|Base|B-2", "count", D2).orElseThrow().value()).isEqualTo("0");
+        assertThat(values.valueAsOf("qg-partial-close|Base|B-2", "count", D2.minusDays(1))).isEmpty();
+        assertThat(records.items(decision.ingest().editionId())).extracting(IngestedItem::itemKey)
+            .containsExactly("B-1", "B-2", "B-3", "B-9");
+        // 그 뒤의 전체 판은 남은 것을 모두 닫는다 (그 판에 없는 키의 것도).
+        put(pack, 5, D3, HEADER + "B-1,첫째,1,O-1\nB-5,다섯째,0,O-1\n");
+        ingest.ingest(pack, "src", "묶음 2.csv", ("code,title,count,other\nB-6,여섯째,0,O-1\n").getBytes(StandardCharsets.UTF_8),
+                D3, AT.plusSeconds(6), EditionKind.PARTIAL);
+        put(pack, 7, D3.plusDays(1), HEADER + "B-1,첫째,1,O-1\n");
+        assertThat(quarantined.count("qg-partial-close", QuarantineStatus.PENDING)).isZero();
+    }
+
+    @Test
+    void 매핑이_읽는_열의_칸만_적어_두고_전체_판의_예약_열은_승인할_때_지우기가_되지_않는다() {
+        PackDefinition pack = pack("qg-kept", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\n");
+
+        // 전체 판에 매핑이 읽지 않는 열 (memo)과 변경 묶음의 예약 열이 있다. 전체 판은 예약 열을 읽지 않는다: B-1 의 행은
+        // 점수로 격리된다 (지워지지 않는다).
+        IngestResult second = put(pack, 2, D2, "code,memo,title,count,other,tabnit_change\nB-1,남기지 않을 메모,첫째,0,O-1,REMOVE\n");
+
+        assertThat(second.mapping().quarantined()).extracting(QuarantinedRow::itemKey).containsExactly("B-1");
+        assertThat(second.mapping().changes()).isEmpty();
+        QuarantinedRowRecord held = quarantined.find("qg-kept|src|2|2").orElseThrow();
+        // 적어 둔 칸: 매핑이 읽는 열만, 파일의 열의 차례대로. 메모와 예약 열은 없다.
+        assertThat(held.cells()).containsExactly(new QuarantinedRowRecord.Cell("code", "B-1"),
+                new QuarantinedRowRecord.Cell("title", "첫째"), new QuarantinedRowRecord.Cell("count", "0"),
+                new QuarantinedRowRecord.Cell("other", "O-1"));
+
+        // 승인은 넣는 것이다: 그 항목이 고쳐진다. 지워지지 않는다.
+        QuarantineDecision decision = ingest.approve(pack, held.id(), "reviewer-7", null, AT.plusSeconds(60));
+
+        assertThat(records.changeEvents(decision.ingest().editionId())).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-1", ChangeKind.CHANGED));
+        assertThat(values.valueAsOf("qg-kept|Base|B-1", "count", D2).orElseThrow().value()).isEqualTo("0");
+        assertThat(values.valueAsOf("qg-kept|Base|B-1", "title", D2).orElseThrow().value()).isEqualTo("첫째");
+    }
+
+    @Test
+    void 같은_개체를_두_번_적는_매핑에서도_걸린_속성을_한_번씩만_세고_아주_긴_칸도_되읽는다() {
+        // 같은 유형과 같은 키 열의 개체 정의가 둘이다: 하나는 제목을, 하나는 수를 적는다.
+        MappingDefinition twice = new MappingDefinition("src", MappingFileFormat.CSV, null, null, List.of(), List.of("code"),
+                BASE_BY_CODE,
+                List.of(new MappedEntity("Base", "code", List.of(new MappedAttribute("title", "title", null, null, null, null, null, null))),
+                        new MappedEntity("Base", "code", List.of(new MappedAttribute("count", "count", null, null, null, null, null, null)))),
+                List.of(), null, new BigDecimal("0.85"));
+        PackDefinition pack = pack("qg-twice-entity", twice, CONSTRAINTS.formatted("qg-twice-entity"));
+        String longTitle = "가".repeat(300_000);
+
+        // 걸린 속성은 둘 (제목, 수)이다. 넷이 아니다: 수 하나를 어기면 0.50 이다.
+        IngestResult result = put(pack, 1, D1, "code,title,count\nB-1," + longTitle + ",0\nB-2,둘째,2\n");
+
+        assertThat(result.mapping().quarantined())
+            .containsExactly(new QuarantinedRow(2, "B-1", new BigDecimal("0.50"), new BigDecimal("0.85"), List.of("count")));
+        assertThat(quarantined.find("qg-twice-entity|src|1|2").orElseThrow().cells().get(1).value()).isEqualTo(longTitle);
+        ingest.approve(pack, "qg-twice-entity|src|1|2", "reviewer-8", null, AT.plusSeconds(60));
+        assertThat(values.valueAsOf("qg-twice-entity|Base|B-1", "title", D1).orElseThrow().value()).isEqualTo(longTitle);
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────
 
     private IngestResult put(PackDefinition pack, int no, LocalDate effectiveDate, String csv) {

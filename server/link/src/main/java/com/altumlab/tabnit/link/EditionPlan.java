@@ -67,6 +67,9 @@ final class EditionPlan {
 
     MappingOutcome outcome;
 
+    /** 이 파일에 담긴 항목의 키 (키를 읽은 행의 것. 건너뛴 행과 지우는 행의 것도 든다). 변경 묶음이 닫을 격리를 가린다. */
+    final TreeSet<String> itemKeysInFile = new TreeSet<>(LinkOrder.STRINGS);
+
     /** 격리한 행의 칸: 행 번호에서 적어 둘 글 ({@link ReleasedRows}). 승인하면 이것을 넣는다. */
     final TreeMap<Integer, String> quarantinedCells = new TreeMap<>();
 

@@ -35,6 +35,9 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 class ApiConfiguration implements WebMvcConfigurer {
 
+	/** 소스의 비밀 값을 담는 설치 설정의 이름의 앞말. */
+	static final String SOURCE_SECRET_PREFIX = "TABNIT_SOURCE_SECRET_";
+
 	/** 서버의 시계. 현재 시각은 api 층에서만 읽고, 엔진에는 날짜로 넘긴다 (D2 AD-23, AD-26). */
 	@Bean
 	Clock clock() {
@@ -344,6 +347,55 @@ class ApiConfiguration implements WebMvcConfigurer {
 	@Bean
 	com.altumlab.tabnit.pack.PackLoads packLoads(DataSource dataSource) {
 		return new com.altumlab.tabnit.pack.PackLoads(dataSource);
+	}
+
+	/** 등록한 소스의 저장 (카드 C-23, D2 AD-489). */
+	@Bean
+	com.altumlab.tabnit.connect.Sources sources(DataSource dataSource) {
+		return new com.altumlab.tabnit.connect.Sources(dataSource);
+	}
+
+	/**
+	 * 소스의 연결 테스트. 비밀 값은 설치 설정에서 이름으로 찾는다: 환경 변수 {@code TABNIT_SOURCE_SECRET_} 뒤에 소스에 적은
+	 * 이름을 붙인 것이다 (D2 AD-489). 앞말을 붙여서만 찾으므로 소스에 적은 이름으로 다른 설정 값 (데이터베이스의 비밀번호
+	 * 같은 것)을 읽지 못한다. 값은 저장하지도 기록하지도 않는다.
+	 */
+	@Bean
+	com.altumlab.tabnit.connect.ConnectionTester connectionTester(
+			@Value("${tabnit.sources.connection-timeout:5s}") java.time.Duration timeout) {
+		return new com.altumlab.tabnit.connect.ConnectionTester(ApiConfiguration::sourceSecret, timeout);
+	}
+
+	/** 소스에서 표를 읽어 오는 것 (카드 C-24, D2 AD-492). 연결 테스트와 같은 비밀 값의 길과 제한 시간을 쓴다. */
+	@Bean
+	com.altumlab.tabnit.connect.TableCollector tableCollector(
+			@Value("${tabnit.sources.connection-timeout:5s}") java.time.Duration timeout,
+			@Value("${tabnit.sources.max-rows:200000}") int maxRows,
+			@Value("${spring.servlet.multipart.max-file-size:20MB}") DataSize maxFileSize,
+			@Value("${tabnit.sources.collection-timeout:60s}") java.time.Duration collectionTimeout,
+			@Value("${tabnit.sources.max-concurrent-collections:2}") int maxConcurrent) {
+		// 읽는 크기의 한도는 판으로 받는 파일의 크기의 한도와 같다: 그보다 큰 것은 어차피 판이 되지 못한다.
+		return new com.altumlab.tabnit.connect.TableCollector(ApiConfiguration::sourceSecret, timeout, maxRows, maxFileSize.toBytes(),
+				collectionTimeout, maxConcurrent);
+	}
+
+	/**
+	 * 환경 변수에서 읽고, 없으면 JVM 의 시스템 속성에서 읽는다 (시험과, 환경 변수를 줄 수 없는 실행). 값을 글자 그대로
+	 * 읽는다: 설정 값을 푸는 길 (자리 표시자 풀이)을 거치지 않으므로 값에 <code>${</code> 가 있어도 달라지거나 오류의
+	 * 문구에 실리지 않는다.
+	 */
+	private static java.util.Optional<com.altumlab.tabnit.connect.SourceSecret> sourceSecret(String name) {
+		String value = setting(SOURCE_SECRET_PREFIX + name);
+		if (value == null) {
+			return java.util.Optional.empty();
+		}
+		// 그 값을 보낼 수 있는 곳. 값의 이름 뒤에 _TARGET 을 붙인 것이다. 없으면 어디에도 보내지 않는다 (connect 가 정한다).
+		return java.util.Optional.of(new com.altumlab.tabnit.connect.SourceSecret(value, setting(SOURCE_SECRET_PREFIX + name + "_TARGET")));
+	}
+
+	private static String setting(String key) {
+		String value = System.getenv(key);
+		return value != null ? value : System.getProperty(key);
 	}
 
 	@Bean

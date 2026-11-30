@@ -116,10 +116,12 @@ class RolesApiTests {
 				new Guarded("규칙 돌려 보기", get("/api/v1/rule-simulation").param("changeEventId", "없는-변동"), null),
 				new Guarded("철회의 차례 보기", get("/api/v1/change-event-withdrawals").param("changeEventId", "없는-변동"), null),
 				new Guarded("자기 수신함", get("/api/v1/notifications"), null),
+				new Guarded("소스의 목록", get("/api/v1/sources").param("packId", "없는-pack"), null),
 				new Guarded("수신함의 읽음 표시", json("/api/v1/notification-reads"), null),
 				// 판 올리기: 데이터 관리자.
 				new Guarded("판 올리기", multipart("/api/v1/editions"), data),
 				new Guarded("매핑에 돌려 보기", multipart("/api/v1/mapping-tests"), data),
+				new Guarded("소스에서 읽어 오기", json("/api/v1/source-collections"), data),
 				// 조치 결정: 현업 담당자.
 				new Guarded("조치의 결정", json("/api/v1/action-decisions"), field),
 				new Guarded("조치를 한 번에 바꾸기", json("/api/v1/action-bulk-decisions"), field),
@@ -136,6 +138,9 @@ class RolesApiTests {
 				new Guarded("사용자 바꾸기", json("/api/v1/user-updates"), operator),
 				new Guarded("감사 기록", get("/api/v1/audit-records"), operator),
 				new Guarded("해시 체인의 검증", get("/api/v1/audit-chain-check"), operator),
+				new Guarded("소스의 등록", json("/api/v1/sources"), operator),
+				new Guarded("소스 고치기", json("/api/v1/source-updates"), operator),
+				new Guarded("소스의 연결 테스트", json("/api/v1/source-connection-tests"), operator),
 				new Guarded("운영용 상태 주소", get("/actuator/info"), operator));
 		for (com.altumlab.tabnit.common.Role role : com.altumlab.tabnit.common.Role.values()) {
 			RequestPostProcessor who = user("matrix-" + role.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-')).roles(role.name());

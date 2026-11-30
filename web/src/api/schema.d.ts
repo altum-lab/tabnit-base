@@ -317,6 +317,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pack 에 등록한 소스의 목록을 돌려준다
+         * @description 소스는 밖의 시스템 (데이터베이스, REST API)에서 읽을 것 하나와 그것이 들어갈 입력 자료 하나다. 이름의 글자 코드 순이다. 쓰지 않는 소스도 있다. 비밀 값은 주지 않는다: 설치 설정에 둔 값의 이름만 준다
+         */
+        get: operations["listSources"];
+        put?: never;
+        /**
+         * 소스를 등록한다
+         * @description 시스템 권한 (SYSTEM)이 있어야 부른다. 쓰는 것으로 등록된다. 밖의 시스템에는 붙어 보지 않는다: 붙어 보는 것은 연결 테스트다. 비밀 값 (비밀번호, 접속 키)은 받지 않는다: 설치 설정에 두고 그 이름을 secretName 에 넣는다. 받지 않는 항목이 든 요청은 400 이다. Pack 이 적재되어 있어야 하고 입력 자료가 그 Pack 의 매핑에 있어야 한다
+         */
+        post: operations["createSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/source-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 소스를 고치거나 쓰지 않음으로 바꾼다
+         * @description 시스템 권한 (SYSTEM)이 있어야 부른다. 적은 항목이 그 소스의 전부가 된다. 소스의 종류와 Pack 은 바꾸지 못한다. 소스는 지우지 않는다: 쓰지 않는 소스는 enabled 를 거짓으로 고친다. version 은 요청이 본 소스의 버전이다: 그 사이 다른 사람이 고쳤으면 값의 규칙과 Pack 을 보기 전에 409 로 거부한다. 항목은 그대로 두고 쓰지 않음으로만 바꾸는 요청은 항목의 규칙과 Pack 과 입력 자료를 확인하지 않는다 (입력 자료가 없어진 소스도 끌 수 있다). 받지 않는 항목이 든 요청은 400 이다
+         */
+        post: operations["updateSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/source-connection-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 등록한 소스의 연결을 시험한다
+         * @description 시스템 권한 (SYSTEM)이 있어야 부른다. 서버가 그 소스의 밖의 시스템에 실제로 붙어 본다: 데이터베이스는 로그인해 표를 읽을 수 있는지, REST API 는 주소가 2xx 로 답하는지 본다 (접속 키가 있으면 Authorization 머리말에 Bearer 로 보낸다. 다른 주소로 옮기라는 답은 따라가지 않는다). 자료를 읽어 오지 않고 아무것도 저장하지 않는다. 붙지 못한 것은 오류가 아니다: 200 으로 답하고 ok 가 거짓이며 code 와 message 가 까닭을 알린다. 쓰지 않는 소스도 시험할 수 있다
+         */
+        post: operations["testSourceConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/source-collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 소스에서 읽어 와 그 입력 자료의 새 판으로 넣고, 바뀐 항목과 그 처리 결과를 돌려준다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 서버가 그 소스 (데이터베이스의 표, 또는 REST API 의 주소)를 읽어, 파일로 올린 것과 같은 길로 판으로 넣는다: 답도 판 올리기 (submitEdition)의 답과 같다. REST API 의 소스는 주소를 GET 으로 한 번 불러 답한 바이트를 고치지 않고 그대로 판으로 넣는다 (행마다 객체 하나인 표 모양의 JSON 이어야 한다. 행의 차례는 답의 차례다. 그 바이트가 판의 원본이다. 판의 기록의 파일 이름은 소스의 이름에 .json 을 붙인 것이다). 아래는 데이터베이스의 소스다. 행은 소스에 적은 차례를 정하는 열 (orderColumns)의 값의 글자 코드 순으로 놓는다 (밖의 데이터베이스의 정렬 규칙을 따르지 않는다). 읽어 온 표를 CSV 로 적은 것이 그 판의 원본이다: 표의 내용이 같으면 원본도 한 글자까지 같아 판이 생기지 않는다 (UNCHANGED). 판의 기록의 파일 이름은 소스의 이름에 .csv 를 붙인 것이다. 쓰는 소스에서만 읽어 온다. 그 입력 자료의 매핑이 데이터베이스의 소스는 CSV, REST API 의 소스는 JSON 을 받아야 한다. 읽어 오지 못하면 판을 만들지 않고 422 로 까닭을 알린다. 다른 읽어 오기가 돌고 있어 한도에 찼으면 기다리지 않고 409 COLLECTION_BUSY 로 알린다
+         */
+        post: operations["collectSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/packs": {
         parameters: {
             query?: never;
@@ -1211,6 +1295,80 @@ export interface components {
              */
             startedId: number | null;
         };
+        /**
+         * @description 소스의 종류. DATABASE 데이터베이스의 표 하나, REST_API 표 모양의 JSON 을 답하는 주소 하나
+         * @enum {string}
+         */
+        SourceKind: "DATABASE" | "REST_API";
+        SourceInput: {
+            packId: string;
+            /** @description 화면에 보일 이름. Pack 안에서 하나뿐이다 */
+            name: string;
+            kind: components["schemas"]["SourceKind"];
+            /**
+             * @description kind 가 DATABASE 일 때 반드시 있다. 지금 받는 것은 POSTGRESQL 하나다
+             * @enum {string|null}
+             */
+            databaseKind?: "POSTGRESQL" | null;
+            /** @description kind 가 DATABASE 일 때. 데이터베이스 서버의 이름이나 IP 주소 */
+            host?: string | null;
+            /** @description kind 가 DATABASE 일 때 */
+            port?: number | null;
+            /** @description kind 가 DATABASE 일 때. 데이터베이스의 이름 */
+            database?: string | null;
+            /** @description kind 가 DATABASE 일 때. 읽을 표. 스키마의 이름을 점 하나로 붙일 수 있다 */
+            table?: string | null;
+            /** @description kind 가 DATABASE 일 때. 로그인할 이름. 없어도 된다 */
+            username?: string | null;
+            /** @description kind 가 REST_API 일 때 반드시 있다. http 나 https 의 주소. 주소에 아이디와 비밀번호, 물음표 뒤 (질의 문자열)를 적지 않는다 */
+            url?: string | null;
+            /** @description 설치 설정에 둔 비밀 값의 이름. 값이 아니다. 없어도 된다. 데이터베이스는 비밀번호, REST API 는 접속 키다. 설치 설정의 환경 변수 TABNIT_SOURCE_SECRET_ 뒤에 이 이름을 붙인 것이 값이고, 거기에 _TARGET 을 더 붙인 것이 그 값을 보낼 수 있는 곳이다 (postgresql://호스트:포트, https://호스트 의 꼴): 소스가 붙는 곳의 종류, 방식, 호스트, 포트가 그것과 다르면 값을 보내지 않는다. _TARGET 으로 끝나는 이름은 쓰지 못한다 */
+            secretName?: string | null;
+            /** @description 읽어 온 것이 들어갈 입력 자료. 그 Pack 의 매핑에 있어야 한다 */
+            inputSourceId: string;
+            /** @description kind 가 DATABASE 일 때. 행의 차례를 정하는 열의 이름 (표의 열의 이름 그대로). 읽어 올 때 이 열들의 값의 글자 코드 순으로 행을 놓는다. 행마다 값이 달라야 한다 (보통 기본 키의 열). 없어도 등록은 되지만 읽어 오지는 못한다 */
+            orderColumns?: string[];
+        };
+        Source: {
+            id: string;
+            packId: string;
+            name: string;
+            kind: components["schemas"]["SourceKind"];
+            /** @enum {string|null} */
+            databaseKind: "POSTGRESQL" | null;
+            host: string | null;
+            port: number | null;
+            database: string | null;
+            table: string | null;
+            username: string | null;
+            url: string | null;
+            /** @description 설치 설정에 둔 비밀 값의 이름. 값은 어디에도 주지 않는다 */
+            secretName: string | null;
+            inputSourceId: string;
+            /** @description 행의 차례를 정하는 열. 적지 않았으면 비어 있다 */
+            orderColumns: string[];
+            /** @description 쓰는가 */
+            enabled: boolean;
+            /** @description 고친 횟수. 고칠 때 본 값을 그대로 보낸다 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SourceList: {
+            sources: components["schemas"]["Source"][];
+        };
+        SourceConnectionTest: {
+            sourceId: string;
+            /** @description 붙어서 읽을 수 있는가 */
+            ok: boolean;
+            /**
+             * @description OK 붙었다. SECRET_MISSING 적어 둔 이름의 비밀 값이 설치 설정에 없다. SECRET_NOT_ALLOWED 그 비밀 값을 이 소스가 붙는 곳 (종류, 방식, 호스트, 포트)으로 보낼 수 없게 설치 설정에 묶여 있다 (또는 보낼 곳이 적혀 있지 않다): 보내지 않았다. SECRET_INVALID 비밀 값을 보낼 수 없다. UNREACHABLE 닿지 않는다. TIMEOUT 제한 시간 안에 답하지 않았다. AUTH_FAILED 로그인이나 접속 키를 받지 않았거나 읽을 권한이 없다. NOT_FOUND 데이터베이스, 표, 주소가 없다. FAILED 그 밖의 실패. INVALID_SOURCE 저장된 소스의 항목이 지금의 규칙에 맞지 않는다
+             * @enum {string}
+             */
+            code: "OK" | "SECRET_MISSING" | "SECRET_NOT_ALLOWED" | "SECRET_INVALID" | "UNREACHABLE" | "TIMEOUT" | "AUTH_FAILED" | "NOT_FOUND" | "FAILED" | "INVALID_SOURCE";
+            /** @description 사용자에게 보일 문구. 무엇을 하면 되는지까지 적는다. 비밀 값과 밖의 시스템이 준 문구는 담지 않는다 */
+            message: string;
+        };
         UserList: {
             /** @description 아이디의 글자 코드 순 */
             users: components["schemas"]["User"][];
@@ -1240,7 +1398,7 @@ export interface components {
             changed: boolean;
         };
         /**
-         * @description 판의 종류 (D2 AD-467, AD-492). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음: 바뀐 행만 담는다. 담긴 행만 넣거나 고치고, 예약 열 tabnit_change 에 REMOVE 라고 적은 행만 지운다. 담기지 않은 행은 그대로다. 판을 올릴 때 주지 않으면 FULL 이다
+         * @description 판의 종류 (D2 AD-467, AD-494). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음: 바뀐 행만 담는다. 담긴 행만 넣거나 고치고, 예약 열 tabnit_change 에 REMOVE 라고 적은 행만 지운다. 담기지 않은 행은 그대로다. 판을 올릴 때 주지 않으면 FULL 이다
          * @enum {string}
          */
         EditionKind: "FULL" | "PARTIAL";
@@ -3248,6 +3406,176 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listSources: {
+        parameters: {
+            query: {
+                packId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 Pack 의 소스. 없으면 빈 목록이다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceInput"];
+            };
+        };
+        responses: {
+            /** @description 등록한 소스 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceInput"] & {
+                    id: string;
+                    /** @description 요청이 본 소스의 버전 */
+                    version: number;
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 고친 뒤의 소스 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    testSourceConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 시험의 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceConnectionTest"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    collectSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 읽어 올 소스의 식별자 */
+                    sourceId: string;
+                    /**
+                     * Format: date
+                     * @description 판의 적용일. 이 날부터 새 판의 내용이 유효하다
+                     */
+                    effectiveDate: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 판을 받아들였거나 (ACCEPTED), 내용이 바로 앞 판과 같아 판을 만들지 않았다 (UNCHANGED). 판 올리기의 답과 같다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditionSubmission"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            /** @description 소스에서 읽어 오지 못했거나 (code 가 COLLECTION_ 으로 시작한다: 뒤는 연결 테스트의 실패 코드이거나 UNSUPPORTED_SOURCE_KIND, ORDER_COLUMNS_MISSING, ORDER_COLUMN_NOT_FOUND, DUPLICATE_ORDER_KEY, TOO_MANY_ROWS, TOO_LARGE, UNSUPPORTED_TABLE 다), 읽어 온 것을 판으로 받아들이지 않았다 (EDITION_REJECTED. 판 올리기와 같다). 판은 만들어지지 않았다 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
         };
     };

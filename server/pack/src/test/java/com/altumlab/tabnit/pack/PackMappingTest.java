@@ -320,7 +320,7 @@ class PackMappingTest {
 
     @Test
     void 변경_묶음의_예약_열의_이름을_매핑의_열로_쓰면_거부한다() throws IOException {
-        // 그 이름의 열은 변경 묶음에서 행마다 넣는지 지우는지를 적는 자리다 (D6 7절 "변경 묶음", D2 AD-492).
+        // 그 이름의 열은 변경 묶음에서 행마다 넣는지 지우는지를 적는 자리다 (D6 7절 "변경 묶음", D2 AD-494).
         Path asKey = pack("m-reserved-key", "m.ttl", MINIMAL.replace("\"코드\"", "\"tabnit_change\""));
         Path asAttribute = pack("m-reserved-attribute", "m.ttl", MINIMAL.replace("tabnit:keyColumn \"코드\" ] .",
                 "tabnit:keyColumn \"코드\" ; tabnit:attribute [ tabnit:property ex:title ; tabnit:column \"tabnit_change\" ] ] ."));

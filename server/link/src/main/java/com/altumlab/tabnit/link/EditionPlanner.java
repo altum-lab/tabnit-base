@@ -281,6 +281,7 @@ final class EditionPlanner {
         plan.itemKeysInFile.addAll(rowNosByItemKey.keySet());
         // 품질 게이트: 읽을 수 있는 행의 점수를 매겨 기준에 못 미치는 행은 넣지 않는다 (D3 6절 "품질 게이트").
         quarantine(rows, carriedRowNo);
+        plan.acceptedItemKeys.addAll(rows.keySet());
         if (partial) {
             // 변경 묶음에 담기지 않은 항목은 앞 판의 것을 그대로 이어 둔다. 행 번호도 앞 판의 것이다 (이 파일에는 그 행이 없다).
             for (PreviousItem item : previous.values()) {

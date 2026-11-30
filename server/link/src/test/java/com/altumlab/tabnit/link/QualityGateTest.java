@@ -442,6 +442,15 @@ class QualityGateTest {
             .extracting(QuarantinedRowRecord::status, QuarantinedRowRecord::closedByEditionId)
             .containsExactly(QuarantineStatus.SUPERSEDED, "qg-partial-same|src|2");
         assertThat(values.valueAsOf("qg-partial-same|Base|B-1", "count", D2).orElseThrow().value()).isEqualTo("1");
+        // 건너뛴 행뿐인 묶음은 닫지 않는다: 판이 없어 알림이 남지 않으므로, 닫으면 까닭을 따라갈 수 없다.
+        PackDefinition skipped = pack("qg-partial-skip", "0.85");
+        put(skipped, 1, D1, HEADER + "B-1,첫째,1,O-1\n");
+        put(skipped, 2, D2, HEADER + "B-1,첫째,0,O-1\n");
+        IngestResult nothing = ingest.ingest(skipped, "src", "묶음.csv",
+                (HEADER + "B-1,첫째,많음,O-1\n").getBytes(StandardCharsets.UTF_8), D2, AT.plusSeconds(3), EditionKind.PARTIAL);
+        assertThat(nothing.outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+        assertThat(nothing.mapping().notices()).extracting(IngestNotice::code).containsExactly("INVALID_VALUE");
+        assertThat(quarantined.find("qg-partial-skip|src|2|2").orElseThrow().status()).isEqualTo(QuarantineStatus.PENDING);
         // 승인한 행도 다음 전체 판에서 다시 판단된다: 같은 파일을 승인한 뒤에 다시 올리면 새 판이 되고 다시 격리된다.
         PackDefinition again = pack("qg-again", "0.85");
         String file = HEADER + "B-1,첫째,0,O-1\n";

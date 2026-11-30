@@ -304,9 +304,11 @@ public class EditionIngest {
                         : "skipped=" + skipped.size() + "; first=" + skipped.get(0).rowNo() + ":" + skipped.get(0).code());
             }
             if (attempt.releaseOf() == null) {
-                // 판이 되지 않아도 이 묶음은 담긴 키의 행을 다시 판단했다 (지금의 자료와 같았다): 그 키의 기다리던 격리를
-                // 닫는다. 닫히는가가 같은 묶음의 다른 행이 바뀌었는가에 달려 있지 않다. 닫은 판은 지금의 마지막 판이다.
-                closePending(attempt, before.id(), plan);
+                // 판이 되지 않아도 이 묶음은 받아들일 행으로 읽힌 키의 행을 다시 판단했다 (지금의 자료와 같았다): 그 키의
+                // 기다리던 격리를 닫는다. 닫히는가가 같은 묶음의 다른 행이 바뀌었는가에 달려 있지 않다. 닫은 판의 자리에는
+                // 지금의 마지막 판을 적는다 (새 판이 없다). 건너뛴 행의 키는 닫지 않는다: 판이 없어 그 알림이 남지 않으므로,
+                // 닫으면 왜 닫혔는지 따라갈 수 없다.
+                closePending(attempt, before.id(), plan.acceptedItemKeys);
             }
             record(attempt, IngestOutcome.UNCHANGED, before.id(), null, null);
             // 건너뛴 행의 알림은 판이 없어 저장하지 않는다. 결과로만 돌려준다.
@@ -416,7 +418,7 @@ public class EditionIngest {
                     """, editionId, attempt.packId(), attempt.inputSourceId());
         }
         else if (attempt.releaseOf() == null) {
-            closePending(attempt, editionId, plan);
+            closePending(attempt, editionId, plan.itemKeysInFile);
         }
         List<Object[]> held = new ArrayList<>();
         for (QuarantinedRow row : outcome.quarantined()) {
@@ -581,16 +583,16 @@ public class EditionIngest {
             throw new QuarantineDecisionRejectedException("NOT_FOUND", null, "그런 격리된 행이 없습니다. 식별자를 확인하세요.");
         }
         if (!QuarantineStatus.PENDING.name().equals(locked.get(0))) {
-            throw new QuarantineDecisionRejectedException("ALREADY_DECIDED", locked.get(0), "이미 판정했거나 새 판이 들어와 닫힌"
-                    + " 행입니다. 목록을 다시 읽어 확인하세요.");
+            throw new QuarantineDecisionRejectedException("ALREADY_DECIDED", locked.get(0), "이미 판정했거나, 그 입력 자료에 그 행을 다시"
+                    + " 판단한 투입이 있어 닫힌 행입니다. 목록을 다시 읽어 확인하세요.");
         }
         return QuarantinedRows.require(jdbc, quarantinedRowId);
     }
 
     /** 변경 묶음에 담긴 키의, 판정을 기다리던 격리를 닫는다. 키의 글자 코드 순으로 돈다. */
-    private void closePending(Attempt attempt, String closedByEditionId, EditionPlan plan) {
+    private void closePending(Attempt attempt, String closedByEditionId, java.util.SortedSet<String> itemKeys) {
         List<Object[]> closed = new ArrayList<>();
-        for (String itemKey : plan.itemKeysInFile) {
+        for (String itemKey : itemKeys) {
             closed.add(new Object[] { closedByEditionId, attempt.packId(), attempt.inputSourceId(), itemKey });
         }
         jdbc.batchUpdate("""

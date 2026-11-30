@@ -2856,7 +2856,7 @@ export interface components {
             } | null;
         };
         /**
-         * @description 격리된 행의 상태. PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다. SUPERSEDED 판정하기 전에 그 입력 자료의 새 판이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 담긴 키의 행을 다시 판단한다)
+         * @description 격리된 행의 상태. PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다. SUPERSEDED 판정하기 전에 그 입력 자료의 뒤의 투입이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 담긴 키의 행을 다시 판단한다. 바꾸는 것이 없어 판이 되지 않은 변경 묶음도 받아들일 행으로 읽힌 키의 격리를 닫는다)
          * @enum {string}
          */
         QuarantineStatus: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
@@ -2912,7 +2912,7 @@ export interface components {
             note: string | null;
             /** @description 승인해 넣은 변경 묶음의 판. 승인했지만 바뀌는 것이 없었거나 승인하지 않았으면 null */
             releasedEditionId: string | null;
-            /** @description 이 격리를 닫은 판 (SUPERSEDED 일 때) */
+            /** @description 이 격리를 닫은 판 (SUPERSEDED 일 때). 닫은 투입이 판이 되지 않았으면 그때의 마지막 판이다 */
             closedByEditionId: string | null;
             /** @description 지금 내릴 수 있는 판정. 판정을 기다리는 행이면 APPROVE 와 REJECT, 아니면 비어 있다 */
             allowedDecisions: ("APPROVE" | "REJECT")[];

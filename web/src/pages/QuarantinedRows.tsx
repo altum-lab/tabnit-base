@@ -25,7 +25,7 @@ const STATUS_LABEL: Record<string, string> = {
   PENDING: "판정을 기다림",
   APPROVED: "승인해 넣음",
   REJECTED: "반려",
-  SUPERSEDED: "새 판이 들어와 닫힘",
+  SUPERSEDED: "뒤의 투입이 다시 판단해 닫힘",
 };
 
 // 점수는 소수 둘째 자리까지 적는다 (서버가 그 자리까지 준다).

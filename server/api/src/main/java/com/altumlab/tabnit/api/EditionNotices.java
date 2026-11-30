@@ -100,7 +100,31 @@ final class EditionNotices {
 			return " (" + detail + ")";
 		}
 		return " (점수 " + parts[0].substring("score=".length()) + ", 기준 " + parts[1].substring("threshold=".length())
-				+ ", 제약을 어긴 속성: " + parts[2].substring("failed=".length()).replace("|", ", ") + ")";
+				+ ", 제약을 어긴 속성: " + String.join(", ", joined(parts[2].substring("failed=".length()))) + ")";
+	}
+
+	/**
+	 * 식별자와 같은 규칙으로 이은 글자를 푼다 (D5: 세로 막대로 잇고, 값 안의 세로 막대와 역빗금 앞에는 역빗금을 붙인다).
+	 * 알림의 값을 사람이 읽는 글로 옮기는 데만 쓴다.
+	 */
+	private static java.util.List<String> joined(String text) {
+		java.util.List<String> parts = new java.util.ArrayList<>();
+		StringBuilder part = new StringBuilder();
+		for (int i = 0; i < text.length(); i++) {
+			char c = text.charAt(i);
+			if (c == '\\' && i + 1 < text.length()) {
+				part.append(text.charAt(++i));
+			}
+			else if (c == '|') {
+				parts.add(part.toString());
+				part.setLength(0);
+			}
+			else {
+				part.append(c);
+			}
+		}
+		parts.add(part.toString());
+		return parts;
 	}
 
 	/** 어느 개체의 무엇인지를 그것만으로 가리킬 때. 없으면 "값"이라고 적는다. */

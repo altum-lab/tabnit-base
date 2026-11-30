@@ -245,9 +245,11 @@ public final class RowQuality {
     /** 꺼 둔 제약인가 ({@code sh:deactivated true}). */
     private static boolean off(Graph shapes, Node shape) {
         for (Triple triple : shapes.find(shape, NodeFactory.createURI(SH + "deactivated"), Node.ANY).toList()) {
-            // 참의 적는 법은 둘이다: true 와 1 (xsd:boolean).
-            String written = triple.getObject().isLiteral() ? triple.getObject().getLiteralLexicalForm().trim() : "";
-            if (written.equals("true") || written.equals("1")) {
+            // 참·거짓의 참만 꺼 둔 것이다 (xsd:boolean 의 true 와 1). 수 1 이나 글자 "true" 는 아니다: 제약을 거는 쪽과
+            // 같은 기준이다.
+            Node value = triple.getObject();
+            if (value.isLiteral() && (PackReader.XSD + "boolean").equals(value.getLiteralDatatypeURI())
+                    && (value.getLiteralLexicalForm().trim().equals("true") || value.getLiteralLexicalForm().trim().equals("1"))) {
                 return true;
             }
         }

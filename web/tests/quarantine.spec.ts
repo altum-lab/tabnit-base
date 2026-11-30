@@ -118,6 +118,6 @@ test("새 판에서 고쳐져 온 행은 들어가고, 앞 판의 판정하지 �
   await expect(quarantined.getByTestId("quarantined-empty")).toBeVisible();
   await quarantined.getByLabel("판정을 기다리는 행만 보기").uncheck();
   const closed = quarantined.locator("tbody tr", { hasText: `R-${run}-2` });
-  await expect(closed).toContainText("새 판이 들어와 닫힘");
+  await expect(closed).toContainText("뒤의 투입이 다시 판단해 닫힘");
   await expect(closed.getByRole("button")).toHaveCount(0);
 });

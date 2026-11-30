@@ -760,7 +760,7 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 입력 자료의 매핑에 격리의 기준이 있으면 (D6 7절 "품질 게이트"), 판을 넣을 때 점수가 기준에 못 미치는 행을 넣지 않고 격리한다 [AD-471] [AD-496] (카드 C-22). 무엇이 일어나는지는 D3 6절 "품질 게이트"다. 점수와 격리는 link 가 한다: api 는 받고 넘기고 돌려준다.
 
 - **판 올리기와 돌려 보기의 답**에 `quarantinedRows` 가 있다: 격리한 (돌려 보기에서는 격리될) 행마다 행 번호 `rowNo`, 항목의 키 `itemKey`, 점수 `score`, 기준 `threshold`, 어긴 속성 `failedAttributes` (이름과 이름표). 행 번호 순이다. 기준이 없는 입력 자료에서는 비어 있다. 같은 행이 알림 (`notices`)에도 `QUARANTINED_ROW` 로 있다. 지난 판 (`getEdition`)의 답에도 그 판에서 격리한 행이 있다 (지금의 상태는 아래 목록에서 본다). Pack 의 정의 (`getPackDefinition`)의 입력 자료에 `qualityThreshold` 가 있다 (없으면 `null`).
-- **목록** `GET /api/v1/quarantined-rows` (`listQuarantinedRows`, 보기 권한): `packId` (반드시), `status` (없으면 모두), `offset`, `limit` (2절 "나눠 주기"). 행마다 식별자, 입력 자료와 그 이름표, 담겨 온 판 (`editionId`, `editionNo`, `effectiveDate`), 행 번호, 키, 점수와 기준, 어긴 속성, 그 행의 칸 (`cells`: 매핑이 읽는 열만, 파일의 열의 차례대로 열의 이름과 읽은 값. 매핑이 읽지 않는 열의 값은 주지 않는다), 상태, 판정한 사람과 때와 사유, 넣은 판 (`releasedEditionId`), 닫은 판 (`closedByEditionId`), 지금 내릴 수 있는 판정 (`allowedDecisions`: 기다리는 행이면 `APPROVE` 와 `REJECT`, 아니면 빈 목록). 순서는 입력 자료의 식별자의 글자 코드 순, 그 안에서 뒤의 판부터, 행 번호 순이다. 관계를 읽지 않으므로 조회 시점을 받지 않는다.
+- **목록** `GET /api/v1/quarantined-rows` (`listQuarantinedRows`, 보기 권한): `packId` (반드시), `status` (없으면 모두), `offset`, `limit` (2절 "나눠 주기"). 행마다 식별자, 입력 자료와 그 이름표, 담겨 온 판 (`editionId`, `editionNo`, `effectiveDate`), 행 번호, 키, 점수와 기준, 어긴 속성, 그 행의 칸 (`cells`: 매핑이 읽는 열만, 파일의 열의 차례대로 열의 이름과 읽은 값. 매핑이 읽지 않는 열의 값은 주지 않는다), 상태, 판정한 사람과 때와 사유, 넣은 판 (`releasedEditionId`), 닫은 판 (`closedByEditionId`. 닫은 투입이 판이 되지 않았으면 그때의 마지막 판이다), 지금 내릴 수 있는 판정 (`allowedDecisions`: 기다리는 행이면 `APPROVE` 와 `REJECT`, 아니면 빈 목록). 순서는 입력 자료의 식별자의 글자 코드 순, 그 안에서 뒤의 판부터, 행 번호 순이다. 관계를 읽지 않으므로 조회 시점을 받지 않는다.
 - **판정** `POST /api/v1/quarantine-decisions` (`decideQuarantinedRow`, 판 올리기 권한): `quarantinedRowId`, `decision` (`APPROVE` 또는 `REJECT`), `note` (사유. 적지 않아도 된다. 1,000자까지).
   - 승인하면 그 행이 변경 묶음 하나로 들어오고 (적용일은 그 행이 담겨 온 판의 적용일이다. 그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그 마지막 판의 적용일이다: 넣은 판의 적용일은 `released.editionId` 의 판에서 본다), 판 올리기와 같은 차례로 그 변동을 처리한다 (영향 범위, 규칙, 조치). 그 Pack 의 판 처리와 차례를 지킨다. 답의 `released` 에 넣은 결과가 있다: `outcome` (`ACCEPTED` 판이 됐다 / `UNCHANGED` 넣어도 바뀌는 것이 없어 판을 만들지 않았다), `editionId`, 그 판의 변동 이벤트 `changeEventIds`, `processingNotStarted`. 반려하면 `released` 는 `null` 이다. 답의 `row` 는 판정한 뒤의 그 행이다.
   - 판정한 사람은 로그인한 사람 (또는 토큰의 이름)이다. 판정한 때는 서버의 시계다.
@@ -771,7 +771,7 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 | `decision` 이 없거나 `APPROVE`, `REJECT` 가 아니다 | 400 | `INVALID_DECISION` |
 | `note` 가 글자가 아니거나, 1,000자를 넘거나, 쓸 수 없는 글자가 있다 | 400 | `INVALID_NOTE` |
 | 그런 격리된 행이 없다 | 404 | `QUARANTINED_ROW_NOT_FOUND` |
-| 이미 판정했거나, 그 입력 자료의 새 판이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 담긴 키의 행을 닫는다) | 409 | `QUARANTINE_ALREADY_DECIDED` |
+| 이미 판정했거나, 그 입력 자료의 뒤의 투입이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 담긴 키의 행을 닫는다. 바꾸는 것이 없어 판이 되지 않은 변경 묶음 [`UNCHANGED`]도 받아들일 행으로 읽힌 키의 격리를 닫는다) | 409 | `QUARANTINE_ALREADY_DECIDED` |
 | 승인한 행을 넣지 못했다 (그 입력 자료가 지금의 Pack 에 없다, 지금의 정의로는 그 행을 읽을 수 없다, 앞 판이 넣은 것을 그 적용일로 끝낼 수 없다 따위). 아무것도 바뀌지 않았다: 반려하거나 고친 행을 다음 판에 담는다 | 409 | `QUARANTINE_RELEASE_REJECTED` |
 | 목록: `packId` 가 없다 / 그런 Pack 이 없다 / `status` 가 틀렸다 / `offset`, `limit` 이 틀렸다 | 400 / 404 / 400 / 400 | `MISSING_PACK_ID` / `PACK_NOT_FOUND` / `INVALID_STATUS` / `INVALID_OFFSET`, `INVALID_LIMIT` |
 

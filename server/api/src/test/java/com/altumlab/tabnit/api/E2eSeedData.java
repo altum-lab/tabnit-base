@@ -108,7 +108,10 @@ class E2eSeedData {
 			// 소스에서 읽어 오는 화면 시험 (카드 C-24)이 쓸 Pack 과 "밖의 데이터베이스". 밖의 데이터베이스는 이 시험용
 			// PostgreSQL 안의 다른 스키마이고, 읽기만 하는 사용자로 붙는다. 표는 시험용 Pack 의 예시 입력 파일과 같은 행이다.
 			// 비밀 값과 그것을 보낼 곳은 설치 설정에 두듯 시스템 속성으로 넣는다. 이름과 값은 모두 지어낸 것이다.
-			PackCopies.load(dataSource, java.nio.file.Files.createTempDirectory("tabnit-e2e-pack"), COLLECT_PACK, text -> text);
+			// 입력 자료 guideline 의 매핑만 JSON 을 받게 고친다: REST API 의 소스에서 읽어 오는 시험 (카드 C-25)이 쓴다.
+			PackCopies.load(dataSource, java.nio.file.Files.createTempDirectory("tabnit-e2e-pack"), COLLECT_PACK,
+					text -> text.contains("tabnit:inputSourceId \"guideline\" ;")
+							? text.replace("tabnit:fileFormat tabnit:Csv ;", "tabnit:fileFormat tabnit:Json ;") : text);
 			org.springframework.jdbc.core.JdbcTemplate external = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
 			external.execute("create schema e2e_ext");
 			external.execute("create table e2e_ext.program (\"사업코드\" text, \"사업명\" text, \"운영여부\" text, \"연간목표인원\" text,"
@@ -129,6 +132,26 @@ class E2eSeedData {
 				.database(COLLECT_PACK, "e2e-program-table", com.altumlab.tabnit.connect.DatabaseKind.POSTGRESQL, address.getHost(),
 						address.getPort(), address.getPath().substring(1), "e2e_ext.program", "e2e_reader", "E2E_EXT", "program")
 				.withOrderColumns(java.util.List.of("사업코드")), RECORDED_AT);
+			// "밖의 REST API": 이 시험용 서버 안에서 따로 띄운 작은 HTTP 서버다. 표 모양의 JSON 을 답한다. 인터넷을 부르지 않는다.
+			com.sun.net.httpserver.HttpServer externalApi = com.sun.net.httpserver.HttpServer
+				.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+			byte[] guidelines = ("[\n  {\"지침번호\": \"G-01\", \"제목\": \"방문 건강 관리 운영 기준\", \"점검주기일\": \"30\"},\n"
+					+ "  {\"지침번호\": \"G-02\", \"제목\": \"감염병 대응 교육 운영 기준\", \"점검주기일\": \"90\"}\n]\n")
+				.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+			externalApi.createContext("/guidelines", exchange -> {
+				exchange.sendResponseHeaders(200, guidelines.length);
+				exchange.getResponseBody().write(guidelines);
+				exchange.close();
+			});
+			externalApi.setExecutor(task -> {
+				Thread thread = new Thread(task, "e2e-external-api");
+				thread.setDaemon(true);
+				thread.start();
+			});
+			externalApi.start();
+			new com.altumlab.tabnit.connect.Sources(dataSource).register(com.altumlab.tabnit.connect.SourceDefinition.restApi(COLLECT_PACK,
+					"e2e-guideline-api", "http://127.0.0.1:" + externalApi.getAddress().getPort() + "/guidelines", null, "guideline"),
+					RECORDED_AT);
 			// 조치 화면의 시험이 읽을 Pack: 시험용 Pack 의 사본에 그 시나리오의 판을 차례로 올려 조치까지 만들어 둔다.
 			// 화면 시험은 이 Pack 의 조치를 읽기만 한다 (확정과 보류의 시험은 위의 Pack 에 새 판을 올려 만든 조치로 한다).
 			java.nio.file.Path actionsPack = PackCopies.load(dataSource,

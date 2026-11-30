@@ -1,5 +1,14 @@
 package com.altumlab.tabnit.connect;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -16,6 +25,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import javax.net.ssl.SSLException;
 
 /**
  * 데이터베이스의 소스에서 표 하나를 읽어 온다 (카드 C-24, D2 AD-492, D7 "소스에서 읽어 오기").
@@ -136,6 +146,124 @@ public class TableCollector {
         finally {
             this.running.release();
         }
+    }
+
+    /**
+     * REST API 의 소스의 주소가 답한 것을 그대로 읽어 넘겨받은 일에 준다 (카드 C-25, D2 AD-493). 답을 고치지 않는다: 그 바이트가
+     * 판의 원본이 된다. 표를 읽는 것과 같은 확인 (정의의 규칙, 비밀 값을 붙는 곳에 묶은 것), 같은 한도 (크기, 전체 시간의 마감,
+     * 동시에 도는 수)를 지난다. 요청은 GET 하나다: 다른 주소로 옮기라는 답은 따라가지 않고, 프록시를 거치지 않는다.
+     *
+     * @param use 읽은 답으로 할 일 (판으로 넣는 일). 그 일이 끝날 때까지 읽어 오기의 자리를 쥔다
+     * @throws CollectionRejectedException 읽지 못했을 때. 코드와 문구가 까닭을 알린다
+     */
+    public <T> T collectDocument(SourceDefinition definition, Function<byte[], T> use) {
+        ConnectionTester.Access allowed = this.access.access(definition);
+        if (allowed.refusal() != null) {
+            throw new CollectionRejectedException(allowed.refusal().code(), allowed.refusal().message());
+        }
+        if (definition.kind() != SourceKind.REST_API) {
+            throw new CollectionRejectedException("UNSUPPORTED_SOURCE_KIND", "이 소스는 REST API 의 소스가 아니라 주소의 답을 읽어 올 수 없습니다.");
+        }
+        if (!this.running.tryAcquire()) {
+            throw new CollectionRejectedException("BUSY", "다른 읽어 오기가 돌고 있어 지금은 읽어 오지 않았습니다. 잠시 뒤에 다시 읽어 오세요.");
+        }
+        try {
+            return use.apply(readDocument(definition, allowed.secret()));
+        }
+        finally {
+            this.running.release();
+        }
+    }
+
+    private byte[] readDocument(SourceDefinition definition, String accessKey) {
+        URI address = SourceDefinition.address(definition.url());
+        HttpRequest.Builder request = HttpRequest.newBuilder(address).GET().timeout(this.readTimeout).header("Accept", "application/json");
+        if (accessKey != null) {
+            try {
+                request.header("Authorization", "Bearer " + accessKey);
+            }
+            catch (IllegalArgumentException e) {
+                // 머리말에 실을 수 없는 글자가 든 값이다. 값은 문구에 담지 않는다.
+                throw new CollectionRejectedException("SECRET_INVALID", "설치 설정의 비밀 값 " + definition.secretName()
+                        + " 에 접속 키로 보낼 수 없는 글자가 있습니다. 서버를 운영하는 사람이 값을 확인하세요.");
+            }
+        }
+        AtomicBoolean aborted = new AtomicBoolean();
+        ScheduledFuture<?> deadline = null;
+        // 연결 테스트와 같다: 옮기라는 답을 따라가지 않고, 프록시를 거치지 않고, HTTP/1.1 로 부른다.
+        try (HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(this.access.timeout())
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .proxy(HttpClient.Builder.NO_PROXY)
+            .version(HttpClient.Version.HTTP_1_1)
+            .build()) {
+            // 답 전체를 읽는 시간의 마감. 그 서버에 기대지 않는다: 마감이 되면 이쪽에서 끊는다 (요청의 제한 시간은 답의
+            // 첫머리까지만 걸린다. 본문을 조금씩 흘려 주는 서버가 읽어 오기를 끝없이 잡지 못하게 한다).
+            deadline = WATCHDOG.schedule(() -> {
+                aborted.set(true);
+                client.shutdownNow();
+            }, this.readTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            HttpResponse<InputStream> response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    ConnectionTestResult failure = ConnectionTester.restResult(response.statusCode());
+                    client.shutdownNow();
+                    throw new CollectionRejectedException(failure.code(), failure.message());
+                }
+                // 한도보다 한 바이트 더 읽어 본다: 넘는지를 알 수 있고, 넘는 답을 다 받지 않는다.
+                // (배열 하나에 담을 수 있는 크기보다 큰 한도를 적은 설치에서도 잘린 답을 넘기지 않는다.)
+                long cap = Math.min(this.maxBytes, Integer.MAX_VALUE - 16);
+                byte[] read = body.readNBytes((int) (cap + 1));
+                if (read.length > cap) {
+                    client.shutdownNow();
+                    throw new CollectionRejectedException("TOO_LARGE", "주소가 답한 것이 한 번에 읽는 크기의 한도 ("
+                            + cap / (1024 * 1024) + "MB)를 넘습니다. 일부만 읽지 않습니다: 더 적게 답하는 주소를 소스로"
+                            + " 등록하거나, 서버를 운영하는 사람에게 한도 (설치 설정의 파일의 크기)를 올려 달라고 하세요.");
+                }
+                return read;
+            }
+        }
+        catch (HttpTimeoutException e) {
+            throw new CollectionRejectedException("TIMEOUT", "주소가 제한 시간 안에 답하지 않았습니다. 주소와 방화벽을 확인하세요.");
+        }
+        catch (SSLException e) {
+            if (aborted.get()) {
+                throw timedOut();
+            }
+            throw new CollectionRejectedException("FAILED", "주소와 보안 연결 (TLS)을 맺지 못했습니다. 그 시스템의 인증서를 이 서버가 믿는지,"
+                    + " 주소가 https 를 받는지 확인하세요.");
+        }
+        catch (ConnectException | UnknownHostException e) {
+            if (aborted.get()) {
+                throw timedOut();
+            }
+            throw new CollectionRejectedException("UNREACHABLE", "주소에 닿지 않습니다. 주소의 호스트와 포트, 서버가 떠 있는지, 방화벽을 확인하세요.");
+        }
+        catch (IOException e) {
+            if (aborted.get()) {
+                throw timedOut();
+            }
+            throw new CollectionRejectedException("FAILED", "주소의 답을 읽다가 끊겼습니다. 주소의 포트가 그 API 의 것인지, http 와 https 가"
+                    + " 맞는지, 그 시스템의 상태를 확인하세요.");
+        }
+        catch (IllegalArgumentException e) {
+            // 주소의 규칙이 막지 못한 꼴이다. 오류로 죽지 않고 실패로 알린다.
+            throw new CollectionRejectedException("INVALID_SOURCE", "주소를 부를 수 없습니다. 소스의 주소를 확인하세요.");
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CollectionRejectedException("FAILED", "읽어 오기가 중간에 멈췄습니다. 다시 읽어 오세요.");
+        }
+        finally {
+            if (deadline != null) {
+                deadline.cancel(false);
+            }
+        }
+    }
+
+    private static CollectionRejectedException timedOut() {
+        return new CollectionRejectedException("TIMEOUT", "주소의 답을 읽는 데 제한 시간을 넘겨 그만뒀습니다. 답이 크거나 느립니다: 더 적게"
+                + " 답하는 주소를 소스로 등록하거나, 서버를 운영하는 사람에게 읽어 오기의 제한 시간 (설치 설정)을 올려 달라고 하세요.");
     }
 
     private CollectedTable read(SourceDefinition definition, String secret) {

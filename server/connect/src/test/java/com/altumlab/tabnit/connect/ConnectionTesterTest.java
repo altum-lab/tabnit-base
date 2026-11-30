@@ -331,8 +331,10 @@ class ConnectionTesterTest {
             .test(database(ConnectTestDatabase.host(), ConnectTestDatabase.port() == 9 ? 10 : 9, "erp", "items", "reader", "EXT_DB"))
             .code()).isEqualTo("SECRET_NOT_ALLOWED");
         assertThat(AUTHORIZATION.get()).isEqualTo("아직-부르지-않았다");
-        // 꼴이 틀린 설정 (경로를 적었다, 모르는 방식, 주소가 아니다)은 어느 소스와도 같지 않다: 보내지 않는다.
-        for (String malformed : new String[] { this.apiTarget + "/rows", "ftp://127.0.0.1", "127.0.0.1", "주소가 아니다",
+        // 꼴이 틀린 설정 (돌아가는 경로, 퍼센트로 적은 경로, 데이터베이스에 적은 경로, 모르는 방식, 주소가 아니다)은 어느
+        // 소스와도 같지 않다: 보내지 않는다.
+        for (String malformed : new String[] { this.apiTarget + "/rows/../rows", this.apiTarget + "/r%6Fws", this.apiTarget + "//rows",
+                "postgresql://127.0.0.1:5432/erp", "ftp://127.0.0.1", "127.0.0.1", "주소가 아니다",
                 this.apiTarget + "?x=1", "http://user@127.0.0.1:" + api.getAddress().getPort() }) {
             ConnectionTester wrong = new ConnectionTester(name -> Optional.of(new SourceSecret(TOKEN, malformed)), Duration.ofSeconds(3));
             ConnectionTestResult refused = wrong.test(rest("/rows", "EXT_API"));
@@ -391,5 +393,37 @@ class ConnectionTesterTest {
     void 같은_소스를_두_번_시험한_결과가_같다() {
         assertThat(this.tester.test(rest("/rows", "EXT_API"))).isEqualTo(this.tester.test(rest("/rows", "EXT_API")));
         assertThat(this.tester.test(rest("/no-such-path", null))).isEqualTo(this.tester.test(rest("/no-such-path", null)));
+    }
+
+    // ── 비밀 값을 경로의 앞머리에 묶는다 (카드 C-25, D2 AD-493 의 (사)) ─────────────────────────
+
+    private ConnectionTester boundTo(String target) {
+        return new ConnectionTester(name -> Optional.of(new SourceSecret(TOKEN, target)), Duration.ofSeconds(3));
+    }
+
+    @Test
+    void 보낼_곳에_경로를_적으면_그_경로와_그_아래의_주소에만_비밀_값을_보낸다() {
+        ConnectionTester bound = boundTo(this.apiTarget + "/rows");
+
+        assertThat(bound.test(rest("/rows", "EXT_API")).code()).isEqualTo("OK");
+        // 끝의 빗금 하나는 같은 곳이다 (설정에도, 소스의 주소에도).
+        assertThat(boundTo(this.apiTarget + "/rows/").test(rest("/rows", "EXT_API")).code()).isEqualTo("OK");
+        // 그 아래의 주소에는 보낸다: 묶음이 막지 않는다 (그 주소가 무엇을 답하는지는 다른 일이다).
+        assertThat(bound.test(rest("/rows/2026", "EXT_API")).code()).isNotEqualTo("SECRET_NOT_ALLOWED");
+        assertThat(bound.test(rest("/rows/", "EXT_API")).code()).isNotEqualTo("SECRET_NOT_ALLOWED");
+
+        AUTHORIZATION.set("아직-부르지-않았다");
+        // 다른 경로, 앞 글자만 같은 경로, 위의 경로, 돌아가는 경로, 퍼센트로 적은 경로, 빈 마디, 대소문자가 다른 경로.
+        for (String path : new String[] { "/other", "/rowsx", "/rows.json", "", "/", "/rows/../other", "/rows/./x", "/rows/%2e%2e/other",
+                "/r%6Fws", "/rows//x", "//rows", "/Rows", "/other/rows" }) {
+            ConnectionTestResult refused = bound.test(rest(path, "EXT_API"));
+            assertThat(refused.code()).as(path).isEqualTo("SECRET_NOT_ALLOWED");
+            assertThat(refused.message()).as(path).contains("경로").doesNotContain(TOKEN);
+        }
+        assertThat(AUTHORIZATION.get()).isEqualTo("아직-부르지-않았다");
+        // 경로를 적지 않은 설정은 그 호스트의 어느 경로에든 보낸다 (지금까지와 같다).
+        assertThat(boundTo(this.apiTarget).test(rest("/rows", "EXT_API")).code()).isEqualTo("OK");
+        // 경로를 적은 설정도 호스트와 포트가 다르면 보내지 않는다.
+        assertThat(boundTo("https://other.example.invalid/rows").test(rest("/rows", "EXT_API")).code()).isEqualTo("SECRET_NOT_ALLOWED");
     }
 }

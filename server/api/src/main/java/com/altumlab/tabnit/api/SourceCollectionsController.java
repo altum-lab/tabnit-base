@@ -74,10 +74,6 @@ class SourceCollectionsController {
 			throw new ApiProblemException(HttpStatus.CONFLICT, "SOURCE_DISABLED", "sourceId",
 					"쓰지 않는 소스입니다. 읽어 오려면 시스템 권한이 있는 사람이 소스 화면에서 다시 씀으로 바꿔야 합니다.");
 		}
-		if (source.definition().kind() != SourceKind.DATABASE) {
-			throw new ApiProblemException(HttpStatus.CONFLICT, "SOURCE_KIND_NOT_COLLECTABLE", "sourceId",
-					"이 소스는 데이터베이스의 소스가 아니라 읽어 올 수 없습니다. 지금은 데이터베이스의 소스에서만 읽어 옵니다.");
-		}
 		PackDefinition pack = this.packs.find(packId)
 			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "sourceId",
 					"이 소스의 Pack " + packId + " 이 적재되어 있지 않습니다. Pack 을 적재한 뒤 다시 읽어 오세요."));
@@ -85,24 +81,38 @@ class SourceCollectionsController {
 			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "INPUT_SOURCE_NOT_FOUND", "sourceId",
 					"이 소스의 입력 자료 " + inputSourceId + " 가 Pack " + packId + " 에 없습니다. Pack 을 다시 적재하면서 없어졌을 수 있습니다:"
 							+ " 시스템 권한이 있는 사람이 소스의 입력 자료를 고쳐야 합니다."));
-		// 읽어 온 표는 CSV 로 적어 넘긴다. 그 입력 자료의 매핑이 CSV 를 받아야 한다.
-		if (mapping.fileFormat() != MappingFileFormat.CSV) {
+		// 데이터베이스의 소스는 읽은 표를 CSV 로 적어 넘기고, REST API 의 소스는 주소가 답한 JSON 을 그대로 넘긴다 (카드 C-25).
+		// 그 입력 자료의 매핑이 그 종류를 받아야 한다.
+		boolean database = source.definition().kind() == SourceKind.DATABASE;
+		// 종류가 늘면 여기서 컴파일이 멈춘다: 새 종류가 말없이 다른 종류의 길로 가지 않는다.
+		MappingFileFormat wanted = switch (source.definition().kind()) {
+			case DATABASE -> MappingFileFormat.CSV;
+			case REST_API -> MappingFileFormat.JSON;
+		};
+		if (mapping.fileFormat() != wanted) {
 			throw new ApiProblemException(HttpStatus.CONFLICT, "SOURCE_FORMAT_MISMATCH", "sourceId",
-					"입력 자료 " + inputSourceId + " 의 매핑이 CSV 를 받지 않아 소스에서 읽어 온 표를 넣을 수 없습니다. 소스에서 읽어 오는 입력"
-							+ " 자료는 매핑의 파일의 종류가 CSV 여야 합니다.");
+					"입력 자료 " + inputSourceId + " 의 매핑이 " + wanted + " 을 받지 않아 이 소스에서 읽어 온 것을 넣을 수 없습니다. 데이터베이스의"
+							+ " 소스에서 읽어 오는 입력 자료는 매핑의 파일의 종류가 CSV, REST API 의 소스는 JSON 이어야 합니다.");
 		}
-		String fileName = source.definition().name() + ".csv";
+		// 판의 기록에 남는 이름. 파일이 아니라 소스에서 온 것임을 알 수 있게 소스의 이름을 적는다.
+		String fileName = source.definition().name() + (database ? ".csv" : ".json");
 		try {
-			// 읽은 표를 판으로 넣는 일까지를 읽어 오기의 자리를 쥔 채로 한다 (connect 가 동시에 도는 수를 묶는다): 표가 메모리에
-			// 있는 동안에는 다른 읽어 오기가 그 수를 넘겨 들어오지 못한다.
-			return this.collector.collect(source.definition(), table -> {
-				AuditTrail.detail("rows", String.valueOf(table.rows().size()));
-				// 판의 기록에 남는 이름. 파일이 아니라 소스에서 온 것임을 알 수 있게 소스의 이름을 적는다.
-				return submit(source, packId, inputSourceId, fileName, table.toCsv(), date);
+			// 읽은 것을 판으로 넣는 일까지를 읽어 오기의 자리를 쥔 채로 한다 (connect 가 동시에 도는 수를 묶는다): 읽은 것이
+			// 메모리에 있는 동안에는 다른 읽어 오기가 그 수를 넘겨 들어오지 못한다.
+			if (database) {
+				return this.collector.collect(source.definition(), table -> {
+					AuditTrail.detail("rows", String.valueOf(table.rows().size()));
+					return submit(source, packId, inputSourceId, fileName, table.toCsv(), date);
+				});
+			}
+			// 주소가 답한 바이트를 고치지 않는다: 그것이 판의 원본이다. 행의 수는 link 가 읽어야 안다 (답에 있다).
+			return this.collector.collectDocument(source.definition(), document -> {
+				AuditTrail.detail("bytes", String.valueOf(document.length));
+				return submit(source, packId, inputSourceId, fileName, document, date);
 			});
 		}
 		catch (CollectionRejectedException e) {
-			// 밖의 데이터베이스에서 읽지 못했다. 판은 만들어지지 않았다. 까닭의 코드를 감사 기록에 남긴다.
+			// 밖의 시스템에서 읽지 못했다. 판은 만들어지지 않았다. 까닭의 코드를 감사 기록에 남긴다.
 			AuditTrail.detail("collection", e.code());
 			// 다른 읽어 오기가 돌고 있는 것은 이 소스의 문제가 아니다: 잠시 뒤에 다시 하면 된다.
 			HttpStatus status = e.code().equals("BUSY") ? HttpStatus.CONFLICT : HttpStatus.UNPROCESSABLE_CONTENT;
@@ -110,17 +120,17 @@ class SourceCollectionsController {
 		}
 	}
 
-	private EditionSubmissionResponse submit(Source source, String packId, String inputSourceId, String fileName, byte[] csv,
+	private EditionSubmissionResponse submit(Source source, String packId, String inputSourceId, String fileName, byte[] content,
 			LocalDate date) {
 		try {
-			return this.editions.submitted(packId, inputSourceId, fileName, csv, date);
+			return this.editions.submitted(packId, inputSourceId, fileName, content, date);
 		}
 		catch (EditionRejectedException e) {
 			// 판 올리기의 문구는 파일을 올린 사람에게 하는 말이다 ("파일을 고쳐 다시 올리세요"). 읽어 온 사람이 고칠 것은 파일이
 			// 아니라 소스의 표다: 그것을 앞에 알린다. 까닭의 코드와 값은 그대로다.
 			throw new EditionRejectedException(e.reasonCode(), e.reasonDetail(), e.tooLarge(),
-					"소스 " + source.definition().name() + " 에서 읽어 온 표를 판으로 받아들이지 않았습니다. 올린 파일이 아니라 그 소스의 표"
-							+ " (또는 뷰)를 고쳐야 합니다. 까닭: " + e.getMessage());
+					"소스 " + source.definition().name() + " 에서 읽어 온 것을 판으로 받아들이지 않았습니다. 올린 파일이 아니라 그 소스의 표"
+							+ " (또는 뷰)나 그 주소가 답하는 것을 고쳐야 합니다. 까닭: " + e.getMessage());
 		}
 	}
 }

@@ -245,7 +245,9 @@ public final class RowQuality {
     /** 꺼 둔 제약인가 ({@code sh:deactivated true}). */
     private static boolean off(Graph shapes, Node shape) {
         for (Triple triple : shapes.find(shape, NodeFactory.createURI(SH + "deactivated"), Node.ANY).toList()) {
-            if (triple.getObject().isLiteral() && "true".equals(triple.getObject().getLiteralLexicalForm())) {
+            // 참의 적는 법은 둘이다: true 와 1 (xsd:boolean).
+            String written = triple.getObject().isLiteral() ? triple.getObject().getLiteralLexicalForm().trim() : "";
+            if (written.equals("true") || written.equals("1")) {
                 return true;
             }
         }

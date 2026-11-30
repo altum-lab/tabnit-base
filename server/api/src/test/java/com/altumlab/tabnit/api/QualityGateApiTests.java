@@ -116,7 +116,11 @@ class QualityGateApiTests {
 			.andExpect(jsonPath("$.notices", hasSize(2)))
 			.andExpect(jsonPath("$.notices[0].kind").value("QUARANTINED_ROW"))
 			.andExpect(jsonPath("$.notices[0].code").value("BELOW_THRESHOLD"))
-			.andExpect(jsonPath("$.notices[0].message", containsString("격리")));
+			.andExpect(jsonPath("$.notices[0].message", containsString("격리")))
+			// 문구는 사람이 읽는 글이다: 값의 적는 법 (score=…)이 그대로 들지 않는다.
+			.andExpect(jsonPath("$.notices[0].message", containsString("점수 0.50, 기준 0.85, 제약을 어긴 속성: 점검주기일")))
+			.andExpect(jsonPath("$.notices[1].message", containsString("제약을 어긴 속성: 점검주기일, 지침제목")))
+			.andExpect(jsonPath("$.notices[0].message", org.hamcrest.Matchers.not(containsString("score="))));
 		assertThat(new EntityQuery(this.dataSource).find(packId + "|운영지침|G-02")).isEmpty();
 		// 지난 판을 다시 열어도 격리한 행이 보인다.
 		this.mvc.perform(get("/api/v1/edition").param("editionId", packId + "|guideline|1"))

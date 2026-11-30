@@ -430,6 +430,28 @@ class QualityGateTest {
         assertThat(values.valueAsOf("qg-partial-close|Base|B-2", "count", D2.minusDays(1))).isEmpty();
         assertThat(records.items(decision.ingest().editionId())).extracting(IngestedItem::itemKey)
             .containsExactly("B-1", "B-2", "B-3", "B-9");
+        // 판이 되지 않는 묶음 (지금의 자료와 같다)도 담긴 키의 격리를 닫는다: 닫히는가가 다른 행이 바뀌었는가에 달려 있지 않다.
+        PackDefinition same = pack("qg-partial-same", "0.85");
+        put(same, 1, D1, HEADER + "B-1,첫째,1,O-1\n");
+        put(same, 2, D2, HEADER + "B-1,첫째,0,O-1\n");
+        assertThat(quarantined.find("qg-partial-same|src|2|2").orElseThrow().status()).isEqualTo(QuarantineStatus.PENDING);
+        IngestResult unchanged = ingest.ingest(same, "src", "묶음.csv", (HEADER + "B-1,첫째,1,O-1\n").getBytes(StandardCharsets.UTF_8),
+                D2, AT.plusSeconds(3), EditionKind.PARTIAL);
+        assertThat(unchanged.outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+        assertThat(quarantined.find("qg-partial-same|src|2|2").orElseThrow())
+            .extracting(QuarantinedRowRecord::status, QuarantinedRowRecord::closedByEditionId)
+            .containsExactly(QuarantineStatus.SUPERSEDED, "qg-partial-same|src|2");
+        assertThat(values.valueAsOf("qg-partial-same|Base|B-1", "count", D2).orElseThrow().value()).isEqualTo("1");
+        // 승인한 행도 다음 전체 판에서 다시 판단된다: 같은 파일을 승인한 뒤에 다시 올리면 새 판이 되고 다시 격리된다.
+        PackDefinition again = pack("qg-again", "0.85");
+        String file = HEADER + "B-1,첫째,0,O-1\n";
+        put(again, 1, D1, file);
+        ingest.approve(again, "qg-again|src|1|2", "reviewer-9", null, AT.plusSeconds(30));
+        IngestResult repeated = put(again, 100, D2, file);
+        assertThat(repeated.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(repeated.mapping().changes()).isEmpty();
+        assertThat(repeated.mapping().quarantined()).extracting(QuarantinedRow::itemKey).containsExactly("B-1");
+        assertThat(values.valueAsOf("qg-again|Base|B-1", "count", D2).orElseThrow().value()).isEqualTo("0");
         // 그 뒤의 전체 판은 남은 것을 모두 닫는다 (그 판에 없는 키의 것도).
         put(pack, 5, D3, HEADER + "B-1,첫째,1,O-1\nB-5,다섯째,0,O-1\n");
         ingest.ingest(pack, "src", "묶음 2.csv", ("code,title,count,other\nB-6,여섯째,0,O-1\n").getBytes(StandardCharsets.UTF_8),

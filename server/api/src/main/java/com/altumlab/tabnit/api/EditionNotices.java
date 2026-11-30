@@ -78,11 +78,29 @@ final class EditionNotices {
 			case "ALREADY_PAST" -> row + "의" + named(subject) + "을(를) 넣지 않았습니다. 적힌 기간이 이 판의 적용일보다 앞에서 끝납니다"
 					+ value + ". 지난 기간은 고쳐 넣지 않습니다. 그 행이 더 필요 없으면 파일에서 빼세요.";
 			// 격리한 행: 그 행은 넣지 않았다. 값은 "score=…; threshold=…; failed=…" 이다 (D5 5절 edition_notice).
-			case "BELOW_THRESHOLD" -> row + "을 넣지 않고 격리했습니다. 품질의 점수가 이 입력 자료의 기준에 못 미칩니다" + value
-					+ ". 격리된 행의 목록에서 승인하거나 반려하세요. 값을 고쳐 다음 판에 담아 올려도 됩니다.";
+			case "BELOW_THRESHOLD" -> row + "을 넣지 않고 격리했습니다. 품질의 점수가 이 입력 자료의 기준에 못 미칩니다"
+					+ belowThreshold(detail) + ". 격리된 행의 목록에서 승인하거나 반려하세요. 값을 고쳐 다음 판에 담아 올려도"
+					+ " 됩니다.";
 			default -> row + "에 알림이 있습니다. 이유의 코드: " + notice.code() + (subject == null ? "" : ", 대상: " + subject)
 					+ (detail == null ? "" : ", 값: " + detail) + ". 그 행을 확인하세요.";
 		};
+	}
+
+	/**
+	 * 격리한 행의 알림의 값 ("score=0.50; threshold=0.85; failed=속성|속성")을 사람이 읽는 글로 옮긴다. 그 모양이 아니면
+	 * 값을 그대로 보인다.
+	 */
+	private static String belowThreshold(String detail) {
+		if (detail == null) {
+			return "";
+		}
+		String[] parts = detail.split("; ", 3);
+		if (parts.length != 3 || !parts[0].startsWith("score=") || !parts[1].startsWith("threshold=")
+				|| !parts[2].startsWith("failed=")) {
+			return " (" + detail + ")";
+		}
+		return " (점수 " + parts[0].substring("score=".length()) + ", 기준 " + parts[1].substring("threshold=".length())
+				+ ", 제약을 어긴 속성: " + parts[2].substring("failed=".length()).replace("|", ", ") + ")";
 	}
 
 	/** 어느 개체의 무엇인지를 그것만으로 가리킬 때. 없으면 "값"이라고 적는다. */

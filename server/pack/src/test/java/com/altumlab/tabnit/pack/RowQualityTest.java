@@ -117,6 +117,7 @@ class RowQualityTest {
                     sh:property [ sh:path ex:count ; sh:minInclusive 1 ; sh:severity sh:Warning ] ;
                     # 꺼 두었다: 세지 않는다.
                     sh:property [ sh:path ex:grade ; sh:in ( "A" ) ; sh:deactivated true ] ;
+                    sh:property [ sh:path ex:grade ; sh:in ( "Z" ) ; sh:deactivated "1"^^xsd:boolean ] ;
                     # 경로가 식이다: 세지 않는다.
                     sh:property [ sh:path [ sh:inversePath ex:links ] ; sh:minCount 1 ] ;
                     # 이것만 센다.

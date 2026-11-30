@@ -370,7 +370,11 @@ export function ChangesPage() {
           key={`quarantined-${pack.packId}`}
           packId={pack.packId}
           refreshKey={uploadCount}
-          onDecided={() => setUploadCount((count) => count + 1)}
+          onDecided={() => {
+            setUploadCount((count) => count + 1);
+            // 승인하면 판이 생긴다: 입력 자료의 가장 새 판이 바뀌었을 수 있다. 다시 받아 온다.
+            void loadPacks();
+          }}
         />
       )}
 

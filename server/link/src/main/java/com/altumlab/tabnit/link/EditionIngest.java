@@ -303,6 +303,11 @@ public class EditionIngest {
                 return reject(attempt, "NOTHING_TO_CHANGE", skipped.isEmpty() ? null
                         : "skipped=" + skipped.size() + "; first=" + skipped.get(0).rowNo() + ":" + skipped.get(0).code());
             }
+            if (attempt.releaseOf() == null) {
+                // 판이 되지 않아도 이 묶음은 담긴 키의 행을 다시 판단했다 (지금의 자료와 같았다): 그 키의 기다리던 격리를
+                // 닫는다. 닫히는가가 같은 묶음의 다른 행이 바뀌었는가에 달려 있지 않다. 닫은 판은 지금의 마지막 판이다.
+                closePending(attempt, before.id(), plan);
+            }
             record(attempt, IngestOutcome.UNCHANGED, before.id(), null, null);
             // 건너뛴 행의 알림은 판이 없어 저장하지 않는다. 결과로만 돌려준다.
             return new IngestResult(IngestOutcome.UNCHANGED, before.id(), null, null, plan.outcome);
@@ -411,14 +416,7 @@ public class EditionIngest {
                     """, editionId, attempt.packId(), attempt.inputSourceId());
         }
         else if (attempt.releaseOf() == null) {
-            List<Object[]> closed = new ArrayList<>();
-            for (String itemKey : plan.itemKeysInFile) {
-                closed.add(new Object[] { editionId, attempt.packId(), attempt.inputSourceId(), itemKey });
-            }
-            jdbc.batchUpdate("""
-                    update quarantined_row set status = 'SUPERSEDED', closed_by_edition_id = ?
-                     where pack_id = ? and input_source_id = ? and status = 'PENDING' and item_key = ?
-                    """, closed);
+            closePending(attempt, editionId, plan);
         }
         List<Object[]> held = new ArrayList<>();
         for (QuarantinedRow row : outcome.quarantined()) {
@@ -466,12 +464,6 @@ public class EditionIngest {
                     throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", "INPUT_SOURCE_NOT_FOUND", "입력 자료 "
                             + row.inputSourceId() + " 이(가) 지금의 Pack 에 없어 승인한 행을 넣을 수 없습니다. 반려하세요.");
                 }
-                if (!row.effectiveDate().isAfter(EARLIEST)) {
-                    // 변경 묶음은 받는 범위의 첫 날에 넣을 수 없다 (그 날에는 변동을 처리할 수 없다).
-                    throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", "EFFECTIVE_DATE_TOO_EARLY", "그 판의"
-                            + " 적용일 " + row.effectiveDate() + " 로는 승인한 행을 넣을 수 없습니다. 고친 행을 다음 판에 담아"
-                            + " 올리고 이 행은 반려하세요.");
-                }
                 String cells = jdbc.queryForObject("select cells from quarantined_row where id = ?", String.class,
                         quarantinedRowId);
                 byte[] content = ReleasedRows.content(cells);
@@ -482,6 +474,12 @@ public class EditionIngest {
                 List<Edition> latest = latestEdition(row.packId(), row.inputSourceId());
                 if (!latest.isEmpty() && latest.get(0).effectiveDate().isAfter(effectiveDate)) {
                     effectiveDate = latest.get(0).effectiveDate();
+                }
+                if (!effectiveDate.isAfter(EARLIEST)) {
+                    // 변경 묶음은 받는 범위의 첫 날에 넣을 수 없다 (그 날에는 변동을 처리할 수 없다).
+                    throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", "EFFECTIVE_DATE_TOO_EARLY", "적용일 "
+                            + effectiveDate + " 로는 승인한 행을 넣을 수 없습니다. 고친 행을 다음 판에 담아 올리고 이 행은"
+                            + " 반려하세요.");
                 }
                 Attempt attempt = new Attempt(row.packId(), row.inputSourceId(), null, effectiveDate, at,
                         LinkHash.sha256Hex(content), EditionKind.PARTIAL, row.editionId());
@@ -589,6 +587,18 @@ public class EditionIngest {
         return QuarantinedRows.require(jdbc, quarantinedRowId);
     }
 
+    /** 변경 묶음에 담긴 키의, 판정을 기다리던 격리를 닫는다. 키의 글자 코드 순으로 돈다. */
+    private void closePending(Attempt attempt, String closedByEditionId, EditionPlan plan) {
+        List<Object[]> closed = new ArrayList<>();
+        for (String itemKey : plan.itemKeysInFile) {
+            closed.add(new Object[] { closedByEditionId, attempt.packId(), attempt.inputSourceId(), itemKey });
+        }
+        jdbc.batchUpdate("""
+                update quarantined_row set status = 'SUPERSEDED', closed_by_edition_id = ?
+                 where pack_id = ? and input_source_id = ? and status = 'PENDING' and item_key = ?
+                """, closed);
+    }
+
     private IngestResult reject(Attempt attempt, String reasonCode, String reasonDetail) {
         record(attempt, IngestOutcome.REJECTED, null, reasonCode, reasonDetail);
         return new IngestResult(IngestOutcome.REJECTED, null, reasonCode, reasonDetail, null);
@@ -609,8 +619,9 @@ public class EditionIngest {
         return instant.atOffset(ZoneOffset.UTC);
     }
 
-    /** 투입 하나에서 받은 것. */
     /**
+     * 투입 하나에서 받은 것.
+     *
      * @param releaseOf 승인한 격리된 행을 넣는 투입이면, 그 행이 담겨 온 판의 식별자. 아니면 null
      */
     private record Attempt(String packId, String inputSourceId, String fileName, LocalDate effectiveDate,

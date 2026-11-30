@@ -54,7 +54,11 @@ export interface paths {
          */
         get: operations["searchEntities"];
         put?: never;
-        post?: never;
+        /**
+         * 개체 하나를 등록한다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 밖의 시스템은 그 권한의 토큰으로 부른다. 새 개체 하나와 그 속성 값을 넣는다: 그 유형의 "직접 등록" 입력 자료 (id 는 direct:유형)의 변경 묶음 하나가 되어, 판이 하나 생기고 추가의 변동 이벤트가 판 올리기와 같은 차례로 처리된다 (영향 범위, 규칙, 조치). 값은 적용일부터 유효하다. 이미 있는 개체는 받지 않는다 (409 ENTITY_EXISTS: 파일로 들어왔든, 직접 등록했든, 관계의 끝으로만 만들어졌든). Pack 의 제약을 어기는 개체는 받지 않는다 (400 CONSTRAINT_VIOLATION, violations 에 어긴 것이 모두 있다): 판으로 올리는 자료가 제약을 어겨도 받고 보고하는 것과 다르다. 관계는 등록하지 않는다. 등록한 개체를 고치거나 지우는 길은 없다
+         */
+        post: operations["registerEntity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2194,6 +2198,40 @@ export interface components {
             /** @description 그 관계의 도착 개체. 표시 이름은 판의 적용일의 값이다 */
             target: components["schemas"]["EntityRef"];
         };
+        /** @description 개체 하나를 등록한 결과 */
+        EntityRegistration: {
+            packId: string;
+            /**
+             * Format: date
+             * @description 조회 시점. 이 등록의 적용일이다. entity 의 표시 이름은 이 날짜의 값이다
+             */
+            asOf: string;
+            entity: components["schemas"]["EntityRef"];
+            /** @description 근거. 어느 입력 자료의 어느 판으로 들어갔는가 */
+            basis: {
+                /** @description 그 유형의 직접 등록 입력 자료의 id (direct:유형) */
+                inputSourceId: string;
+                inputSourceLabel: string;
+                editionNo: number;
+                /** Format: date */
+                effectiveDate: string;
+            };
+            /** @description 이 등록이 만든 판 (변경 묶음)의 id */
+            editionId: string;
+            /** @description 이 등록의 변동 이벤트의 id. 읽지 못했으면 null (등록은 됐다) */
+            changeEventId: string | null;
+            /** @description 그 변동 이벤트의 처리 결과. 변동 이벤트를 읽지 못했으면 null */
+            processing: {
+                /** @enum {string} */
+                status: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
+                failedStage: string | null;
+                failureCode: string | null;
+                /** @description 이 변동으로 만든 조치의 수 */
+                actionCount: number;
+            } | null;
+            /** @description 등록은 됐는데 변동의 처리를 시작하지 못했는가. 그러면 변동은 대기로 남아 다음 처리에서 처리된다 */
+            processingNotStarted: boolean;
+        };
         EntityList: {
             packId: string;
             /**
@@ -2771,6 +2809,52 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    registerEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @description 개체 유형의 이름. 그 Pack 의 온톨로지에 있어야 한다 */
+                    entityType: string;
+                    /** @description 개체의 키. 앞뒤에 빈칸이 없어야 한다 */
+                    key: string;
+                    /** @description 속성의 이름에서 값. 그 유형 (과 그 상위 유형)의 속성만 받는다. 값은 표준 표기로 받는다: 정수와 소수는 수나 숫자의 글자, 날짜는 2026-03-01 모양의 글자, 참·거짓은 true 와 false, 글자는 그대로 (앞뒤의 빈칸은 뗀다). 값이 없는 속성은 적지 않는다 (null 과 빈 글자는 받지 않는다). 없으면 값 없이 개체만 등록한다 */
+                    values?: {
+                        [key: string]: string | number | boolean;
+                    };
+                    /**
+                     * Format: date
+                     * @description 적용일. 값이 이 날부터 유효하고 변동의 날짜가 된다. 없으면 설치 설정의 시간대에서의 오늘. 0001-01-02 부터 9999-12-31 까지. 같은 유형의 앞 등록의 적용일보다 앞설 수 없다
+                     */
+                    effectiveDate?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 등록했다. 등록한 개체, 조회 시점 (적용일), 근거 (입력 자료와 판), 변동 이벤트와 그 처리 결과 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityRegistration"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

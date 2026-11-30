@@ -109,7 +109,7 @@
     | 권한 | 할 수 있는 일 |
     |---|---|
     | `READ` 보기 | 조회 모두 (관계, 지도, 경로, 영향 범위, 변동, 조치, Pack 의 정의와 적재 이력, 철회의 차례), 규칙 돌려 보기, 내보내기, 자기 수신함과 그 읽음 표시, 담당자로 고를 사람의 목록 |
-    | `EDITION_WRITE` 판 올리기 | 판 올리기, 올리지 않고 매핑에 돌려 보기 |
+    | `EDITION_WRITE` 판 올리기 | 판 올리기, 올리지 않고 매핑에 돌려 보기, 개체를 하나씩 등록하기 (4절 "개체 등록") |
     | `ACTION_DECIDE` 조치 결정 | 조치의 상태를 바꾸기 (하나씩, 묶어서), 담당자 바꾸기 |
     | `PACK_MANAGE` Pack 관리 | Pack 적재, 서버에 놓인 Pack 의 폴더 보기, 검증 질문 돌리기 |
     | `CHANGE_MANAGE` 변동 관리 | 처리되지 않은 변동을 다시 처리하기, 변동 이벤트의 철회와 되돌리기 |
@@ -216,6 +216,7 @@
 | 같은 입력 자료의 두 판을 견준다 (추가, 변경, 삭제와 값의 앞뒤) [AD-418] | 변동 감지 화면의 지난 판 | LINK-04 (카드 C-16. 기능 리스트의 3-4) | 담당자, 관리자 | 5절 "두 판의 비교"와 규격 파일 (`compareEditions`). 구현했다 (C-16) |
 | 제약의 위반을 본다 [AD-92] [AD-390] | 변동 감지 화면 안의 목록 (D-18. 구현했다) | (보드에 기능이 없다. 카드 B-17) | 담당자, 관리자 | 4절 "제약의 위반"과 규격 파일 (`listConstraintViolations`). 구현했다 (B-17) |
 | 밖의 시스템이 쓰는 토큰을 보고, 만들고, 폐기한다 [AD-488] | (화면은 없다. API 와 설치 스크립트의 명령) | COM-01, COM-02 (카드 E-30. 기능 리스트의 2-5, 5-1) | 사용자 관리 권한 (시스템 운영자) | 9절 "밖의 시스템이 쓰는 토큰"과 규격 파일 (`listApiTokens`, `createApiToken`, `revokeApiToken`). 구현했다 (E-30) |
+| 개체 하나를 등록한다 (제약을 어기면 거부, 이미 있으면 409) [AD-476] [AD-493] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-20. 기능 리스트의 1-5, 2-5) | 판 올리기 권한 | 4절 "개체 등록"과 규격 파일 (`registerEntity`). 구현했다 (C-20) |
 
 뼈대 확인용이던 `GET /api/ping` 은 시점 조회 API 가 생기면서 지웠다 (SK-07).
 
@@ -485,6 +486,44 @@ GET /api/v1/entities?packId={Pack 의 식별자}&q={검색어}&entityType={유�
 | 적재되지 않은 Pack 이다 | 404 | `PACK_NOT_FOUND` |
 
 맞는 것이 없는 것은 오류가 아니다: 빈 목록이다.
+
+### 개체 등록
+
+```
+POST /api/v1/entities
+```
+
+개체 하나를 등록한다. 밖의 시스템이 한 건씩 넣는 길이다 (토큰으로 부른다: 9절 "밖의 시스템이 쓰는 토큰"). 규격은 `registerEntity`. [AD-476] [AD-493] (카드 C-20)
+
+- **권한**: 판 올리기 (`EDITION_WRITE`). 등록은 변경 묶음 하나를 올리는 것이다.
+- **요청** (JSON): `packId`, `entityType`, `key`, `values` (속성의 이름에서 값. 없어도 된다), `effectiveDate` (없어도 된다).
+  - `values` 의 속성은 그 유형과 그 상위 유형의 것이어야 한다. 값은 **표준 표기**로 받는다: 정수와 소수는 수나 숫자의 글자, 날짜는 `2026-03-01` 모양, 참·거짓은 `true`·`false`, 글자는 그대로 (앞뒤의 빈칸은 뗀다). 값이 없는 속성은 적지 않는다: `null` 과 빈 글자는 받지 않는다. Pack 의 매핑이 정한 날짜의 모양이나 참·거짓의 글자 (예: "예")는 여기에 쓰지 않는다: 그것은 그 매핑의 파일의 것이다.
+  - `effectiveDate` 가 없으면 **오늘**이다: 설치 설정의 시간대에서의 날짜 (조회 시점의 기본값과 같다). api 가 한 번 정해 넘기고 답에 담는다. `0001-01-02` 부터 받는다 (변경 묶음의 적용일이다).
+- **하는 일**: 그 유형의 **"직접 등록" 입력 자료** (`direct:유형`. D3 6절 "직접 등록")의 변경 묶음 하나로 넣는다. 판이 하나 생기고, 추가의 변동 이벤트 하나가 판 올리기와 같은 차례로 처리된다 (영향 범위, 규칙, 조치). 값은 적용일부터 유효하고 출처는 그 판이다. 같은 날 여러 개체를 등록할 수 있다.
+- **이미 있는 개체는 받지 않는다** (409 `ENTITY_EXISTS`). 파일로 들어온 개체, 직접 등록한 개체, 관계의 끝으로만 만들어진 개체가 모두 "있는" 개체다. 값이 같아도 달라도 같다: 등록은 새 개체만 받는다. **고치거나 지우는 길은 없다.**
+- **제약을 어기는 개체는 받지 않는다** (400 `CONSTRAINT_VIOLATION`) [AD-476]. 등록할 개체 하나와 그 값을 Pack 의 제약에 건다. 어긴 것 (`sh:Violation`)이 하나라도 있으면 아무것도 넣지 않고, 어긴 것을 모두 `violations` 에 담는다 (`attribute`, `value`, `constraintKind`, `constraintName`, `message`). `field` 는 처음 어긴 속성 (`values.속성`)이다. 경고와 알림은 막지 않는다. **판으로 올리는 자료는 지금처럼 받고 보고한다** (4절 "제약의 위반").
+  - 거는 것은 등록할 개체 하나다. 관계를 세는 제약 (관계가 하나 이상 있어야 한다 따위)이 걸린 유형은 관계 없이 등록할 수 없다: 관계의 등록은 뒤의 카드다 (C-27).
+- **응답 (201)**: `packId`, `asOf` (조회 시점: 이 등록의 적용일), `entity` (등록한 개체. 2절 "개체"의 모양. 표시 이름은 그 날의 값), `basis` (근거: `inputSourceId`, `inputSourceLabel`, `editionNo`, `effectiveDate`), `editionId`, `changeEventId`, `processing` (`status`, `failedStage`, `failureCode`, `actionCount`), `processingNotStarted`.
+- 변동의 처리가 실패해도 등록은 된 것이다 (201 이고 `processing.status` 가 `FAILED`): 처리되지 않은 변동으로 남아 다시 처리한다 (5절).
+
+| 상황 | HTTP 상태 | `code` |
+|---|---|---|
+| `packId` 가 없다 | 400 | `MISSING_PACK_ID` |
+| 적재되지 않은 Pack 이다 | 404 | `PACK_NOT_FOUND` |
+| `entityType` 이 없다 / 그 Pack 에 없는 유형이다 | 400 | `MISSING_ENTITY_TYPE` / `UNKNOWN_ENTITY_TYPE` |
+| `key` 가 없거나 글자가 아니다 / 앞뒤에 빈칸이 있거나 200자를 넘는다 | 400 | `MISSING_KEY` / `INVALID_KEY` |
+| `values` 가 객체가 아니다 | 400 | `INVALID_VALUES` |
+| 그 유형에 없는 속성이다 (`field` 는 `values.속성`) | 400 | `UNKNOWN_ATTRIBUTE` |
+| 값의 형식이 틀렸다, 값이 `null` 이거나 비었다 (`field` 는 `values.속성`) | 400 | `INVALID_VALUE` |
+| `effectiveDate` 가 날짜가 아니거나 받는 범위 밖이다 | 400 | `INVALID_EFFECTIVE_DATE` |
+| Pack 의 제약을 어긴다 | 400 | `CONSTRAINT_VIOLATION` |
+| 이미 있는 개체다 | 409 | `ENTITY_EXISTS` |
+| 묶음을 받지 않았다 (같은 유형의 앞 등록보다 앞선 적용일: `reasonCode` 는 `EFFECTIVE_DATE_BEFORE_PREVIOUS`) | 422 | `EDITION_REJECTED` |
+
+- 확인하는 차례: 요청의 모양, Pack, 유형과 키와 값 (속성의 이름의 글자 코드 순으로 처음 틀린 것), 이미 있는 개체인가, 제약. 유형과 값을 읽는 것부터는 그 Pack 의 판 처리를 하나씩 하게 잡은 뒤에 한다: 확인한 것과 넣는 것 사이에 다른 등록이나 판이 끼어들지 않는다.
+- 감사 기록: `registerEntity`. `target` 에 `packId=`, `entityType=`, `key=`, 조회 시점에 적용일, `detail` 에 `outcome=`, `editionId=`. 값은 남기지 않는다.
+- **직접 등록의 입력 자료가 다른 API 에 보이는 모습**: 판의 목록, 변동 이벤트, 조치의 근거, 속성 값의 출처에 `direct:유형` 으로 나온다. 이름표는 이 API 의 답 (`basis.inputSourceLabel`: "직접 등록 (유형의 이름표)")에만 있고, 다른 API 는 아직 식별자를 그대로 보인다. `listPacks` 와 `getPackDefinition` 의 입력 자료의 목록에는 나오지 않는다 (Pack 의 매핑이 아니다). `submitEdition` 으로는 이 입력 자료에 올리지 못한다 (404 `INPUT_SOURCE_NOT_FOUND`).
+- 하지 않은 것: 관계의 등록과 겹치는 관계의 자동 종료 (C-27 [AD-477]), 직접 등록한 개체와 파일의 다음 판이 부딪힐 때의 거부 (C-28 [AD-468]. 지금은 파일의 판이 같은 개체의 같은 속성에 다른 값을 가져오면 그 값만 넣지 않고 알린다: 5절의 `OVERLAPS_STORED_VALUE`), 등록한 개체를 고치거나 지우기, 여러 개체를 한 번에 등록하기, 화면.
 
 ## 5. 판 올리기
 

@@ -150,8 +150,8 @@ class SecurityConfiguration {
 			.hasAnyAuthority(holding(Permission.USER_MANAGE))
 			.requestMatchers("/actuator/**")
 			.hasAnyAuthority(holding(Permission.SYSTEM))
-			// 판 올리기: 판을 올린다, 올리지 않고 매핑에 돌려 본다.
-			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH)
+			// 판 올리기: 판을 올린다, 올리지 않고 매핑에 돌려 본다, 개체를 하나씩 등록한다 (변경 묶음 하나다, D2 AD-493).
+			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH, EntityRegistrationController.PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.
 			.requestMatchers(HttpMethod.POST, ACTION_DECISIONS_PATH, ACTION_BULK_DECISIONS_PATH, ACTION_ASSIGNMENTS_PATH)

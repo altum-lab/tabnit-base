@@ -52,8 +52,7 @@
       "id": "1-5-b",
       "title": "제약을 어기는 개체를 하나씩 등록하면 거부한다",
       "kind": "seam",
-      "status": "not-yet",
-      "reason": "개체를 하나씩 등록하는 길이 제품에 없다. D9 의 카드 C-20 (선행 C-19, E-29)",
+      "status": "pass",
       "seam": "register-entity",
       "input": {
         "entityType": "물질안전자료",

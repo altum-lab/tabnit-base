@@ -42,7 +42,41 @@ final class ProductSeams {
         if ("read-only-token-write".equals(seam) && context != null && context.admin() != null) {
             return readOnlyTokenWrite(input, context.admin());
         }
+        if ("register-entity".equals(seam) && context != null && context.admin() != null) {
+            return registerEntity(input, context);
+        }
         throw new NoProductPath(seam);
+    }
+
+    /**
+     * 개체 하나를 등록한다 (카드 C-20, D7 4절 "개체 등록"). 입력의 유형, 키, 값을 그 Pack 에 그대로 보낸다. 적용일은
+     * 주지 않는다 (제품이 오늘로 정한다).
+     *
+     * <p>400 이 제약 때문인지를 가린다: 다른 까닭의 400 (모르는 속성, 틀린 값)이면 견주지 않고 멈춘다. 이 확인이 보려는
+     * 것은 "제약을 어겨서 거부한다"이지 "어떤 까닭으로든 거부한다"가 아니다.
+     *
+     * @return 그 요청의 HTTP 상태 (status)
+     */
+    private static Map<String, Object> registerEntity(Map<String, Object> input, AcceptanceChecks.Context context) {
+        StringBuilder values = new StringBuilder();
+        if (input.get("values") instanceof Map<?, ?> given) {
+            // 정답 파일에 적힌 차례 그대로 보낸다.
+            for (Map.Entry<?, ?> value : given.entrySet()) {
+                values.append(values.isEmpty() ? "" : ",")
+                    .append(HttpProduct.quoted(String.valueOf(value.getKey())))
+                    .append(':')
+                    .append(HttpProduct.quoted(String.valueOf(value.getValue())));
+            }
+        }
+        Product.Reply reply = context.admin()
+            .postJson("/api/v1/entities",
+                    "{\"packId\":" + HttpProduct.quoted(context.packId()) + ",\"entityType\":"
+                            + HttpProduct.quoted(String.valueOf(input.get("entityType"))) + ",\"key\":"
+                            + HttpProduct.quoted(String.valueOf(input.get("key"))) + ",\"values\":{" + values + "}}");
+        if (reply.status() == 400 && !(reply.body() instanceof Map<?, ?> body && "CONSTRAINT_VIOLATION".equals(body.get("code")))) {
+            throw new IllegalStateException("등록이 제약이 아닌 까닭으로 거부됐습니다: HTTP 400 " + reply.body());
+        }
+        return Map.of("status", reply.status());
     }
 
     /**

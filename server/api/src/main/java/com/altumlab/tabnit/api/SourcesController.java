@@ -40,7 +40,7 @@ class SourcesController {
 	static final String CONNECTION_TESTS_PATH = "/api/v1/source-connection-tests";
 
 	private static final Set<String> DEFINITION_FIELDS = Set.of("packId", "name", "kind", "databaseKind", "host", "port", "database",
-			"table", "username", "url", "secretName", "inputSourceId");
+			"table", "username", "url", "secretName", "inputSourceId", "orderColumns");
 
 	private static final Set<String> UPDATE_FIELDS = Set.of("id", "version", "enabled");
 
@@ -61,8 +61,8 @@ class SourcesController {
 
 	/** 규격의 Source. 비밀 값은 없다: 이름뿐이다. */
 	record SourceView(String id, String packId, String name, String kind, String databaseKind, String host, Integer port,
-			String database, String table, String username, String url, String secretName, String inputSourceId, boolean enabled,
-			int version, String createdAt) {
+			String database, String table, String username, String url, String secretName, String inputSourceId,
+			List<String> orderColumns, boolean enabled, int version, String createdAt) {
 	}
 
 	/** 규격의 SourceList. 이름의 글자 코드 순이다 (connect 가 준 순서 그대로). */
@@ -209,7 +209,8 @@ class SourcesController {
 			port = given;
 		}
 		return new SourceDefinition(packId, name, kind, databaseKind, text(body, "host"), port, text(body, "database"),
-				text(body, "table"), text(body, "username"), text(body, "url"), text(body, "secretName"), text(body, "inputSourceId"));
+				text(body, "table"), text(body, "username"), text(body, "url"), text(body, "secretName"), text(body, "inputSourceId"),
+				orderColumns(body));
 	}
 
 	/**
@@ -246,6 +247,19 @@ class SourcesController {
 		if (id.matches("[1-9][0-9]{0,17}")) {
 			AuditTrail.target("sourceId", id);
 		}
+	}
+
+	/** 차례를 정하는 열. 없거나 null 이면 비어 있다. 글자의 목록이어야 한다. 값의 규칙은 connect 가 본다. */
+	private static List<String> orderColumns(Map<String, Object> body) {
+		Object value = body.get("orderColumns");
+		if (value == null) {
+			return List.of();
+		}
+		if (!(value instanceof List<?> given) || given.stream().anyMatch(one -> !(one instanceof String))) {
+			throw invalid("orderColumns", "차례를 정하는 열(orderColumns)이 글자의 목록이 아닙니다. [\"id\"] 와 같이 열의 이름의 목록으로 넣어"
+					+ " 다시 보내세요.");
+		}
+		return given.stream().map(String.class::cast).toList();
 	}
 
 	/** 글자인 항목. 없거나 null 이면 null 이다. 글자가 아닌 값 (수, 목록)을 글자로 바꿔 받지 않는다. */
@@ -317,6 +331,6 @@ class SourcesController {
 		return new SourceView(source.id(), definition.packId(), definition.name(), definition.kind().name(),
 				definition.databaseKind() == null ? null : definition.databaseKind().name(), definition.host(), definition.port(),
 				definition.database(), definition.table(), definition.username(), definition.url(), definition.secretName(),
-				definition.inputSourceId(), source.enabled(), source.version(), source.createdAt().toString());
+				definition.inputSourceId(), definition.orderColumns(), source.enabled(), source.version(), source.createdAt().toString());
 	}
 }

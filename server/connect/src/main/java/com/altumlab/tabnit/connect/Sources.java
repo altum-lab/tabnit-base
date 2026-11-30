@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.RowMapper;
 public class Sources {
 
     private static final String COLUMNS = "id, pack_id, name, kind, database_kind, host, port, database_name, table_name, username,"
-            + " url, secret_name, input_source_id, enabled, version, created_at";
+            + " url, secret_name, input_source_id, order_columns, enabled, version, created_at";
 
     private static final RowMapper<Source> ROW = Sources::read;
 
@@ -40,13 +40,13 @@ public class Sources {
         try {
             Long id = this.jdbc.queryForObject("""
                     insert into connect_source (pack_id, name, kind, database_kind, host, port, database_name, table_name,
-                                                username, url, secret_name, input_source_id, created_at)
-                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                username, url, secret_name, input_source_id, order_columns, created_at)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     returning id
                     """, Long.class, definition.packId(), definition.name(), definition.kind().name(),
                     definition.databaseKind() == null ? null : definition.databaseKind().name(), definition.host(), definition.port(),
                     definition.database(), definition.table(), definition.username(), definition.url(), definition.secretName(),
-                    definition.inputSourceId(), Timestamp.from(createdAt));
+                    definition.inputSourceId(), joined(definition.orderColumns()), Timestamp.from(createdAt));
             return find(String.valueOf(id)).orElseThrow(() -> new IllegalStateException("방금 등록한 소스를 읽지 못했습니다"));
         }
         catch (DuplicateKeyException e) {
@@ -78,11 +78,12 @@ public class Sources {
             updated = this.jdbc.update("""
                     update connect_source
                        set name = ?, database_kind = ?, host = ?, port = ?, database_name = ?, table_name = ?, username = ?,
-                           url = ?, secret_name = ?, input_source_id = ?, enabled = ?, version = version + 1
+                           url = ?, secret_name = ?, input_source_id = ?, order_columns = ?, enabled = ?, version = version + 1
                      where id = ? and version = ?
                     """, definition.name(), definition.databaseKind() == null ? null : definition.databaseKind().name(),
                     definition.host(), definition.port(), definition.database(), definition.table(), definition.username(),
-                    definition.url(), definition.secretName(), definition.inputSourceId(), enabled, Long.valueOf(stored.id()),
+                    definition.url(), definition.secretName(), definition.inputSourceId(), joined(definition.orderColumns()), enabled,
+                    Long.valueOf(stored.id()),
                     expectedVersion);
         }
         catch (DuplicateKeyException e) {
@@ -131,6 +132,15 @@ public class Sources {
         return this.jdbc.query("select " + COLUMNS + " from connect_source where id = ?", ROW, number).stream().findFirst();
     }
 
+    /** 차례를 정하는 열을 쉼표로 이어 적는다. 열의 이름에는 쉼표가 없다 (정의의 규칙). 없으면 null 이다. */
+    private static String joined(List<String> columns) {
+        return columns.isEmpty() ? null : String.join(",", columns);
+    }
+
+    private static List<String> split(String columns) {
+        return columns == null || columns.isEmpty() ? List.of() : List.of(columns.split(","));
+    }
+
     private static SourceRejectedException nameTaken() {
         return new SourceRejectedException("SOURCE_NAME_TAKEN", "name", "이 Pack 에 같은 이름의 소스가 이미 있습니다. 다른 이름으로 정하세요.");
     }
@@ -142,7 +152,8 @@ public class Sources {
         SourceDefinition definition = new SourceDefinition(row.getString("pack_id"), row.getString("name"),
                 SourceKind.valueOf(row.getString("kind")), databaseKind == null ? null : DatabaseKind.valueOf(databaseKind),
                 row.getString("host"), portOrNull, row.getString("database_name"), row.getString("table_name"),
-                row.getString("username"), row.getString("url"), row.getString("secret_name"), row.getString("input_source_id"));
+                row.getString("username"), row.getString("url"), row.getString("secret_name"), row.getString("input_source_id"),
+                split(row.getString("order_columns")));
         return new Source(String.valueOf(row.getLong("id")), definition, row.getBoolean("enabled"), row.getInt("version"),
                 row.getTimestamp("created_at").toInstant());
     }

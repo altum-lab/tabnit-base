@@ -1,3 +1,4 @@
+import { SourceCollector } from "./SourceCollector";
 import { EntityName } from "./EntityName";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -307,6 +308,26 @@ export function ChangesPage() {
             올리지 않고 돌려 보기
           </button>
         </form>
+      )}
+
+      {/* 고른 입력 자료에 등록된 소스가 있으면 그 표를 읽어 판으로 넣는다 (카드 C-24). 결과는 올린 결과와 같은 자리에 보인다. */}
+      {packs.kind === "loaded" && packId && inputSourceId && (
+        <SourceCollector
+          packId={packId}
+          inputSourceId={inputSourceId}
+          effectiveDate={effectiveDate}
+          disabled={upload.kind === "uploading" || trial.kind === "running"}
+          onStart={() => {
+            clearTrial();
+            setUpload({ kind: "uploading" });
+          }}
+          onDone={(result) => {
+            setUpload({ kind: "done", result });
+            setUploadCount((count) => count + 1);
+            void loadPacks();
+          }}
+          onFailed={(message) => setUpload({ kind: "failed", message })}
+        />
       )}
 
       {packs.kind === "loaded" && refreshFailed && (

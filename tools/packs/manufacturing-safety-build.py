@@ -1025,6 +1025,7 @@ JSON_SOURCES = ["mappings/safety-sheet.ttl 의 파일의 종류를 JSON 으로 �
 # 1-1
 first_steps = list(range(1, len(ORDER) + 1))
 sub_file = SOURCES["substance"][0][0]
+sub_order = open(os.path.join(OUT, "data", sub_file), encoding="utf-8").readline().strip().split(",")[0]
 sub_hash = hashlib.sha256(open(os.path.join(OUT, "data", sub_file), "rb").read()).hexdigest()
 feature("1-1", "소스 연결 (DB·파일·API)", "모의 DB, CSV·JSON 파일, 모의 REST API 의 3종 모두 등록 성공, 원본 해시 일치", [
     check("1-1-a", "CSV 파일의 첫 판 스무 개를 올리면 모두 받아들인다", "edition-accepted",
@@ -1032,9 +1033,12 @@ feature("1-1", "소스 연결 (DB·파일·API)", "모의 DB, CSV·JSON 파일, 
     check("1-1-b", "올린 원본의 해시가 파일의 해시와 같다", "seam", ["data/%s 의 바이트 전체의 SHA-256 (이 도구가 계산했다)" % sub_file],
           status="not-yet", reason="올린 원본의 해시를 읽는 길이 제품에 없다 (원본과 해시를 저장은 한다). 범위 대조 문서의 카드 4-5",
           seam="original-hash", input={"step": ORDER.index("substance") + 1, "file": "data/" + sub_file}, expect={"sha256": sub_hash}),
-    check("1-1-c", "데이터베이스의 표를 소스로 등록한다", "seam", ["data/%s 의 행을 표로 옮긴 모의 데이터베이스: 등록이 되어야 한다" % sub_file],
-          status="not-yet", reason="소스를 등록하는 길과 데이터베이스 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5, 4-6 (질문 13)",
-          seam="register-source", input={"kind": "database", "rowsFrom": "data/" + sub_file}, expect={"registered": True}),
+    check("1-1-c", "데이터베이스의 표를 소스로 등록한다", "seam",
+          ["data/%s 의 행을 표로 옮긴 모의 데이터베이스: 등록이 되어야 한다" % sub_file,
+           "등록은 그 표가 들어갈 입력 자료 (substance)와, 행의 차례를 정하는 열 (그 파일의 첫 열 %s: 행마다 값이 다르다)을 함께 적는다 (D7 \"소스\", 카드 C-23, C-24)" % sub_order,
+           "등록되고 제품이 그 데이터베이스에 붙어 표를 읽을 수 있어야 등록된 것으로 친다 (연결 테스트)"],
+          seam="register-source", input={"kind": "database", "rowsFrom": "data/" + sub_file, "inputSource": "substance", "orderColumns": [sub_order]},
+          expect={"registered": True}),
     check("1-1-d", "REST API 를 소스로 등록한다", "seam", ["data/%s 의 행을 답하는 모의 REST API: 등록이 되어야 한다" % sub_file],
           status="not-yet", reason="소스를 등록하는 길과 API 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5 (질문 13)",
           seam="register-source", input={"kind": "rest-api", "rowsFrom": "data/" + sub_file}, expect={"registered": True}),

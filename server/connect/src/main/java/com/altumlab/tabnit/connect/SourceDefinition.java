@@ -2,6 +2,8 @@ package com.altumlab.tabnit.connect;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.HashSet;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -18,9 +20,38 @@ import java.util.regex.Pattern;
  * @param url REST API 의 소스가 읽을 주소
  * @param secretName 설치 설정에 둔 비밀 값의 이름. 없어도 된다. 데이터베이스는 비밀번호, REST API 는 접속 키다
  * @param inputSourceId 읽어 온 것이 들어갈 입력 자료. 그 Pack 에 있는지는 부르는 쪽이 확인한다
+ * @param orderColumns 데이터베이스의 소스에서 행의 차례를 정하는 열 (D2 AD-492). 그 열들의 값으로 글자 코드 순으로 놓는다.
+ *        비어 있어도 등록은 되지만 읽어 오지는 못한다. REST API 의 소스에는 없다
  */
 public record SourceDefinition(String packId, String name, SourceKind kind, DatabaseKind databaseKind, String host, Integer port,
-        String database, String table, String username, String url, String secretName, String inputSourceId) {
+        String database, String table, String username, String url, String secretName, String inputSourceId,
+        List<String> orderColumns) {
+
+    /**
+     * 차례를 정하는 열의 이름. 표의 열의 이름 그대로다 (한글의 이름도 있다). 읽어 온 표의 열과 견줄 뿐 SQL 에 넣지 않는다.
+     * 쉼표는 받지 않는다 (저장할 때 쉼표로 잇는다). 앞뒤에 빈칸이 없다.
+     */
+    private static final java.util.regex.Pattern ORDER_COLUMN = java.util.regex.Pattern
+        .compile("[^\\p{Cntrl},\\s]([^\\p{Cntrl},]{0,61}[^\\p{Cntrl},\\s])?");
+
+    /** 차례를 정하는 열의 수의 한도. */
+    private static final int ORDER_COLUMNS_MAX = 8;
+
+    public SourceDefinition {
+        orderColumns = orderColumns == null ? List.of() : List.copyOf(orderColumns);
+    }
+
+    /** 차례를 정하는 열이 없는 정의. */
+    public SourceDefinition(String packId, String name, SourceKind kind, DatabaseKind databaseKind, String host, Integer port,
+            String database, String table, String username, String url, String secretName, String inputSourceId) {
+        this(packId, name, kind, databaseKind, host, port, database, table, username, url, secretName, inputSourceId, List.of());
+    }
+
+    /** 차례를 정하는 열만 바꾼 정의. */
+    public SourceDefinition withOrderColumns(List<String> columns) {
+        return new SourceDefinition(this.packId, this.name, this.kind, this.databaseKind, this.host, this.port, this.database,
+                this.table, this.username, this.url, this.secretName, this.inputSourceId, columns);
+    }
 
     private static final int NAME_MAX = 100;
 
@@ -118,6 +149,11 @@ public record SourceDefinition(String packId, String name, SourceKind kind, Data
         if (this.url != null) {
             throw invalid("url", "데이터베이스의 소스에는 주소(url)를 넣지 않습니다. 빼고 다시 보내세요.");
         }
+        if (this.orderColumns.size() > ORDER_COLUMNS_MAX || new HashSet<>(this.orderColumns).size() != this.orderColumns.size()
+                || this.orderColumns.stream().anyMatch(column -> column == null || !ORDER_COLUMN.matcher(column).matches())) {
+            throw invalid("orderColumns", "차례를 정하는 열이 틀렸습니다. 표의 열의 이름을 " + ORDER_COLUMNS_MAX + "개까지, 겹치지 않게"
+                    + " 넣으세요 (보통 기본 키의 열). 이름은 63자 이내이고 쉼표를 쓸 수 없습니다.");
+        }
     }
 
     private void validateRestApi() {
@@ -126,9 +162,9 @@ public record SourceDefinition(String packId, String name, SourceKind kind, Data
                     + " 물음표 뒤의 값 (?key=…)을 적지 않습니다: 접속 키는 설치 설정에 두고 그 이름을 secretName 에 넣습니다.");
         }
         if (this.databaseKind != null || this.host != null || this.port != null || this.database != null || this.table != null
-                || this.username != null) {
-            throw invalid("kind", "REST API 의 소스에는 데이터베이스의 항목 (databaseKind, host, port, database, table, username)을 넣지"
-                    + " 않습니다. 빼고 다시 보내세요.");
+                || this.username != null || !this.orderColumns.isEmpty()) {
+            throw invalid("kind", "REST API 의 소스에는 데이터베이스의 항목 (databaseKind, host, port, database, table, username,"
+                    + " orderColumns)을 넣지 않습니다. 빼고 다시 보내세요.");
         }
     }
 

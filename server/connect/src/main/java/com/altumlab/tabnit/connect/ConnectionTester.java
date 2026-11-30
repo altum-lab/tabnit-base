@@ -46,12 +46,42 @@ public class ConnectionTester {
 
     /** 그 정의대로 붙어 본다. 정의가 틀렸으면 붙어 보지 않는다 (INVALID_SOURCE). */
     public ConnectionTestResult test(SourceDefinition definition) {
+        Access access = access(definition);
+        if (access.refusal() != null) {
+            return access.refusal();
+        }
+        return switch (definition.kind()) {
+            case DATABASE -> testDatabase(definition, access.secret());
+            case REST_API -> testRestApi(definition, access.secret());
+        };
+    }
+
+    /**
+     * 붙어 봐도 되는가를 본 결과. 붙으면 안 되면 그 까닭이 있고, 되면 보낼 비밀 값이 있다 (비밀 값이 없는 소스는 null).
+     */
+    record Access(String secret, ConnectionTestResult refusal) {
+    }
+
+    /**
+     * 정의가 규칙에 맞는지와, 비밀 값을 이 소스가 붙는 곳으로 보내도 되는지를 본다. 밖의 시스템에는 붙지 않는다.
+     * 연결 테스트와 읽어 오기가 같은 확인을 지난다.
+     */
+    Access access(SourceDefinition definition) {
         try {
             definition.validate();
         }
         catch (SourceRejectedException e) {
-            return ConnectionTestResult.failed("INVALID_SOURCE", e.getMessage());
+            return new Access(null, ConnectionTestResult.failed("INVALID_SOURCE", e.getMessage()));
         }
+        ConnectionTestResult refusal = secretRefusal(definition);
+        if (refusal != null) {
+            return new Access(null, refusal);
+        }
+        return new Access(definition.secretName() == null ? null : this.secrets.find(definition.secretName()).orElseThrow().value(), null);
+    }
+
+    /** 비밀 값을 보내면 안 되는 까닭. 보내도 되거나 비밀 값이 없는 소스이면 null 이다. */
+    private ConnectionTestResult secretRefusal(SourceDefinition definition) {
         String secret = null;
         if (definition.secretName() != null) {
             Optional<SourceSecret> found = this.secrets.find(definition.secretName());
@@ -81,10 +111,7 @@ public class ConnectionTester {
             }
             secret = found.get().value();
         }
-        return switch (definition.kind()) {
-            case DATABASE -> testDatabase(definition, secret);
-            case REST_API -> testRestApi(definition, secret);
-        };
+        return null;
     }
 
     private static final String DATABASE_SCHEME = "postgresql";
@@ -137,27 +164,8 @@ public class ConnectionTester {
     // ── 데이터베이스 ─────────────────────────────────────────────────────────────
 
     private ConnectionTestResult testDatabase(SourceDefinition definition, String password) {
-        // 드라이버는 초로 받는다: 초 아래는 올린다 (500ms 는 1초).
-        long seconds = Math.max(1, this.timeout.plusMillis(999).toSeconds());
-        Properties properties = new Properties();
-        if (definition.username() != null) {
-            properties.setProperty("user", definition.username());
-        }
-        if (password != null) {
-            properties.setProperty("password", password);
-        }
-        // 붙는 데와 답을 기다리는 데의 제한 시간 (초). 어느 쪽이 걸려도 소켓의 시간 초과로 끝난다: 그래서 TIMEOUT 으로 가른다.
-        properties.setProperty("connectTimeout", String.valueOf(seconds));
-        properties.setProperty("socketTimeout", String.valueOf(seconds));
-        // 로그인까지의 전체 시간. 위의 둘보다 먼저 끝나면 까닭을 알 수 없는 오류가 되어 닿지 않음과 섞인다: 그래서 넉넉히
-        // 둔다 (붙기, 로그인의 오가는 글마다 위의 제한이 따로 걸린다. 이것은 그 모두의 덮개다).
-        properties.setProperty("loginTimeout", String.valueOf(seconds * 4));
-        properties.setProperty("ApplicationName", "tabnit-connection-test");
-        // 호스트와 데이터베이스의 이름은 정의의 규칙이 주소의 다른 자리로 번지는 글자를 막았다.
-        String jdbcUrl = "jdbc:postgresql://" + definition.host() + ":" + definition.port() + "/" + definition.database();
         boolean readable = false;
-        try (Connection connection = DriverManager.getConnection(jdbcUrl, properties)) {
-            connection.setReadOnly(true);
+        try (Connection connection = open(definition, password, "tabnit-connection-test")) {
             try (Statement statement = connection.createStatement()) {
                 // 질의의 제한 시간은 따로 두지 않는다: 답을 기다리는 제한 (socketTimeout)이 건다.
                 // 행을 읽어 오지 않는다: 표가 있고 읽을 권한이 있는지만 본다.
@@ -174,8 +182,53 @@ public class ConnectionTester {
         return ConnectionTestResult.succeeded("데이터베이스에 붙어 표 " + definition.table() + " 을(를) 읽을 수 있습니다.");
     }
 
+    /** 데이터베이스에 읽기만 하는 연결로 붙는다. 연결 테스트와 읽어 오기가 함께 쓴다. */
+    Connection open(SourceDefinition definition, String password, String applicationName) throws SQLException {
+        return open(definition, password, applicationName, this.timeout, null);
+    }
+
+    /**
+     * @param readTimeout 답을 기다리는 데에 주는 시간. 표를 읽어 올 때는 연결 테스트보다 길게 준다 (느린 표와 뷰가 있다)
+     * @param maxResultBuffer 드라이버가 한 번에 받아 두는 결과의 크기의 한도 (바이트). 없으면 드라이버의 기본
+     */
+    Connection open(SourceDefinition definition, String password, String applicationName, Duration readTimeout, Long maxResultBuffer)
+            throws SQLException {
+        // 드라이버는 초로 받는다: 초 아래는 올린다 (500ms 는 1초).
+        long seconds = Math.max(1, this.timeout.plusMillis(999).toSeconds());
+        long readSeconds = Math.max(1, readTimeout.plusMillis(999).toSeconds());
+        Properties properties = new Properties();
+        if (definition.username() != null) {
+            properties.setProperty("user", definition.username());
+        }
+        if (password != null) {
+            properties.setProperty("password", password);
+        }
+        // 붙는 데와 답을 기다리는 데의 제한 시간 (초). 어느 쪽이 걸려도 소켓의 시간 초과로 끝난다: 그래서 TIMEOUT 으로 가른다.
+        properties.setProperty("connectTimeout", String.valueOf(seconds));
+        properties.setProperty("socketTimeout", String.valueOf(readSeconds));
+        if (maxResultBuffer != null) {
+            // 아주 큰 값이나 아주 큰 묶음을 드라이버가 통째로 메모리에 받지 않게 한다.
+            properties.setProperty("maxResultBuffer", String.valueOf(maxResultBuffer));
+        }
+        // 로그인까지의 전체 시간. 위의 둘보다 먼저 끝나면 까닭을 알 수 없는 오류가 되어 닿지 않음과 섞인다: 그래서 넉넉히
+        // 둔다 (붙기, 로그인의 오가는 글마다 위의 제한이 따로 걸린다. 이것은 그 모두의 덮개다).
+        properties.setProperty("loginTimeout", String.valueOf(seconds * 4));
+        properties.setProperty("ApplicationName", applicationName);
+        // 호스트와 데이터베이스의 이름은 정의의 규칙이 주소의 다른 자리로 번지는 글자를 막았다.
+        String jdbcUrl = "jdbc:postgresql://" + definition.host() + ":" + definition.port() + "/" + definition.database();
+        Connection connection = DriverManager.getConnection(jdbcUrl, properties);
+        try {
+            connection.setReadOnly(true);
+        }
+        catch (SQLException e) {
+            connection.close();
+            throw e;
+        }
+        return connection;
+    }
+
     /** 표의 이름을 따옴표로 감싼다. 이름의 글자는 정의의 규칙이 이미 좁혔다 (영어 글자, 숫자, 밑줄, 달러, 점 하나). */
-    private static String quoted(String table) {
+    static String quoted(String table) {
         StringBuilder sql = new StringBuilder();
         for (String part : table.split("\\.")) {
             if (!sql.isEmpty()) {
@@ -186,12 +239,14 @@ public class ConnectionTester {
         return sql.toString();
     }
 
-    private static ConnectionTestResult databaseFailure(SourceDefinition definition, SQLException e) {
+    static ConnectionTestResult databaseFailure(SourceDefinition definition, SQLException e) {
         // 드라이버가 준 문구는 담지 않는다: 상태 코드로만 가른다.
         String state = e.getSQLState() == null ? "" : e.getSQLState();
         if (timedOut(e)) {
-            return ConnectionTestResult.failed("TIMEOUT", "데이터베이스가 제한 시간 안에 답하지 않았습니다. 호스트와 포트, 방화벽을 확인하세요.");
+            return ConnectionTestResult.failed("TIMEOUT", "데이터베이스가 제한 시간 안에 답하지 않았습니다. 호스트와 포트, 방화벽을 확인하세요."
+                    + " 붙기는 하는데 표나 뷰가 느린 것이면 서버를 운영하는 사람에게 제한 시간 (설치 설정)을 확인해 달라고 하세요.");
         }
+
         // 08004: 서버가 붙는 것을 거부했다. 드라이버는 서버가 비밀번호를 요구했는데 주지 않은 것도 이 코드로 알린다.
         if (state.startsWith("28") || state.equals("08004")) {
             return ConnectionTestResult.failed("AUTH_FAILED", "데이터베이스가 로그인을 받지 않았습니다. 로그인할 이름과, 설치 설정에 둔 비밀 값이"

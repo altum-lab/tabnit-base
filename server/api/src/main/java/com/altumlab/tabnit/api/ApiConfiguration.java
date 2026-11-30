@@ -366,6 +366,19 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new com.altumlab.tabnit.connect.ConnectionTester(ApiConfiguration::sourceSecret, timeout);
 	}
 
+	/** 소스에서 표를 읽어 오는 것 (카드 C-24, D2 AD-492). 연결 테스트와 같은 비밀 값의 길과 제한 시간을 쓴다. */
+	@Bean
+	com.altumlab.tabnit.connect.TableCollector tableCollector(
+			@Value("${tabnit.sources.connection-timeout:5s}") java.time.Duration timeout,
+			@Value("${tabnit.sources.max-rows:200000}") int maxRows,
+			@Value("${spring.servlet.multipart.max-file-size:20MB}") DataSize maxFileSize,
+			@Value("${tabnit.sources.collection-timeout:60s}") java.time.Duration collectionTimeout,
+			@Value("${tabnit.sources.max-concurrent-collections:2}") int maxConcurrent) {
+		// 읽는 크기의 한도는 판으로 받는 파일의 크기의 한도와 같다: 그보다 큰 것은 어차피 판이 되지 못한다.
+		return new com.altumlab.tabnit.connect.TableCollector(ApiConfiguration::sourceSecret, timeout, maxRows, maxFileSize.toBytes(),
+				collectionTimeout, maxConcurrent);
+	}
+
 	/**
 	 * 환경 변수에서 읽고, 없으면 JVM 의 시스템 속성에서 읽는다 (시험과, 환경 변수를 줄 수 없는 실행). 값을 글자 그대로
 	 * 읽는다: 설정 값을 푸는 길 (자리 표시자 풀이)을 거치지 않으므로 값에 <code>${</code> 가 있어도 달라지거나 오류의

@@ -51,6 +51,8 @@ export function SourcesPage() {
   const [username, setUsername] = useState("");
   const [url, setUrl] = useState("");
   const [secretName, setSecretName] = useState("");
+  // 차례를 정하는 열. 쉼표로 나눠 적는다.
+  const [orderColumns, setOrderColumns] = useState("");
   const [inputSourceId, setInputSourceId] = useState("");
 
   useEffect(() => {
@@ -115,6 +117,11 @@ export function SourcesPage() {
               database,
               table,
               username: username === "" ? null : username,
+              // 적은 그대로 나눠 보낸다. 이름의 규칙은 서버가 본다.
+              orderColumns: orderColumns
+                .split(",")
+                .map((column) => column.trim())
+                .filter((column) => column !== ""),
             }
           : { ...common, url };
       const { data, error, response } = await api.POST("/api/v1/sources", { body });
@@ -157,6 +164,7 @@ export function SourcesPage() {
           database: source.database,
           table: source.table,
           username: source.username,
+          orderColumns: source.orderColumns,
           url: source.url,
           secretName: source.secretName,
           inputSourceId: source.inputSourceId,
@@ -285,6 +293,9 @@ export function SourcesPage() {
               </label>{" "}
               <label>
                 로그인할 이름 <input name="sourceUsername" autoComplete="off" autoCapitalize="none" value={username} onChange={(event) => setUsername(event.target.value)} />
+              </label>{" "}
+              <label>
+                차례를 정하는 열 <input name="sourceOrderColumns" autoComplete="off" autoCapitalize="none" value={orderColumns} onChange={(event) => setOrderColumns(event.target.value)} />
               </label>
             </p>
           ) : (
@@ -309,7 +320,9 @@ export function SourcesPage() {
               비밀 값의 이름은 영어 대문자, 숫자, 밑줄로 적습니다 (예: ERP_DB). 값은 설치 설정의 환경 변수{" "}
               <code>TABNIT_SOURCE_SECRET_이름</code> 에 두고, 그 값을 보낼 수 있는 곳도 설치 설정에 함께 적습니다: 소스가 붙는
               곳 (종류, http 와 https, 호스트, 포트)이 그것과 다르면 값을 보내지 않습니다. 주소에는 키를 적지 않습니다: 물음표 뒤는 받지 않고, 경로에도 적지 않습니다 (주소는 목록을 보는 모든 사람에게 보입니다). 데이터베이스는 비밀번호, REST API 는 접속 키입니다. 없으면 비워
-              둡니다. 등록할 때는 붙어 보지 않습니다.
+              둡니다. 등록할 때는 붙어 보지 않습니다. 차례를 정하는 열은 표의 열의 이름을 쉼표로 나눠 적습니다 (보통 기본 키의 열.
+              행마다 값이 달라야 합니다): 읽어 올 때 그 값의 글자 코드 순으로 행을 놓습니다. 적지 않으면 등록은 되지만 읽어 오지는
+              못합니다. 읽어 오는 것은 변동 감지 화면에서 합니다.
             </small>
           </p>
         </form>
@@ -333,6 +346,7 @@ export function SourcesPage() {
               <th scope="col">이름</th>
               <th scope="col">종류</th>
               <th scope="col">읽을 것</th>
+              <th scope="col">차례를 정하는 열</th>
               <th scope="col">로그인할 이름</th>
               <th scope="col">비밀 값의 이름</th>
               <th scope="col">입력 자료</th>
@@ -350,6 +364,7 @@ export function SourcesPage() {
                   <td>{source.name}</td>
                   <td data-testid="source-kind">{KIND_LABEL[source.kind]}</td>
                   <td data-testid="source-location">{location(source)}</td>
+                  <td data-testid="source-order">{source.orderColumns.length > 0 ? source.orderColumns.join(", ") : "없음"}</td>
                   <td>{source.username ?? "없음"}</td>
                   <td data-testid="source-secret">{source.secretName ?? "없음"}</td>
                   <td>{source.inputSourceId}</td>

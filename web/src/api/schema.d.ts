@@ -381,6 +381,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/source-collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 소스에서 읽어 와 그 입력 자료의 새 판으로 넣고, 바뀐 항목과 그 처리 결과를 돌려준다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 서버가 그 소스 (데이터베이스의 표)를 읽어, 파일로 올린 것과 같은 길로 판으로 넣는다: 답도 판 올리기 (submitEdition)의 답과 같다. 행은 소스에 적은 차례를 정하는 열 (orderColumns)의 값의 글자 코드 순으로 놓는다 (밖의 데이터베이스의 정렬 규칙을 따르지 않는다). 읽어 온 표를 CSV 로 적은 것이 그 판의 원본이다: 표의 내용이 같으면 원본도 한 글자까지 같아 판이 생기지 않는다 (UNCHANGED). 판의 기록의 파일 이름은 소스의 이름에 .csv 를 붙인 것이다. 쓰는 소스에서만 읽어 온다. 지금은 데이터베이스의 소스에서만 읽어 오고, 그 입력 자료의 매핑이 CSV 를 받아야 한다. 읽어 오지 못하면 판을 만들지 않고 422 로 까닭을 알린다. 다른 읽어 오기가 돌고 있어 한도에 찼으면 기다리지 않고 409 COLLECTION_BUSY 로 알린다
+         */
+        post: operations["collectSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/packs": {
         parameters: {
             query?: never;
@@ -1306,6 +1326,8 @@ export interface components {
             secretName?: string | null;
             /** @description 읽어 온 것이 들어갈 입력 자료. 그 Pack 의 매핑에 있어야 한다 */
             inputSourceId: string;
+            /** @description kind 가 DATABASE 일 때. 행의 차례를 정하는 열의 이름 (표의 열의 이름 그대로). 읽어 올 때 이 열들의 값의 글자 코드 순으로 행을 놓는다. 행마다 값이 달라야 한다 (보통 기본 키의 열). 없어도 등록은 되지만 읽어 오지는 못한다 */
+            orderColumns?: string[];
         };
         Source: {
             id: string;
@@ -1323,6 +1345,8 @@ export interface components {
             /** @description 설치 설정에 둔 비밀 값의 이름. 값은 어디에도 주지 않는다 */
             secretName: string | null;
             inputSourceId: string;
+            /** @description 행의 차례를 정하는 열. 적지 않았으면 비어 있다 */
+            orderColumns: string[];
             /** @description 쓰는가 */
             enabled: boolean;
             /** @description 고친 횟수. 고칠 때 본 값을 그대로 보낸다 */
@@ -3497,6 +3521,54 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    collectSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 읽어 올 소스의 식별자 */
+                    sourceId: string;
+                    /**
+                     * Format: date
+                     * @description 판의 적용일. 이 날부터 새 판의 내용이 유효하다
+                     */
+                    effectiveDate: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 판을 받아들였거나 (ACCEPTED), 내용이 바로 앞 판과 같아 판을 만들지 않았다 (UNCHANGED). 판 올리기의 답과 같다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditionSubmission"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            /** @description 소스에서 읽어 오지 못했거나 (code 가 COLLECTION_ 으로 시작한다: 뒤는 연결 테스트의 실패 코드이거나 UNSUPPORTED_SOURCE_KIND, ORDER_COLUMNS_MISSING, ORDER_COLUMN_NOT_FOUND, DUPLICATE_ORDER_KEY, TOO_MANY_ROWS, TOO_LARGE, UNSUPPORTED_TABLE 다), 읽어 온 것을 판으로 받아들이지 않았다 (EDITION_REJECTED. 판 올리기와 같다). 판은 만들어지지 않았다 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
         };
     };

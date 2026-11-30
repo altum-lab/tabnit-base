@@ -221,7 +221,15 @@ class EditionsController {
 			@RequestParam(required = false) MultipartFile file) {
 		LocalDate date = effectiveDate(packId, inputSourceId, effectiveDate);
 		byte[] content = content(file);
-		EditionProcessingResult result = this.processing.submit(packId, inputSourceId, fileName(file), content, date);
+		return submitted(packId, inputSourceId, fileName(file), content, date);
+	}
+
+	/**
+	 * 내용 하나를 새 판으로 투입하고 답을 만든다. 파일로 올린 것과 소스에서 읽어 온 것 (카드 C-24)이 같은 길을 지난다:
+	 * 그래서 결과가 같다. 감사 기록에 받아들였는지와 어느 판이 됐는지를 남긴다.
+	 */
+	EditionSubmissionResponse submitted(String packId, String inputSourceId, String fileName, byte[] content, LocalDate date) {
+		EditionProcessingResult result = this.processing.submit(packId, inputSourceId, fileName, content, date);
 		IngestResult ingest = result.ingest();
 		// 받아들였는지와 어느 판이 됐는지를 감사 기록에 남긴다. 파일의 이름과 내용은 남기지 않는다.
 		AuditTrail.detail("outcome", ingest.outcome().name());
@@ -273,6 +281,11 @@ class EditionsController {
 		require(packId, "MISSING_PACK_ID", "packId", "Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
 		require(inputSourceId, "MISSING_INPUT_SOURCE_ID", "inputSourceId",
 				"입력 자료의 식별자가 없습니다. inputSourceId 에 입력 자료의 식별자를 넣어 다시 보내세요.");
+		return effectiveDate(effectiveDate);
+	}
+
+	/** 적용일을 읽는다. 없거나 꼴이 틀리면 거부한다. 판을 올리는 길이 모두 같은 규칙을 쓴다. */
+	static LocalDate effectiveDate(String effectiveDate) {
 		require(effectiveDate, "MISSING_EFFECTIVE_DATE", "effectiveDate",
 				"적용일이 없습니다. effectiveDate 에 2026-03-01 과 같이 적어 다시 보내세요.");
 		LocalDate date;

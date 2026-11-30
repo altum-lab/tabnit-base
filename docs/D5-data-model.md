@@ -361,6 +361,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `sheet_name` | text, 없을 수 있다 | 엑셀일 때 읽을 시트. CSV 이면 없다 | [AD-93] |
 | `label` | text, 없을 수 있다 | 화면에 보일 입력 자료의 이름표. 적지 않았으면 없다. 빈 글자는 아니다 (스키마 변경 V20) | [AD-384] |
 | `default_date_pattern` | text, 없을 수 있다 | 날짜의 기본 모양. 변경 파일 `V6__pack_mapping_default_date_pattern.sql` 에서 더했다 | [AD-143] |
+| `quality_threshold` | numeric(3,2), 없을 수 있다 | 격리의 기준. 0 보다 크고 1 이하. 행의 점수가 이 값에 못 미치면 넣지 않고 격리한다. 없으면 격리하지 않는다. 변경 파일 `V38__link_quarantined_row.sql` 에서 더했다 | [AD-496] |
 | `primary_entity_type`, `primary_key_column` | text | 행의 주 개체. 유형과 키 열 | [AD-120] |
 
 **pack_mapping_column** — 차례가 있는 열 목록.
@@ -631,13 +632,40 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 - 크기 한도를 넘는 파일도 해시를 계산해 남긴다. [AD-193]
 - 투입 기록의 목록은 받은 때, 일련번호 순으로 돌려준다. 받은 때가 같으면 부른 차례다. 일련번호의 값은 견주지 않는다: 되돌려진 트랜잭션도 번호를 쓰므로 같은 입력에도 값이 다를 수 있다. [AD-193]
 
+### quarantined_row — 격리된 행
+
+판에 담겨 왔지만 점수가 그 입력 자료의 기준에 못 미쳐 넣지 않은 행 하나 (D3 6절 "품질 게이트", 카드 C-22). 변경 파일 `V38__link_quarantined_row.sql`. link 의 테이블이다.
+
+| 열 | 형식 | 뜻 | 근거 |
+|---|---|---|---|
+| `id` | text | 식별자. 판의 식별자에 행 번호를 이은 것 (예: `pack\|src\|3\|12`) | [AD-496] |
+| `pack_id`, `input_source_id` | text | 어느 Pack 의 어느 입력 자료인가. 값으로만 담는다 | [AD-18] |
+| `edition_id` | text | 이 행이 담겨 온 판. 승인하면 이 판의 적용일로 들어간다 | [AD-496] |
+| `row_no` | integer | 그 파일에서의 행 번호. 1 이상 | |
+| `item_key` | text | 항목의 키 | |
+| `score` | numeric(3,2) | 점수. 0 ~ 1 | [AD-496] |
+| `threshold` | numeric(3,2) | 격리할 때의 기준. 그 뒤에 매핑의 기준을 바꿔도 그대로다 | |
+| `failed_attributes` | text | 어긴 속성의 이름을 식별자와 같은 규칙으로 이은 글자. 글자 코드 순 | |
+| `cells` | text | 그 행의 칸을 적은 글 (JSON 객체 하나: `columns` 열의 이름, `values` 읽은 글자, `typed` 파일이 형식을 아는 칸의 자리). 승인하면 이것을 넣는다. 값을 읽지 못한 칸은 빈 글자다 | [AD-496] |
+| `status` | text | `PENDING` 판정을 기다린다. `APPROVED` 승인해 넣었다. `REJECTED` 반려했다. `SUPERSEDED` 판정하기 전에 그 입력 자료에 새 판이 들어와 닫혔다 | [AD-496] |
+| `decided_by`, `decided_at`, `note` | text, timestamptz, text. 없을 수 있다 | 판정한 사람 (아이디를 값으로), 때, 사유. 승인과 반려에만 있다. 사유는 없을 수 있다 | |
+| `released_edition_id` | text, 없을 수 있다 | 승인해 넣은 변경 묶음의 판. 넣어도 바뀌는 것이 없었으면 없다 | |
+| `closed_by_edition_id` | text, 없을 수 있다 | 이 격리를 닫은 판 (`SUPERSEDED` 일 때) | |
+
+- 유일: `id`, 그리고 (`edition_id`, `row_no`). 판 셋 (`edition_id`, `released_edition_id`, `closed_by_edition_id`)은 `edition` 을 가리킨다.
+- 점수는 기준보다 작다 (check). 상태와 판정의 열은 서로 맞아야 한다 (check): 기다리는 행에는 판정이 없고, 닫힌 행에는 닫은 판이 있다.
+- **판과 함께 저장한다**: 판을 넣는 트랜잭션에서 그 판의 격리된 행을 넣고, 승인한 행을 넣는 판이 아니면 그 입력 자료의 기다리던 행을 닫는다. 판이 되지 않은 투입 (거부, 내용이 같음)은 격리된 행을 남기지 않는다. **담긴 행이 모두 격리된 변경 묶음은 판이 된다** (넣을 것이 없어도): 격리한 것을 남겨야 판정할 수 있다.
+- **승인**: 그 행을 잡고 (`for update`), 적어 둔 칸으로 변경 묶음의 판을 넣고, 상태를 고친다. 한 트랜잭션이다. 그 판의 원본 (`edition.content`)은 적어 둔 칸의 글이다.
+- 색인: (`pack_id`, `status`, `input_source_id`, `edition_id`, `row_no`). 목록은 입력 자료의 식별자, 뒤의 판부터, 행 번호 순이다.
+- 지우지 않는다. 판정한 행과 닫힌 행이 남는다.
+
 ### edition_notice — 투입의 알림
 
 | 열 | 형식 | 뜻 | 근거 |
 |---|---|---|---|
 | `edition_id` | text | 어느 판의 알림인가 | [AD-153] |
 | `notice_no` | integer | 그 판 안에서의 차례. 1 부터. 아래의 차례로 매긴다 | [AD-153] |
-| `kind` | text | `SKIPPED_ROW` (건너뛴 행. 항목의 키가 겹쳐 건너뛴 것도 여기에 든다. 변경 묶음에서 지운다고 적은 키가 앞 판에 없는 것 `REMOVE_UNKNOWN_KEY` 와 예약 열의 값을 모르는 것 `INVALID_CHANGE_MARK` 도 여기다 [AD-494]), `REFERENCE_ONLY_ENTITY` (참조로만 만들어진 개체), `ATTRIBUTE_CONFLICT` (서로 다른 값으로 부딪힌 속성. 저장소에 이미 있는 값과 기간이 겹쳐 넣지 못한 값도 여기에 든다: 코드 `OVERLAPS_STORED_VALUE`), `RELATION_CONFLICT` (서로 겹치는 기간으로 부딪힌 관계), `PERIOD_ADJUSTED` (적힌 유효기간과 다르게 처리한 것) | [AD-94] [AD-138] [AD-136] [AD-157] [AD-180] [AD-199] |
+| `kind` | text | `SKIPPED_ROW` (건너뛴 행. 항목의 키가 겹쳐 건너뛴 것도 여기에 든다. 변경 묶음에서 지운다고 적은 키가 앞 판에 없는 것 `REMOVE_UNKNOWN_KEY` 와 예약 열의 값을 모르는 것 `INVALID_CHANGE_MARK` 도 여기다 [AD-494]), `QUARANTINED_ROW` (점수가 기준에 못 미쳐 격리한 행. 코드 `BELOW_THRESHOLD`, `subject` 는 항목의 키, `detail` 은 `score=0.50; threshold=0.85; failed=속성\|속성` [AD-496]), `REFERENCE_ONLY_ENTITY` (참조로만 만들어진 개체), `ATTRIBUTE_CONFLICT` (서로 다른 값으로 부딪힌 속성. 저장소에 이미 있는 값과 기간이 겹쳐 넣지 못한 값도 여기에 든다: 코드 `OVERLAPS_STORED_VALUE`), `RELATION_CONFLICT` (서로 겹치는 기간으로 부딪힌 관계), `PERIOD_ADJUSTED` (적힌 유효기간과 다르게 처리한 것) | [AD-94] [AD-138] [AD-136] [AD-157] [AD-180] [AD-199] |
 | `row_no` | integer | 걸린 행의 번호 | |
 | `code` | text | 이유의 코드 | [AD-153] |
 | `subject` | text, 없을 수 있다 | 걸린 개체의 식별자나 속성의 이름, 열의 이름 | |

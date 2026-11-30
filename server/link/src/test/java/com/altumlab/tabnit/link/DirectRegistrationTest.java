@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.altumlab.tabnit.core.AttributeValue;
 import com.altumlab.tabnit.core.AttributeValueQuery;
+import com.altumlab.tabnit.core.EntityQuery;
 import com.altumlab.tabnit.core.ValidityPeriod;
 import com.altumlab.tabnit.pack.AttributeDefinition;
 import com.altumlab.tabnit.pack.EntityTypeDefinition;
@@ -15,6 +16,8 @@ import com.altumlab.tabnit.pack.MappedEntityRef;
 import com.altumlab.tabnit.pack.MappingDefinition;
 import com.altumlab.tabnit.pack.MappingFileFormat;
 import com.altumlab.tabnit.pack.PackDefinition;
+import com.altumlab.tabnit.pack.PackImpactDirection;
+import com.altumlab.tabnit.pack.RelationTypeDefinition;
 import com.altumlab.tabnit.pack.ValueFormat;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -196,7 +199,197 @@ class DirectRegistrationTest {
             .containsExactlyInAnyOrder("extra", "title");
     }
 
+    // ── 키와 값을 읽개와 같은 규칙으로 본다 ────────────────────────
+
+    @Test
+    void 읽개가_다듬거나_바꿔_읽을_키와_값은_받지_않는다_확인한_개체와_다른_개체에_들어가지_않는다() {
+        PackDefinition pack = pack("dr-normalize");
+        // 줄 바꿈 없는 빈칸 (U+00A0), 전각 빈칸, 탭: 읽개는 앞뒤의 이런 빈칸을 뗀다. 뗀 키는 다른 개체다.
+        for (String key : List.of("B-1 ", " B-1", "B-1　", "\tB-1", "B-1\n", "A\rB", "A\r\nB", "B\ud800",
+                "\udc00B")) {
+            assertRejected(() -> DirectRegistration.read(pack, "Base", key, Map.of()), "INVALID_KEY", "key");
+        }
+        // 값: 빈칸만 든 값 (줄 바꿈 없는 빈칸 포함)은 값이 없는 것이다. 짝이 맞지 않는 글자 조각과 줄바꿈이 바뀌는 값도.
+        for (String value : List.of(" ", "  　 ", "가\ud800", "첫 줄\r둘째 줄")) {
+            assertRejected(() -> DirectRegistration.read(pack, "Base", "B-1", Map.of("title", value)), "INVALID_VALUE",
+                    "values.title");
+        }
+        // 앞뒤의 빈칸은 읽개와 같이 뗀다. 가운데의 빈칸과 특수한 글자는 그대로다.
+        DirectRegistration.Registration read = DirectRegistration.read(pack, "Base", "B 1|2\\3\"4",
+                Map.of("title", "  가 \"나\" \\ 다|라\n마  "));
+        assertThat(read.entity().entityKey()).isEqualTo("B 1|2\\3\"4");
+        assertThat(read.values()).containsExactly(Map.entry("title", "가 \"나\" \\ 다|라\n마"));
+    }
+
+    @Test
+    void 값은_글자와_정수와_참_거짓으로_받고_소수점이_있는_수는_글자로만_받는다() {
+        PackDefinition pack = wide("dr-types-of-values");
+        Map<String, Object> given = new LinkedHashMap<>();
+        given.put("count", 12);
+        given.put("big", new java.math.BigInteger("123456789012345678901234567890"));
+        given.put("flag", Boolean.TRUE);
+        given.put("ratio", "0.12345678901234567891");
+
+        DirectRegistration.Registration read = DirectRegistration.read(pack, "Leaf", "L-1", given);
+
+        // 긴 소수도 글자로 받으면 보낸 그대로다.
+        assertThat(read.values()).containsExactly(Map.entry("big", "123456789012345678901234567890"), Map.entry("count", "12"),
+                Map.entry("flag", "true"), Map.entry("ratio", "0.12345678901234567891"));
+        // 소수점이 있는 수 (부동소수로 읽힌 것)는 정밀도를 잃었을 수 있다: 받지 않는다. 목록과 객체, null 도.
+        for (Object wrong : new Object[] { 0.5d, 12.0d, 1.0e10f, new java.math.BigDecimal("0.5"), List.of(1), Map.of("a", 1) }) {
+            assertRejected(() -> DirectRegistration.read(pack, "Leaf", "L-1", Map.of("ratio", wrong)), "INVALID_VALUE",
+                    "values.ratio");
+        }
+        Map<String, Object> withNull = new LinkedHashMap<>();
+        withNull.put("ratio", null);
+        assertRejected(() -> DirectRegistration.read(pack, "Leaf", "L-1", withNull), "INVALID_VALUE", "values.ratio");
+        assertThatThrownBy(() -> DirectRegistration.read(pack, "Leaf", "L-1", Map.of("ratio", 0.5d)))
+            .hasMessageContaining("글자");
+    }
+
+    // ── 어떤 Pack 에서도 ─────────────────────────────────────────
+
+    @Test
+    void 상위_유형이_여러_단계이거나_여럿이어도_그_속성을_모두_받고_속성이_없는_유형도_등록한다() {
+        PackDefinition pack = wide("dr-wide");
+
+        // Leaf 의 상위는 Mid 와 Side, Mid 의 상위는 Root 다: 넷의 속성을 모두 받는다.
+        MappingDefinition leaf = DirectRegistration.withSource(pack, "Leaf")
+            .mappings()
+            .stream()
+            .filter(m -> m.inputSourceId().equals("direct:Leaf"))
+            .findFirst()
+            .orElseThrow();
+        assertThat(leaf.entities().get(0).attributes()).extracting(MappedAttribute::attributeName)
+            .containsExactly("big", "count", "flag", "leafName", "ratio", "rootName", "sideName");
+        // 속성이 하나도 없는 유형: 개체만 등록한다. 값을 주면 그런 속성이 없다고 알린다.
+        DirectRegistration.Registration bare = DirectRegistration.read(pack, "Bare", "N-1", Map.of());
+        IngestResult result = ingest.ingest(DirectRegistration.withSource(pack, "Bare"), bare.inputSourceId(), null,
+                bare.content(), D1, AT.plusSeconds(1), EditionKind.PARTIAL);
+        assertThat(result.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents(result.editionId())).extracting(ChangeEvent::primaryEntityId)
+            .containsExactly("dr-wide|Bare|N-1");
+        assertRejected(() -> DirectRegistration.read(pack, "Bare", "N-1", Map.of("rootName", "x")), "UNKNOWN_ATTRIBUTE",
+                "values.rootName");
+    }
+
+    @Test
+    void 이름에_쌍점과_따옴표와_역빗금과_빈칸이_든_유형과_속성과_키도_넣은_그대로_저장된다() {
+        PackDefinition pack = wide("dr-odd");
+        String attribute = "속성: \"a\" \\ b";
+        String key = "키: \"k\" \\ 1";
+        String value = "값: \"v\" \\ {\"k\":1} , [null]";
+
+        DirectRegistration.Registration read = DirectRegistration.read(pack, ODD_TYPE, key, Map.of(attribute, value));
+        IngestResult result = ingest.ingest(DirectRegistration.withSource(pack, ODD_TYPE), read.inputSourceId(), null,
+                read.content(), D1, AT.plusSeconds(1), EditionKind.PARTIAL);
+
+        assertThat(read.inputSourceId()).isEqualTo("direct:" + ODD_TYPE);
+        assertThat(result.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(result.mapping().notices()).isEmpty();
+        assertThat(records.changeEvents(result.editionId())).extracting(ChangeEvent::primaryEntityId)
+            .containsExactly(read.entity().id());
+        assertThat(values.valuesAsOf(read.entity().id(), D1)).extracting(AttributeValue::attributeName, AttributeValue::value)
+            .containsExactly(tuple(attribute, value));
+    }
+
+    // ── 받을 수 있는가: 새 개체, 제약 ─────────────────────────────
+
+    @Test
+    void 이미_있는_개체와_제약을_어기는_개체는_받지_않고_제약을_지키는_새_개체만_받는다() {
+        String packId = "dr-prepare";
+        PackDefinition pack = constrained(packId);
+        EntityQuery entities = new EntityQuery(LinkTestDatabase.dataSource());
+
+        // 수는 1 이상이어야 하고 제목이 있어야 한다: 어긴 것을 모두 알린다 (pack 의 검사가 준 차례).
+        assertThatThrownBy(() -> DirectRegistration.prepare(pack, "Base", "B-1", Map.of("count", "0"), entities))
+            .isInstanceOfSatisfying(DirectRegistration.ConstraintsViolatedException.class, e -> {
+                assertThat(e.code()).isEqualTo("CONSTRAINT_VIOLATION");
+                assertThat(e.violations()).extracting(v -> v.pathName()).containsExactlyInAnyOrder("count", "title");
+                assertThat(e.field()).isEqualTo("values." + e.violations().get(0).pathName());
+                assertThat(e.getMessage()).contains("2건");
+            });
+        // 관계가 하나 이상 있어야 하는 유형: 등록은 관계를 넣지 못하므로 어긴다. 속성에 건 것이 아니라고 알린다.
+        assertThatThrownBy(() -> DirectRegistration.prepare(pack, "Linked", "K-1", Map.of("linkedName", "이름"), entities))
+            .isInstanceOfSatisfying(DirectRegistration.ConstraintsViolatedException.class, e -> {
+                assertThat(e.field()).isEqualTo("values");
+                assertThat(e.violations()).hasSize(1);
+            });
+        // 값을 하나도 주지 않은 등록도 제약에 건다: 등록하려는 개체는 있게 될 개체다. 있어야 하는 속성과 관계의 제약을
+        // 값 없이 지나치지 못한다.
+        assertThatThrownBy(() -> DirectRegistration.prepare(pack, "Base", "B-0", Map.of(), entities))
+            .isInstanceOfSatisfying(DirectRegistration.ConstraintsViolatedException.class, e -> {
+                assertThat(e.violations()).extracting(v -> v.pathName()).containsExactly("title");
+                assertThat(e.field()).isEqualTo("values.title");
+            });
+        assertThatThrownBy(() -> DirectRegistration.prepare(pack, "Linked", "K-2", Map.of(), entities))
+            .isInstanceOf(DirectRegistration.ConstraintsViolatedException.class);
+        // 제약을 지키는 새 개체는 받는다. 넣고 나면 같은 개체는 받지 않는다 (값이 달라도).
+        DirectRegistration.Registration ok = DirectRegistration.prepare(pack, "Base", "B-1", Map.of("count", "1", "title", "제목"),
+                entities);
+        IngestResult result = ingest.ingest(DirectRegistration.withSource(pack, "Base"), ok.inputSourceId(), null,
+                ok.content(), D1, AT.plusSeconds(1), EditionKind.PARTIAL);
+        assertThat(result.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertRejected(() -> DirectRegistration.prepare(pack, "Base", "B-1", Map.of("count", "5", "title", "다른 제목"), entities),
+                "ENTITY_EXISTS", "key");
+        // 이미 있는지는 읽을 수 있는 등록에만 묻는다: 틀린 값이 먼저다.
+        assertRejected(() -> DirectRegistration.prepare(pack, "Base", "B-1", Map.of("count", "열"), entities), "INVALID_VALUE",
+                "values.count");
+        // 제약이 없는 Pack 은 무엇이든 받는다.
+        assertThat(DirectRegistration.prepare(pack("dr-prepare-free"), "Base", "B-1", Map.of("count", "0"), entities).values())
+            .containsExactly(Map.entry("count", "0"));
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────
+
+    /** 이름에 쌍점, 따옴표, 역빗금, 빈칸이 든 유형. */
+    private static final String ODD_TYPE = "유형: \"따옴표\" \\ 빈칸";
+
+    /**
+     * 상위 유형이 여러 단계이고 여럿인 유형 (Leaf → Mid → Root, Leaf → Side), 속성이 없는 유형 (Bare), 이름에 특수한 글자가
+     * 든 유형과 속성.
+     */
+    private static PackDefinition wide(String packId) {
+        return new PackDefinition(packId, "이름표", 3, AT,
+                List.of(new EntityTypeDefinition("Bare", "속성이 없다", List.of(), null),
+                        new EntityTypeDefinition("Leaf", "잎", List.of("Mid", "Side"), null),
+                        new EntityTypeDefinition("Mid", "가운데", List.of("Root"), null),
+                        new EntityTypeDefinition("Root", "뿌리", List.of(), null),
+                        new EntityTypeDefinition("Side", "곁", List.of(), null),
+                        new EntityTypeDefinition(ODD_TYPE, "특수한 글자", List.of(), null)),
+                List.of(),
+                List.of(new AttributeDefinition("big", "큰 수", "Mid", ValueFormat.INTEGER),
+                        new AttributeDefinition("count", "수", "Root", ValueFormat.INTEGER),
+                        new AttributeDefinition("flag", "표시", "Side", ValueFormat.BOOLEAN),
+                        new AttributeDefinition("leafName", "잎의 이름", "Leaf", ValueFormat.STRING),
+                        new AttributeDefinition("ratio", "비율", "Mid", ValueFormat.DECIMAL),
+                        new AttributeDefinition("rootName", "뿌리의 이름", "Root", ValueFormat.STRING),
+                        new AttributeDefinition("sideName", "곁의 이름", "Side", ValueFormat.STRING),
+                        new AttributeDefinition("속성: \"a\" \\ b", "특수한 글자", ODD_TYPE, ValueFormat.STRING)),
+                List.of(), List.of());
+    }
+
+    /** 제약이 있는 Pack: Base 는 제목이 있어야 하고 수가 1 이상이어야 한다. Linked 는 owns 관계가 하나 이상 있어야 한다. */
+    private static PackDefinition constrained(String packId) {
+        String constraints = """
+                @prefix sh:  <http://www.w3.org/ns/shacl#> .
+                @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+                @prefix ex:  <urn:tabnit:pack:%s:> .
+                ex:BaseShape a sh:NodeShape ; sh:targetClass ex:Base ;
+                    sh:property [ sh:path ex:title ; sh:minCount 1 ] ;
+                    sh:property [ sh:path ex:count ; sh:datatype xsd:integer ; sh:minInclusive 1 ] .
+                ex:LinkedShape a sh:NodeShape ; sh:targetClass ex:Linked ;
+                    sh:property [ sh:path ex:owns ; sh:minCount 1 ] .
+                """.formatted(packId);
+        return new PackDefinition(packId, "이름표", 3, AT,
+                List.of(new EntityTypeDefinition("Base", "바탕", List.of(), null),
+                        new EntityTypeDefinition("Linked", "이어진 것", List.of(), null)),
+                List.of(new RelationTypeDefinition("owns", "가진다", "Linked", "Base", PackImpactDirection.SOURCE_TO_TARGET)),
+                List.of(new AttributeDefinition("count", "수", "Base", ValueFormat.INTEGER),
+                        new AttributeDefinition("linkedName", "이어진 것의 이름", "Linked", ValueFormat.STRING),
+                        new AttributeDefinition("title", "제목", "Base", ValueFormat.STRING)),
+                List.of(), List.of(), List.of(), constraints);
+    }
 
     private static void assertRejected(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String code, String field) {
         assertThatThrownBy(call).isInstanceOfSatisfying(DirectRegistration.RejectedException.class, e -> {

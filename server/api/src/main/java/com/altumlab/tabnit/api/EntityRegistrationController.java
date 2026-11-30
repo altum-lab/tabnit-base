@@ -7,12 +7,7 @@ import com.altumlab.tabnit.link.Edition;
 import com.altumlab.tabnit.link.EditionRecords;
 import com.altumlab.tabnit.link.IngestOutcome;
 import com.altumlab.tabnit.link.IngestResult;
-import com.altumlab.tabnit.pack.ConstraintChecker;
-import com.altumlab.tabnit.pack.ConstraintData;
 import com.altumlab.tabnit.pack.ConstraintViolation;
-import com.altumlab.tabnit.pack.PackDefinition;
-import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -20,7 +15,6 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -30,9 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 개체를 하나씩 등록한다 (규격의 registerEntity. 카드 C-20, D7 4절 "개체 등록", D2 AD-476, AD-493).
  *
- * <p>받고, 확인하고, 넘기고, 돌려준다. 등록 하나는 그 유형의 "직접 등록" 입력 자료의 변경 묶음 하나다: 무엇이 그 묶음에
- * 담기는지와 값을 읽는 법은 link ({@link DirectRegistration})가, 제약은 pack ({@link ConstraintChecker})이, 넣고 변동을
- * 처리하는 차례는 {@link EditionProcessing} 이 정한다. 판 올리기와 달리 제약을 어긴 개체는 받지 않는다 (400).
+ * <p>받고, 확인하고, 넘기고, 돌려준다. 등록 하나는 그 유형의 "직접 등록" 입력 자료의 변경 묶음 하나다. 등록의 규칙
+ * (값을 읽는 법, 새 개체만 받는 것, 제약을 어기면 받지 않는 것)은 link 의 {@link DirectRegistration} 이 정하고, 넣고
+ * 변동을 처리하는 차례는 {@link EditionProcessing} 이 정한다. 여기서는 요청의 모양을 보고, link 가 알린 까닭을 HTTP 의
+ * 답으로 옮긴다.
  */
 @RestController
 class EntityRegistrationController {
@@ -100,40 +95,43 @@ class EntityRegistrationController {
 					"개체의 키가 없습니다. key 에 등록할 개체의 키를 글자로 넣어 다시 보내세요.");
 		}
 		AuditTrail.target("key", key);
-		Map<String, String> values = values(body.get("values"));
-		LocalDate effectiveDate = effectiveDate(body.get("effectiveDate"));
-		AuditTrail.asOf(effectiveDate);
+		Map<String, ?> values = values(body.get("values"));
+		LocalDate given = effectiveDate(body.get("effectiveDate"));
 
-		EditionProcessing.Registration done = this.processing.register(packId, effectiveDate, pack -> {
-			DirectRegistration.Registration read;
+		// 적용일을 주지 않았으면 오늘이다: 설치 설정의 시간대에서의 날짜 (조회 시점의 기본값과 같다, D2 AD-40). 그 Pack 의
+		// 처리 차례를 잡은 뒤에 정한다.
+		EditionProcessing.Registration done = this.processing.register(packId,
+				() -> given != null ? given : LocalDate.now(this.clock.withZone(this.installationZone)), pack -> {
 			try {
-				read = DirectRegistration.read(pack, entityType, key, values);
+				return DirectRegistration.prepare(pack, entityType, key, values, this.entities);
+			}
+			catch (DirectRegistration.ConstraintsViolatedException e) {
+				// 제약을 어긴다 (D2 AD-476). 어긴 것을 모두 담아 알린다.
+				throw new ConstraintViolationProblem(e.field(), e.getMessage() + " 어긴 것은 violations 에 모두 있습니다.",
+						e.violations().stream().map(EntityRegistrationController::violation).toList());
 			}
 			catch (DirectRegistration.RejectedException e) {
-				// 문구는 link 가 쓴 사용자 문구다: 무엇이 틀렸고 무엇을 하면 되는지가 있다.
-				throw new ApiProblemException(HttpStatus.BAD_REQUEST, e.code(), e.field(), e.getMessage());
+				// 문구는 link 가 쓴 사용자 문구다: 무엇이 틀렸고 무엇을 하면 되는지가 있다. 이미 있는 개체만 409 다.
+				throw new ApiProblemException("ENTITY_EXISTS".equals(e.code()) ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
+						e.code(), e.field(), e.getMessage());
 			}
-			// 이미 있는 개체는 등록하지 않는다. 파일로 들어왔든, 직접 등록했든, 관계의 끝으로만 만들어졌든 같다.
-			if (this.entities.find(read.entity().id()).isPresent()) {
-				throw new ApiProblemException(HttpStatus.CONFLICT, "ENTITY_EXISTS", "key", "유형 " + entityType + " 의 키 " + key
-						+ " 인 개체가 이미 있습니다. 등록은 새 개체만 받습니다. 키를 확인하세요.");
-			}
-			requireConstraintsMet(pack, read);
-			return read;
 		});
 
+		LocalDate effectiveDate = done.effectiveDate();
+		AuditTrail.asOf(effectiveDate);
 		IngestResult ingest = done.result().ingest();
 		AuditTrail.detail("outcome", ingest.outcome().name());
 		AuditTrail.detail("editionId", ingest.editionId());
-		if (ingest.outcome() == IngestOutcome.REJECTED) {
+		if (ingest.outcome() == IngestOutcome.REJECTED && !"NOTHING_TO_CHANGE".equals(ingest.reasonCode())) {
 			// 묶음을 받지 않았다 (예: 같은 유형의 앞 등록보다 앞선 적용일). 판 올리기의 거부와 같은 모양으로 알린다.
 			throw new EditionRejectedException(ingest.reasonCode(), ingest.reasonDetail(), false,
 					EditionRejections.message(ingest.reasonCode(), ingest.reasonDetail()));
 		}
 		if (ingest.outcome() != IngestOutcome.ACCEPTED) {
-			// 넣을 것이 없었다: 그 사이에 같은 개체가 같은 값으로 등록됐다.
-			throw new ApiProblemException(HttpStatus.CONFLICT, "ENTITY_EXISTS", "key",
-					"유형 " + entityType + " 의 키 " + key + " 인 개체가 이미 있습니다. 등록은 새 개체만 받습니다. 키를 확인하세요.");
+			// link 가 읽고 확인한 새 개체의 행인데 넣을 것이 없다고 한다 (행을 건너뛰었다). 있을 수 없는 일이다: 등록의
+			// 확인과 묶음을 읽는 규칙이 어긋났다. "이미 있다"나 "전체 판을 먼저 올리라"로 잘못 알리지 않는다.
+			throw new IllegalStateException("등록한 개체 " + done.registration().entity().id() + " 의 묶음을 넣지 못했습니다: "
+					+ ingest.outcome() + " " + ingest.reasonCode() + " " + ingest.reasonDetail());
 		}
 		Edition edition = this.editions.findEdition(ingest.editionId())
 			.orElseThrow(() -> new IllegalStateException("등록한 판 " + ingest.editionId() + " 을 읽지 못했습니다."));
@@ -159,86 +157,40 @@ class EntityRegistrationController {
 					change == null ? null : change.failureCode(), change == null ? 0 : change.actionCount());
 		}
 		return new Registered(packId, effectiveDate.toString(), entity,
-				new Basis(edition.inputSourceId(), done.inputSourceLabel(), edition.editionNo(), edition.effectiveDate()),
+				new Basis(edition.inputSourceId(), done.registration().inputSourceLabel(), edition.editionNo(),
+						edition.effectiveDate()),
 				edition.id(), event == null ? null : event.id(), processing, done.result().processingNotStarted());
 	}
 
-	/**
-	 * 등록할 개체를 Pack 의 제약에 건다. 어기면 받지 않는다 (D2 AD-476). 판으로 올리는 자료는 지금처럼 받고 보고한다.
-	 * 거는 것은 등록할 개체 하나와 그 값이다: 관계를 세는 제약은 관계가 없는 것으로 본다.
-	 */
-	private static void requireConstraintsMet(PackDefinition pack, DirectRegistration.Registration read) {
-		String entityId = read.entity().id();
-		List<ConstraintData.Value> values = new ArrayList<>();
-		read.values().forEach((name, value) -> values.add(new ConstraintData.Value(entityId, name, value)));
-		List<ConstraintViolation> found = ConstraintChecker.check(pack, new ConstraintData(
-				List.of(new ConstraintData.Entity(entityId, read.entity().entityType())), List.of(), values));
-		List<ConstraintViolationProblem.Violation> violations = new ArrayList<>();
-		for (ConstraintViolation violation : found) {
-			// 경고와 알림은 막지 않는다. 어긴 것 (VIOLATION)만 막는다.
-			if (violation.severity() == ConstraintViolation.Severity.VIOLATION) {
-				violations.add(new ConstraintViolationProblem.Violation(
-						violation.pathKind() == ConstraintViolation.PathKind.ATTRIBUTE ? violation.pathName() : null,
-						violation.value(), violation.constraintKind(), violation.constraintName(), violation.message()));
-			}
-		}
-		if (!violations.isEmpty()) {
-			String attribute = violations.get(0).attribute();
-			throw new ConstraintViolationProblem(attribute == null ? "values" : "values." + attribute,
-					"등록할 개체가 Pack 의 제약을 " + violations.size() + "건 어깁니다. 처음 것: " + violations.get(0).message()
-							+ " 값을 고쳐 다시 보내세요 (어긴 것은 violations 에 모두 있습니다).",
-					violations);
-		}
+	/** 어긴 것 하나를 답의 모양으로. 속성에 건 제약이 아니면 속성의 이름은 없다. */
+	private static ConstraintViolationProblem.Violation violation(ConstraintViolation violation) {
+		return new ConstraintViolationProblem.Violation(
+				violation.pathKind() == ConstraintViolation.PathKind.ATTRIBUTE ? violation.pathName() : null, violation.value(),
+				violation.constraintKind(), violation.constraintName(), violation.message());
 	}
 
-	/** 요청의 값들: 속성의 이름에서 값. 값은 글자, 수, 참·거짓을 받아 글자로 넘긴다. 없으면 빈 모음이다. */
-	private static Map<String, String> values(Object given) {
+	/** 요청의 값들: 속성의 이름에서 값으로 가는 객체다. 없으면 빈 모음이다. 값 하나하나는 link 가 읽는다. */
+	private static Map<String, ?> values(Object given) {
 		if (given == null) {
 			return Map.of();
 		}
-		if (!(given instanceof Map<?, ?> map)) {
+		if (!(given instanceof Map<?, ?> map) || map.keySet().stream().anyMatch(name -> !(name instanceof String))) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_VALUES", "values",
 					"값(values)의 모양이 틀렸습니다. 속성의 이름에서 값으로 가는 객체로 넣어 다시 보내세요 (예: { \"속성\": \"값\" }).");
 		}
-		Map<String, String> values = new TreeMap<>();
-		for (Map.Entry<?, ?> entry : map.entrySet()) {
-			String name = String.valueOf(entry.getKey());
-			Object value = entry.getValue();
-			String text;
-			if (value instanceof String string) {
-				text = string;
-			}
-			else if (value instanceof Boolean || value instanceof Integer || value instanceof Long
-					|| value instanceof BigInteger) {
-				text = value.toString();
-			}
-			else if (value instanceof BigDecimal decimal) {
-				text = decimal.toPlainString();
-			}
-			else if (value instanceof Double || value instanceof Float) {
-				double number = ((Number) value).doubleValue();
-				// 지수 표기 없이 적는다. 수가 아닌 값 (무한대 따위)은 받지 않는다.
-				text = Double.isFinite(number) ? BigDecimal.valueOf(number).toPlainString() : null;
-			}
-			else {
-				text = null;
-			}
-			if (text == null) {
-				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_VALUE", "values." + name, "속성 " + name
-						+ " 의 값을 읽을 수 없습니다. 글자, 수, true 나 false 가운데 하나로 넣으세요. 값이 없는 속성은 빼고 보내세요.");
-			}
-			values.put(name, text);
-		}
+		// 값이 null 인 속성도 그대로 넘긴다: link 가 "값이 없는 속성은 빼고 보내라"고 알린다.
+		Map<String, Object> values = new java.util.LinkedHashMap<>();
+		map.forEach((name, value) -> values.put((String) name, value));
 		return values;
 	}
 
 	/**
-	 * 요청의 적용일. 없으면 오늘이다: 설치 설정의 시간대에서의 날짜다 (조회 시점의 기본값과 같다, D2 AD-40).
+	 * 요청의 적용일. 주지 않았으면 null 이다 (오늘로 등록한다: 부르는 쪽이 차례를 잡은 뒤에 정한다).
 	 * 변경 묶음의 적용일이므로 받는 범위의 첫 날은 받지 않는다 (D3 6절 "변경 묶음").
 	 */
-	private LocalDate effectiveDate(Object given) {
+	private static LocalDate effectiveDate(Object given) {
 		if (given == null) {
-			return LocalDate.now(this.clock.withZone(this.installationZone));
+			return null;
 		}
 		LocalDate date = null;
 		if (given instanceof String text) {

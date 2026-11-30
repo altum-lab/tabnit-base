@@ -223,10 +223,10 @@ class EditionProcessing {
 	 * 등록 하나의 결과.
 	 *
 	 * @param registration 읽은 등록
-	 * @param inputSourceLabel 그 유형의 직접 등록 입력 자료의 이름표
+	 * @param effectiveDate 이 등록의 적용일
 	 * @param result 그 묶음을 넣고 변동을 처리한 결과
 	 */
-	record Registration(com.altumlab.tabnit.link.DirectRegistration.Registration registration, String inputSourceLabel,
+	record Registration(com.altumlab.tabnit.link.DirectRegistration.Registration registration, LocalDate effectiveDate,
 			EditionProcessingResult result) {
 	}
 
@@ -234,35 +234,32 @@ class EditionProcessing {
 	 * 개체 하나를 등록한다 (카드 C-20, D3 6절 "직접 등록", D2 AD-493). 등록 하나는 그 유형의 직접 등록 입력 자료의
 	 * 변경 묶음 하나다: 받아들이면 판 올리기와 같은 차례로 그 변동을 처리한다 (영향 범위, 규칙, 조치).
 	 *
-	 * <p>등록할 것을 읽고 확인하는 일 (값의 형식, 이미 있는 개체인가, 제약)은 받은 함수가 한다. 그 Pack 의 판 처리를
-	 * 하나씩 하게 잡은 뒤에 부른다: 확인한 것과 넣는 것 사이에 다른 등록이나 판이 끼어들지 않는다.
+	 * <p>등록할 것을 읽고 받을 수 있는지 보는 일은 받은 함수가 link 에 시킨다. 그 Pack 의 판 처리를 하나씩 하게 잡은
+	 * 뒤에 부른다: 확인한 것과 넣는 것 사이에 다른 등록이나 판이 끼어들지 않는다.
 	 *
+	 * @param effectiveDate 적용일을 주는 곳. 차례를 잡은 뒤에 한 번 부른다: 요청이 적용일을 주지 않았을 때의 "오늘"이
+	 *        받은 차례와 어긋나지 않는다 (먼저 온 요청이 기다리는 사이 날짜가 넘어가, 뒤에 온 요청보다 앞선 날이 되는 일)
 	 * @param prepare Pack 의 정의를 받아 등록을 읽어 돌려준다. 받을 수 없으면 {@link ApiProblemException} 을 던진다
 	 * @throws ApiProblemException Pack 이 없을 때, 그리고 prepare 가 던진 것
 	 * @throws com.altumlab.tabnit.link.IngestFailedException 판을 저장하다가 실패했을 때
 	 */
-	Registration register(String packId, LocalDate effectiveDate,
+	Registration register(String packId, Supplier<LocalDate> effectiveDate,
 			java.util.function.Function<PackDefinition, com.altumlab.tabnit.link.DirectRegistration.Registration> prepare) {
 		Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
-		Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
+		Objects.requireNonNull(effectiveDate, "적용일을 주는 곳은 반드시 있어야 합니다");
 		Objects.requireNonNull(prepare, "등록을 읽는 함수는 반드시 있어야 합니다");
 		return oneAtATime(packId, () -> {
 			PackDefinition stored = pack(packId);
+			LocalDate date = Objects.requireNonNull(effectiveDate.get(), "적용일은 반드시 있어야 합니다");
 			com.altumlab.tabnit.link.DirectRegistration.Registration registration = prepare.apply(stored);
 			// 직접 등록의 입력 자료는 Pack 의 매핑에 없다: 그 매핑을 더한 정의를 link 에 넘긴다.
 			PackDefinition pack = com.altumlab.tabnit.link.DirectRegistration.withSource(stored,
 					registration.entity().entityType());
-			String label = pack.mappings()
-				.stream()
-				.filter(mapping -> mapping.inputSourceId().equals(registration.inputSourceId()))
-				.map(mapping -> mapping.shownLabel())
-				.findFirst()
-				.orElse(registration.inputSourceId());
 			// 받은 때는 잠금을 잡은 뒤에 읽는다. 받은 차례와 처리하는 차례가 같아진다.
 			IngestResult result = this.ingest.ingest(pack, registration.inputSourceId(), null, registration.content(),
-					effectiveDate, this.clock.instant(), com.altumlab.tabnit.link.EditionKind.PARTIAL);
+					date, this.clock.instant(), com.altumlab.tabnit.link.EditionKind.PARTIAL);
 			if (result.outcome() != IngestOutcome.ACCEPTED) {
-				return new Registration(registration, label, new EditionProcessingResult(result, List.of(), false, List.of()));
+				return new Registration(registration, date, new EditionProcessingResult(result, List.of(), false, List.of()));
 			}
 			List<ProcessedChange> done;
 			try {
@@ -271,10 +268,10 @@ class EditionProcessing {
 			catch (RuntimeException e) {
 				// 등록은 이미 됐다. 그 결과를 잃지 않게 돌려주고, 변동의 처리를 하지 못했다고 알린다. 변동은 대기로 남아 있다.
 				log.error("등록의 판 {} 은 받아들였지만 변동의 처리를 시작하지 못했습니다.", result.editionId(), e);
-				return new Registration(registration, label,
+				return new Registration(registration, date,
 						new EditionProcessingResult(result, List.of(), true, pendingEvents(result.editionId())));
 			}
-			return new Registration(registration, label,
+			return new Registration(registration, date,
 					new EditionProcessingResult(result, done, false, pendingEvents(result.editionId())));
 		});
 	}

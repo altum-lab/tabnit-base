@@ -1,6 +1,7 @@
 package com.altumlab.tabnit.pack;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -72,8 +73,24 @@ public final class ConstraintChecker {
      * @throws IllegalStateException 저장된 제약의 글을 읽을 수 없을 때 (적재할 때 검증하므로 일어나지 않아야 한다)
      */
     public static List<ConstraintViolation> check(PackDefinition pack, ConstraintData data) {
+        return check(pack, data, List.of());
+    }
+
+    /**
+     * 위와 같고, 값도 관계도 없어도 있는 것으로 볼 개체를 받는다 (카드 C-20, D2 AD-493).
+     *
+     * <p>저장소의 자료를 조회 시점으로 걸 때는 값도 관계도 없는 개체를 그 날짜에 없는 것으로 본다 (D2 AD-397): 그것은
+     * 그대로다. 개체를 하나씩 등록할 때는 등록하려는 개체가 값을 하나도 갖지 않아도 "있게 될" 개체다: 있어야 하는 속성의
+     * 제약을 값 없이 지나치지 못하게, 부르는 쪽이 그 개체를 여기에 넘긴다.
+     *
+     * @param presentEntityIds 값도 관계도 없어도 있는 것으로 볼 개체의 식별자. data 의 개체 가운데 것이어야 한다
+     * @throws IllegalArgumentException presentEntityIds 에 data 의 개체가 아닌 것이 있을 때
+     */
+    public static List<ConstraintViolation> check(PackDefinition pack, ConstraintData data,
+            Collection<String> presentEntityIds) {
         Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
         Objects.requireNonNull(data, "제약을 걸 자료는 반드시 있어야 합니다");
+        Objects.requireNonNull(presentEntityIds, "있는 것으로 볼 개체는 반드시 있어야 합니다 (없으면 빈 모음)");
         if (pack.constraints().isBlank() || data.entities().isEmpty()) {
             return List.of();
         }
@@ -128,6 +145,13 @@ public final class ConstraintChecker {
         // 값도 관계도 없는 개체는 그림에 넣지 않는다: 그 날짜에 있는 것으로 보지 않는다 (D2 AD-397). 개체에는
         // 유효기간이 없어서, 행이 없어져 값이 끝난 개체와 아직 들어오지 않은 개체도 넘겨받는다.
         TreeSet<String> present = new TreeSet<>(PackOrder.STRINGS);
+        // 부르는 쪽이 있는 것으로 보라고 한 개체 (등록하려는 개체)는 값이 없어도 넣는다.
+        for (String entityId : presentEntityIds) {
+            if (!nodeById.containsKey(entityId)) {
+                throw new IllegalArgumentException("있는 것으로 볼 개체가 넘겨받은 개체에 없습니다: " + entityId);
+            }
+            present.add(entityId);
+        }
         for (ConstraintData.Value value : data.values()) {
             present.add(value.entityId());
         }

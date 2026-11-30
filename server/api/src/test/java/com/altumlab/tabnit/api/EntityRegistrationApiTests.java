@@ -261,6 +261,79 @@ class EntityRegistrationApiTests {
 		assertThat(new EntityQuery(this.dataSource).find("reg-bad|운영지침|G-2")).isEmpty();
 	}
 
+	// ── 검토가 짚은 것 ────────────────────────────────────────────
+
+	@Test
+	void 읽개가_다듬어_읽을_키로는_이미_있는_개체를_덮지_못하고_값_없는_등록도_제약에_걸린다() throws Exception {
+		String packId = "reg-review";
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		register("{ \"packId\": \"reg-review\", \"entityType\": \"운영지침\", \"key\": \"G-94\","
+				+ " \"values\": { \"지침제목\": \"처음 제목\", \"점검주기일\": 30 }, \"effectiveDate\": \"2026-05-01\" }")
+			.andExpect(status().isCreated());
+
+		// 뒤에 줄 바꿈 없는 빈칸 (U+00A0)이 붙은 키: 읽개는 그 빈칸을 떼어 G-94 로 읽는다. 받지 않는다 (409 를 지나 덮지 않는다).
+		// 가운데에 줄바꿈이 든 키, 짝이 맞지 않는 글자 조각이 든 키도 받지 않는다.
+		for (String key : new String[] { "G-94\\u00a0", "\\u00a0G-94", "G\\r94", "G\\ud800" }) {
+			register("{ \"packId\": \"reg-review\", \"entityType\": \"운영지침\", \"key\": \"" + key + "\","
+					+ " \"values\": { \"지침제목\": \"덮으려는 제목\" }, \"effectiveDate\": \"2026-06-01\" }")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_KEY"))
+				.andExpect(jsonPath("$.field").value("key"));
+		}
+		AttributeValueQuery values = new AttributeValueQuery(this.dataSource);
+		assertThat(values.valuesAsOf("reg-review|운영지침|G-94", LocalDate.parse("2026-06-01")))
+			.extracting(AttributeValue::attributeName, AttributeValue::value)
+			.containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("지침제목", "처음 제목"),
+					org.assertj.core.groups.Tuple.tuple("점검주기일", "30"));
+		assertThat(new EditionRecords(this.dataSource).latestEdition(packId, "direct:운영지침").orElseThrow().editionNo())
+			.isEqualTo(1);
+
+		// 값을 하나도 주지 않은 등록도 제약에 건다: 제목이 있어야 한다.
+		for (String body : new String[] {
+				"{ \"packId\": \"reg-review\", \"entityType\": \"운영지침\", \"key\": \"G-95\", \"effectiveDate\": \"2026-06-01\" }",
+				"{ \"packId\": \"reg-review\", \"entityType\": \"운영지침\", \"key\": \"G-95\", \"values\": {},"
+						+ " \"effectiveDate\": \"2026-06-01\" }" }) {
+			register(body).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("CONSTRAINT_VIOLATION"))
+				.andExpect(jsonPath("$.field").value("values.지침제목"))
+				.andExpect(jsonPath("$.violations", hasSize(1)))
+				.andExpect(jsonPath("$.violations[0].value").doesNotExist());
+		}
+		// 빈칸만 든 값은 값이 없는 것이다: 있어야 하는 속성을 채우지 못한다 (줄 바꿈 없는 빈칸도).
+		register("{ \"packId\": \"reg-review\", \"entityType\": \"운영지침\", \"key\": \"G-95\","
+				+ " \"values\": { \"지침제목\": \"\\u00a0 \" }, \"effectiveDate\": \"2026-06-01\" }")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_VALUE"))
+			.andExpect(jsonPath("$.field").value("values.지침제목"));
+		assertThat(new EntityQuery(this.dataSource).find("reg-review|운영지침|G-95")).isEmpty();
+		// 제약이 없는 유형은 값 없이도 등록된다.
+		register("{ \"packId\": \"reg-review\", \"entityType\": \"전담팀\", \"key\": \"T-95\", \"effectiveDate\": \"2026-06-01\" }")
+			.andExpect(status().isCreated());
+
+		// 소수점이 있는 수는 글자로만 받는다 (수로 읽으면 정밀도를 잃을 수 있다). 글자로 보낸 긴 소수는 보낸 그대로 저장된다.
+		register("{ \"packId\": \"reg-review\", \"entityType\": \"보건기관\", \"key\": \"H-95\","
+				+ " \"values\": { \"기관명\": \"지어낸 기관\", \"분담률\": 0.5 }, \"effectiveDate\": \"2026-06-01\" }")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_VALUE"))
+			.andExpect(jsonPath("$.field").value("values.분담률"));
+		register("{ \"packId\": \"reg-review\", \"entityType\": \"보건기관\", \"key\": \"H-95\","
+				+ " \"values\": { \"기관명\": \"지어낸 기관\", \"분담률\": \"0.12345678901234567891\" },"
+				+ " \"effectiveDate\": \"2026-06-01\" }")
+			.andExpect(status().isCreated());
+		assertThat(values.valueAsOf("reg-review|보건기관|H-95", "분담률", LocalDate.parse("2026-06-01")).orElseThrow().value())
+			.isEqualTo("0.12345678901234567891");
+
+		// 세로 막대와 역빗금이 든 키: 길이는 이은 뒤의 글자 수로 본다. 200자를 넘으면 받지 않고, 안이면 그대로 저장된다.
+		register("{ \"packId\": \"reg-review\", \"entityType\": \"전담팀\", \"key\": \"A|" + "x".repeat(198) + "\","
+				+ " \"effectiveDate\": \"2026-06-01\" }")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_KEY"));
+		register("{ \"packId\": \"reg-review\", \"entityType\": \"전담팀\", \"key\": \"A|B\\\\C \\\"D\\\"\","
+				+ " \"values\": { \"팀명\": \"지어낸 팀\" }, \"effectiveDate\": \"2026-06-01\" }")
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.entity.entityKey").value("A|B\\C \"D\""));
+	}
+
 	private ResultActions register(String body) throws Exception {
 		return this.mvc.perform(post("/api/v1/entities").contentType(MediaType.APPLICATION_JSON).content(body));
 	}

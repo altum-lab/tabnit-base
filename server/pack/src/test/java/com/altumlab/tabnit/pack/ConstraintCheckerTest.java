@@ -84,6 +84,28 @@ class ConstraintCheckerTest {
     }
 
     @Test
+    void 있는_것으로_보라고_한_개체는_값이_없어도_검사한다() {
+        // 등록하려는 개체다 (카드 C-20): 값을 하나도 갖지 않아도 있게 될 개체다. 있어야 하는 속성의 제약에 걸린다.
+        ConstraintData data = data(List.of(entity("B-1", "Base"), entity("B-2", "Base")), List.of(), List.of());
+
+        // 넘기지 않으면 지금처럼 검사하지 않는다 (D2 AD-397).
+        assertThat(ConstraintChecker.check(pack(PREFIXES + BASIC), data)).isEmpty();
+        assertThat(ConstraintChecker.check(pack(PREFIXES + BASIC), data, List.of())).isEmpty();
+        // 넘긴 개체만 검사한다. B-2 는 그대로 없는 것으로 본다.
+        assertThat(ConstraintChecker.check(pack(PREFIXES + BASIC), data, List.of(id("B-1"))))
+            .extracting(ConstraintViolation::entityId, ConstraintViolation::pathName, ConstraintViolation::constraintKind)
+            .containsExactly(tuple(id("B-1"), "title", "MinCount"));
+        // 값이 있는 개체를 넘겨도 결과는 같다.
+        ConstraintData withValue = data(List.of(entity("B-1", "Base")), List.of(), List.of(value("B-1", "count", "0")));
+        assertThat(ConstraintChecker.check(pack(PREFIXES + BASIC), withValue, List.of(id("B-1"))))
+            .isEqualTo(ConstraintChecker.check(pack(PREFIXES + BASIC), withValue));
+        // 넘겨받은 개체에 없는 것을 있는 것으로 보라고 하면 부르는 쪽의 잘못이다.
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> ConstraintChecker.check(pack(PREFIXES + BASIC), data, List.of(id("B-9"))))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void 하위_유형의_개체에도_상위_유형의_제약이_걸린다() {
         ConstraintData data = data(List.of(entity("S-1", "Sub")), List.of(),
                 List.of(new ConstraintData.Value(id("S-1", "Sub"), "count", "5")));

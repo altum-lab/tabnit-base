@@ -215,7 +215,9 @@ public final class DirectRegistration {
         Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
         Objects.requireNonNull(values, "값은 반드시 있어야 합니다 (없으면 빈 모음)");
         List<AttributeDefinition> attributes = attributesOf(pack, entityType);
-        if (key == null || key.isEmpty() || !storable(key) || !key.equals(CsvTableReader.trim(key))) {
+        // 읽개는 CR 을 줄바꿈 (LF)으로 바꿔 읽는다: CR 이 든 키는 다른 키로 읽힌다. 값을 보기 전에 여기서 막는다.
+        if (key == null || key.isEmpty() || !storable(key) || key.indexOf('\r') >= 0
+                || !key.equals(CsvTableReader.trim(key))) {
             throw invalidKey();
         }
         // 길이는 계획기가 보는 것과 같이 본다: 항목의 키로 이은 뒤의 글자 수다 (세로 막대와 역빗금은 이을 때 한 글자씩
@@ -255,8 +257,8 @@ public final class DirectRegistration {
 
     private static RejectedException invalidKey() {
         return new RejectedException("INVALID_KEY", "key", "개체의 키를 쓸 수 없습니다. 비어 있지 않고, 앞뒤에 빈칸이 없고, "
-                + EditionPlanner.MAX_KEY_LENGTH + "자를 넘지 않고 (세로 막대와 역빗금은 두 글자로 센다), 줄바꿈 같은 제어 글자가"
-                + " 없는 글자로 정하세요.");
+                + EditionPlanner.MAX_KEY_LENGTH + "자를 넘지 않고 (세로 막대와 역빗금은 두 글자로 센다), 캐리지 리턴 (CR)과"
+                + " 저장하지 못하는 글자가 없는 글자로 정하세요.");
     }
 
     private static RejectedException invalidValue(String name, ValueFormat format) {
@@ -335,7 +337,8 @@ public final class DirectRegistration {
             case DECIMAL -> "수를 숫자와 소수점의 글자로 적으세요 (예: \"0.75\". 소수점이 있는 수는 글자로 보냅니다).";
             case DATE -> "날짜를 2026-03-01 의 모양으로 적으세요.";
             case BOOLEAN -> "true 나 false 로 적으세요.";
-            case STRING -> "글자로 적으세요. 빈칸만으로는 적을 수 없고, 줄바꿈이 든 글자와 저장하지 못하는 글자는 쓸 수 없습니다.";
+            case STRING -> "글자로 적으세요. 빈칸만으로는 적을 수 없고, 캐리지 리턴 (CR)과 저장하지 못하는 글자는 쓸 수 없습니다"
+                    + " (여러 줄이면 줄바꿈을 LF 로만 적으세요).";
         };
     }
 

@@ -257,7 +257,9 @@ class EntityRegistrationApiTests {
 				+ " \"values\": { \"지침제목\": \"앞선 날의 등록\" }, \"effectiveDate\": \"2026-04-30\" }")
 			.andExpect(status().isUnprocessableEntity())
 			.andExpect(jsonPath("$.code").value("EDITION_REJECTED"))
-			.andExpect(jsonPath("$.reasonCode").value("EFFECTIVE_DATE_BEFORE_PREVIOUS"));
+			.andExpect(jsonPath("$.reasonCode").value("EFFECTIVE_DATE_BEFORE_PREVIOUS"))
+			// 등록하는 쪽이 고칠 것을 알린다: 올린 파일이 아니라 effectiveDate 다.
+			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("effectiveDate")));
 		assertThat(new EntityQuery(this.dataSource).find("reg-bad|운영지침|G-2")).isEmpty();
 	}
 

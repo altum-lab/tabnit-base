@@ -97,6 +97,10 @@ class EntityRegistrationController {
 		AuditTrail.target("key", key);
 		Map<String, ?> values = values(body.get("values"));
 		LocalDate given = effectiveDate(body.get("effectiveDate"));
+		if (given != null) {
+			// 요청이 준 적용일은 처리 전에 남긴다: 거부된 요청의 감사 기록에도 있다. 주지 않은 것 (오늘)은 정한 뒤에 남긴다.
+			AuditTrail.asOf(given);
+		}
 
 		// 적용일을 주지 않았으면 오늘이다: 설치 설정의 시간대에서의 날짜 (조회 시점의 기본값과 같다, D2 AD-40). 그 Pack 의
 		// 처리 차례를 잡은 뒤에 정한다.
@@ -125,7 +129,11 @@ class EntityRegistrationController {
 		if (ingest.outcome() == IngestOutcome.REJECTED && !"NOTHING_TO_CHANGE".equals(ingest.reasonCode())) {
 			// 묶음을 받지 않았다 (예: 같은 유형의 앞 등록보다 앞선 적용일). 판 올리기의 거부와 같은 모양으로 알린다.
 			throw new EditionRejectedException(ingest.reasonCode(), ingest.reasonDetail(), false,
-					EditionRejections.message(ingest.reasonCode(), ingest.reasonDetail()));
+					"EFFECTIVE_DATE_BEFORE_PREVIOUS".equals(ingest.reasonCode())
+							? "적용일 " + effectiveDate + " 이(가) 유형 " + entityType + " 의 앞 등록의 적용일보다 앞섭니다. 같은 유형의"
+									+ " 등록은 앞 등록과 같거나 늦은 적용일로만 받습니다. effectiveDate 를 앞 등록의 적용일이나 그"
+									+ " 뒤의 날짜로 넣어 다시 보내세요."
+							: EditionRejections.message(ingest.reasonCode(), ingest.reasonDetail()));
 		}
 		if (ingest.outcome() != IngestOutcome.ACCEPTED) {
 			// link 가 읽고 확인한 새 개체의 행인데 넣을 것이 없다고 한다 (행을 건너뛰었다). 있을 수 없는 일이다: 등록의

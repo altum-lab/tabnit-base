@@ -185,6 +185,25 @@ final class AcceptanceChecks {
 
     // ── 1-3 매핑 ──────────────────────────────────────────────────
 
+    /**
+     * 격리된 행을 견줄 모양으로 옮긴다: 행 번호 순으로, 행마다 "행 번호 점수 [어긴 속성의 이름]".
+     *
+     * @param product 제품의 답인가. 제품은 어긴 속성을 이름과 이름표의 객체로 준다. 정답 파일은 이름만 적는다
+     */
+    private static List<String> quarantined(List<?> rows, boolean product) {
+        Map<Integer, String> byRow = new java.util.TreeMap<>();
+        for (Object row : rows) {
+            List<String> failed = new ArrayList<>();
+            for (Object attribute : list(field(row, "failedAttributes"))) {
+                failed.add(String.valueOf(product ? field(attribute, "name") : attribute));
+            }
+            java.util.Collections.sort(failed);
+            byRow.put(number(field(row, "rowNo")), number(field(row, "rowNo")) + " "
+                    + new java.math.BigDecimal(String.valueOf(field(row, "score"))).stripTrailingZeros().toPlainString() + " " + failed);
+        }
+        return new ArrayList<>(byRow.values());
+    }
+
     private static Outcome mappingTest(AcceptanceFile.Check check, Context context) throws IOException {
         Path file = context.packDir().resolve(text(check, "file")).normalize();
         if (!file.startsWith(context.packDir()) || !Files.isRegularFile(file)) {
@@ -215,6 +234,11 @@ final class AcceptanceChecks {
         for (String key : actual.keySet()) {
             wanted.put(key, key.equals("skippedRows") ? list(expect.get(key)).stream().map(AcceptanceChecks::number).sorted().toList()
                     : number(expect.get(key)));
+        }
+        if (expect.containsKey("quarantinedRows")) {
+            // 격리될 행의 집합과 점수와 어긴 속성 (카드 C-22). 행 번호 순으로 견준다. 점수는 수로 견준다 (0.5 와 0.50 은 같다).
+            actual.put("quarantinedRows", quarantined(list(field(reply.body(), "quarantinedRows")), true));
+            wanted.put("quarantinedRows", quarantined(list(expect.get("quarantinedRows")), false));
         }
         return wanted.equals(actual) ? Outcome.pass() : Outcome.fail("정답 " + wanted + " / 제품 " + actual);
     }

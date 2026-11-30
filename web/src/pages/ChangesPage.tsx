@@ -15,6 +15,7 @@ import { ChangeEventsList } from "./ChangeEventsList";
 import { ConstraintViolations } from "./ConstraintViolations";
 import { PastEditions } from "./PastEditions";
 import { UnprocessedChanges } from "./UnprocessedChanges";
+import { QuarantinedRows, QuarantinedSummary } from "./QuarantinedRows";
 
 // 변동 감지 화면. 파일 하나를 입력 자료의 새 판으로 올리고, 바뀐 항목과 그 처리 결과를 본다.
 // 서버의 listPacks 와 submitEdition (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -362,6 +363,17 @@ export function ChangesPage() {
         />
       )}
 
+      {/* 고른 Pack 의 격리된 행과 판정 (카드 C-22). 판을 올릴 때마다 다시 받는다. 승인하면 판과 변동이 생기므로
+          다른 목록도 다시 받게 한다. */}
+      {pack && (
+        <QuarantinedRows
+          key={`quarantined-${pack.packId}`}
+          packId={pack.packId}
+          refreshKey={uploadCount}
+          onDecided={() => setUploadCount((count) => count + 1)}
+        />
+      )}
+
       {/* 고른 Pack 의 자료가 제약을 어긴 곳. 판을 올릴 때마다 다시 받는다. Pack 을 바꾸면 조회 시점도 새로 시작한다. */}
       {pack && <ConstraintViolations key={`violations-${pack.packId}`} packId={pack.packId} refreshKey={uploadCount} />}
 
@@ -433,6 +445,7 @@ function TrialResult({ result }: { result: MappingTest }) {
           </tbody>
         </table>
       )}
+      <QuarantinedSummary rows={result.quarantinedRows} caption="올리면 격리될 행" />
     </section>
   );
 }
@@ -561,6 +574,8 @@ function Result({ result, label }: { result: EditionSubmission; label: "올린 �
           </tbody>
         </table>
       )}
+
+      <QuarantinedSummary rows={result.quarantinedRows} caption="격리한 행" />
 
       {result.retriedChanges.length > 0 && (
         <table>

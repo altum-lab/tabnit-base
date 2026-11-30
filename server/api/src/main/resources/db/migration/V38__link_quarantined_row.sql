@@ -21,7 +21,8 @@ create table quarantined_row (
     id                   text collate "C" not null,
     pack_id              text collate "C" not null,
     input_source_id      text collate "C" not null,
-    -- 이 행이 담겨 온 판. 승인하면 이 판의 적용일로 들어간다.
+    -- 이 행이 담겨 온 판. 승인하면 이 판의 적용일로 들어간다 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그
+    -- 마지막 판의 적용일로).
     edition_id           text collate "C" not null,
     row_no               integer          not null,
     item_key             text collate "C" not null,
@@ -34,15 +35,15 @@ create table quarantined_row (
     -- 형식을 아는 칸의 자리)가 같은 차례의 목록이다. 매핑이 읽지 않는 열은 적지 않는다. 승인하면 이것을 넣는다.
     cells                text             not null,
     -- PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다 (넣지 않는다).
-    -- SUPERSEDED 판정하기 전에 그 입력 자료의 새 판이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은
-    -- 담긴 키의 행을 다시 판단한다).
+    -- SUPERSEDED 판정하기 전에 그 입력 자료의 뒤의 투입이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은
+    -- 받아들였거나 다시 격리했거나 지운 행을 다시 판단한다. 판이 되지 않은 변경 묶음도 닫는다).
     status               text collate "C" not null default 'PENDING',
     decided_by           text collate "C",
     decided_at           timestamptz,
     note                 text,
     -- 승인해 넣은 변경 묶음의 판. 넣어도 바뀌는 것이 없었으면 없다.
     released_edition_id  text collate "C",
-    -- 이 격리를 닫은 판 (SUPERSEDED 일 때).
+    -- 이 격리를 닫은 판 (SUPERSEDED 일 때). 닫은 투입이 판이 되지 않았으면 그때의 마지막 판이다.
     closed_by_edition_id text collate "C",
     constraint quarantined_row_pk primary key (id),
     constraint quarantined_row_edition_fk foreign key (edition_id) references edition (id),

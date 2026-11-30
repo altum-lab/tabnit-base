@@ -304,11 +304,11 @@ public class EditionIngest {
                         : "skipped=" + skipped.size() + "; first=" + skipped.get(0).rowNo() + ":" + skipped.get(0).code());
             }
             if (attempt.releaseOf() == null) {
-                // 판이 되지 않아도 이 묶음은 받아들일 행으로 읽힌 키의 행을 다시 판단했다 (지금의 자료와 같았다): 그 키의
-                // 기다리던 격리를 닫는다. 닫히는가가 같은 묶음의 다른 행이 바뀌었는가에 달려 있지 않다. 닫은 판의 자리에는
-                // 지금의 마지막 판을 적는다 (새 판이 없다). 건너뛴 행의 키는 닫지 않는다: 판이 없어 그 알림이 남지 않으므로,
-                // 닫으면 왜 닫혔는지 따라갈 수 없다.
-                closePending(attempt, before.id(), plan.acceptedItemKeys);
+                // 판이 되지 않아도 이 묶음은 담긴 행을 다시 판단했다 (지금의 자료와 같았다): 다시 판단한 키의 기다리던
+                // 격리를 닫는다. 판이 되는 묶음과 같은 키다: 닫히는가가 같은 묶음의 다른 행이 바뀌었는가에 달려 있지
+                // 않다. 닫은 판의 자리에는 지금의 마지막 판을 적는다 (새 판이 없다). 건너뛴 행의 키는 어느 쪽에서도 닫지
+                // 않는다: 그 행은 판단되지 않았다.
+                closePending(attempt, before.id(), plan.judgedItemKeys);
             }
             record(attempt, IngestOutcome.UNCHANGED, before.id(), null, null);
             // 건너뛴 행의 알림은 판이 없어 저장하지 않는다. 결과로만 돌려준다.
@@ -409,7 +409,8 @@ public class EditionIngest {
                 """, notices);
         // 격리 (카드 C-22, D5 5절 quarantined_row). 새 판이 다시 판단한 행의, 판정을 기다리던 격리를 닫는다 (고쳐졌으면
         // 들어갔고, 그대로이면 아래에서 새로 격리된다). 전체 판은 그 입력 자료의 모든 행을 다시 판단했다: 모두 닫는다.
-        // 변경 묶음은 담긴 행만 판단했다: 그 묶음에 담긴 키의 것만 닫는다 (담기지 않은 행은 판정을 기다린 채로 남는다).
+        // 변경 묶음은 담긴 행만 판단했다: 그 묶음이 다시 판단한 키 (받아들인 행, 다시 격리한 행, 지운 행)의 것만 닫는다.
+        // 담기지 않은 행과 건너뛴 행의 것은 판정을 기다린 채로 남는다.
         // 승인한 행을 넣는 판은 닫지 않는다: 그 행은 승인이 스스로 고친다.
         if (attempt.releaseOf() == null && attempt.kind() == EditionKind.FULL) {
             jdbc.update("""
@@ -418,7 +419,7 @@ public class EditionIngest {
                     """, editionId, attempt.packId(), attempt.inputSourceId());
         }
         else if (attempt.releaseOf() == null) {
-            closePending(attempt, editionId, plan.itemKeysInFile);
+            closePending(attempt, editionId, plan.judgedItemKeys);
         }
         List<Object[]> held = new ArrayList<>();
         for (QuarantinedRow row : outcome.quarantined()) {
@@ -495,16 +496,30 @@ public class EditionIngest {
                 }
                 if (result.outcome() == IngestOutcome.REJECTED) {
                     throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", result.reasonCode(),
-                            "승인한 행을 넣지 못했습니다 (" + result.reasonCode() + "). 고친 행을 다음 판에 담아 올리고 이 행은"
-                                    + " 반려하세요.");
+                            "RECEIVED_BEFORE_PREVIOUS".equals(result.reasonCode())
+                                    ? "승인한 행을 넣지 못했습니다: 판정한 때가 그 입력 자료의 마지막 판을 받은 때보다 이릅니다"
+                                            + " (서버의 시계가 뒤로 갔을 수 있습니다). 잠시 뒤 다시 판정하세요."
+                                    : "승인한 행을 넣지 못했습니다 (" + result.reasonCode() + "). 고친 행을 다음 판에 담아"
+                                            + " 올리고 이 행은 반려하세요.");
                 }
-                if (result.outcome() == IngestOutcome.UNCHANGED && result.mapping() != null) {
-                    // 넣은 것이 없다. 그 행을 지금은 읽지 못해서라면 (Pack 의 정의가 바뀌었다) 승인으로 남기지 않는다.
+                if (result.mapping() != null) {
+                    // 그 행이 온전히 들어가지 못했으면 승인으로 남기지 않는다: 예외가 나가 넣은 것도 모두 되돌려진다.
+                    // "승인해 넣었다"가 넣지 못한 것을 뜻하지 않게 한다.
                     for (IngestNotice notice : result.mapping().notices()) {
                         if ("SKIPPED_ROW".equals(notice.kind())) {
+                            // 그 행을 지금은 읽지 못한다 (Pack 의 정의가 바뀌었다).
                             throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", notice.code(),
                                     "승인한 행을 지금의 Pack 의 정의로는 읽을 수 없습니다 (" + notice.code() + "). 고친 행을 다음"
                                             + " 판에 담아 올리고 이 행은 반려하세요.");
+                        }
+                        if ("ATTRIBUTE_CONFLICT".equals(notice.kind()) || "RELATION_CONFLICT".equals(notice.kind())) {
+                            // 그 행의 값이나 관계가 이미 있는 것과 부딪혀 들어가지 못한다 (다른 입력 자료가 같은 개체의 같은
+                            // 속성에 겹치는 기간의 값을 넣었다 따위).
+                            throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", notice.code(),
+                                    "승인한 행의 값이 이미 있는 값과 부딪혀 들어가지 못합니다 (" + notice.code()
+                                            + (notice.subject() == null ? "" : ": " + notice.subject())
+                                            + "). 아무것도 바뀌지 않았습니다. 이 행을 반려하거나, 부딪히는 쪽을 고친 뒤에 다시"
+                                            + " 승인하세요.");
                         }
                     }
                 }
@@ -589,7 +604,7 @@ public class EditionIngest {
         return QuarantinedRows.require(jdbc, quarantinedRowId);
     }
 
-    /** 변경 묶음에 담긴 키의, 판정을 기다리던 격리를 닫는다. 키의 글자 코드 순으로 돈다. */
+    /** 변경 묶음이 다시 판단한 키의, 판정을 기다리던 격리를 닫는다. 키의 글자 코드 순으로 돈다. */
     private void closePending(Attempt attempt, String closedByEditionId, java.util.SortedSet<String> itemKeys) {
         List<Object[]> closed = new ArrayList<>();
         for (String itemKey : itemKeys) {

@@ -278,10 +278,15 @@ final class EditionPlanner {
                 carriedRowNo.put(itemKey, rowNos.stream().min(Integer::compare).orElseThrow());
             }
         });
-        plan.itemKeysInFile.addAll(rowNosByItemKey.keySet());
+        // 다시 판단한 키: 받아들일 행 (아래에서 격리될 행도 든다)과, 앞 판의 항목을 지우는 행.
+        plan.judgedItemKeys.addAll(rows.keySet());
+        for (String removed : removeRowNo.keySet()) {
+            if (rowNosByItemKey.get(removed).size() == 1 && previous != null && previous.containsKey(removed)) {
+                plan.judgedItemKeys.add(removed);
+            }
+        }
         // 품질 게이트: 읽을 수 있는 행의 점수를 매겨 기준에 못 미치는 행은 넣지 않는다 (D3 6절 "품질 게이트").
         quarantine(rows, carriedRowNo);
-        plan.acceptedItemKeys.addAll(rows.keySet());
         if (partial) {
             // 변경 묶음에 담기지 않은 항목은 앞 판의 것을 그대로 이어 둔다. 행 번호도 앞 판의 것이다 (이 파일에는 그 행이 없다).
             for (PreviousItem item : previous.values()) {

@@ -147,7 +147,7 @@ class QuarantinedRowsController {
 				case "NOT_FOUND" -> notFound();
 				// 이미 판정했거나 새 판이 들어와 닫혔다. 아무것도 바뀌지 않았다.
 				case "ALREADY_DECIDED" -> new ApiProblemException(HttpStatus.CONFLICT, "QUARANTINE_ALREADY_DECIDED",
-						"quarantinedRowId", "이미 판정했거나, 그 입력 자료에 새 판이 들어와 닫힌 행입니다 (지금의 상태: " + e.detail()
+						"quarantinedRowId", "이미 판정했거나, 그 입력 자료의 뒤의 투입이 다시 판단해 닫힌 행입니다 (지금의 상태: " + e.detail()
 								+ "). 목록을 새로 고쳐 지금의 상태를 확인하세요.");
 				// 승인한 행을 넣지 못했다. 문구는 link 가 쓴 사용자 문구다: 무엇을 하면 되는지가 있다.
 				default -> new ApiProblemException(HttpStatus.CONFLICT, "QUARANTINE_RELEASE_REJECTED", "quarantinedRowId",

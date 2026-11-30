@@ -276,7 +276,7 @@ GS 합격 기준(안)을 기능마다 시험으로 확인하려고, Pack 은 **�
   | `questions` | 이미 있는 검증 질문과 전수 대조 (`ids`)가 모두 통과하는가. 그 정답을 다시 적지 않는다 | 없다 (가리킨 질문의 정답) |
   | `edition-accepted` | 시나리오의 그 단계들 (`steps`)의 판을 받아들였는가 | 없다 |
   | `editions-registered` | 그 단계들 (`steps`)의 판을 받아들였고 판의 번호가 정답과 같은가 | `expect.editionNos` (단계와 같은 차례) |
-  | `mapping-test` | 파일 (`file`)을 올리지 않고 매핑에 돌린 결과 (`inputSource`, `effectiveDate`) | `expect`: `outcome`, `itemCount`, `added`, `changed`, `removed`, `skippedRows` (건너뛴 행의 번호. 없으면 빈 목록). 격리를 보는 확인은 `quarantinedRows` 를 더 적는다 (카드 C-22): 격리될 행마다 `rowNo`, `score` (소수 둘째 자리의 글자), `failedAttributes` (어긴 속성의 이름). 적으면 집합 (누락과 과잉이 없다)과 점수와 어긴 속성을 모두 견준다 |
+  | `mapping-test` | 파일 (`file`)을 올리지 않고 매핑에 돌린 결과 (`inputSource`, `effectiveDate`) | `expect`: `outcome`, `itemCount`, `added`, `changed`, `removed`, `skippedRows` (건너뛴 행의 번호. 없으면 빈 목록). 격리를 보는 확인은 `quarantinedRows` 를 더 적는다 (카드 C-22): 격리될 행마다 `rowNo`, `score` (소수 둘째 자리의 글자), `failedAttributes` (어긴 속성의 이름). 적으면 집합 (누락과 과잉이 없다)과 점수와 어긴 속성을 차례까지 모두 견준다 (행은 행 번호 순, 어긴 속성은 이름의 글자 코드 순) |
   | `pack-loaded` | 적재된 Pack 의 버전 | `expect.packVersion` |
   | `load-history` | Pack 의 사본을 고쳐 (`edits`) 다시 적재한 뒤의 적재 이력 | `expect`: `packVersion`, `previousVersion`, `changes` (적은 항목만 견준다: `kind`, `change`, `before`, `after`) |
   | `load-rejected` | Pack 의 사본을 고쳐 (`edits`) 적재하면 거부하고 적재된 Pack 이 그대로인가. 고친 것은 되돌린다 | `expect.status` |

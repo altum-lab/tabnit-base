@@ -78,7 +78,7 @@ test("기준에 못 미치는 행은 격리되고, 승인하면 들어오고, �
   await quarantined.getByLabel("판정의 사유").fill(`현장에서 확인했다 ${run}`);
   await second.getByRole("button", { name: "승인해 넣기" }).click();
   await expect(quarantined.getByTestId("quarantine-decision-result")).toContainText("승인해 넣었습니다");
-  await expect(quarantined.getByTestId("quarantine-decision-result")).toContainText("변동 1건");
+  await expect(quarantined.getByTestId("quarantine-decision-result")).toContainText("변동 이벤트");
   await expect(quarantined.locator("tbody tr", { hasText: `Q-${run}-2` })).toHaveCount(0);
   // 넣은 판이 지난 판의 목록에 변경 묶음으로 보인다: 적용일은 격리된 판의 것이다.
   await expect(page.getByTestId("latest-effective-date")).toHaveText(date);

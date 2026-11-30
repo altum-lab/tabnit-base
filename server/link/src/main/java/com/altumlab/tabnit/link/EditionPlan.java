@@ -67,14 +67,12 @@ final class EditionPlan {
 
     MappingOutcome outcome;
 
-    /** 이 파일에 담긴 항목의 키 (키를 읽은 행의 것. 건너뛴 행과 지우는 행의 것도 든다). 변경 묶음이 닫을 격리를 가린다. */
-    final TreeSet<String> itemKeysInFile = new TreeSet<>(LinkOrder.STRINGS);
-
     /**
-     * 이 파일에서 받아들일 행으로 읽힌 항목의 키: 건너뛰지도 격리하지도 지우지도 않은 행의 것이다. 판이 되지 않는 변경
-     * 묶음이 닫을 격리를 가린다 (그 행은 다시 판단되어 지금의 자료와 같았다).
+     * 이 파일이 다시 판단한 항목의 키: 받아들인 행, 점수가 기준에 못 미쳐 격리한 행, 앞 판의 항목을 지운 행의 것이다.
+     * 건너뛴 행 (읽지 못한 값, 겹친 키, 앞 판에 없는 키를 지우려 한 행)의 키는 들지 않는다: 그 행은 판단되지 않았다.
+     * 변경 묶음이 닫을 격리를 가린다.
      */
-    final TreeSet<String> acceptedItemKeys = new TreeSet<>(LinkOrder.STRINGS);
+    final TreeSet<String> judgedItemKeys = new TreeSet<>(LinkOrder.STRINGS);
 
     /** 격리한 행의 칸: 행 번호에서 적어 둘 글 ({@link ReleasedRows}). 승인하면 이것을 넣는다. */
     final TreeMap<Integer, String> quarantinedCells = new TreeMap<>();

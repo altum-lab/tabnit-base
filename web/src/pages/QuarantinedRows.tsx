@@ -308,5 +308,5 @@ function decided(
   if (released.processingNotStarted) {
     return `${row.itemKey} 의 행을 승인해 넣었습니다. 바뀐 항목의 처리를 시작하지 못했습니다: 조치는 아직 만들어지지 않았습니다. 다음에 판을 올릴 때 함께 처리됩니다.`;
   }
-  return `${row.itemKey} 의 행을 승인해 넣었습니다. 변동 ${released.changeEventIds.length}건이 생겼습니다.`;
+  return `${row.itemKey} 의 행을 승인해 넣었습니다. 생긴 변동은 아래의 변동 이벤트에서 봅니다.`;
 }

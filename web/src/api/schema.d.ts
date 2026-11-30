@@ -644,7 +644,7 @@ export interface paths {
         put?: never;
         /**
          * 격리된 행을 승인하거나 반려한다
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 승인 (APPROVE)하면 그 행이 격리할 때 읽은 값 그대로 변경 묶음 하나로 들어온다: 적용일은 그 행이 담겨 온 판의 적용일이고 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그 마지막 판의 적용일이다), 점수를 다시 매기지 않으며, 판 올리기와 같은 차례로 그 변동을 처리한다 (영향 범위, 규칙, 조치). 넣은 것과 판정의 기록은 함께 되거나 함께 안 된다. 반려 (REJECT)하면 넣지 않는다. 판정을 기다리는 (PENDING) 행만 판정한다: 이미 판정했거나, 그 입력 자료에 새 판이 들어와 닫힌 행은 409 다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 승인 (APPROVE)하면 그 행이 격리할 때 읽은 값 그대로 변경 묶음 하나로 들어온다: 적용일은 그 행이 담겨 온 판의 적용일이고 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그 마지막 판의 적용일이다), 점수를 다시 매기지 않으며, 판 올리기와 같은 차례로 그 변동을 처리한다 (영향 범위, 규칙, 조치). 넣은 것과 판정의 기록은 함께 되거나 함께 안 된다. 반려 (REJECT)하면 넣지 않는다. 판정을 기다리는 (PENDING) 행만 판정한다: 이미 판정했거나, 그 입력 자료의 뒤의 투입이 다시 판단해 닫힌 행은 409 다. 승인한 행의 값이 다른 값과 부딪혀 들어가지 못하면 (같은 개체의 같은 속성에 겹치는 기간의 값이 이미 있다) 승인하지 않고 409 다: 아무것도 바뀌지 않는다
          */
         post: operations["decideQuarantinedRow"];
         delete?: never;
@@ -2856,7 +2856,7 @@ export interface components {
             } | null;
         };
         /**
-         * @description 격리된 행의 상태. PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다. SUPERSEDED 판정하기 전에 그 입력 자료의 뒤의 투입이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 담긴 키의 행을 다시 판단한다. 바꾸는 것이 없어 판이 되지 않은 변경 묶음도 받아들일 행으로 읽힌 키의 격리를 닫는다)
+         * @description 격리된 행의 상태. PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다. SUPERSEDED 판정하기 전에 그 입력 자료의 뒤의 투입이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 받아들였거나 다시 격리했거나 지운 행을 다시 판단한다. 바꾸는 것이 없어 판이 되지 않은 변경 묶음도 닫는다. 건너뛴 행의 것은 닫지 않는다)
          * @enum {string}
          */
         QuarantineStatus: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
@@ -2889,7 +2889,7 @@ export interface components {
             editionNo: number;
             /**
              * Format: date
-             * @description 그 판의 적용일. 승인하면 이 날짜로 들어간다
+             * @description 그 판의 적용일. 승인하면 이 날짜로 들어간다 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그 마지막 판의 적용일로 들어간다)
              */
             effectiveDate: string;
             rowNo: number;

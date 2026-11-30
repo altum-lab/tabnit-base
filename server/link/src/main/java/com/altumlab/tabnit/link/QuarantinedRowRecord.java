@@ -11,7 +11,8 @@ import java.util.List;
  * @param id 식별자
  * @param editionId 이 행이 담겨 온 판
  * @param editionNo 그 판의 번호
- * @param effectiveDate 그 판의 적용일. 승인하면 이 날짜로 들어간다
+ * @param effectiveDate 그 판의 적용일. 승인하면 이 날짜로 들어간다 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면
+ *        그 마지막 판의 적용일로 들어간다)
  * @param rowNo 그 파일에서의 행 번호
  * @param failedAttributes 제약을 어긴 속성의 이름. 글자 코드 순이다
  * @param cells 그 행의 칸. 파일의 열의 차례 그대로다

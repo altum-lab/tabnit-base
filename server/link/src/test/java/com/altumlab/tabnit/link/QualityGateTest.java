@@ -399,6 +399,30 @@ class QualityGateTest {
     // ── 검토가 짚은 것 ────────────────────────────────────────────
 
     @Test
+    void 승인한_행의_값이_이미_있는_값과_부딪혀_들어가지_못하면_승인하지_않고_아무것도_바뀌지_않는다() {
+        PackDefinition pack = pack("qg-conflict", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,0,O-1\n");
+        // 그 사이에 다른 입력 자료가 같은 개체의 같은 속성에 값을 넣었다.
+        assertThat(ingest.ingest(pack, "other-src", "다른 것.csv", (HEADER + "B-1,다른 제목,5,O-1\n").getBytes(StandardCharsets.UTF_8),
+                D1, AT.plusSeconds(5)).outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+
+        assertThatThrownBy(() -> ingest.approve(pack, "qg-conflict|src|1|2", "reviewer-10", null, AT.plusSeconds(60)))
+            .isInstanceOfSatisfying(QuarantineDecisionRejectedException.class, e -> {
+                assertThat(e.code()).isEqualTo("RELEASE_REJECTED");
+                assertThat(e.detail()).isEqualTo("OVERLAPS_STORED_VALUE");
+                assertThat(e.getMessage()).contains("부딪혀");
+            });
+
+        // 아무것도 바뀌지 않았다: 판이 생기지 않았고, 그 행은 판정을 기다리고, 다른 입력 자료의 값이 그대로다.
+        assertThat(records.latestEdition("qg-conflict", "src").orElseThrow().editionNo()).isEqualTo(1);
+        assertThat(quarantined.find("qg-conflict|src|1|2").orElseThrow().status()).isEqualTo(QuarantineStatus.PENDING);
+        assertThat(values.valueAsOf("qg-conflict|Base|B-1", "count", D1).orElseThrow().value()).isEqualTo("5");
+        // 반려는 된다.
+        assertThat(ingest.reject("qg-conflict|src|1|2", "reviewer-10", null, AT.plusSeconds(70)).row().status())
+            .isEqualTo(QuarantineStatus.REJECTED);
+    }
+
+    @Test
     void 변경_묶음은_담긴_키의_격리만_닫고_남은_행은_그_뒤에도_승인할_수_있다() {
         PackDefinition pack = pack("qg-partial-close", "0.85");
         // 전체 판: B-2, B-3, B-4 가 격리된다.
@@ -411,12 +435,12 @@ class QualityGateTest {
                 D2, AT.plusSeconds(2), EditionKind.PARTIAL);
 
         assertThat(set.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
-        // 담긴 키 (B-3, B-4)의 격리만 닫혔다. 담지 않은 B-2 는 판정을 기다린다.
+        // 다시 판단한 키 (B-3)의 격리만 닫혔다. 담지 않은 B-2 와, 건너뛴 행의 B-4 (판단되지 않았다)는 판정을 기다린다.
         assertThat(quarantined.list("qg-partial-close", null, 0, 10))
             .extracting(QuarantinedRowRecord::itemKey, QuarantinedRowRecord::status, QuarantinedRowRecord::closedByEditionId)
             .containsExactly(tuple("B-2", QuarantineStatus.PENDING, null),
                     tuple("B-3", QuarantineStatus.SUPERSEDED, "qg-partial-close|src|2"),
-                    tuple("B-4", QuarantineStatus.SUPERSEDED, "qg-partial-close|src|2"));
+                    tuple("B-4", QuarantineStatus.PENDING, null));
         assertThatThrownBy(() -> ingest.approve(pack, "qg-partial-close|src|1|4", "reviewer-9", null, AT.plusSeconds(30)))
             .isInstanceOfSatisfying(QuarantineDecisionRejectedException.class,
                     e -> assertThat(e.code()).isEqualTo("ALREADY_DECIDED"));
@@ -442,7 +466,7 @@ class QualityGateTest {
             .extracting(QuarantinedRowRecord::status, QuarantinedRowRecord::closedByEditionId)
             .containsExactly(QuarantineStatus.SUPERSEDED, "qg-partial-same|src|2");
         assertThat(values.valueAsOf("qg-partial-same|Base|B-1", "count", D2).orElseThrow().value()).isEqualTo("1");
-        // 건너뛴 행뿐인 묶음은 닫지 않는다: 판이 없어 알림이 남지 않으므로, 닫으면 까닭을 따라갈 수 없다.
+        // 건너뛴 행의 키는 닫지 않는다: 그 행은 판단되지 않았다. 판이 되지 않는 묶음에서도, 판이 되는 묶음에서도 같다.
         PackDefinition skipped = pack("qg-partial-skip", "0.85");
         put(skipped, 1, D1, HEADER + "B-1,첫째,1,O-1\n");
         put(skipped, 2, D2, HEADER + "B-1,첫째,0,O-1\n");
@@ -451,6 +475,15 @@ class QualityGateTest {
         assertThat(nothing.outcome()).isEqualTo(IngestOutcome.UNCHANGED);
         assertThat(nothing.mapping().notices()).extracting(IngestNotice::code).containsExactly("INVALID_VALUE");
         assertThat(quarantined.find("qg-partial-skip|src|2|2").orElseThrow().status()).isEqualTo(QuarantineStatus.PENDING);
+        IngestResult withOther = ingest.ingest(skipped, "src", "묶음 2.csv",
+                (HEADER + "B-1,첫째,많음,O-1\nB-7,일곱째,7,O-1\n").getBytes(StandardCharsets.UTF_8), D2, AT.plusSeconds(4),
+                EditionKind.PARTIAL);
+        assertThat(withOther.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(quarantined.find("qg-partial-skip|src|2|2").orElseThrow().status()).isEqualTo(QuarantineStatus.PENDING);
+        // 앞 판의 항목을 지우는 행은 판단한 것이다: 그 키의 격리를 닫는다.
+        ingest.ingest(skipped, "src", "묶음 3.csv", ("code,title,count,other,tabnit_change\nB-1,,,,REMOVE\n").getBytes(StandardCharsets.UTF_8),
+                D2, AT.plusSeconds(5), EditionKind.PARTIAL);
+        assertThat(quarantined.find("qg-partial-skip|src|2|2").orElseThrow().status()).isEqualTo(QuarantineStatus.SUPERSEDED);
         // 승인한 행도 다음 전체 판에서 다시 판단된다: 같은 파일을 승인한 뒤에 다시 올리면 새 판이 되고 다시 격리된다.
         PackDefinition again = pack("qg-again", "0.85");
         String file = HEADER + "B-1,첫째,0,O-1\n";
@@ -462,10 +495,14 @@ class QualityGateTest {
         assertThat(repeated.mapping().quarantined()).extracting(QuarantinedRow::itemKey).containsExactly("B-1");
         assertThat(values.valueAsOf("qg-again|Base|B-1", "count", D2).orElseThrow().value()).isEqualTo("0");
         // 그 뒤의 전체 판은 남은 것을 모두 닫는다 (그 판에 없는 키의 것도).
-        put(pack, 5, D3, HEADER + "B-1,첫째,1,O-1\nB-5,다섯째,0,O-1\n");
-        ingest.ingest(pack, "src", "묶음 2.csv", ("code,title,count,other\nB-6,여섯째,0,O-1\n").getBytes(StandardCharsets.UTF_8),
-                D3, AT.plusSeconds(6), EditionKind.PARTIAL);
-        put(pack, 7, D3.plusDays(1), HEADER + "B-1,첫째,1,O-1\n");
+        // (받은 때는 앞의 승인보다 뒤여야 한다.)
+        assertThat(put(pack, 105, D3, HEADER + "B-1,첫째,1,O-1\nB-5,다섯째,0,O-1\n").outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(quarantined.list("qg-partial-close", QuarantineStatus.PENDING, 0, 10)).extracting(QuarantinedRowRecord::itemKey)
+            .containsExactly("B-5");
+        assertThat(ingest.ingest(pack, "src", "묶음 2.csv", ("code,title,count,other\nB-6,여섯째,0,O-1\n").getBytes(StandardCharsets.UTF_8),
+                D3, AT.plusSeconds(106), EditionKind.PARTIAL).outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(quarantined.count("qg-partial-close", QuarantineStatus.PENDING)).isEqualTo(2);
+        assertThat(put(pack, 107, D3.plusDays(1), HEADER + "B-1,첫째,1,O-1\n").outcome()).isEqualTo(IngestOutcome.ACCEPTED);
         assertThat(quarantined.count("qg-partial-close", QuarantineStatus.PENDING)).isZero();
     }
 

@@ -1119,7 +1119,8 @@ def q_score(row):
     if row[4] != "" and float(row[4]) < 0:
         failed.append("노출기준값")
     # 둘 가운데 지킨 수: 2 → 1.00, 1 → 0.50, 0 → 0.00 (소수 둘째 자리).
-    return "%.2f" % ((2 - len(failed)) / 2), failed
+    # 어긴 속성은 이름의 글자 코드 순으로 적는다 (D7 5절).
+    return "%.2f" % ((2 - len(failed)) / 2), sorted(failed)
 q_quarantined, q_skipped, q_accepted = [], [], 0
 for q_i, q_row in enumerate(q_defect):
     if not q_row[1].lstrip("-").isdigit() and q_row[1] != "":

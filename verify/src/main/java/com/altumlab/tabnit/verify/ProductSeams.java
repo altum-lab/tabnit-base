@@ -1,6 +1,8 @@
 package com.altumlab.tabnit.verify;
 
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -54,7 +56,80 @@ final class ProductSeams {
         if ("register-source".equals(seam) && "database".equals(input.get("kind")) && context != null && context.admin() != null) {
             return registerDatabaseSource(input, context.admin(), context.packId(), context.packDir());
         }
+        if ("register-source".equals(seam) && "rest-api".equals(input.get("kind")) && context != null && context.admin() != null) {
+            return registerRestSource(input, context.admin(), context.packId(), context.packDir());
+        }
         throw new NoProductPath(seam);
+    }
+
+    /**
+     * 모의 REST API 를 소스로 등록한다 (카드 C-23, C-25, D7 "소스"). 입력 파일의 행을 표 모양의 JSON (행마다 객체 하나)으로
+     * 답하는 작은 HTTP 서버를 띄우고, 제품에 그 주소를 소스로 등록한 뒤, 제품이 실제로 그 주소를 불러 답을 받는지 (연결
+     * 테스트)까지 본다. 판으로 읽어 넣지는 않는다: 이 확인의 Pack 의 판을 바꾸지 않는다.
+     *
+     * @param input rowsFrom (Pack 폴더 안의 CSV 파일), inputSource (그 답이 들어갈 입력 자료)
+     * @return registered: 등록되고 연결 테스트가 성공했는가
+     */
+    private static Map<String, Object> registerRestSource(Map<String, Object> input, HttpProduct admin, String packId, Path packDir) {
+        List<List<String>> lines = rows(input, packDir);
+        List<String> columns = lines.get(0);
+        StringBuilder json = new StringBuilder("[");
+        for (int r = 1; r < lines.size(); r++) {
+            json.append(r == 1 ? "" : ",").append("\n  {");
+            for (int c = 0; c < columns.size(); c++) {
+                json.append(c == 0 ? "" : ", ").append(HttpProduct.quoted(columns.get(c))).append(": ")
+                    .append(HttpProduct.quoted(c < lines.get(r).size() ? lines.get(r).get(c) : ""));
+            }
+            json.append('}');
+        }
+        byte[] answer = json.append("\n]\n").toString().getBytes(StandardCharsets.UTF_8);
+        HttpServer server;
+        try {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        }
+        catch (IOException e) {
+            throw new IllegalStateException("모의 REST API 를 띄우지 못했습니다: " + e.getMessage(), e);
+        }
+        server.createContext("/rows", exchange -> {
+            exchange.sendResponseHeaders(200, answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+        });
+        server.start();
+        try {
+            Product.Reply registered = admin.postJson("/api/v1/sources",
+                    "{\"packId\":" + HttpProduct.quoted(packId) + ",\"name\":\"acceptance-mock-rest-api\",\"kind\":\"REST_API\","
+                            + "\"url\":\"http://127.0.0.1:" + server.getAddress().getPort() + "/rows\",\"inputSourceId\":"
+                            + HttpProduct.quoted(String.valueOf(input.get("inputSource"))) + "}");
+            if (registered.status() != 200 || !(registered.body() instanceof Map<?, ?> source) || !(source.get("id") instanceof String id)) {
+                return Map.of("registered", false);
+            }
+            Product.Reply tested = admin.postJson("/api/v1/source-connection-tests", "{\"id\":" + HttpProduct.quoted(id) + "}");
+            boolean reachable = tested.status() == 200 && tested.body() instanceof Map<?, ?> result && Boolean.TRUE.equals(result.get("ok"));
+            return Map.of("registered", reachable);
+        }
+        finally {
+            server.stop(0);
+        }
+    }
+
+    /** 입력의 rowsFrom 이 가리키는 CSV 파일의 줄들. 첫 줄은 열의 이름이다. */
+    private static List<List<String>> rows(Map<String, Object> input, Path packDir) {
+        Path file = packDir.resolve(String.valueOf(input.get("rowsFrom"))).normalize();
+        if (!file.startsWith(packDir) || !Files.isRegularFile(file)) {
+            throw new IllegalStateException("모의 소스에 옮길 입력 파일이 Pack 폴더 안에 없습니다: " + input.get("rowsFrom"));
+        }
+        List<List<String>> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8).stream().filter(line -> !line.isBlank()).map(ProductSeams::cells).toList();
+        }
+        catch (IOException e) {
+            throw new IllegalStateException("입력 파일을 읽지 못했습니다: " + input.get("rowsFrom"), e);
+        }
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("모의 소스에 옮길 입력 파일이 비어 있습니다: " + input.get("rowsFrom"));
+        }
+        return lines;
     }
 
     /** 모의 데이터베이스의 비밀번호를 담는 설치 설정의 이름. 제품과 이 실행기가 한 JVM 에서 돈다: 시스템 속성으로 넣는다. */

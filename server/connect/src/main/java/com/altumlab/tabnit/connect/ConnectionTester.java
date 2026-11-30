@@ -89,25 +89,34 @@ public class ConnectionTester {
                 return ConnectionTestResult.failed("SECRET_MISSING", "설치 설정에 비밀 값 " + definition.secretName()
                         + " 이(가) 없습니다. 서버를 운영하는 사람이 설치 설정에 그 이름으로 값을 넣고 앱을 다시 띄운 뒤 다시 시험하세요.");
             }
-            // 비밀 값은 설치 설정이 정한 곳 (종류, 방식, 호스트, 포트)에만 보낸다. 붙어 보기 전에 본다: 다른 곳에는 값이
-            // 가지 않는다. 적지 않았거나 꼴이 틀린 것도 보내지 않는 쪽으로 닫는다.
+            // 비밀 값은 설치 설정이 정한 곳 (종류, 방식, 호스트, 포트. REST API 는 경로의 앞머리도 적을 수 있다)에만 보낸다.
+            // 붙어 보기 전에 본다: 다른 곳에는 값이 가지 않는다. 적지 않았거나 꼴이 틀린 것도 보내지 않는 쪽으로 닫는다.
             String allowed = found.get().target();
             if (allowed == null || allowed.isBlank()) {
                 return ConnectionTestResult.failed("SECRET_NOT_ALLOWED", "설치 설정에 비밀 값 " + definition.secretName()
                         + " 을(를) 보낼 수 있는 곳이 적혀 있지 않아 보내지 않았습니다. 서버를 운영하는 사람이 설치 설정에 그 값을 보낼 곳을"
                         + " 함께 적고 앱을 다시 띄운 뒤 다시 시험하세요.");
             }
-            String canonical = canonicalTarget(allowed);
-            if (canonical == null) {
+            Bound bound = bound(allowed);
+            if (bound == null) {
                 return ConnectionTestResult.failed("SECRET_NOT_ALLOWED", "설치 설정에 적힌 비밀 값 " + definition.secretName()
-                        + " 을(를) 보낼 곳의 꼴이 틀려 보내지 않았습니다. 서버를 운영하는 사람이 postgresql://호스트:포트 나 https://호스트"
-                        + " 의 꼴로 (경로와 데이터베이스의 이름 없이) 고쳐 적고 앱을 다시 띄운 뒤 다시 시험하세요.");
+                        + " 을(를) 보낼 곳의 꼴이 틀려 보내지 않았습니다. 서버를 운영하는 사람이 postgresql://호스트:포트 (데이터베이스의"
+                        + " 이름 없이)나 https://호스트 또는 https://호스트/경로 의 꼴로 고쳐 적고 앱을 다시 띄운 뒤 다시 시험하세요. 경로에는"
+                        + " 영어 글자, 숫자, 점, 밑줄, 물결표, 붙임표만 씁니다.");
             }
-            if (!targetOf(definition).equals(canonical)) {
+            if (!targetOf(definition).equals(bound.origin())) {
                 return ConnectionTestResult.failed("SECRET_NOT_ALLOWED", "비밀 값 " + definition.secretName()
                         + " 은(는) 이 소스가 붙는 곳으로 보낼 수 없게 설치 설정에 묶여 있어 보내지 않았습니다. 소스의 종류, 주소의 방식"
                         + " (http, https), 호스트, 포트가 맞는지 확인하거나, 서버를 운영하는 사람에게 설치 설정의 그 값을 보낼 곳을 확인해"
                         + " 달라고 하세요.");
+            }
+            // 경로까지 묶은 값은 그 경로와 그 아래의 주소에만 보낸다. 글자 그대로 견준다: 돌아가는 마디 (. 과 ..), 퍼센트로
+            // 적은 글자, 빈 마디가 든 주소는 그 서버가 다른 경로로 읽을 수 있으므로 경로에 묶인 값을 보내지 않는다.
+            if (bound.path() != null && !under(bound.path(), SourceDefinition.address(definition.url()).getRawPath())) {
+                return ConnectionTestResult.failed("SECRET_NOT_ALLOWED", "비밀 값 " + definition.secretName()
+                        + " 은(는) 설치 설정에 정한 경로와 그 아래의 주소에만 보낼 수 있게 묶여 있어 보내지 않았습니다. 소스의 주소의 경로가"
+                        + " 맞는지 (경로에는 영어 글자, 숫자, 점, 밑줄, 물결표, 붙임표만 쓰고 . 이나 .. 인 마디가 없어야 합니다) 확인하거나,"
+                        + " 서버를 운영하는 사람에게 설치 설정의 그 값을 보낼 곳을 확인해 달라고 하세요.");
             }
             secret = found.get().value();
         }
@@ -126,10 +135,41 @@ public class ConnectionTester {
     }
 
     /**
-     * 설치 설정에 적은 보낼 곳을 같은 꼴로 옮긴다. 꼴이 틀리면 null 이다 (어느 소스와도 같지 않다).
-     * 방식은 postgresql, http, https 만이고, 방식과 호스트와 포트만 적는다 (경로, 물음표 뒤, 아이디와 비밀번호가 없다).
+     * 설치 설정이 비밀 값을 묶은 곳.
+     *
+     * @param origin 방식://호스트:포트 (소문자)
+     * @param path 경로의 앞머리 (빗금으로 시작하고 빗금으로 끝나지 않는다). 적지 않았으면 null: 그 호스트의 어느 경로에든 보낸다
      */
-    static String canonicalTarget(String configured) {
+    record Bound(String origin, String path) {
+    }
+
+    /** 묶음에 쓸 수 있는 경로: 마디마다 영어 글자, 숫자, 점, 밑줄, 물결표, 붙임표. 퍼센트로 적은 글자와 빈 마디가 없다. */
+    private static final java.util.regex.Pattern PLAIN_PATH = java.util.regex.Pattern.compile("(/[A-Za-z0-9._~-]+)+");
+
+    /** 묶음에 쓸 수 있는 경로이고 돌아가는 마디 (. 과 ..)가 없는가. */
+    private static boolean plain(String path) {
+        if (path == null || !PLAIN_PATH.matcher(path).matches()) {
+            return false;
+        }
+        for (String segment : path.substring(1).split("/")) {
+            if (segment.equals(".") || segment.equals("..")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 주소의 경로가 묶은 경로와 같거나 그 아래인가. 마디의 경계에서 견준다 (/rows 는 /rowsx 를 품지 않는다). 끝의 빗금 하나는 뗀다. */
+    private static boolean under(String prefix, String path) {
+        String trimmed = path != null && path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        return plain(trimmed) && (trimmed.equals(prefix) || trimmed.startsWith(prefix + "/"));
+    }
+
+    /**
+     * 설치 설정에 적은 보낼 곳을 읽는다. 꼴이 틀리면 null 이다 (어느 소스와도 같지 않다). 방식은 postgresql, http, https 만이다.
+     * 물음표 뒤, 조각, 아이디와 비밀번호를 적지 않는다. 경로는 http 와 https 에만, 묶음에 쓸 수 있는 꼴로만 적는다 (AD-493 의 (사)).
+     */
+    static Bound bound(String configured) {
         URI uri;
         try {
             uri = new URI(configured.strip());
@@ -137,12 +177,29 @@ public class ConnectionTester {
         catch (java.net.URISyntaxException e) {
             return null;
         }
-        String path = uri.getRawPath();
         if (uri.getScheme() == null || uri.getHost() == null || uri.getHost().isEmpty() || uri.getRawUserInfo() != null
-                || uri.getRawQuery() != null || uri.getRawFragment() != null || (path != null && !path.isEmpty() && !path.equals("/"))) {
+                || uri.getRawQuery() != null || uri.getRawFragment() != null) {
             return null;
         }
-        return target(uri.getScheme(), uri.getHost(), uri.getPort());
+        String origin = target(uri.getScheme(), uri.getHost(), uri.getPort());
+        if (origin == null) {
+            return null;
+        }
+        String path = uri.getRawPath();
+        if (path == null || path.isEmpty() || path.equals("/")) {
+            return new Bound(origin, null);
+        }
+        String prefix = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        if (DATABASE_SCHEME.equalsIgnoreCase(uri.getScheme()) || !plain(prefix)) {
+            return null;
+        }
+        return new Bound(origin, prefix);
+    }
+
+    /** 경로 없이 적은 보낼 곳을 한 가지 꼴 (방식://호스트:포트)로 옮긴다. 꼴이 틀렸거나 경로를 적었으면 null 이다. */
+    static String canonicalTarget(String configured) {
+        Bound bound = bound(configured);
+        return bound == null || bound.path() != null ? null : bound.origin();
     }
 
     /** 포트를 적지 않았으면 그 방식의 기본 포트다. 모르는 방식이나 범위 밖의 포트이면 null 이다. */
@@ -348,7 +405,12 @@ public class ConnectionTester {
         }
     }
 
-    private static ConnectionTestResult restResult(int status) {
+    /** 붙는 데에 주는 시간. 읽어 오기가 같은 값을 쓴다. */
+    Duration timeout() {
+        return this.timeout;
+    }
+
+    static ConnectionTestResult restResult(int status) {
         if (status >= 200 && status < 300) {
             return ConnectionTestResult.succeeded("주소가 답했습니다 (HTTP " + status + ").");
         }

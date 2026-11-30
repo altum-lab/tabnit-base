@@ -334,7 +334,7 @@ class SourceCollectionsApiTests {
 			.with(DATA_MANAGER)
 			.with(csrf())).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_COLLECTION"));
 
-		// REST API 의 소스에서는 아직 읽어 오지 않는다.
+		// REST API 의 소스는 매핑이 JSON 인 입력 자료에만 넣는다 (이 입력 자료의 매핑은 CSV 다).
 		String rest = JsonPath.read(this.mvc
 			.perform(post("/api/v1/sources").contentType(MediaType.APPLICATION_JSON)
 				.content("{ \"packId\": \"" + packId + "\", \"name\": \"rest\", \"kind\": \"REST_API\", \"url\": \"https://api.example.invalid/rows\","
@@ -346,7 +346,7 @@ class SourceCollectionsApiTests {
 			.getResponse()
 			.getContentAsString(), "$.id");
 		collect(rest, "2026-01-01", DATA_MANAGER).andExpect(status().isConflict())
-			.andExpect(jsonPath("$.code").value("SOURCE_KIND_NOT_COLLECTABLE"));
+			.andExpect(jsonPath("$.code").value("SOURCE_FORMAT_MISMATCH"));
 
 		// 쓰지 않는 소스에서는 읽어 오지 않는다.
 		this.mvc.perform(post("/api/v1/source-updates").contentType(MediaType.APPLICATION_JSON)

@@ -4537,20 +4537,20 @@ components:
     EntityRegistrationViolation:
       type: object
       description: 등록할 개체가 어긴 제약 하나
-      required: [constraintKind, message]
+      required: [attribute, value, constraintKind, constraintName, message]
       properties:
         attribute:
-          type: string
-          description: 어긴 속성의 이름. 속성에 건 제약이 아니면 없다
+          type: [string, 'null']
+          description: 어긴 속성의 이름. 속성에 건 제약이 아니면 null
         value:
-          type: string
-          description: 걸린 값 (표준 표기). 값이 없어서 어긴 것이면 없다
+          type: [string, 'null']
+          description: 걸린 값 (표준 표기). 값이 없어서 어긴 것이면 null
         constraintKind:
           type: string
           description: 제약의 종류 (예 MinInclusive, MinCount)
         constraintName:
-          type: string
-          description: 그 제약이 딸린, 이름 있는 제약의 이름. 없으면 없다
+          type: [string, 'null']
+          description: 그 제약이 딸린, 이름 있는 제약의 이름. 없으면 null
         message:
           type: string
           description: 알리는 한국어 문구

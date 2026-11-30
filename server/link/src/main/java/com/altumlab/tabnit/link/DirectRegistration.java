@@ -241,7 +241,8 @@ public final class DirectRegistration {
             }
             String raw = text(values.get(name));
             // 읽개가 떼는 것과 같은 빈칸을 뗀다. 떼고 나서 비면 값이 없는 것이다.
-            String trimmed = raw == null || !storable(raw) ? "" : CsvTableReader.trim(raw);
+            // 읽개는 CR 을 줄바꿈 (LF)으로 바꿔 읽는다: CR 이 든 값은 다른 값으로 읽힌다. 이 속성의 차례에 막는다.
+            String trimmed = raw == null || !storable(raw) || raw.indexOf('\r') >= 0 ? "" : CsvTableReader.trim(raw);
             String canonical = trimmed.isEmpty() ? null : parser.canonical(format, trimmed, null, null, null, null);
             if (canonical == null) {
                 throw invalidValue(name, format);

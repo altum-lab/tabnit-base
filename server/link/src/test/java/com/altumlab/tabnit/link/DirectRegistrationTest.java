@@ -211,6 +211,11 @@ class DirectRegistrationTest {
         }
         // 키를 값보다 먼저 본다: 키에 캐리지 리턴이 들고 속성도 틀렸으면 키를 알린다.
         assertRejected(() -> DirectRegistration.read(pack, "Base", "A\rB", Map.of("nope", "x")), "INVALID_KEY", "key");
+        // 값도 속성의 이름의 차례로 본다: 캐리지 리턴이 든 값이 그 뒤의 없는 속성보다 먼저 알려진다.
+        java.util.LinkedHashMap<String, String> mixed = new java.util.LinkedHashMap<>();
+        mixed.put("zzz", "x");
+        mixed.put("title", "첫 줄\r둘째 줄");
+        assertRejected(() -> DirectRegistration.read(pack, "Base", "B-1", mixed), "INVALID_VALUE", "values.title");
         // 키의 가운데 줄바꿈 (LF)과 탭은 읽개가 그대로 읽는다: 받는다.
         assertThat(DirectRegistration.read(pack, "Base", "A\nB\tC", Map.of()).entity().entityKey()).isEqualTo("A\nB\tC");
         // 값: 빈칸만 든 값 (줄 바꿈 없는 빈칸 포함)은 값이 없는 것이다. 짝이 맞지 않는 글자 조각과 줄바꿈이 바뀌는 값도.

@@ -98,14 +98,19 @@ class EntityRegistrationController {
 		Map<String, ?> values = values(body.get("values"));
 		LocalDate given = effectiveDate(body.get("effectiveDate"));
 		if (given != null) {
-			// 요청이 준 적용일은 처리 전에 남긴다: 거부된 요청의 감사 기록에도 있다. 주지 않은 것 (오늘)은 정한 뒤에 남긴다.
+			// 요청이 준 적용일은 처리 전에 남긴다: 거부된 요청의 감사 기록에도 있다. 주지 않은 것 (오늘)은 정하는 자리에서
+			// 남긴다.
 			AuditTrail.asOf(given);
 		}
 
 		// 적용일을 주지 않았으면 오늘이다: 설치 설정의 시간대에서의 날짜 (조회 시점의 기본값과 같다, D2 AD-40). 그 Pack 의
 		// 처리 차례를 잡은 뒤에 정한다.
-		EditionProcessing.Registration done = this.processing.register(packId,
-				() -> given != null ? given : LocalDate.now(this.clock.withZone(this.installationZone)), pack -> {
+		EditionProcessing.Registration done = this.processing.register(packId, () -> {
+			LocalDate date = given != null ? given : LocalDate.now(this.clock.withZone(this.installationZone));
+			// 그 뒤에 거부돼도 (이미 있는 개체, 제약) 감사 기록에 적용일이 있다.
+			AuditTrail.asOf(date);
+			return date;
+		}, pack -> {
 			try {
 				return DirectRegistration.prepare(pack, entityType, key, values, this.entities);
 			}
@@ -122,7 +127,6 @@ class EntityRegistrationController {
 		});
 
 		LocalDate effectiveDate = done.effectiveDate();
-		AuditTrail.asOf(effectiveDate);
 		IngestResult ingest = done.result().ingest();
 		AuditTrail.detail("outcome", ingest.outcome().name());
 		AuditTrail.detail("editionId", ingest.editionId());

@@ -299,7 +299,11 @@ class EntityRegistrationApiTests {
 				.andExpect(jsonPath("$.code").value("CONSTRAINT_VIOLATION"))
 				.andExpect(jsonPath("$.field").value("values.지침제목"))
 				.andExpect(jsonPath("$.violations", hasSize(1)))
-				.andExpect(jsonPath("$.violations[0].value").doesNotExist());
+				.andExpect(jsonPath("$.violations[0].value").doesNotExist())
+				// 규격대로다: 없는 것은 빠지지 않고 null 로 나간다.
+				.andExpect(jsonPath("$.violations[0]", org.hamcrest.Matchers.hasKey("value")))
+				.andExpect(jsonPath("$.violations[0]", org.hamcrest.Matchers.hasKey("constraintName")))
+				.andExpect(jsonPath("$.violations[0].attribute").value("지침제목"));
 		}
 		// 빈칸만 든 값은 값이 없는 것이다: 있어야 하는 속성을 채우지 못한다 (줄 바꿈 없는 빈칸도).
 		register("{ \"packId\": \"reg-review\", \"entityType\": \"운영지침\", \"key\": \"G-95\","

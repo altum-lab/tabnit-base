@@ -2275,14 +2275,14 @@ export interface components {
         };
         /** @description 등록할 개체가 어긴 제약 하나 */
         EntityRegistrationViolation: {
-            /** @description 어긴 속성의 이름. 속성에 건 제약이 아니면 없다 */
-            attribute?: string;
-            /** @description 걸린 값 (표준 표기). 값이 없어서 어긴 것이면 없다 */
-            value?: string;
+            /** @description 어긴 속성의 이름. 속성에 건 제약이 아니면 null */
+            attribute: string | null;
+            /** @description 걸린 값 (표준 표기). 값이 없어서 어긴 것이면 null */
+            value: string | null;
             /** @description 제약의 종류 (예 MinInclusive, MinCount) */
             constraintKind: string;
-            /** @description 그 제약이 딸린, 이름 있는 제약의 이름. 없으면 없다 */
-            constraintName?: string;
+            /** @description 그 제약이 딸린, 이름 있는 제약의 이름. 없으면 null */
+            constraintName: string | null;
             /** @description 알리는 한국어 문구 */
             message: string;
         };

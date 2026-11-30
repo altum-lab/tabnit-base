@@ -77,6 +77,9 @@ final class EditionNotices {
 					+ value + ". 지난 날짜로는 고쳐 넣지 않습니다. 뜻한 것이 맞는지 확인하세요.";
 			case "ALREADY_PAST" -> row + "의" + named(subject) + "을(를) 넣지 않았습니다. 적힌 기간이 이 판의 적용일보다 앞에서 끝납니다"
 					+ value + ". 지난 기간은 고쳐 넣지 않습니다. 그 행이 더 필요 없으면 파일에서 빼세요.";
+			// 격리한 행: 그 행은 넣지 않았다. 값은 "score=…; threshold=…; failed=…" 이다 (D5 5절 edition_notice).
+			case "BELOW_THRESHOLD" -> row + "을 넣지 않고 격리했습니다. 품질의 점수가 이 입력 자료의 기준에 못 미칩니다" + value
+					+ ". 격리된 행의 목록에서 승인하거나 반려하세요. 값을 고쳐 다음 판에 담아 올려도 됩니다.";
 			default -> row + "에 알림이 있습니다. 이유의 코드: " + notice.code() + (subject == null ? "" : ", 대상: " + subject)
 					+ (detail == null ? "" : ", 값: " + detail) + ". 그 행을 확인하세요.";
 		};

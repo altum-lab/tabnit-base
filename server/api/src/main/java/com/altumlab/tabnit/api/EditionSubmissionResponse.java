@@ -25,8 +25,8 @@ import java.util.TreeMap;
  */
 record EditionSubmissionResponse(String outcome, String editionId, String packId, String inputSourceId,
 		String inputSourceLabel, int editionNo, String kind,
-		LocalDate effectiveDate, int itemCount, List<Change> changes, List<Notice> notices, List<Retried> retriedChanges,
-		boolean processingNotStarted) {
+		LocalDate effectiveDate, int itemCount, List<Change> changes, List<Notice> notices,
+		List<QuarantinedRowSummary> quarantinedRows, List<Retried> retriedChanges, boolean processingNotStarted) {
 
 	/**
 	 * @param changedValues 그 행에서 바뀐 속성 값. 이전 값을 알 수 없으면 null 이다 (D2 AD-367)
@@ -116,7 +116,8 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 	 * @param actionCounts 변동마다 저장된 조치의 수. 변동 이벤트의 식별자로 찾는다
 	 */
 	static EditionSubmissionResponse stored(Edition edition, int itemCount, List<ChangeEvent> events,
-			List<IngestNotice> notices, Optional<PackDefinition> pack, Map<String, EntityViews.Item> entities,
+			List<IngestNotice> notices, List<com.altumlab.tabnit.link.QuarantinedRow> quarantined,
+			Optional<PackDefinition> pack, Map<String, EntityViews.Item> entities,
 			Map<String, List<ChangeFailureDetail>> failures, Map<String, Integer> actionCounts) {
 		List<Change> changes = new ArrayList<>();
 		for (ChangeEvent event : events) {
@@ -135,7 +136,7 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 			.toList();
 		return new EditionSubmissionResponse(IngestOutcome.ACCEPTED.name(), edition.id(), edition.packId(),
 				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.kind().name(),
-				edition.effectiveDate(), itemCount, changes, shown, List.of(),
+				edition.effectiveDate(), itemCount, changes, shown, QuarantinedRowSummary.of(quarantined, pack), List.of(),
 				false);
 	}
 
@@ -211,7 +212,8 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 		return new EditionSubmissionResponse(result.ingest().outcome().name(), edition.id(), edition.packId(),
 				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.kind().name(),
 				edition.effectiveDate(), accepted && mapping != null ? mapping.items().size() : 0, changes, notices,
-				retried,
+				// 받아들인 판의 것만 싣는다: 판이 되지 않았으면 격리한 것도 저장하지 않았다.
+				QuarantinedRowSummary.of(accepted && mapping != null ? mapping.quarantined() : List.of(), pack), retried,
 				result.processingNotStarted());
 	}
 }

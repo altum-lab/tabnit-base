@@ -23,11 +23,12 @@ import java.util.List;
  * @param itemCount 받아들일 항목(행)의 수
  * @param changeCounts 앞 판과 견줘 바뀐 항목의 수. 첫 판이면 모두 0 이다
  * @param notices 알림. 판을 올렸을 때의 알림과 같고 순서도 같다 (행 번호, 종류, 코드, 내용)
+ * @param quarantinedRows 올리면 격리될 행과 그 점수. 행 번호 순이다
  * @param rejection 거부하는 까닭. 거부하지 않으면 null
  */
 record MappingTestResponse(String outcome, String packId, String inputSourceId, LocalDate effectiveDate, Integer editionNo,
 		String previousEditionId, int itemCount, ChangeCounts changeCounts,
-		List<EditionSubmissionResponse.Notice> notices, Rejection rejection) {
+		List<EditionSubmissionResponse.Notice> notices, List<QuarantinedRowSummary> quarantinedRows, Rejection rejection) {
 
 	static final String WOULD_ACCEPT = "WOULD_ACCEPT";
 
@@ -43,7 +44,7 @@ record MappingTestResponse(String outcome, String packId, String inputSourceId, 
 	}
 
 	static MappingTestResponse of(String packId, String inputSourceId, LocalDate effectiveDate, IngestPreview preview,
-			String rejectionMessage) {
+			String rejectionMessage, java.util.Optional<com.altumlab.tabnit.pack.PackDefinition> pack) {
 		MappingOutcome mapping = preview.mapping();
 		List<EditionSubmissionResponse.Notice> notices = new ArrayList<>();
 		int added = 0;
@@ -71,7 +72,8 @@ record MappingTestResponse(String outcome, String packId, String inputSourceId, 
 				? new Rejection(preview.reasonCode(), preview.reasonDetail(), rejectionMessage) : null;
 		return new MappingTestResponse(outcome, packId, inputSourceId, effectiveDate, preview.editionNo(),
 				preview.previousEditionId(), mapping == null ? 0 : mapping.items().size(),
-				new ChangeCounts(added, changed, removed), notices, rejection);
+				new ChangeCounts(added, changed, removed), notices,
+				QuarantinedRowSummary.of(mapping == null ? List.of() : mapping.quarantined(), pack), rejection);
 	}
 
 }

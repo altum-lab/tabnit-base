@@ -104,7 +104,21 @@ public class MappingExecutor {
      */
     EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
             List<PreviousItem> previousItems, EditionKind kind) {
+        return plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems, kind, false);
+    }
+
+    /**
+     * 위와 같고, 승인한 격리된 행을 넣는 계획을 세울 수 있다 (카드 C-22).
+     *
+     * @param released 승인한 격리된 행인가. 그러면 내용은 격리할 때 적어 둔 칸의 글 ({@link ReleasedRows})이고, 입력 자료의
+     *        파일 형식으로 읽지 않는다. 행의 점수를 매기지 않는다: 사람이 넣기로 판정한 행이다. 변경 묶음이어야 한다
+     */
+    EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
+            List<PreviousItem> previousItems, EditionKind kind, boolean released) {
         Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
+        if (released && kind != EditionKind.PARTIAL) {
+            throw new IllegalArgumentException("승인한 격리된 행은 변경 묶음으로만 넣습니다.");
+        }
         Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
         Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
@@ -125,7 +139,10 @@ public class MappingExecutor {
                     + " 적재하세요.");
         }
         TableFile file;
-        if (mapping.fileFormat() == MappingFileFormat.XLSX) {
+        if (released) {
+            file = ReleasedRows.read(content);
+        }
+        else if (mapping.fileFormat() == MappingFileFormat.XLSX) {
             if (mapping.sheetName() == null) {
                 throw new IllegalArgumentException("Pack " + pack.packId() + " 의 입력 자료 " + inputSourceId
                         + " 은(는) 엑셀로 받는데 매핑에 읽을 시트의 이름이 없습니다. 매핑에 tabnit:sheetName 을 적고 Pack 을 다시 적재하세요.");
@@ -158,7 +175,7 @@ public class MappingExecutor {
         }
         requireColumns(needed, file);
         return new EditionPlanner(pack, mapping, file, new Provenance(inputSourceId, editionNo), effectiveDate,
-                previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL).plan();
+                previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL, !released).plan();
     }
 
     /**

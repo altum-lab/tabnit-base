@@ -613,6 +613,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quarantined-rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 격리된 행의 목록을 돌려준다
+         * @description 점수가 그 입력 자료의 기준에 못 미쳐 넣지 않은 행 (D7 5절 "품질 게이트와 격리"). 입력 자료의 식별자의 글자 코드 순, 그 안에서 뒤의 판부터, 행 번호 순이다. 보기 권한 (READ)이 있어야 부른다. 관계를 읽지 않으므로 조회 시점을 받지 않는다
+         */
+        get: operations["listQuarantinedRows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quarantine-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 격리된 행을 승인하거나 반려한다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 승인 (APPROVE)하면 그 행이 격리할 때 읽은 값 그대로 변경 묶음 하나로 들어온다: 적용일은 그 행이 담겨 온 판의 적용일이고, 점수를 다시 매기지 않으며, 판 올리기와 같은 차례로 그 변동을 처리한다 (영향 범위, 규칙, 조치). 넣은 것과 판정의 기록은 함께 되거나 함께 안 된다. 반려 (REJECT)하면 넣지 않는다. 판정을 기다리는 (PENDING) 행만 판정한다: 이미 판정했거나, 그 입력 자료에 새 판이 들어와 닫힌 행은 409 다
+         */
+        post: operations["decideQuarantinedRow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/change-event-withdrawals": {
         parameters: {
             query?: never;
@@ -1746,6 +1786,8 @@ export interface components {
             fileFormat: "CSV" | "XLSX" | "JSON";
             sheetName: string | null;
             defaultDatePattern: string | null;
+            /** @description 격리의 기준. 행의 점수가 이 값에 못 미치면 넣지 않고 격리한다. 없으면 격리하지 않는다 */
+            qualityThreshold: number | null;
             requiredColumns: string[];
             /** @description 항목의 키 열. 판을 비교할 때 이 열로 같은 항목을 찾는다 */
             itemKeyColumns: string[];
@@ -2538,6 +2580,8 @@ export interface components {
             changes: components["schemas"]["EditionChange"][];
             /** @description 투입의 알림 (건너뛴 행 등). 내용이 앞 판과 같아 UNCHANGED 면 비어 있다. 바꾸는 것이 없어 UNCHANGED 인 변경 묶음은 그 묶음을 읽으며 나온 알림이 여기에만 있다 (판이 없어 저장하지 않는다) */
             notices: components["schemas"]["EditionNotice"][];
+            /** @description 점수가 기준에 못 미쳐 넣지 않고 격리한 행. 행 번호 순이다. 기준이 없는 입력 자료에서는 비어 있다. 판정은 격리된 행의 목록 (listQuarantinedRows)에서 한다 */
+            quarantinedRows: components["schemas"]["QuarantinedRowSummary"][];
             /** @description 이 요청이 함께 다시 처리한, 앞선 판의 변동. 전에 처리에 실패해 남아 있던 것이다. 보통 비어 있다 */
             retriedChanges: components["schemas"]["RetriedChange"][];
             /** @description 판은 받아들였지만 변동의 처리를 시작하지 못했는가. true 면 changes 의 처리 상태는 모두 PENDING 이고, 다음에 받아들여진 판을 올릴 때 처리된다 */
@@ -2799,6 +2843,8 @@ export interface components {
             };
             /** @description 알림. 올렸을 때의 notices 와 같다 */
             notices: components["schemas"]["EditionNotice"][];
+            /** @description 올리면 격리될 행과 그 점수. 올렸을 때의 quarantinedRows 와 같다 */
+            quarantinedRows: components["schemas"]["QuarantinedRowSummary"][];
             /** @description 거부하는 까닭. 거부하지 않으면 null */
             rejection: {
                 /** @description 이유의 코드. 올렸을 때의 reasonCode 와 같다 */
@@ -2809,9 +2855,98 @@ export interface components {
                 message: string;
             } | null;
         };
+        /**
+         * @description 격리된 행의 상태. PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다. SUPERSEDED 판정하기 전에 그 입력 자료에 새 판이 들어와 닫혔다 (새 판이 그 행을 다시 판단했다)
+         * @enum {string}
+         */
+        QuarantineStatus: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
+        /** @description 제약을 어긴 속성 하나 */
+        FailedAttribute: {
+            name: string;
+            /** @description 속성의 이름표. Pack 에 그 속성이 없어졌으면 이름이다 */
+            label: string;
+        };
+        /** @description 판을 올리거나 돌려 볼 때 격리된 (격리될) 행 하나 */
+        QuarantinedRowSummary: {
+            /** @description 그 파일에서의 행 번호 */
+            rowNo: number;
+            itemKey: string;
+            /** @description 점수. 0 ~ 1, 소수 둘째 자리. 제약을 지킨 속성의 수 ÷ 제약이 걸린 속성의 수 (D6 6절 "행의 점수") */
+            score: number;
+            /** @description 그 입력 자료의 격리의 기준. 점수가 이 값에 못 미쳐 격리했다 */
+            threshold: number;
+            /** @description 제약을 어긴 속성. 이름의 글자 코드 순이다 */
+            failedAttributes: components["schemas"]["FailedAttribute"][];
+        };
+        /** @description 격리된 행 하나 */
+        QuarantinedRow: {
+            id: string;
+            packId: string;
+            inputSourceId: string;
+            inputSourceLabel: string;
+            /** @description 이 행이 담겨 온 판 */
+            editionId: string;
+            editionNo: number;
+            /**
+             * Format: date
+             * @description 그 판의 적용일. 승인하면 이 날짜로 들어간다
+             */
+            effectiveDate: string;
+            rowNo: number;
+            itemKey: string;
+            score: number;
+            /** @description 격리할 때의 기준 */
+            threshold: number;
+            failedAttributes: components["schemas"]["FailedAttribute"][];
+            /** @description 그 행의 칸. 파일의 열의 차례 그대로다. 승인하면 이 값이 들어간다 */
+            cells: {
+                column: string;
+                /** @description 읽은 값. 빈 칸은 빈 글자 */
+                value: string;
+            }[];
+            status: components["schemas"]["QuarantineStatus"];
+            /** @description 판정한 사람의 아이디. 판정하지 않았으면 null */
+            decidedBy: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            note: string | null;
+            /** @description 승인해 넣은 변경 묶음의 판. 승인했지만 바뀌는 것이 없었거나 승인하지 않았으면 null */
+            releasedEditionId: string | null;
+            /** @description 이 격리를 닫은 판 (SUPERSEDED 일 때) */
+            closedByEditionId: string | null;
+            /** @description 지금 내릴 수 있는 판정. 판정을 기다리는 행이면 APPROVE 와 REJECT, 아니면 비어 있다 */
+            allowedDecisions: ("APPROVE" | "REJECT")[];
+        };
+        QuarantinedRowList: {
+            packId: string;
+            /** @description 거른 상태. 거르지 않았으면 null */
+            status: components["schemas"]["QuarantineStatus"] | null;
+            /** @description 거른 것의 전체 수 */
+            total: number;
+            offset: number;
+            limit: number;
+            rows: components["schemas"]["QuarantinedRow"][];
+        };
+        QuarantineDecisionResult: {
+            row: components["schemas"]["QuarantinedRow"];
+            /** @description 승인한 행을 넣은 결과. 반려했으면 null */
+            released: {
+                /**
+                 * @description ACCEPTED 변경 묶음의 판이 됐다. UNCHANGED 넣어도 바뀌는 것이 없어 판을 만들지 않았다
+                 * @enum {string}
+                 */
+                outcome: "ACCEPTED" | "UNCHANGED";
+                /** @description 넣은 판. UNCHANGED 면 null */
+                editionId: string | null;
+                /** @description 그 판의 변동 이벤트 */
+                changeEventIds: string[];
+                /** @description 넣기는 했지만 변동의 처리를 시작하지 못했다. 변동은 대기로 남아 있다 */
+                processingNotStarted: boolean;
+            } | null;
+        };
         /** @description 투입의 알림 하나. 종류와 이유의 코드와 값, 그리고 그것을 풀어 쓴 문구다 */
         EditionNotice: {
-            /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED */
+            /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED, QUARANTINED_ROW (점수가 기준에 못 미쳐 격리한 행. 코드 BELOW_THRESHOLD) */
             kind: string;
             /** @description 걸린 행의 번호 */
             rowNo: number;
@@ -2845,7 +2980,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "QUARANTINE_ALREADY_DECIDED" | "QUARANTINE_RELEASE_REJECTED";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -4062,6 +4197,74 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listQuarantinedRows: {
+        parameters: {
+            query: {
+                packId: string;
+                /** @description 이 상태의 것만. 없으면 모두 */
+                status?: components["schemas"]["QuarantineStatus"];
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 격리된 행 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuarantinedRowList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    decideQuarantinedRow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 격리된 행의 id. 서버가 준 값을 그대로 보낸다 */
+                    quarantinedRowId: string;
+                    /** @enum {string} */
+                    decision: "APPROVE" | "REJECT";
+                    /** @description 사유. 적지 않아도 된다 */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 판정한 뒤의 그 행과, 승인했으면 넣은 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuarantineDecisionResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

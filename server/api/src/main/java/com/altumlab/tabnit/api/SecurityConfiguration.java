@@ -155,9 +155,9 @@ class SecurityConfiguration {
 					SourcesController.CONNECTION_TESTS_PATH)
 			.hasAnyAuthority(holding(Permission.SYSTEM))
 			// 판 올리기: 판을 올린다, 올리지 않고 매핑에 돌려 본다, 소스에서 읽어 온다, 개체를 하나씩 등록한다 (변경 묶음
-			// 하나다, D2 AD-495).
+			// 하나다, D2 AD-495), 격리된 행을 판정한다 (승인은 행을 넣는 일이다, D2 AD-496).
 			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH, SourceCollectionsController.PATH,
-					EntityRegistrationController.PATH)
+					EntityRegistrationController.PATH, QuarantinedRowsController.DECISIONS_PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.
 			.requestMatchers(HttpMethod.POST, ACTION_DECISIONS_PATH, ACTION_BULK_DECISIONS_PATH, ACTION_ASSIGNMENTS_PATH)

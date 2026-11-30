@@ -1496,6 +1496,106 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /api/v1/quarantined-rows:
+    get:
+      operationId: listQuarantinedRows
+      summary: 격리된 행의 목록을 돌려준다
+      description: >-
+        점수가 그 입력 자료의 기준에 못 미쳐 넣지 않은 행 (D7 5절 "품질 게이트와 격리"). 입력 자료의 식별자의 글자 코드 순,
+        그 안에서 뒤의 판부터, 행 번호 순이다. 보기 권한 (READ)이 있어야 부른다. 관계를 읽지 않으므로 조회 시점을 받지
+        않는다
+      parameters:
+        - name: packId
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: status
+          in: query
+          required: false
+          description: 이 상태의 것만. 없으면 모두
+          schema:
+            $ref: '#/components/schemas/QuarantineStatus'
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: 격리된 행
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuarantinedRowList'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/quarantine-decisions:
+    post:
+      operationId: decideQuarantinedRow
+      summary: 격리된 행을 승인하거나 반려한다
+      description: >-
+        판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 승인 (APPROVE)하면 그 행이 격리할 때 읽은 값 그대로 변경 묶음
+        하나로 들어온다: 적용일은 그 행이 담겨 온 판의 적용일이고, 점수를 다시 매기지 않으며, 판 올리기와 같은 차례로 그
+        변동을 처리한다 (영향 범위, 규칙, 조치). 넣은 것과 판정의 기록은 함께 되거나 함께 안 된다. 반려 (REJECT)하면 넣지
+        않는다. 판정을 기다리는 (PENDING) 행만 판정한다: 이미 판정했거나, 그 입력 자료에 새 판이 들어와 닫힌 행은 409 다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quarantinedRowId, decision]
+              properties:
+                quarantinedRowId:
+                  type: string
+                  minLength: 1
+                  description: 격리된 행의 id. 서버가 준 값을 그대로 보낸다
+                decision:
+                  type: string
+                  enum: [APPROVE, REJECT]
+                note:
+                  type: string
+                  maxLength: 1000
+                  description: 사유. 적지 않아도 된다
+      responses:
+        '200':
+          description: 판정한 뒤의 그 행과, 승인했으면 넣은 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuarantineDecisionResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
   /api/v1/change-event-withdrawals:
     get:
       operationId: listChangeEventWithdrawals
@@ -3688,7 +3788,7 @@ components:
     PackInputSource:
       type: object
       description: 입력 자료 하나와 그 매핑 (D6 7절)
-      required: [inputSourceId, label, fileFormat, sheetName, defaultDatePattern, requiredColumns, itemKeyColumns, primaryEntity, entities, relations]
+      required: [inputSourceId, label, fileFormat, sheetName, defaultDatePattern, qualityThreshold, requiredColumns, itemKeyColumns, primaryEntity, entities, relations]
       properties:
         inputSourceId:
           type: string
@@ -3702,6 +3802,9 @@ components:
           type: [string, 'null']
         defaultDatePattern:
           type: [string, 'null']
+        qualityThreshold:
+          type: [number, 'null']
+          description: 격리의 기준. 행의 점수가 이 값에 못 미치면 넣지 않고 격리한다. 없으면 격리하지 않는다
         requiredColumns:
           type: array
           items:
@@ -5010,7 +5113,7 @@ components:
           description: 투입의 알림의 수
     EditionSubmission:
       type: object
-      required: [outcome, editionId, packId, inputSourceId, inputSourceLabel, editionNo, kind, effectiveDate, itemCount, changes, notices, retriedChanges, processingNotStarted]
+      required: [outcome, editionId, packId, inputSourceId, inputSourceLabel, editionNo, kind, effectiveDate, itemCount, changes, notices, quarantinedRows, retriedChanges, processingNotStarted]
       properties:
         outcome:
           type: string
@@ -5060,6 +5163,13 @@ components:
             묶음은 그 묶음을 읽으며 나온 알림이 여기에만 있다 (판이 없어 저장하지 않는다)
           items:
             $ref: '#/components/schemas/EditionNotice'
+        quarantinedRows:
+          type: array
+          description: >-
+            점수가 기준에 못 미쳐 넣지 않고 격리한 행. 행 번호 순이다. 기준이 없는 입력 자료에서는 비어 있다. 판정은
+            격리된 행의 목록 (listQuarantinedRows)에서 한다
+          items:
+            $ref: '#/components/schemas/QuarantinedRowSummary'
         retriedChanges:
           type: array
           description: 이 요청이 함께 다시 처리한, 앞선 판의 변동. 전에 처리에 실패해 남아 있던 것이다. 보통 비어 있다
@@ -5491,7 +5601,7 @@ components:
     MappingTest:
       type: object
       description: 파일을 올리지 않고 매핑에 돌려 본 답. 저장소에는 아무것도 남지 않았다
-      required: [outcome, packId, inputSourceId, effectiveDate, editionNo, previousEditionId, itemCount, changeCounts, notices, rejection]
+      required: [outcome, packId, inputSourceId, effectiveDate, editionNo, previousEditionId, itemCount, changeCounts, notices, quarantinedRows, rejection]
       properties:
         outcome:
           type: string
@@ -5533,6 +5643,11 @@ components:
           description: 알림. 올렸을 때의 notices 와 같다
           items:
             $ref: '#/components/schemas/EditionNotice'
+        quarantinedRows:
+          type: array
+          description: 올리면 격리될 행과 그 점수. 올렸을 때의 quarantinedRows 와 같다
+          items:
+            $ref: '#/components/schemas/QuarantinedRowSummary'
         rejection:
           type: [object, "null"]
           description: 거부하는 까닭. 거부하지 않으면 null
@@ -5547,6 +5662,160 @@ components:
             message:
               type: string
               description: 사람이 읽는 문구. 올렸을 때의 문구와 같다
+    QuarantineStatus:
+      type: string
+      description: >-
+        격리된 행의 상태. PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다. SUPERSEDED 판정하기 전에 그
+        입력 자료에 새 판이 들어와 닫혔다 (새 판이 그 행을 다시 판단했다)
+      enum: [PENDING, APPROVED, REJECTED, SUPERSEDED]
+    FailedAttribute:
+      type: object
+      description: 제약을 어긴 속성 하나
+      required: [name, label]
+      properties:
+        name:
+          type: string
+        label:
+          type: string
+          description: 속성의 이름표. Pack 에 그 속성이 없어졌으면 이름이다
+    QuarantinedRowSummary:
+      type: object
+      description: 판을 올리거나 돌려 볼 때 격리된 (격리될) 행 하나
+      required: [rowNo, itemKey, score, threshold, failedAttributes]
+      properties:
+        rowNo:
+          type: integer
+          description: 그 파일에서의 행 번호
+        itemKey:
+          type: string
+        score:
+          type: number
+          description: 점수. 0 ~ 1, 소수 둘째 자리. 제약을 지킨 속성의 수 ÷ 제약이 걸린 속성의 수 (D6 6절 "행의 점수")
+        threshold:
+          type: number
+          description: 그 입력 자료의 격리의 기준. 점수가 이 값에 못 미쳐 격리했다
+        failedAttributes:
+          type: array
+          description: 제약을 어긴 속성. 이름의 글자 코드 순이다
+          items:
+            $ref: '#/components/schemas/FailedAttribute'
+    QuarantinedRow:
+      type: object
+      description: 격리된 행 하나
+      required: [id, packId, inputSourceId, inputSourceLabel, editionId, editionNo, effectiveDate, rowNo, itemKey, score, threshold, failedAttributes, cells, status, decidedBy, decidedAt, note, releasedEditionId, closedByEditionId, allowedDecisions]
+      properties:
+        id:
+          type: string
+        packId:
+          type: string
+        inputSourceId:
+          type: string
+        inputSourceLabel:
+          type: string
+        editionId:
+          type: string
+          description: 이 행이 담겨 온 판
+        editionNo:
+          type: integer
+        effectiveDate:
+          type: string
+          format: date
+          description: 그 판의 적용일. 승인하면 이 날짜로 들어간다
+        rowNo:
+          type: integer
+        itemKey:
+          type: string
+        score:
+          type: number
+        threshold:
+          type: number
+          description: 격리할 때의 기준
+        failedAttributes:
+          type: array
+          items:
+            $ref: '#/components/schemas/FailedAttribute'
+        cells:
+          type: array
+          description: 그 행의 칸. 파일의 열의 차례 그대로다. 승인하면 이 값이 들어간다
+          items:
+            type: object
+            required: [column, value]
+            properties:
+              column:
+                type: string
+              value:
+                type: string
+                description: 읽은 값. 빈 칸은 빈 글자
+        status:
+          $ref: '#/components/schemas/QuarantineStatus'
+        decidedBy:
+          type: [string, 'null']
+          description: 판정한 사람의 아이디. 판정하지 않았으면 null
+        decidedAt:
+          type: [string, 'null']
+          format: date-time
+        note:
+          type: [string, 'null']
+        releasedEditionId:
+          type: [string, 'null']
+          description: 승인해 넣은 변경 묶음의 판. 승인했지만 바뀌는 것이 없었거나 승인하지 않았으면 null
+        closedByEditionId:
+          type: [string, 'null']
+          description: 이 격리를 닫은 판 (SUPERSEDED 일 때)
+        allowedDecisions:
+          type: array
+          description: 지금 내릴 수 있는 판정. 판정을 기다리는 행이면 APPROVE 와 REJECT, 아니면 비어 있다
+          items:
+            type: string
+            enum: [APPROVE, REJECT]
+    QuarantinedRowList:
+      type: object
+      required: [packId, status, total, offset, limit, rows]
+      properties:
+        packId:
+          type: string
+        status:
+          oneOf:
+            - $ref: '#/components/schemas/QuarantineStatus'
+            - type: 'null'
+          description: 거른 상태. 거르지 않았으면 null
+        total:
+          type: integer
+          description: 거른 것의 전체 수
+        offset:
+          type: integer
+        limit:
+          type: integer
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuarantinedRow'
+    QuarantineDecisionResult:
+      type: object
+      required: [row, released]
+      properties:
+        row:
+          $ref: '#/components/schemas/QuarantinedRow'
+        released:
+          type: [object, 'null']
+          description: 승인한 행을 넣은 결과. 반려했으면 null
+          required: [outcome, editionId, changeEventIds, processingNotStarted]
+          properties:
+            outcome:
+              type: string
+              enum: [ACCEPTED, UNCHANGED]
+              description: ACCEPTED 변경 묶음의 판이 됐다. UNCHANGED 넣어도 바뀌는 것이 없어 판을 만들지 않았다
+            editionId:
+              type: [string, 'null']
+              description: 넣은 판. UNCHANGED 면 null
+            changeEventIds:
+              type: array
+              description: 그 판의 변동 이벤트
+              items:
+                type: string
+            processingNotStarted:
+              type: boolean
+              description: 넣기는 했지만 변동의 처리를 시작하지 못했다. 변동은 대기로 남아 있다
     EditionNotice:
       type: object
       description: 투입의 알림 하나. 종류와 이유의 코드와 값, 그리고 그것을 풀어 쓴 문구다
@@ -5554,7 +5823,9 @@ components:
       properties:
         kind:
           type: string
-          description: 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED
+          description: >-
+            종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED,
+            QUARANTINED_ROW (점수가 기준에 못 미쳐 격리한 행. 코드 BELOW_THRESHOLD)
         rowNo:
           type: integer
           description: 걸린 행의 번호
@@ -5605,7 +5876,7 @@ components:
         code:
           type: string
           description: 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
-          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, CHANGE_EVENT_WITHDRAWAL_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID, MISSING_ENTITY_TYPE, UNKNOWN_ENTITY_TYPE, MISSING_KEY, INVALID_KEY, INVALID_VALUES, UNKNOWN_ATTRIBUTE, INVALID_VALUE, CONSTRAINT_VIOLATION, ENTITY_EXISTS]
+          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, CHANGE_EVENT_WITHDRAWAL_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID, MISSING_ENTITY_TYPE, UNKNOWN_ENTITY_TYPE, MISSING_KEY, INVALID_KEY, INVALID_VALUES, UNKNOWN_ATTRIBUTE, INVALID_VALUE, CONSTRAINT_VIOLATION, ENTITY_EXISTS, MISSING_QUARANTINED_ROW_ID, QUARANTINED_ROW_NOT_FOUND, QUARANTINE_ALREADY_DECIDED, QUARANTINE_RELEASE_REJECTED]
         field:
           type: string
           description: 틀린 항목의 이름. 입력 오류일 때만 있다

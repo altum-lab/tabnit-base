@@ -61,8 +61,12 @@ class EditionsController {
 
 	private final EditionComparisons comparisons;
 
+	private final com.altumlab.tabnit.link.QuarantinedRows quarantined;
+
 	EditionsController(EditionProcessing processing, EditionRecords editions, PackDefinitions packs,
-			EntityViews entityViews, ActionRecords actions, EditionComparisons comparisons) {
+			EntityViews entityViews, ActionRecords actions, EditionComparisons comparisons,
+			com.altumlab.tabnit.link.QuarantinedRows quarantined) {
+		this.quarantined = quarantined;
 		this.comparisons = comparisons;
 		this.entityViews = entityViews;
 		this.actions = actions;
@@ -136,8 +140,15 @@ class EditionsController {
 					.filter(event -> event.status() == ChangeEventStatus.PROCESSED || event.status() == ChangeEventStatus.WITHDRAWN)
 					.map(ChangeEvent::id)
 					.toList());
+		// 그 판에서 격리한 행. 지금의 상태 (판정했는가)는 격리된 행의 목록에서 본다.
+		List<com.altumlab.tabnit.link.QuarantinedRow> held = this.quarantined.ofEdition(edition.id())
+			.stream()
+			.map(row -> new com.altumlab.tabnit.link.QuarantinedRow(row.rowNo(), row.itemKey(), row.score(), row.threshold(),
+					row.failedAttributes()))
+			.toList();
 		return EditionSubmissionResponse.stored(edition, this.editions.items(edition.id()).size(), events,
-				this.editions.notices(edition.id()), this.packs.find(edition.packId()), entities, failures, actionCounts);
+				this.editions.notices(edition.id()), held, this.packs.find(edition.packId()), entities, failures,
+				actionCounts);
 	}
 
 	/** 규격의 EditionComparison. 순서는 link 가 준 그대로다 (항목의 키의 글자 코드 순). */
@@ -301,7 +312,7 @@ class EditionsController {
 			message = FILE_TOO_LARGE.equals(preview.reasonCode()) ? tooLarge()
 					: EditionRejections.message(preview.reasonCode(), preview.reasonDetail());
 		}
-		return MappingTestResponse.of(packId, inputSourceId, date, preview, message);
+		return MappingTestResponse.of(packId, inputSourceId, date, preview, message, this.packs.find(packId));
 	}
 
 	/** 올리기와 돌려 보기가 함께 받는 값을 본다. 적용일을 돌려준다. */

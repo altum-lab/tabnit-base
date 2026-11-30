@@ -67,6 +67,9 @@ final class EditionPlan {
 
     MappingOutcome outcome;
 
+    /** 격리한 행의 칸: 행 번호에서 적어 둘 글 ({@link ReleasedRows}). 승인하면 이것을 넣는다. */
+    final TreeMap<Integer, String> quarantinedCells = new TreeMap<>();
+
     EditionPlan(LocalDate effectiveDate) {
         this.effectiveDate = effectiveDate;
     }

@@ -20,7 +20,7 @@ import java.util.List;
  */
 public record MappingDefinition(String inputSourceId, MappingFileFormat fileFormat, String sheetName,
         String defaultDatePattern, List<String> requiredColumns, List<String> itemKeyColumns, MappedEntityRef primaryEntity,
-        List<MappedEntity> entities, List<MappedRelation> relations, String label) {
+        List<MappedEntity> entities, List<MappedRelation> relations, String label, java.math.BigDecimal qualityThreshold) {
 
     /**
      * 변경 묶음의 파일에서 행마다 넣는지 지우는지를 적는 예약 열의 이름 (D6 7절 "변경 묶음", D2 AD-494).
@@ -34,6 +34,14 @@ public record MappingDefinition(String inputSourceId, MappingFileFormat fileForm
         itemKeyColumns = List.copyOf(itemKeyColumns);
         entities = List.copyOf(entities);
         relations = List.copyOf(relations);
+    }
+
+    /** 격리의 기준이 없는 매핑: 행을 격리하지 않는다. */
+    public MappingDefinition(String inputSourceId, MappingFileFormat fileFormat, String sheetName, String defaultDatePattern,
+            List<String> requiredColumns, List<String> itemKeyColumns, MappedEntityRef primaryEntity,
+            List<MappedEntity> entities, List<MappedRelation> relations, String label) {
+        this(inputSourceId, fileFormat, sheetName, defaultDatePattern, requiredColumns, itemKeyColumns, primaryEntity, entities,
+                relations, label, null);
     }
 
     /** 이름표가 없는 매핑. */
@@ -51,7 +59,8 @@ public record MappingDefinition(String inputSourceId, MappingFileFormat fileForm
 
     /**
      * 이름표를 빼고 같은가: 파일을 읽는 법과 행이 만드는 것이 같은가. 판이 들어온 입력 자료의 매핑을 바꿔도 되는지 가리는 데
-     * 쓴다. 이름표는 화면에 보이는 글자라 바꿔도 된다 (D2 AD-129, AD-384).
+     * 쓴다. 이름표는 화면에 보이는 글자라 바꿔도 된다 (D2 AD-129, AD-384). 격리의 기준도 견주지 않는다: 행이 만드는 것은
+     * 그대로이고, 어느 행을 넣을지만 다음 판부터 달라진다 (D2 AD-496).
      */
     public boolean readsLike(MappingDefinition other) {
         return inputSourceId.equals(other.inputSourceId) && fileFormat == other.fileFormat

@@ -457,6 +457,38 @@ class PackMappingTest {
     }
 
     @Test
+    void 격리의_기준은_매핑에_하나_적고_0_보다_크고_1_이하인_수만_받는다() throws IOException {
+        String at = "tabnit:fileFormat tabnit:Csv ;";
+        Path good = pack("m-threshold", "m.ttl", MINIMAL.replace(at, at + " tabnit:qualityThreshold 0.85 ;"));
+
+        loader.load(good, LOADED_AT);
+
+        assertThat(definitions.find("m-threshold").orElseThrow().mappings().get(0).qualityThreshold())
+            .isEqualTo(new java.math.BigDecimal("0.85"));
+        assertThat(loader.load(good, LOADED_AT.plusSeconds(10)).outcome()).isEqualTo(PackLoadResult.Outcome.UNCHANGED);
+        // 기준만 바꾸는 것은 매핑이 읽는 법을 바꾸는 것이 아니다: 판이 들어온 뒤에도 바꿀 수 있다. 빼도 된다.
+        loader.load(pack("m-threshold", "m.ttl", MINIMAL.replace(at, at + " tabnit:qualityThreshold 1 ;")), LOADED_AT.plusSeconds(20));
+        assertThat(definitions.find("m-threshold").orElseThrow().mappings().get(0).qualityThreshold())
+            .isEqualTo(new java.math.BigDecimal("1.00"));
+        loader.load(pack("m-threshold", "m.ttl", MINIMAL), LOADED_AT.plusSeconds(30));
+        assertThat(definitions.find("m-threshold").orElseThrow().mappings().get(0).qualityThreshold()).isNull();
+        // 적지 않은 매핑에는 없다.
+        loader.load(pack("m-threshold-none", "m.ttl", MINIMAL), LOADED_AT);
+        assertThat(definitions.find("m-threshold-none").orElseThrow().mappings().get(0).qualityThreshold()).isNull();
+
+        // 받지 않는 값: 0, 음수, 1 보다 큰 수, 셋째 자리까지 적은 수, 글자, 지수 표기, 여럿, 아주 긴 숫자.
+        int n = 0;
+        for (String bad : List.of("0", "0.00", "-0.5", "1.01", "2", "0.855", "\"0.85\"", "8.5e-1", "0.8 , 0.9", "true",
+                "0." + "8".repeat(400))) {
+            Path dir = pack("m-threshold-bad-" + n++, "m.ttl", MINIMAL.replace(at, at + " tabnit:qualityThreshold " + bad + " ;"));
+            assertThat(problemsOf(dir)).as(bad).singleElement().satisfies(p -> {
+                assertThat(p.message()).contains("qualityThreshold").contains("0.85");
+                assertThat(p.message().length()).isLessThan(400);
+            });
+        }
+    }
+
+    @Test
     void 날짜의_기본_모양은_매핑에_하나_적고_같은_규칙으로_확인한다() throws IOException {
         Path good = pack("m-default-date", "m.ttl",
                 MINIMAL.replace("tabnit:fileFormat tabnit:Csv ;", "tabnit:fileFormat tabnit:Csv ; tabnit:defaultDatePattern \"yyyy.M.d\" ;"));
@@ -705,8 +737,14 @@ class PackMappingTest {
             assertThat(one.readsLike(other)).isFalse();
             assertThat(other.readsLike(one)).isFalse();
         });
+        // 격리의 기준만 다른 매핑도 읽는 법이 같다 (D2 AD-496): 행이 만드는 것은 그대로이고 어느 행을 넣을지만 달라진다.
+        MappingDefinition gated = new MappingDefinition("src", MappingFileFormat.XLSX, "시트", "yyyy.M.d", List.of("code"),
+                List.of("code"), base, List.of(entity), List.of(relation), "이름표", new java.math.BigDecimal("0.85"));
+        assertThat(one.readsLike(gated)).isTrue();
+        assertThat(gated.readsLike(one)).isTrue();
         // 항목이 늘면 readsLike 도 고쳐야 한다. 이 시험이 그것을 알린다: 위의 목록에 그 항목을 바꾼 것을 더하고 수를 고친다.
-        assertThat(MappingDefinition.class.getRecordComponents()).hasSize(others.size() + 1);
+        // 견주지 않는 항목은 둘이다: 이름표와 격리의 기준.
+        assertThat(MappingDefinition.class.getRecordComponents()).hasSize(others.size() + 2);
     }
 
     // ── 문제의 차례 ──────────────────────────────────────────────

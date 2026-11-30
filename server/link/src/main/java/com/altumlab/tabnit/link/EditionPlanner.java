@@ -16,6 +16,7 @@ import com.altumlab.tabnit.pack.MappedEntityRef;
 import com.altumlab.tabnit.pack.MappedRelation;
 import com.altumlab.tabnit.pack.MappingDefinition;
 import com.altumlab.tabnit.pack.PackDefinition;
+import com.altumlab.tabnit.pack.RowQuality;
 import com.altumlab.tabnit.pack.ValueFormat;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -76,6 +77,9 @@ final class EditionPlanner {
     /** 변경 묶음인가. 담기지 않은 항목을 이어 두고, 예약 열에 지운다고 적은 행만 지운다. */
     private final boolean partial;
 
+    /** 행의 점수를 매겨 기준에 못 미치는 행을 격리하는가. 승인한 행을 넣을 때는 매기지 않는다 (카드 C-22). */
+    private final boolean gate;
+
     private final ValueParser parser = new ValueParser();
 
     private final Map<String, ValueFormat> formats = new TreeMap<>(LinkOrder.STRINGS);
@@ -104,8 +108,15 @@ final class EditionPlanner {
 
     EditionPlanner(PackDefinition pack, MappingDefinition mapping, TableFile file, Provenance provenance,
             LocalDate effectiveDate, List<PreviousItem> previousItems, StoredValues storedValues, boolean partial) {
+        this(pack, mapping, file, provenance, effectiveDate, previousItems, storedValues, partial, true);
+    }
+
+    EditionPlanner(PackDefinition pack, MappingDefinition mapping, TableFile file, Provenance provenance,
+            LocalDate effectiveDate, List<PreviousItem> previousItems, StoredValues storedValues, boolean partial,
+            boolean gate) {
         this.pack = pack;
         this.partial = partial;
+        this.gate = gate;
         this.storedValues = storedValues;
         this.mapping = mapping;
         this.file = file;
@@ -170,6 +181,12 @@ final class EditionPlanner {
 
         /** 이 행이 관계의 끝으로 가리킨 개체: 이 행이 적은 관계의 출발과 도착이다. 끝이 비어 적지 않은 관계의 것은 들지 않는다. */
         final TreeSet<String> ends = new TreeSet<>(LinkOrder.STRINGS);
+
+        /** 매핑이 이 행의 개체에 적는 속성: 개체의 식별자에서 속성의 이름들. 칸이 비어 값이 없는 속성도 든다 (행의 점수에 쓴다). */
+        final TreeMap<String, TreeSet<String>> written = new TreeMap<>(LinkOrder.STRINGS);
+
+        /** 이 행을 읽은 파일의 줄. 격리할 때 그 칸을 적어 둔다. */
+        TableRow source;
 
         final List<Statement> statements = new ArrayList<>();
 
@@ -261,6 +278,8 @@ final class EditionPlanner {
                 carriedRowNo.put(itemKey, rowNos.stream().min(Integer::compare).orElseThrow());
             }
         });
+        // 품질 게이트: 읽을 수 있는 행의 점수를 매겨 기준에 못 미치는 행은 넣지 않는다 (D3 6절 "품질 게이트").
+        quarantine(rows, carriedRowNo);
         if (partial) {
             // 변경 묶음에 담기지 않은 항목은 앞 판의 것을 그대로 이어 둔다. 행 번호도 앞 판의 것이다 (이 파일에는 그 행이 없다).
             for (PreviousItem item : previous.values()) {
@@ -300,8 +319,60 @@ final class EditionPlanner {
         });
         plan.items.addAll(items.values());
         plan.outcome = new MappingOutcome(plan.items.stream().map(PlannedItem::item).toList(), List.copyOf(notices),
-                changes(items));
+                changes(items), quarantined);
         return plan;
+    }
+
+    /** 격리한 행. 행 번호 순으로 채운다. */
+    private final List<QuarantinedRow> quarantined = new ArrayList<>();
+
+    /**
+     * 받아들일 행마다 점수를 매겨, 그 입력 자료의 기준에 못 미치는 행을 뺀다 (카드 C-22, D2 AD-471, AD-496).
+     *
+     * <p>점수는 그 행이 만드는 개체와 그 값에 Pack 의 제약을 걸어 낸다 ({@link RowQuality}): 그 행이 스스로 적는 개체
+     * (매핑이 속성의 열을 둔 개체)만 본다. 관계의 끝으로만 가리킨 개체는 보지 않는다. 뺀 행은 건너뛴 행과 같이 다룬다:
+     * 앞 판에 그 키의 항목이 있었으면 그 항목을 그대로 이어 둔다 (삭제가 아니다). 알림 하나와 격리한 행 하나를 남긴다.
+     *
+     * <p>기준이 없는 입력 자료와, 승인한 행을 넣는 계획에서는 아무것도 하지 않는다.
+     */
+    private void quarantine(TreeMap<String, RowPlan> rows, TreeMap<String, Integer> carriedRowNo) {
+        java.math.BigDecimal threshold = mapping.qualityThreshold();
+        if (!gate || threshold == null || rows.isEmpty()) {
+            return;
+        }
+        List<RowPlan> order = new ArrayList<>(rows.values());
+        order.sort(Comparator.comparingInt(row -> row.rowNo));
+        List<List<RowQuality.Entity>> written = new ArrayList<>();
+        for (RowPlan row : order) {
+            List<RowQuality.Entity> entities = new ArrayList<>();
+            for (Map.Entry<String, TreeSet<String>> entity : row.written.entrySet()) {
+                TreeMap<String, String> values = new TreeMap<>(LinkOrder.STRINGS);
+                for (Statement statement : row.statements) {
+                    if (statement.kind() == ItemOutput.Kind.ATTRIBUTE_VALUE && statement.first().id().equals(entity.getKey())) {
+                        values.put(statement.name(), statement.value());
+                    }
+                }
+                entities.add(new RowQuality.Entity(row.entities.get(entity.getKey()).entityType(), entity.getValue(), values));
+            }
+            written.add(entities);
+        }
+        List<RowQuality.Score> scores = RowQuality.score(pack, written);
+        for (int i = 0; i < order.size(); i++) {
+            RowPlan row = order.get(i);
+            RowQuality.Score score = scores.get(i);
+            if (score.score().compareTo(threshold) >= 0) {
+                continue;
+            }
+            rows.remove(row.itemKey);
+            if (previous != null && previous.containsKey(row.itemKey)) {
+                carriedRowNo.put(row.itemKey, row.rowNo);
+            }
+            notices.add(new IngestNotice("QUARANTINED_ROW", row.rowNo, "BELOW_THRESHOLD", row.itemKey, "score="
+                    + score.score().toPlainString() + "; threshold=" + threshold.toPlainString() + "; failed="
+                    + LinkOrder.join(score.failedAttributes())));
+            quarantined.add(new QuarantinedRow(row.rowNo, row.itemKey, score.score(), threshold, score.failedAttributes()));
+            plan.quarantinedCells.put(row.rowNo, ReleasedRows.cells(file, row.source));
+        }
     }
 
     // ── 참조로만 만들어진 개체 ──────────────────────────────────────
@@ -883,6 +954,7 @@ final class EditionPlanner {
             throw new RowSkipped(rowNo, "BLANK_KEY", mapping.primaryEntity().keyColumn(), null);
         }
         RowPlan plan = new RowPlan(rowNo, itemKey);
+        plan.source = row;
         // 주 개체는 행이 나타내는 개체다 (D2 AD-120). 개체 정의가 없고 관계의 끝으로만 적혀 있어도, 관계의 다른 끝이
         // 비어 있어도 만든다.
         plan.primary = ref(mapping.primaryEntity(), value(row, mapping.primaryEntity().keyColumn()));
@@ -906,6 +978,8 @@ final class EditionPlanner {
                 plan.own.add(entity.id());
             }
             for (MappedAttribute attribute : mapped.attributes()) {
+                plan.written.computeIfAbsent(entity.id(), id -> new TreeSet<>(LinkOrder.STRINGS))
+                    .add(attribute.attributeName());
                 String raw = value(row, attribute.column());
                 if (raw.isEmpty()) {
                     // 빈 칸은 값이 없는 것이다 (D2 AD-94).

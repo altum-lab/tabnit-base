@@ -122,6 +122,7 @@ class RolesApiTests {
 				new Guarded("판 올리기", multipart("/api/v1/editions"), data),
 				new Guarded("매핑에 돌려 보기", multipart("/api/v1/mapping-tests"), data),
 				new Guarded("개체 등록", json("/api/v1/entities"), data),
+				new Guarded("격리된 행의 판정", json("/api/v1/quarantine-decisions"), data),
 				new Guarded("소스에서 읽어 오기", json("/api/v1/source-collections"), data),
 				// 조치 결정: 현업 담당자.
 				new Guarded("조치의 결정", json("/api/v1/action-decisions"), field),

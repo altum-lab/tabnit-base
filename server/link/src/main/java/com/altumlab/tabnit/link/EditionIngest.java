@@ -491,8 +491,12 @@ public class EditionIngest {
                     result = decide(pack, attempt, content);
                 }
                 catch (TableFileRejectedException e) {
+                    // 판 올리기의 문구 (파일을 고쳐 다시 올리라, 적용일을 뒤로 잡으라)는 승인에서 할 수 없는 일을 시킨다.
                     throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", e.code(), "승인한 행을 넣지 못했습니다 ("
-                            + e.code() + "). " + e.getMessage());
+                            + e.code() + ("CANNOT_END".equals(e.code())
+                                    ? ": 앞 판이 넣은 것을 이 행의 적용일로 끝낼 수 없습니다" : "")
+                            + "). 아무것도 바뀌지 않았습니다. 이 행을 반려하고, 고친 행을 더 늦은 적용일의 다음 판에 담아"
+                            + " 올리세요.");
                 }
                 if (result.outcome() == IngestOutcome.REJECTED) {
                     throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", result.reasonCode(),
@@ -511,6 +515,15 @@ public class EditionIngest {
                             throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", notice.code(),
                                     "승인한 행을 지금의 Pack 의 정의로는 읽을 수 없습니다 (" + notice.code() + "). 고친 행을 다음"
                                             + " 판에 담아 올리고 이 행은 반려하세요.");
+                        }
+                        if ("PERIOD_ADJUSTED".equals(notice.kind()) && "ALREADY_PAST".equals(notice.code())) {
+                            // 그 행의 값이나 관계의 적힌 기간이 넣는 적용일보다 앞에서 끝난다: 변경 묶음은 지난 기간을 넣지
+                            // 않는다. 그 값은 들어가지 않는다.
+                            throw new QuarantineDecisionRejectedException("RELEASE_REJECTED", notice.code(),
+                                    "승인한 행에 적힌 기간이 넣는 적용일보다 앞에서 끝나 그 값이 들어가지 못합니다"
+                                            + (notice.subject() == null ? "" : " (" + notice.subject() + ")")
+                                            + ". 아무것도 바뀌지 않았습니다. 이 행을 반려하고, 필요하면 고친 행을 다음 판에 담아"
+                                            + " 올리세요.");
                         }
                         if ("ATTRIBUTE_CONFLICT".equals(notice.kind()) || "RELATION_CONFLICT".equals(notice.kind())) {
                             // 그 행의 값이나 관계가 이미 있는 것과 부딪혀 들어가지 못한다 (다른 입력 자료가 같은 개체의 같은

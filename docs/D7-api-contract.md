@@ -772,7 +772,7 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 | `note` 가 글자가 아니거나, 1,000자를 넘거나, 쓸 수 없는 글자가 있다 | 400 | `INVALID_NOTE` |
 | 그런 격리된 행이 없다 | 404 | `QUARANTINED_ROW_NOT_FOUND` |
 | 이미 판정했거나, 그 입력 자료의 뒤의 투입이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 받아들였거나 다시 격리했거나 지운 행을 닫는다. 바꾸는 것이 없어 판이 되지 않은 변경 묶음 [`UNCHANGED`]도 닫는다. 건너뛴 행의 것은 닫지 않는다) | 409 | `QUARANTINE_ALREADY_DECIDED` |
-| 승인한 행을 넣지 못했다 (그 입력 자료가 지금의 Pack 에 없다, 지금의 정의로는 그 행을 읽을 수 없다, 앞 판이 넣은 것을 그 적용일로 끝낼 수 없다, 그 행의 값이나 관계가 이미 있는 것과 부딪혀 들어가지 못한다 따위). 아무것도 바뀌지 않았다: 반려하거나 고친 행을 다음 판에 담는다 | 409 | `QUARANTINE_RELEASE_REJECTED` |
+| 승인한 행을 넣지 못했다 (그 입력 자료가 지금의 Pack 에 없다, 지금의 정의로는 그 행을 읽을 수 없다, 앞 판이 넣은 것을 그 적용일로 끝낼 수 없다, 그 행의 값이나 관계가 이미 있는 것과 부딪혀 들어가지 못한다, 적힌 기간이 넣는 적용일보다 앞에서 끝난다 따위). 아무것도 바뀌지 않았다: 반려하거나 고친 행을 다음 판에 담는다 | 409 | `QUARANTINE_RELEASE_REJECTED` |
 | 목록: `packId` 가 없다 / 그런 Pack 이 없다 / `status` 가 틀렸다 / `offset`, `limit` 이 틀렸다 | 400 / 404 / 400 / 400 | `MISSING_PACK_ID` / `PACK_NOT_FOUND` / `INVALID_STATUS` / `INVALID_OFFSET`, `INVALID_LIMIT` |
 
 - 감사 기록: `listQuarantinedRows` (`target` 에 `packId=` 와 `status=`), `decideQuarantinedRow` (`target` 에 `quarantinedRowId=` 와 `packId=`, `detail` 에 `decision=`, `status=`, 승인이면 `outcome=` 과 `editionId=`. 사유는 남기지 않는다: 격리된 행에 남는다).

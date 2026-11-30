@@ -423,6 +423,32 @@ class QualityGateTest {
     }
 
     @Test
+    void 승인한_행에_적힌_기간이_이미_지났으면_그_값이_들어가지_못하므로_승인하지_않는다() {
+        // 수의 유효기간을 열에서 읽는 매핑.
+        MappingDefinition periods = new MappingDefinition("src", MappingFileFormat.CSV, null, null, List.of(), List.of("code"),
+                BASE_BY_CODE,
+                List.of(new MappedEntity("Base", "code",
+                        List.of(new MappedAttribute("title", "title", null, null, null, null, null, null),
+                                new MappedAttribute("count", "count", "from", "to", null, null, null, null)))),
+                List.of(), null, new BigDecimal("0.85"));
+        PackDefinition pack = pack("qg-past", periods, CONSTRAINTS.formatted("qg-past"));
+        // 첫 전체 판: 수의 적힌 기간이 적용일보다 앞에서 끝난다. 수가 0 이라 격리된다.
+        assertThat(put(pack, 1, D2, "code,title,count,from,to\nB-1,첫째,0,2020-01-01,2021-01-01\n").mapping().quarantined())
+            .extracting(QuarantinedRow::itemKey)
+            .containsExactly("B-1");
+
+        assertThatThrownBy(() -> ingest.approve(pack, "qg-past|src|1|2", "reviewer-11", null, AT.plusSeconds(60)))
+            .isInstanceOfSatisfying(QuarantineDecisionRejectedException.class, e -> {
+                assertThat(e.code()).isEqualTo("RELEASE_REJECTED");
+                assertThat(e.detail()).isEqualTo("ALREADY_PAST");
+            });
+
+        assertThat(records.latestEdition("qg-past", "src").orElseThrow().editionNo()).isEqualTo(1);
+        assertThat(quarantined.find("qg-past|src|1|2").orElseThrow().status()).isEqualTo(QuarantineStatus.PENDING);
+        assertThat(entities.find("qg-past|Base|B-1")).isEmpty();
+    }
+
+    @Test
     void 변경_묶음은_담긴_키의_격리만_닫고_남은_행은_그_뒤에도_승인할_수_있다() {
         PackDefinition pack = pack("qg-partial-close", "0.85");
         // 전체 판: B-2, B-3, B-4 가 격리된다.

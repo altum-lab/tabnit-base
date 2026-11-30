@@ -1,0 +1,149 @@
+package com.altumlab.tabnit.connect;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import javax.sql.DataSource;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+
+/**
+ * 등록한 소스를 저장하고 읽는다 (카드 C-23, D5 "소스", D2 AD-489).
+ *
+ * <p>비밀 값을 받지도 저장하지도 않는다. 소스를 지우는 길은 없다: 쓰지 않는 소스는 {@code enabled} 를 거짓으로 고친다.
+ * 지금이 언제인지는 부르는 쪽이 준다.
+ */
+public class Sources {
+
+    private static final String COLUMNS = "id, pack_id, name, kind, database_kind, host, port, database_name, table_name, username,"
+            + " url, secret_name, input_source_id, enabled, version, created_at";
+
+    private static final RowMapper<Source> ROW = Sources::read;
+
+    private final JdbcTemplate jdbc;
+
+    public Sources(DataSource dataSource) {
+        this.jdbc = new JdbcTemplate(dataSource);
+    }
+
+    /**
+     * 소스를 등록한다. 쓰는 것으로 등록된다.
+     *
+     * @throws SourceRejectedException 항목이 틀렸거나 (INVALID_SOURCE) 그 Pack 에 같은 이름의 소스가 있다 (SOURCE_NAME_TAKEN)
+     */
+    public Source register(SourceDefinition definition, Instant createdAt) {
+        definition.validate();
+        try {
+            Long id = this.jdbc.queryForObject("""
+                    insert into connect_source (pack_id, name, kind, database_kind, host, port, database_name, table_name,
+                                                username, url, secret_name, input_source_id, created_at)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    returning id
+                    """, Long.class, definition.packId(), definition.name(), definition.kind().name(),
+                    definition.databaseKind() == null ? null : definition.databaseKind().name(), definition.host(), definition.port(),
+                    definition.database(), definition.table(), definition.username(), definition.url(), definition.secretName(),
+                    definition.inputSourceId(), Timestamp.from(createdAt));
+            return find(String.valueOf(id)).orElseThrow(() -> new IllegalStateException("방금 등록한 소스를 읽지 못했습니다"));
+        }
+        catch (DuplicateKeyException e) {
+            throw nameTaken();
+        }
+    }
+
+    /**
+     * 소스를 고친다. 종류와 Pack 은 바꾸지 못한다.
+     *
+     * @param expectedVersion 요청이 본 버전. 저장된 것과 다르면 그 사이 다른 사람이 고친 것이다
+     * @throws SourceRejectedException INVALID_SOURCE, SOURCE_NOT_FOUND, SOURCE_KIND_FIXED, SOURCE_PACK_FIXED, SOURCE_CHANGED,
+     *         SOURCE_NAME_TAKEN
+     */
+    public Source update(String id, SourceDefinition definition, boolean enabled, int expectedVersion) {
+        definition.validate();
+        Source stored = find(id).orElseThrow(() -> new SourceRejectedException("SOURCE_NOT_FOUND", "id",
+                "그런 소스가 없습니다. 소스의 목록을 다시 읽어 확인하세요."));
+        if (stored.definition().kind() != definition.kind()) {
+            throw new SourceRejectedException("SOURCE_KIND_FIXED", "kind",
+                    "소스의 종류는 바꿀 수 없습니다. 이 소스를 쓰지 않음으로 바꾸고 새 소스를 등록하세요.");
+        }
+        if (!stored.definition().packId().equals(definition.packId())) {
+            throw new SourceRejectedException("SOURCE_PACK_FIXED", "packId",
+                    "소스의 Pack 은 바꿀 수 없습니다. 이 소스를 쓰지 않음으로 바꾸고 그 Pack 에 새 소스를 등록하세요.");
+        }
+        int updated;
+        try {
+            updated = this.jdbc.update("""
+                    update connect_source
+                       set name = ?, database_kind = ?, host = ?, port = ?, database_name = ?, table_name = ?, username = ?,
+                           url = ?, secret_name = ?, input_source_id = ?, enabled = ?, version = version + 1
+                     where id = ? and version = ?
+                    """, definition.name(), definition.databaseKind() == null ? null : definition.databaseKind().name(),
+                    definition.host(), definition.port(), definition.database(), definition.table(), definition.username(),
+                    definition.url(), definition.secretName(), definition.inputSourceId(), enabled, Long.valueOf(stored.id()),
+                    expectedVersion);
+        }
+        catch (DuplicateKeyException e) {
+            throw nameTaken();
+        }
+        if (updated == 0) {
+            throw new SourceRejectedException("SOURCE_CHANGED", "version",
+                    "그 사이 다른 사람이 이 소스를 고쳤습니다. 소스의 목록을 다시 읽은 뒤 고치세요.");
+        }
+        return find(stored.id()).orElseThrow(() -> new IllegalStateException("방금 고친 소스를 읽지 못했습니다"));
+    }
+
+    /**
+     * 항목은 그대로 두고 쓰지 않음으로만 바꾼다. 항목의 규칙을 보지 않는다: 규칙이 뒤에 좁아진 소스도 끌 수 있다.
+     *
+     * @throws SourceRejectedException SOURCE_NOT_FOUND, SOURCE_CHANGED
+     */
+    public Source disable(String id, int expectedVersion) {
+        Source stored = find(id).orElseThrow(() -> new SourceRejectedException("SOURCE_NOT_FOUND", "id",
+                "그런 소스가 없습니다. 소스의 목록을 다시 읽어 확인하세요."));
+        int updated = this.jdbc.update("update connect_source set enabled = false, version = version + 1 where id = ? and version = ?",
+                Long.valueOf(stored.id()), expectedVersion);
+        if (updated == 0) {
+            throw new SourceRejectedException("SOURCE_CHANGED", "version",
+                    "그 사이 다른 사람이 이 소스를 고쳤습니다. 소스의 목록을 다시 읽은 뒤 고치세요.");
+        }
+        return find(stored.id()).orElseThrow(() -> new IllegalStateException("방금 고친 소스를 읽지 못했습니다"));
+    }
+
+    /** 그 Pack 의 소스. 이름의 글자 코드 순이고, 이름은 Pack 안에서 하나뿐이다. */
+    public List<Source> list(String packId) {
+        if (packId == null || packId.codePoints().anyMatch(Character::isISOControl)) {
+            // 그런 식별자의 Pack 은 없다 (저장소가 받지 못하는 글자다).
+            return List.of();
+        }
+        return this.jdbc.query("select " + COLUMNS + " from connect_source where pack_id = ? order by name, id", ROW, packId);
+    }
+
+    /** 소스 하나. 없거나 식별자의 모양이 아니면 비어 있다. */
+    public Optional<Source> find(String id) {
+        // 식별자는 준 그대로의 글자여야 한다: "007" 이나 "+7" 은 7 번이 아니다.
+        if (id == null || !id.matches("[1-9][0-9]{0,17}")) {
+            return Optional.empty();
+        }
+        long number = Long.parseLong(id);
+        return this.jdbc.query("select " + COLUMNS + " from connect_source where id = ?", ROW, number).stream().findFirst();
+    }
+
+    private static SourceRejectedException nameTaken() {
+        return new SourceRejectedException("SOURCE_NAME_TAKEN", "name", "이 Pack 에 같은 이름의 소스가 이미 있습니다. 다른 이름으로 정하세요.");
+    }
+
+    private static Source read(ResultSet row, int index) throws SQLException {
+        String databaseKind = row.getString("database_kind");
+        int port = row.getInt("port");
+        Integer portOrNull = row.wasNull() ? null : port;
+        SourceDefinition definition = new SourceDefinition(row.getString("pack_id"), row.getString("name"),
+                SourceKind.valueOf(row.getString("kind")), databaseKind == null ? null : DatabaseKind.valueOf(databaseKind),
+                row.getString("host"), portOrNull, row.getString("database_name"), row.getString("table_name"),
+                row.getString("username"), row.getString("url"), row.getString("secret_name"), row.getString("input_source_id"));
+        return new Source(String.valueOf(row.getLong("id")), definition, row.getBoolean("enabled"), row.getInt("version"),
+                row.getTimestamp("created_at").toInstant());
+    }
+}

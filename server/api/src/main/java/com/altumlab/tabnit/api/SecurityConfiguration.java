@@ -150,6 +150,10 @@ class SecurityConfiguration {
 			.hasAnyAuthority(holding(Permission.USER_MANAGE))
 			.requestMatchers("/actuator/**")
 			.hasAnyAuthority(holding(Permission.SYSTEM))
+			// 시스템: 소스를 등록하고, 고치고, 연결을 시험한다 (D2 AD-489). 소스의 목록을 보는 것은 "보기"다.
+			.requestMatchers(HttpMethod.POST, SourcesController.PATH, SourcesController.UPDATES_PATH,
+					SourcesController.CONNECTION_TESTS_PATH)
+			.hasAnyAuthority(holding(Permission.SYSTEM))
 			// 판 올리기: 판을 올린다, 올리지 않고 매핑에 돌려 본다.
 			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))

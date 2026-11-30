@@ -406,7 +406,7 @@ baseTest("5부 시스템 운영자: 다시 처리하고, 사용자와 감사 기
 
   // 0절. 시스템 운영자에게는 감사 기록과 사용자의 메뉴가 더 보인다.
   await page.goto("/changes");
-  expect(await menu(page)).toEqual([...COMMON_MENU, "감사 기록", "사용자"]);
+  expect(await menu(page)).toEqual([...COMMON_MENU, "감사 기록", "사용자", "소스"]);
 
   // 1부의 1절. 변동 감지 화면의 칸.
   await page.getByLabel("Pack", { exact: true }).selectOption("e2e-failed");

@@ -23,7 +23,7 @@ public record MappingDefinition(String inputSourceId, MappingFileFormat fileForm
         List<MappedEntity> entities, List<MappedRelation> relations, String label) {
 
     /**
-     * 변경 묶음의 파일에서 행마다 넣는지 지우는지를 적는 예약 열의 이름 (D6 7절 "변경 묶음", D2 AD-492).
+     * 변경 묶음의 파일에서 행마다 넣는지 지우는지를 적는 예약 열의 이름 (D6 7절 "변경 묶음", D2 AD-494).
      * 매핑은 이 이름의 열을 읽지 못한다: Pack 을 적재할 때 거부한다.
      */
     public static final String CHANGE_COLUMN = "tabnit_change";

@@ -1,11 +1,22 @@
 package com.altumlab.tabnit.verify;
 
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
 /**
  * 제품에 아직 길이 없는 일을 부르는 자리 (D2 AD-461 의 (2)). 합격 기준의 확인은 입력과 정답을 갖고 있고, 제품을 부르는 곳은
@@ -45,6 +56,12 @@ final class ProductSeams {
         if ("register-entity".equals(seam) && context != null && context.admin() != null) {
             return registerEntity(input, context);
         }
+        if ("register-source".equals(seam) && "database".equals(input.get("kind")) && context != null && context.admin() != null) {
+            return registerDatabaseSource(input, context.admin(), context.packId(), context.packDir());
+        }
+        if ("register-source".equals(seam) && "rest-api".equals(input.get("kind")) && context != null && context.admin() != null) {
+            return registerRestSource(input, context.admin(), context.packId(), context.packDir());
+        }
         throw new NoProductPath(seam);
     }
 
@@ -77,6 +94,193 @@ final class ProductSeams {
             throw new IllegalStateException("등록이 제약이 아닌 까닭으로 거부됐습니다: HTTP 400 " + reply.body());
         }
         return Map.of("status", reply.status());
+    }
+
+    /**
+     * 모의 REST API 를 소스로 등록한다 (카드 C-23, C-25, D7 "소스"). 입력 파일의 행을 표 모양의 JSON (행마다 객체 하나)으로
+     * 답하는 작은 HTTP 서버를 띄우고, 제품에 그 주소를 소스로 등록한 뒤, 제품이 실제로 그 주소를 불러 답을 받는지 (연결
+     * 테스트)까지 본다. 판으로 읽어 넣지는 않는다: 이 확인의 Pack 의 판을 바꾸지 않는다.
+     *
+     * @param input rowsFrom (Pack 폴더 안의 CSV 파일), inputSource (그 답이 들어갈 입력 자료)
+     * @return registered: 등록되고 연결 테스트가 성공했는가
+     */
+    private static Map<String, Object> registerRestSource(Map<String, Object> input, HttpProduct admin, String packId, Path packDir) {
+        List<List<String>> lines = rows(input, packDir);
+        List<String> columns = lines.get(0);
+        StringBuilder json = new StringBuilder("[");
+        for (int r = 1; r < lines.size(); r++) {
+            json.append(r == 1 ? "" : ",").append("\n  {");
+            for (int c = 0; c < columns.size(); c++) {
+                json.append(c == 0 ? "" : ", ").append(HttpProduct.quoted(columns.get(c))).append(": ")
+                    .append(HttpProduct.quoted(c < lines.get(r).size() ? lines.get(r).get(c) : ""));
+            }
+            json.append('}');
+        }
+        byte[] answer = json.append("\n]\n").toString().getBytes(StandardCharsets.UTF_8);
+        HttpServer server;
+        try {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        }
+        catch (IOException e) {
+            throw new IllegalStateException("모의 REST API 를 띄우지 못했습니다: " + e.getMessage(), e);
+        }
+        server.createContext("/rows", exchange -> {
+            exchange.sendResponseHeaders(200, answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+        });
+        server.start();
+        try {
+            Product.Reply registered = admin.postJson("/api/v1/sources",
+                    "{\"packId\":" + HttpProduct.quoted(packId) + ",\"name\":\"acceptance-mock-rest-api\",\"kind\":\"REST_API\","
+                            + "\"url\":\"http://127.0.0.1:" + server.getAddress().getPort() + "/rows\",\"inputSourceId\":"
+                            + HttpProduct.quoted(String.valueOf(input.get("inputSource"))) + "}");
+            if (registered.status() != 200 || !(registered.body() instanceof Map<?, ?> source) || !(source.get("id") instanceof String id)) {
+                return Map.of("registered", false);
+            }
+            Product.Reply tested = admin.postJson("/api/v1/source-connection-tests", "{\"id\":" + HttpProduct.quoted(id) + "}");
+            boolean reachable = tested.status() == 200 && tested.body() instanceof Map<?, ?> result && Boolean.TRUE.equals(result.get("ok"));
+            return Map.of("registered", reachable);
+        }
+        finally {
+            server.stop(0);
+        }
+    }
+
+    /** 입력의 rowsFrom 이 가리키는 CSV 파일의 줄들. 첫 줄은 열의 이름이다. */
+    private static List<List<String>> rows(Map<String, Object> input, Path packDir) {
+        Path file = packDir.resolve(String.valueOf(input.get("rowsFrom"))).normalize();
+        if (!file.startsWith(packDir) || !Files.isRegularFile(file)) {
+            throw new IllegalStateException("모의 소스에 옮길 입력 파일이 Pack 폴더 안에 없습니다: " + input.get("rowsFrom"));
+        }
+        List<List<String>> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8).stream().filter(line -> !line.isBlank()).map(ProductSeams::cells).toList();
+        }
+        catch (IOException e) {
+            throw new IllegalStateException("입력 파일을 읽지 못했습니다: " + input.get("rowsFrom"), e);
+        }
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("모의 소스에 옮길 입력 파일이 비어 있습니다: " + input.get("rowsFrom"));
+        }
+        return lines;
+    }
+
+    /** 모의 데이터베이스의 비밀번호를 담는 설치 설정의 이름. 제품과 이 실행기가 한 JVM 에서 돈다: 시스템 속성으로 넣는다. */
+    private static final String MOCK_SECRET = "ACCEPTANCE_MOCK_DB";
+
+    /**
+     * 모의 데이터베이스의 표를 소스로 등록한다 (카드 C-23, C-24, D7 "소스"). 입력 파일의 행을 그대로 옮긴 표를 가진
+     * PostgreSQL 을 띄우고, 제품에 그 표를 소스로 등록한 뒤, 제품이 실제로 붙어 표를 읽을 수 있는지 (연결 테스트)까지 본다.
+     * 등록만 되고 붙지 못하는 소스는 등록된 것으로 치지 않는다. 판으로 읽어 넣지는 않는다: 이 확인의 Pack 의 판을 바꾸지 않는다.
+     *
+     * @param input rowsFrom (Pack 폴더 안의 CSV 파일), inputSource (그 표가 들어갈 입력 자료), orderColumns (차례를 정하는 열)
+     * @return registered: 등록되고 연결 테스트가 성공했는가
+     */
+    private static Map<String, Object> registerDatabaseSource(Map<String, Object> input, HttpProduct admin, String packId, Path packDir) {
+        Path file = packDir.resolve(String.valueOf(input.get("rowsFrom"))).normalize();
+        if (!file.startsWith(packDir) || !Files.isRegularFile(file)) {
+            throw new IllegalStateException("모의 데이터베이스에 옮길 입력 파일이 Pack 폴더 안에 없습니다: " + input.get("rowsFrom"));
+        }
+        List<List<String>> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8).stream().filter(line -> !line.isBlank()).map(ProductSeams::cells).toList();
+        }
+        catch (IOException e) {
+            throw new IllegalStateException("입력 파일을 읽지 못했습니다: " + input.get("rowsFrom"), e);
+        }
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("모의 데이터베이스에 옮길 입력 파일이 비어 있습니다: " + input.get("rowsFrom"));
+        }
+        List<String> columns = lines.get(0);
+        try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
+            database.start();
+            try (Connection connection = DriverManager.getConnection(database.getJdbcUrl(), database.getUsername(), database.getPassword())) {
+                StringBuilder create = new StringBuilder("create table acceptance_rows (");
+                StringBuilder marks = new StringBuilder();
+                for (String column : columns) {
+                    create.append(marks.isEmpty() ? "" : ", ").append('"').append(column.replace("\"", "\"\"")).append("\" text");
+                    marks.append(marks.isEmpty() ? "?" : ", ?");
+                }
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute(create.append(")").toString());
+                }
+                try (PreparedStatement insert = connection.prepareStatement("insert into acceptance_rows values (" + marks + ")")) {
+                    for (List<String> row : lines.subList(1, lines.size())) {
+                        for (int i = 0; i < columns.size(); i++) {
+                            insert.setString(i + 1, i < row.size() ? row.get(i) : "");
+                        }
+                        insert.executeUpdate();
+                    }
+                }
+            }
+            catch (SQLException e) {
+                throw new IllegalStateException("모의 데이터베이스에 표를 만들지 못했습니다: " + e.getMessage(), e);
+            }
+            // 설치 설정에 두듯: 비밀 값과 그것을 보낼 수 있는 곳.
+            System.setProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET, database.getPassword());
+            System.setProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET + "_TARGET",
+                    "postgresql://" + database.getHost() + ":" + database.getMappedPort(5432));
+            try {
+                StringBuilder order = new StringBuilder();
+                if (input.get("orderColumns") instanceof List<?> given) {
+                    for (Object column : given) {
+                        order.append(order.isEmpty() ? "" : ",").append(HttpProduct.quoted(String.valueOf(column)));
+                    }
+                }
+                Product.Reply registered = admin.postJson("/api/v1/sources",
+                        "{\"packId\":" + HttpProduct.quoted(packId) + ",\"name\":\"acceptance-mock-database\",\"kind\":\"DATABASE\","
+                                + "\"databaseKind\":\"POSTGRESQL\",\"host\":" + HttpProduct.quoted(database.getHost()) + ",\"port\":"
+                                + database.getMappedPort(5432) + ",\"database\":" + HttpProduct.quoted(database.getDatabaseName())
+                                + ",\"table\":\"acceptance_rows\",\"username\":" + HttpProduct.quoted(database.getUsername())
+                                + ",\"secretName\":\"" + MOCK_SECRET + "\",\"inputSourceId\":"
+                                + HttpProduct.quoted(String.valueOf(input.get("inputSource"))) + ",\"orderColumns\":[" + order + "]}");
+                if (registered.status() != 200 || !(registered.body() instanceof Map<?, ?> source) || !(source.get("id") instanceof String id)) {
+                    return Map.of("registered", false);
+                }
+                Product.Reply tested = admin.postJson("/api/v1/source-connection-tests", "{\"id\":" + HttpProduct.quoted(id) + "}");
+                boolean reachable = tested.status() == 200 && tested.body() instanceof Map<?, ?> result && Boolean.TRUE.equals(result.get("ok"));
+                return Map.of("registered", reachable);
+            }
+            finally {
+                System.clearProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET);
+                System.clearProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET + "_TARGET");
+            }
+        }
+    }
+
+    /** CSV 의 한 줄을 칸으로 나눈다. 큰따옴표로 감싼 칸의 쉼표와, 둘로 적은 큰따옴표를 안다. 칸 안의 줄바꿈은 다루지 않는다. */
+    private static List<String> cells(String line) {
+        List<String> cells = new ArrayList<>();
+        StringBuilder cell = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quoted) {
+                if (c == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    cell.append('"');
+                    i++;
+                }
+                else if (c == '"') {
+                    quoted = false;
+                }
+                else {
+                    cell.append(c);
+                }
+            }
+            else if (c == '"') {
+                quoted = true;
+            }
+            else if (c == ',') {
+                cells.add(cell.toString());
+                cell.setLength(0);
+            }
+            else {
+                cell.append(c);
+            }
+        }
+        cells.add(cell.toString());
+        return cells;
     }
 
     /**

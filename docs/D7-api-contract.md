@@ -108,14 +108,14 @@
 
     | 권한 | 할 수 있는 일 |
     |---|---|
-    | `READ` 보기 | 조회 모두 (관계, 지도, 경로, 영향 범위, 변동, 조치, Pack 의 정의와 적재 이력, 철회의 차례), 규칙 돌려 보기, 내보내기, 자기 수신함과 그 읽음 표시, 담당자로 고를 사람의 목록 |
-    | `EDITION_WRITE` 판 올리기 | 판 올리기, 올리지 않고 매핑에 돌려 보기, 개체를 하나씩 등록하기 (4절 "개체 등록") |
+    | `READ` 보기 | 조회 모두 (관계, 지도, 경로, 영향 범위, 변동, 조치, Pack 의 정의와 적재 이력, 철회의 차례, 소스의 목록), 규칙 돌려 보기, 내보내기, 자기 수신함과 그 읽음 표시, 담당자로 고를 사람의 목록 |
+    | `EDITION_WRITE` 판 올리기 | 판 올리기, 올리지 않고 매핑에 돌려 보기, 소스에서 읽어 오기 [AD-492], 개체를 하나씩 등록하기 (4절 "개체 등록") |
     | `ACTION_DECIDE` 조치 결정 | 조치의 상태를 바꾸기 (하나씩, 묶어서), 담당자 바꾸기 |
     | `PACK_MANAGE` Pack 관리 | Pack 적재, 서버에 놓인 Pack 의 폴더 보기, 검증 질문 돌리기 |
     | `CHANGE_MANAGE` 변동 관리 | 처리되지 않은 변동을 다시 처리하기, 변동 이벤트의 철회와 되돌리기 |
     | `USER_MANAGE` 사용자 관리 | 사용자를 보고, 만들고, 바꾸기. 밖의 시스템이 쓰는 토큰을 보고, 만들고, 폐기하기 (9절 "밖의 시스템이 쓰는 토큰" [AD-488]. 토큰에는 자기에게 없는 권한도 준다) |
     | `AUDIT_READ` 감사 보기 | 감사 기록 보기, 해시 체인의 검증 |
-    | `SYSTEM` 시스템 | 운영용 상태 주소 (`/actuator/**`. 서버가 떠 있는지는 로그인 없이 본다) |
+    | `SYSTEM` 시스템 | 운영용 상태 주소 (`/actuator/**`. 서버가 떠 있는지는 로그인 없이 본다), 소스의 등록과 고치기와 연결 테스트 [AD-489] |
 
   - 역할 넷과 그 권한 (처음 들어 있는 묶음이다. GS 자료의 4종):
 
@@ -207,6 +207,8 @@
 | 조치의 담당자를 손으로 바꾼다, 담당자로 고를 사용자를 본다 [AD-451] | 조치 (펼친 곳의 "담당자") | RULE-03 (카드 B-26. 기능 리스트의 4-3) | 담당자, 관리자 | 7절 "담당자 바꾸기"와 규격 파일 (`assignAction`, `listAssignableUsers`). 구현했다 (B-26) |
 | 조치를 변동과 규칙으로 묶어 보고, 묶음을 한 번에 확정하거나 완료한다 [AD-457] | 조치 ("묶어 보기") | RULE-03 (카드 B-29. 기능 리스트의 4-2, 4-5) | 담당자, 관리자 | 7절 "묶어 보기"와 규격 파일 (`listActionGroups`, `decideActions`). 구현했다 (B-29) |
 | 사용자를 보고, 만들고, 바꾼다. 자기 비밀번호를 스스로 바꾼다 [AD-459] | 사용자 (관리자의 메뉴), 위 띠의 "비밀번호 바꾸기" | COM-01, COM-02 (카드 E-28. 기능 리스트의 5-1) | 관리자 (비밀번호 바꾸기는 누구나) | 9절 "사용자 관리"와 규격 파일 (`listUsers`, `createUser`, `updateUser`, `changeOwnPassword`). 구현했다 (E-28) |
+| 소스 (밖의 데이터베이스, REST API)를 보고, 등록하고, 고치고, 연결을 시험한다 [AD-485] [AD-489] | 소스 (시스템 권한이 있는 사람의 메뉴) | (보드에 기능이 없다. 카드 C-23. 기능 리스트의 1-1) | 시스템 운영자 (목록 보기는 누구나) | 9절 "소스"와 규격 파일 (`listSources`, `createSource`, `updateSource`, `testSourceConnection`). 구현했다 (C-23) |
+| 소스 (데이터베이스의 표, REST API 의 주소)에서 읽어 와 판으로 넣는다 [AD-492] [AD-493] | 변동 감지 ("소스에서 읽어 오기") | (보드에 기능이 없다. 카드 C-24, C-25. 기능 리스트의 1-1) | 데이터 관리자 | 9절 "소스에서 읽어 오기"와 규격 파일 (`collectSource`). 구현했다 (C-24, C-25) |
 | 내 수신함의 알림을 보고 읽음으로 표시한다 [AD-455] | 수신함 (위 띠의 "수신함"과 안 읽은 수) | RULE-03 (카드 B-28. 기능 리스트의 4-4) | 담당자, 관리자 (자기 것만) | 7절 "수신함"과 규격 파일 (`listNotifications`, `markNotificationsRead`). 구현했다 (B-28) |
 | Pack 의 적재 이력을 본다 (언제, 누가, 어느 버전으로, 무엇이 무엇에서 무엇으로) [AD-458] | Pack 정의 ("적재 이력") | PACK-03 (카드 B-30. 기능 리스트의 4-1, 5-4) | 담당자, 관리자 | 8절 "Pack 의 적재 이력"과 규격 파일 (`listPackLoads`, `listPackLoadChanges`). 구현했다 (B-30) |
 | 적재된 Pack 의 정의를 본다 (유형, 속성, 관계 유형, 매핑, 규칙, 제약) [AD-415] | Pack 정의 (여섯째 화면) | PACK-01 ~ PACK-03 의 결과를 본다 (카드 B-19) | 담당자, 관리자 | 8절 "Pack 의 정의"와 규격 파일 (`getPackDefinition`). 구현했다 (B-19) |
@@ -216,7 +218,7 @@
 | 같은 입력 자료의 두 판을 견준다 (추가, 변경, 삭제와 값의 앞뒤) [AD-418] | 변동 감지 화면의 지난 판 | LINK-04 (카드 C-16. 기능 리스트의 3-4) | 담당자, 관리자 | 5절 "두 판의 비교"와 규격 파일 (`compareEditions`). 구현했다 (C-16) |
 | 제약의 위반을 본다 [AD-92] [AD-390] | 변동 감지 화면 안의 목록 (D-18. 구현했다) | (보드에 기능이 없다. 카드 B-17) | 담당자, 관리자 | 4절 "제약의 위반"과 규격 파일 (`listConstraintViolations`). 구현했다 (B-17) |
 | 밖의 시스템이 쓰는 토큰을 보고, 만들고, 폐기한다 [AD-488] | (화면은 없다. API 와 설치 스크립트의 명령) | COM-01, COM-02 (카드 E-30. 기능 리스트의 2-5, 5-1) | 사용자 관리 권한 (시스템 운영자) | 9절 "밖의 시스템이 쓰는 토큰"과 규격 파일 (`listApiTokens`, `createApiToken`, `revokeApiToken`). 구현했다 (E-30) |
-| 개체 하나를 등록한다 (제약을 어기면 거부, 이미 있으면 409) [AD-476] [AD-493] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-20. 기능 리스트의 1-5, 2-5) | 판 올리기 권한 | 4절 "개체 등록"과 규격 파일 (`registerEntity`). 구현했다 (C-20) |
+| 개체 하나를 등록한다 (제약을 어기면 거부, 이미 있으면 409) [AD-476] [AD-495] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-20. 기능 리스트의 1-5, 2-5) | 판 올리기 권한 | 4절 "개체 등록"과 규격 파일 (`registerEntity`). 구현했다 (C-20) |
 
 뼈대 확인용이던 `GET /api/ping` 은 시점 조회 API 가 생기면서 지웠다 (SK-07).
 
@@ -493,7 +495,7 @@ GET /api/v1/entities?packId={Pack 의 식별자}&q={검색어}&entityType={유�
 POST /api/v1/entities
 ```
 
-개체 하나를 등록한다. 밖의 시스템이 한 건씩 넣는 길이다 (토큰으로 부른다: 9절 "밖의 시스템이 쓰는 토큰"). 규격은 `registerEntity`. [AD-476] [AD-493] (카드 C-20)
+개체 하나를 등록한다. 밖의 시스템이 한 건씩 넣는 길이다 (토큰으로 부른다: 9절 "밖의 시스템이 쓰는 토큰"). 규격은 `registerEntity`. [AD-476] [AD-495] (카드 C-20)
 
 - **권한**: 판 올리기 (`EDITION_WRITE`). 등록은 변경 묶음 하나를 올리는 것이다.
 - **요청** (JSON): `packId`, `entityType`, `key`, `values` (속성의 이름에서 값. 없어도 된다), `effectiveDate` (없어도 된다).
@@ -552,10 +554,10 @@ Content-Type: multipart/form-data
 | `inputSourceId` | 예 | 입력 자료의 식별자. 그 Pack 의 매핑 가운데 하나 | [AD-41] |
 | `effectiveDate` | 예 | 판의 적용일. `2026-03-01` 모양 | [AD-42] |
 | `file` | 예 | 올리는 파일. 파일의 이름은 기록에 남긴다 (폴더 부분은 뗀다) | [AD-84] |
-| `kind` | 아니오 | 판의 종류. `FULL` (전체 판. 없으면 이것이다) 또는 `PARTIAL` (변경 묶음: 바뀐 행만 담은 파일. D3 6절, D6 7절 "변경 묶음"). 그 밖의 값은 400 `INVALID_EDITION` (`field` 는 `kind`). 큰 글자와 작은 글자를 가린다 | [AD-492] |
+| `kind` | 아니오 | 판의 종류. `FULL` (전체 판. 없으면 이것이다) 또는 `PARTIAL` (변경 묶음: 바뀐 행만 담은 파일. D3 6절, D6 7절 "변경 묶음"). 그 밖의 값은 400 `INVALID_EDITION` (`field` 는 `kind`). 큰 글자와 작은 글자를 가린다 | [AD-494] |
 
 - 식별자는 주소에 넣지 않고 폼의 항목으로 받는다. [AD-78]
-- **변경 묶음** (`kind=PARTIAL`)도 같은 주소, 같은 권한 (판 올리기 `EDITION_WRITE`), 같은 응답이다 [AD-492]. 받아들이면 판이 하나 생기고 (응답의 `kind` 가 `PARTIAL`) 그 판의 변동이 같은 차례로 처리된다. 전체 판과 다른 것:
+- **변경 묶음** (`kind=PARTIAL`)도 같은 주소, 같은 권한 (판 올리기 `EDITION_WRITE`), 같은 응답이다 [AD-494]. 받아들이면 판이 하나 생기고 (응답의 `kind` 가 `PARTIAL`) 그 판의 변동이 같은 차례로 처리된다. 전체 판과 다른 것:
   - 적용일은 바로 앞 판과 같아도 된다. 앞서면 422 `EDITION_REJECTED` (`reasonCode` 는 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `reasonDetail` 은 앞 판의 적용일)다.
   - 바꾸는 것이 없으면 판을 만들지 않는다: 앞 판이 있으면 200 이고 `outcome` 이 `UNCHANGED` (받아들인 묶음의 `itemCount` 는 그 판의 항목 전체의 수다: 담긴 행에 더해 앞 판에서 이어 둔 항목을 센다. 판을 만들지 않았으면 그 앞 판을 준다: `editionId`, `editionNo`, `kind`, `effectiveDate` 는 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. 묶음으로 올렸어도 앞 판이 전체 판이면 `kind` 는 `FULL` 이다. 건너뛴 행의 알림은 응답의 `notices` 에만 있고 저장하지 않는다), 앞 판이 없으면 422 `EDITION_REJECTED` (`NOTHING_TO_CHANGE`. 건너뛴 행이 있으면 `reasonDetail` 이 `skipped=건너뛴 행의 수; first=처음 건너뛴 행의 번호:이유의 코드` 다. 건너뛴 행만 센다: 다른 종류의 알림은 세지 않는다)다.
   - 같은 바이트의 파일이라도 종류가 다르면 내용이 같은 것으로 치지 않는다: 묶음으로 올린 파일을 전체 판으로 다시 올리면 전체 판으로 처리한다 (담기지 않은 행이 삭제다).
@@ -598,8 +600,8 @@ Content-Type: multipart/form-data
 
 항목의 이름과 묶음은 제안이다. 값은 지어낸 것이다.
 
-- `outcome`: `ACCEPTED` 는 새 판을 만들었다. `UNCHANGED` 는 판을 만들지 않았다: 내용이 바로 앞 판과 같거나 (같은 종류의 같은 파일 [AD-155]), 변경 묶음이 바꾸는 것이 없다 [AD-492]. 이때 `editionId`, `editionNo`, `kind`, `effectiveDate` 는 그 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. `notices` 는 내용이 같을 때는 비어 있고, 바꾸는 것이 없는 변경 묶음이면 그 묶음을 읽으며 나온 알림이 있다 (저장하지 않는다).
-- `changes`: 앞 판과 비교해 바뀐 항목. **순서**는 항목의 키의 글자 코드 순이다. 전체 판의 첫 판이면 비어 있다 [AD-148]. 변경 묶음은 앞 판이 없어도 담긴 행이 모두 추가로 나온다 [AD-492]. [AD-122]
+- `outcome`: `ACCEPTED` 는 새 판을 만들었다. `UNCHANGED` 는 판을 만들지 않았다: 내용이 바로 앞 판과 같거나 (같은 종류의 같은 파일 [AD-155]), 변경 묶음이 바꾸는 것이 없다 [AD-494]. 이때 `editionId`, `editionNo`, `kind`, `effectiveDate` 는 그 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. `notices` 는 내용이 같을 때는 비어 있고, 바꾸는 것이 없는 변경 묶음이면 그 묶음을 읽으며 나온 알림이 있다 (저장하지 않는다).
+- `changes`: 앞 판과 비교해 바뀐 항목. **순서**는 항목의 키의 글자 코드 순이다. 전체 판의 첫 판이면 비어 있다 [AD-148]. 변경 묶음은 앞 판이 없어도 담긴 행이 모두 추가로 나온다 [AD-494]. [AD-122]
 - `changes[].primaryEntity`, `changes[].targetEntities`, `changes[].changedValues[].entity`: 식별자 항목(`primaryEntityId`, `targetEntityIds`, `entityId`)과 같은 개체를 유형, 유형의 이름표, 키, 표시 이름과 함께 준다 (2절 "개체"). 차례는 식별자 항목과 같다. 표시 이름은 그 판의 적용일의 값이다: 그 판에서 없어진 개체는 값이 없어 null 이고 화면은 키를 보인다. 처리되지 않은 변동의 답의 `primaryEntity` 도 같고, 날짜는 그 변동이 나온 판의 적용일이다. [AD-381]
 - `changes[].changedValues[].beforeDisplay`, `afterDisplay`: 화면에 보일 글자다. 참·거짓 속성이면 true 는 "예", false 는 "아니오"이고 그 밖의 속성은 `before`, `after` 와 같다. 없던 값과 없어진 값은 null 이다. 화면은 이 글자를 그대로 보이고 값을 바꿔 적지 않는다. [AD-381]
 - `changes[].changedValues`: 그 행에서 바뀐 속성 값. 속성마다 이전 값(`before`)과 새 값(`after`)이다. 값은 저장한 글자 그대로다 (2절 "값의 표기"). 변경된 행은 두 판에서 그 행이 만든 것이 다른 속성 값이고 (값은 같고 유효기간만 달라진 것도 들어간다: 두 값이 같다), 추가된 행은 넣은 것 전부이며 `before` 가 null, 삭제된 행은 넣었던 것 전부이며 `after` 가 null 이다. `attributeLabel` 은 Pack 이 정한 속성의 이름표다: 없으면 속성의 이름이다. **순서**는 개체의 `id`, 속성의 이름의 글자 코드 순이다. **이전 값을 알 수 없으면 목록 전체가 null 이다** (바뀐 값을 남기기 전에 들어간 판과 견준 변동): 빈 목록은 바뀐 속성 값이 없다는 뜻이고 null 은 모른다는 뜻이다. 바뀐 관계는 여기에 없다. [AD-367] [AD-291]
@@ -659,7 +661,7 @@ POST /api/v1/mapping-tests      (multipart/form-data: packId, inputSourceId, eff
 
 올린 직후가 아니어도 지난 판의 바뀐 항목과 알림을 다시 본다. [AD-383] 규격은 `listEditions`, `getEdition` 이다. 보기 권한 (`READ`)이 있는 사람이 부른다. 감사 기록에 남는다 (대상은 `packId`, `editionId`).
 
-- **판의 목록** (`GET /api/v1/editions?packId=`): 그 Pack 에 받아들인 판을 나눠 준다 (2절 "나눠 주기"). **받아들인 판만 나온다**: 거부된 투입과 내용이 같아 판이 되지 않은 투입은 나오지 않는다. 판마다 입력 자료, 판 번호, 판의 종류 (`kind`: `FULL` 또는 `PARTIAL` [AD-492]), 적용일, 받은 때, 파일의 이름, 받아들인 항목의 수, 바뀐 항목(변동 이벤트)의 수, 알림의 수가 있다. 수는 저장된 것을 센 값이다.
+- **판의 목록** (`GET /api/v1/editions?packId=`): 그 Pack 에 받아들인 판을 나눠 준다 (2절 "나눠 주기"). **받아들인 판만 나온다**: 거부된 투입과 내용이 같아 판이 되지 않은 투입은 나오지 않는다. 판마다 입력 자료, 판 번호, 판의 종류 (`kind`: `FULL` 또는 `PARTIAL` [AD-494]), 적용일, 받은 때, 파일의 이름, 받아들인 항목의 수, 바뀐 항목(변동 이벤트)의 수, 알림의 수가 있다. 수는 저장된 것을 센 값이다.
 - **순서**는 받은 때가 늦은 것부터이고, 같으면 입력 자료의 id 의 글자 코드 순, 그 안에서 판 번호가 큰 것부터다. 나누는 일과 순서는 link 가 정한다.
 - 없는 Pack 이면 404 `PACK_NOT_FOUND`, 판이 없는 Pack 이면 빈 목록이다.
 - 전체 수와 목록은 한 시점의 것이다. 쪽을 넘기는 사이에 새 판이 들어오면 앞 쪽의 마지막 판이 다음 쪽에 다시 나올 수 있다 (건너뛰는 수로 나누는 방식이다).
@@ -1534,6 +1536,74 @@ java -jar tabnit-api.jar --tabnit.backup-record.action=restore --tabnit.backup-r
 - 비밀번호는 남지 않는다.
 - 백업과 복원은 `action` 이 `backup`, `restore` 다. `target` 은 `file=파일의 이름`. 시작의 줄의 `detail` 은 `via=command`, 성공의 줄은 `via=command; tables=표의 수; rows=행의 수; sha256=지문` (지문이 없으면 그 항목이 없다), 실패의 줄은 `via=command; reason=까닭` 이다. **`backup` 의 성공의 줄은 파일을 다 뜬 뒤에 남는다**: 그 줄이 있으면 파일이 생긴 것이다.
 
+### 소스
+
+```
+GET  /api/v1/sources?packId=…
+POST /api/v1/sources
+POST /api/v1/source-updates
+POST /api/v1/source-connection-tests
+```
+
+밖의 시스템 (데이터베이스, REST API)에서 읽을 것을 등록하고 연결을 시험한다. connect 의 `Sources`, `ConnectionTester` 를 연다 (카드 C-23). [AD-485] [AD-489] 자료를 읽어 판으로 넣는 것은 여기에 없다 (C-24, C-25).
+
+- **소스 하나는 읽을 것 하나와 입력 자료 하나다.** 데이터베이스의 소스는 `databaseKind` (지금은 `POSTGRESQL`), `host`, `port`, `database`, `table`, `username` (없어도 된다)을, REST API 의 소스는 `url` 을 적는다. 둘 다 `packId`, `name` (Pack 안에서 하나뿐), `inputSourceId`, `secretName` (없어도 된다)을 적는다.
+- **비밀 값을 받지 않는다.** 비밀번호와 접속 키는 설치 설정의 환경 변수 `TABNIT_SOURCE_SECRET_이름` 에 두고, 소스에는 그 이름 (`secretName`. 영어 대문자, 숫자, 밑줄. `_TARGET` 으로 끝나지 않는다)만 적는다. **비밀 값은 붙는 곳에 묶인다**: 설치 설정에 `TABNIT_SOURCE_SECRET_이름_TARGET` 으로 그 값을 보낼 수 있는 곳을 함께 적는다 (데이터베이스는 `postgresql://호스트:포트`, REST API 는 `https://호스트` 나 `http://호스트:포트` 의 꼴 (포트를 적지 않으면 그 방식의 기본 포트). 데이터베이스의 보낼 곳에는 경로 (데이터베이스의 이름)를 적지 않는다. REST API 의 보낼 곳에는 경로의 앞머리를 적을 수 있다: 아래). 소스가 붙는 곳의 **종류, 방식 (http, https), 호스트, 포트**가 그것과 모두 같아야, 그리고 경로를 적었으면 경로도 맞아야 값을 보낸다 (호스트의 대문자와 소문자는 가리지 않는다). 보낼 곳을 적지 않았거나 꼴이 틀린 값은 어디에도 보내지 않는다. 소스의 주소는 화면에서 정하고 비밀 값은 서버를 운영하는 사람이 정한다: 묶지 않으면 주소를 정하는 사람이 값을 다른 곳으로, 또는 같은 호스트에 평문으로 (https 의 키를 http 로, 데이터베이스의 비밀번호를 REST 의 접속 키로) 보내게 할 수 있다. 연결 테스트는 프록시를 거치지 않는다. 값은 어느 답에도, 감사 기록에도, 오류의 문구에도 없다. **받지 않는 항목이 든 요청은 버리지 않고 거부한다** (400 `INVALID_SOURCE`): 비밀번호를 넣어 보낸 사람이 저장된 줄로 알지 않게 한다. REST API 의 보낼 곳에는 **경로의 앞머리**를 적을 수 있다 (예: `https://호스트/v1/items`): 적었으면 소스의 주소의 경로가 그것과 같거나 그 아래일 때만 값을 보낸다 (마디의 경계에서, 글자 그대로 견준다. 경로에는 영어 글자, 숫자, 점, 밑줄, 물결표, 붙임표만 쓰고, `.` 이나 `..` 인 마디, 퍼센트로 적은 글자, 빈 마디가 든 주소에는 경로에 묶인 값을 보내지 않는다). 적지 않았으면 그 호스트의 어느 경로에든 보낸다. [AD-493]
+- **권한.** 목록은 보기, 등록과 고치기와 연결 테스트는 시스템 (`SYSTEM`)이다.
+- **목록** (`listSources`): 그 Pack 의 소스를 이름의 글자 코드 순으로 준다. 쓰지 않는 소스도 있다. `packId` 가 없으면 400 `MISSING_PACK_ID`. 적재되어 있지 않은 Pack 이면 빈 목록이다.
+- **등록** (`createSource`): 쓰는 것으로 등록된다. 붙어 보지 않는다. 항목이 틀리면 400 `INVALID_SOURCE` 와 `field` (주소는 http 와 https 만이고 주소에 아이디와 비밀번호와 물음표 뒤 [질의 문자열]를 적지 않는다, 호스트와 데이터베이스와 표의 이름은 정해진 글자만), Pack 이 적재되어 있지 않으면 404 `PACK_NOT_FOUND`, 입력 자료가 그 Pack 의 매핑에 없으면 400 `UNKNOWN_INPUT_SOURCE`, 같은 이름이 있으면 409 `SOURCE_NAME_TAKEN`.
+- **고치기** (`updateSource`): 적은 항목이 그 소스의 전부가 된다. `enabled` 로 쓰지 않음과 다시 씀을 바꾼다. **소스는 지우지 않는다.** `version` 은 요청이 본 버전이다: 그 사이 바뀌었으면 값의 규칙과 Pack 을 보기 전에 409 `SOURCE_CHANGED` (요청의 모양이 틀린 것 [받지 않는 항목, 글자가 올 자리의 수]은 그보다 먼저 400 이다). 종류와 Pack 은 바꾸지 못한다 (409 `SOURCE_KIND_FIXED`, `SOURCE_PACK_FIXED`. 바꾸려는 Pack 이 있는지보다 먼저 본다). 고칠 때도 입력 자료가 그 Pack 의 매핑에 있어야 한다 (400 `UNKNOWN_INPUT_SOURCE`). **다만 항목은 그대로 두고 쓰지 않음으로만 바꾸는 요청은 항목의 규칙과 Pack 과 입력 자료를 확인하지 않는다**: Pack 을 다시 적재해 입력 자료가 없어졌거나 규칙이 뒤에 좁아진 소스도 끌 수 있다. 다시 켜는 요청은 확인한다. 없는 소스는 404 `SOURCE_NOT_FOUND`. `id`, `version`, `enabled` 가 없으면 400 (`MISSING_SOURCE_ID`, `MISSING_VERSION`, `MISSING_ENABLED`).
+- **연결 테스트** (`testSourceConnection`): 서버가 그 소스의 밖의 시스템에 실제로 붙어 본다. 데이터베이스는 로그인해 표를 읽을 수 있는지 (행은 읽어 오지 않는다), REST API 는 주소가 2xx 로 답하는지 본다 (접속 키가 있으면 `Authorization: Bearer` 로 보낸다). **붙지 못한 것은 오류가 아니다**: 200 으로 답하고 `ok` 가 거짓이며 `code` 와 `message` 가 까닭을 알린다.
+
+  | `code` | 뜻 |
+  |---|---|
+  | `OK` | 붙어서 읽을 수 있다 |
+  | `SECRET_MISSING` | 소스에 적은 이름의 비밀 값이 설치 설정에 없다. 붙어 보지 않는다 |
+  | `SECRET_NOT_ALLOWED` | 그 비밀 값을 이 소스가 붙는 곳 (종류, 방식, 호스트, 포트. 설치 설정에 경로를 적었으면 그 경로와 그 아래 [AD-493])으로 보낼 수 없게 설치 설정에 묶여 있다, 또는 보낼 곳이 설치 설정에 적혀 있지 않거나 꼴이 틀렸다. 붙어 보지 않고 값을 보내지 않는다 |
+  | `SECRET_INVALID` | 비밀 값을 보낼 수 없다 (머리말에 실을 수 없는 글자가 있다) |
+  | `UNREACHABLE` | 닿지 않는다 (호스트를 찾지 못했다, 포트가 닫혀 있다). 붙기는 했는데 HTTP 로 답하지 않은 것은 `FAILED` 다 |
+  | `TIMEOUT` | 제한 시간 (설치 설정 `tabnit.sources.connection-timeout`, 기본 5초) 안에 답하지 않았다. 데이터베이스는 붙는 데와 답을 기다리는 데에 저마다 걸고 (REST API 는 붙는 것부터 답의 첫머리까지에 한 번 건다), 초 아래를 올려서 쓰고, 오가는 글마다 따로 걸리므로 한 번의 시험이 제한 시간의 몇 배까지 걸릴 수 있다 |
+  | `AUTH_FAILED` | 로그인이나 접속 키를 받지 않았다 (HTTP 401, 403), 표를 읽을 권한이 없다. 비밀번호가 필요한 데이터베이스에 비밀 값의 이름 없이 붙은 것도 여기다 |
+  | `NOT_FOUND` | 데이터베이스, 표, 주소 (HTTP 404)가 없다. 표의 이름은 적은 그대로 찾는다 (대문자와 소문자를 가린다) |
+  | `FAILED` | 그 밖의 실패 (HTTP 3xx, 5xx 등, 보안 연결 [TLS]을 맺지 못함). 다른 주소로 옮기라는 답은 따라가지 않는다 |
+  | `INVALID_SOURCE` | 저장된 소스의 항목이 지금의 규칙에 맞지 않는다 |
+
+  밖의 시스템이 준 문구 (드라이버의 오류, 답의 본문)는 답에 옮기지 않는다. REST API 는 답의 첫머리 (상태 코드)만 보고 본문은 읽지 않는다. 결과는 저장하지 않고, 요청과 결과의 `ok`, `code` 가 감사 기록에 남는다. **등록, 고치기, 연결 테스트의 감사 기록에는 그 소스가 붙는 곳 (호스트와 포트. 주소의 경로와 물음표 뒤는 빼고)과 비밀 값의 이름이 남는다**: 비밀 값이 어느 주소로 갈 수 있었는지를 뒤에 볼 수 있다. 쓰지 않는 소스도 시험할 수 있다.
+- 데이터베이스의 호스트는 이름이나 IPv4 주소다 (영어 글자, 숫자, 붙임표, 점. 밑줄이 든 이름과 IPv6 는 받지 않는다). 주소의 경로에도 키를 적지 않는다: 주소는 목록을 보는 모든 사람에게 보인다.
+- 데이터베이스의 소스는 **차례를 정하는 열** (`orderColumns`. 표의 열의 이름의 목록, 여덟까지. 이름 그대로이고 쉼표를 쓸 수 없다)을 적는다 [AD-492]. 없어도 등록은 되지만 읽어 오지는 못한다. REST API 의 소스에는 없다.
+- **서버가 붙을 주소를 막는 목록은 없다.** 시스템 권한이 있는 사람이 정한 주소에 서버가 붙는다: 그 권한을 줄 사람을 가려야 한다.
+
+### 소스에서 읽어 오기
+
+```
+POST /api/v1/source-collections
+```
+
+소스에서 읽어 그 소스의 입력 자료의 새 판으로 넣는다: 데이터베이스의 소스는 표를 (카드 C-24), REST API 의 소스는 주소가 답한 것을 (카드 C-25) 읽는다. connect 의 `TableCollector` 가 읽고, 판으로 넣는 것은 판 올리기 (5절)와 같은 길이다. [AD-492] [AD-493]
+
+- **REST API 의 소스** [AD-493]: 주소를 GET 으로 한 번 부르고 (접속 키가 있으면 `Authorization: Bearer`), **답한 바이트를 고치지 않고** 판으로 넣는다. 그 바이트가 판의 원본이다. 답은 행마다 객체 하나인 표 모양의 JSON 이어야 한다 (D6 7절 "JSON 파일"과 같다): 행의 차례는 답의 목록의 차례이고, 답이 한 글자까지 같으면 판이 생기지 않는다. 판의 파일 이름은 소스의 이름에 `.json` 을 붙인 것이다. 그 입력 자료의 매핑이 JSON 을 받아야 한다. 답의 크기는 판으로 받는 파일의 크기의 한도까지다 (넘으면 `TOO_LARGE`). 다른 주소로 옮기라는 답은 따라가지 않는다. 페이지를 넘기며 여러 번 부르지 않는다. 답의 내용의 종류 (`Content-Type`)는 보지 않는다. 2xx 가 아닌 답은 연결 테스트와 같은 코드로 알리고 (422 `COLLECTION_AUTH_FAILED`, `COLLECTION_NOT_FOUND`, `COLLECTION_FAILED`), 답은 왔으나 표 모양의 JSON 이 아니면 판 올리기와 같이 422 `EDITION_REJECTED` 다 (`NOT_JSON`, `JSON_NOT_A_LIST` 등). 아래의 줄 가운데 행의 차례, 열과 값은 데이터베이스의 소스의 것이다.
+
+- **요청**: `sourceId`, `effectiveDate` (적용일. 판 올리기와 같은 규칙). 다른 항목이 있으면 400 `INVALID_COLLECTION`. 판 올리기 권한 (`EDITION_WRITE`)이 지킨다: 소스를 등록하는 사람 (시스템 운영자)과 읽어 오는 사람 (데이터 관리자)이 다를 수 있다.
+- **답**: 판 올리기의 답 (`EditionSubmission`)과 같다. 표의 내용이 바로 앞 판과 같으면 `UNCHANGED` 다.
+- **파일로 넣은 것과 결과가 같다.** 읽어 온 표를 CSV 로 적어 link 의 판 올리기로 넘긴다: link 는 그것이 소스에서 온 것인지 모른다. 그 CSV 가 판의 원본이고 판의 파일 이름은 소스의 이름에 `.csv` 를 붙인 것이다.
+- **행의 차례**: 소스의 차례를 정하는 열의 값의 글자 코드 순이다 (대문자가 소문자보다 앞이고, 수로 된 글자도 글자로 견준다: "10" 이 "2" 보다 앞이다). 밖의 데이터베이스의 정렬 규칙을 따르지 않는다. 행 번호 (알림의 `rowNo`)는 그 차례로 적은 CSV 에서의 줄이다: 열 이름의 줄이 1 이라 2 부터다 (값 안에 줄바꿈이 있는 행의 뒤로는 그만큼 밀린다: 파일과 같다).
+- **열과 값**: 열은 표에 놓인 차례이고 열의 이름이 CSV 의 열 이름이 된다 (매핑의 열 이름과 같아야 한다). 값은 밖의 데이터베이스가 글자로 적어 준 그대로다 (없는 값은 빈 글자). 적는 법은 읽을 때 고정한다: 시각은 UTC 로 (`2026-03-01 00:00:00+00`), 날짜는 `2026-03-01` 의 꼴로, 기간은 ISO 8601 로 적히고, 참과 거짓은 `t` 와 `f` 다. 앱이 도는 곳의 시간대나 그 데이터베이스의 사용자별 설정에 따라 달라지지 않는다 (같은 표는 같은 글자다). 값의 앞뒤 빈칸은 파일과 같이 떼어 읽는다.
+- **읽어 오지 않는 경우** (판은 만들어지지 않는다):
+
+  | 상태와 코드 | 뜻 |
+  |---|---|
+  | 404 `SOURCE_NOT_FOUND` | 그런 소스가 없다 |
+  | 409 `SOURCE_DISABLED` | 쓰지 않는 소스다 |
+  | 404 `PACK_NOT_FOUND`, `INPUT_SOURCE_NOT_FOUND` | 소스의 Pack 이 적재되어 있지 않다, 그 입력 자료가 Pack 에 없다 (Pack 을 다시 적재하면서 없어졌다) |
+  | 409 `SOURCE_FORMAT_MISMATCH` | 그 입력 자료의 매핑이 그 소스의 종류를 받지 않는다 (데이터베이스의 소스는 CSV, REST API 의 소스는 JSON) |
+  | 422 `COLLECTION_…` | 밖의 데이터베이스나 주소에서 읽지 못했다. 뒤는 까닭이다: 연결 테스트의 실패 코드 (`UNREACHABLE`, `TIMEOUT`, `AUTH_FAILED`, `NOT_FOUND`, `FAILED`, `SECRET_MISSING`, `SECRET_NOT_ALLOWED`, `SECRET_INVALID`, `INVALID_SOURCE`. REST API 의 소스는 붙는 데에만 `tabnit.sources.connection-timeout` 이 걸리고, 답의 첫머리와 답 전체를 기다리는 데에는 `tabnit.sources.collection-timeout` 이 걸린다: 연결 테스트보다 오래 기다린다)이거나 `ORDER_COLUMNS_MISSING` (차례를 정하는 열을 적지 않았다), `ORDER_COLUMN_NOT_FOUND` (그 열이 표에 없다), `DUPLICATE_ORDER_KEY` (그 열의 값이 같은 행이 있다. 겹친 값을 짧게 알린다), `TOO_MANY_ROWS` (행이 한도 `tabnit.sources.max-rows` 를 넘는다. 일부만 읽지 않는다), `TOO_LARGE` (읽은 값의 크기가 판으로 받는 파일의 크기의 한도를 넘는다. 넘는 순간 멈춘다. CSV 로 적힐 바이트를 그대로 세고, 메모리에 잡히는 크기 (값의 글자의 수에 칸마다 드는 것을 더한 것)도 세어 어느 쪽이든 넘으면 멈춘다: 짧은 값이 아주 많은 표는 파일의 크기보다 먼저 걸린다. 한도를 넘는 표는 드라이버가 먼저 끊어 `FAILED` "읽는 도중에 연결이 끊겼습니다"로 알려질 수도 있다: 문구가 두 경우를 함께 알린다), `UNSUPPORTED_TABLE` (열이 1,000개를 넘거나, 열의 이름이 없거나 200자를 넘거나 겹친다), `UNSUPPORTED_SOURCE_KIND`. 시간 초과 (`TIMEOUT`)는 붙는 데 (`tabnit.sources.connection-timeout`)나 표를 읽는 전체 시간 (`tabnit.sources.collection-timeout`, 기본 60초)을 넘긴 것이다. 전체 시간의 마감에는 제품이 연결을 끊는다 (그 데이터베이스가 느리게 흘려 줘도 넘기지 않는다) |
+  | 409 `COLLECTION_BUSY` | 다른 읽어 오기가 돌고 있다 (동시에 도는 수의 한도 `tabnit.sources.max-concurrent-collections`, 기본 2). 기다리지 않고 알린다: 잠시 뒤에 다시 한다. 읽은 표를 판으로 넣는 일이 끝날 때까지 자리를 쥔다 |
+  | 422 `EDITION_REJECTED`, 413 `FILE_TOO_LARGE` | 읽어 온 것을 판으로 받아들이지 않았다. 코드와 까닭의 값은 판 올리기와 같고, 문구는 고칠 것이 올린 파일이 아니라 소스의 표나 그 주소가 답하는 것이라고 알린다 |
+
+- 연결 테스트와 같은 확인을 지난다: 비밀 값은 설치 설정이 묶은 곳 (경로를 적었으면 그 경로와 그 아래)에만 보낸다. 읽기만 하는 연결로 붙는다.
+- **읽는 것과 넣는 것 사이는 잠그지 않는다.** 표를 읽는 동안에는 그 Pack 의 다른 판 올리기를 막지 않고, 넣을 때 판 올리기와 같이 한 Pack 에서 하나씩 처리한다. 같은 소스를 두 사람이 같은 때에 읽어 오면 먼저 읽은 것이 뒤에 들어갈 수 있다 (사람이 누르는 지금은 드물다. 예약 수집은 C-26 이 정한다).
+- 감사 기록에 소스의 식별자, 적용일, 읽은 행의 수 (REST API 의 소스는 답의 바이트의 수), 받아들였는지와 판의 식별자, 읽지 못했으면 까닭의 코드가 남는다. 읽어 온 값은 남기지 않는다.
+
 ### 규격
 
 `docs/api/openapi.yaml` 의 `getSession`, `login`, `logout` 이 이 API 들의 규격이다.
@@ -1685,7 +1755,7 @@ GET /api/v1/verification-results?packId={Pack 의 id}
 8. (닫힘, AD-335. 알림과 거부의 문구와 위치: AD-326) **판 올리기에서 구현하면서 정한 것 (D-05 의 서버 쪽).** 맞는지 확인이 필요하다.
    - 응답의 항목 이름과 묶음 (5절). 오류의 `code` 이름.
    - 파일 크기의 한도는 `spring.servlet.multipart.max-file-size` 하나로 정하고 link 의 투입에도 같은 값을 넘긴다. 서버가 먼저 막으므로 한도를 넘는 파일은 보통 투입 기록에 남지 않는다. link 가 크기로 거부한 것(서버를 거치지 않고 부른 경우)도 413 으로 답한다.
-   - 거부한 이유의 문구는 api 가 코드마다 가진다. link 는 코드와 값만 돌려준다. 문구를 둔 것은 link 가 파일 전체를 거부할 때 내는 코드 열다섯이다 (`NOT_UTF8`, `NO_HEADER`, `INVALID_HEADER`, `BLANK_COLUMN_NAME`, `INVALID_COLUMN_NAME`, `DUPLICATE_COLUMN_NAME`, `UNCLOSED_QUOTE`, `MISSING_COLUMN`, `EFFECTIVE_DATE_NOT_AFTER_PREVIOUS`, `CANNOT_END`, `RECEIVED_BEFORE_PREVIOUS`, 엑셀의 `NOT_XLSX`, `NOT_CSV`, `SHEET_NOT_FOUND`, `XLSX_TOO_LARGE` [AD-376]). 건너뛴 행의 알림에는 엑셀의 `FORMULA_WITHOUT_RESULT`, `CELL_ERROR` 가 더해졌다 [AD-375]. 변경 묶음 (5절, AD-492)의 것도 문구를 둔다: 거부의 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `NOTHING_TO_CHANGE`, `RESERVED_COLUMN_IN_MAPPING`, 건너뛴 행의 `REMOVE_UNKNOWN_KEY`, `INVALID_CHANGE_MARK`. JSON 파일 (D6 7절 "JSON 파일", AD-482)의 것도 문구를 둔다: 거부의 `NOT_JSON`, `JSON_NOT_A_LIST`, `JSON_NO_ROWS`, 건너뛴 행의 `NOT_AN_OBJECT`, `DUPLICATE_NAME`, `BLANK_NAME`, `NESTED_VALUE`, `NUMBER_TOO_LONG`. 입력 자료의 파일의 종류 (`fileFormat`)는 `CSV`, `XLSX`, `JSON` 가운데 하나다. 알림 가운데 참조로만 만들어진 개체의 알림(`REFERENCE_ONLY_ENTITY`, 코드 `NO_ATTRIBUTE_VALUES`)은 판을 올린 답의 `notices` 에 판마다 나온다 [AD-378]. 알림의 수에는 한도가 없다. 그 밖의 코드가 오면 코드와 값을 그대로 넣은 문구로 나간다. link 에 거부의 코드가 늘면 여기도 함께 늘려야 한다.
+   - 거부한 이유의 문구는 api 가 코드마다 가진다. link 는 코드와 값만 돌려준다. 문구를 둔 것은 link 가 파일 전체를 거부할 때 내는 코드 열다섯이다 (`NOT_UTF8`, `NO_HEADER`, `INVALID_HEADER`, `BLANK_COLUMN_NAME`, `INVALID_COLUMN_NAME`, `DUPLICATE_COLUMN_NAME`, `UNCLOSED_QUOTE`, `MISSING_COLUMN`, `EFFECTIVE_DATE_NOT_AFTER_PREVIOUS`, `CANNOT_END`, `RECEIVED_BEFORE_PREVIOUS`, 엑셀의 `NOT_XLSX`, `NOT_CSV`, `SHEET_NOT_FOUND`, `XLSX_TOO_LARGE` [AD-376]). 건너뛴 행의 알림에는 엑셀의 `FORMULA_WITHOUT_RESULT`, `CELL_ERROR` 가 더해졌다 [AD-375]. 변경 묶음 (5절, AD-494)의 것도 문구를 둔다: 거부의 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `NOTHING_TO_CHANGE`, `RESERVED_COLUMN_IN_MAPPING`, 건너뛴 행의 `REMOVE_UNKNOWN_KEY`, `INVALID_CHANGE_MARK`. JSON 파일 (D6 7절 "JSON 파일", AD-482)의 것도 문구를 둔다: 거부의 `NOT_JSON`, `JSON_NOT_A_LIST`, `JSON_NO_ROWS`, 건너뛴 행의 `NOT_AN_OBJECT`, `DUPLICATE_NAME`, `BLANK_NAME`, `NESTED_VALUE`, `NUMBER_TOO_LONG`. 입력 자료의 파일의 종류 (`fileFormat`)는 `CSV`, `XLSX`, `JSON` 가운데 하나다. 알림 가운데 참조로만 만들어진 개체의 알림(`REFERENCE_ONLY_ENTITY`, 코드 `NO_ATTRIBUTE_VALUES`)은 판을 올린 답의 `notices` 에 판마다 나온다 [AD-378]. 알림의 수에는 한도가 없다. 그 밖의 코드가 오면 코드와 값을 그대로 넣은 문구로 나간다. link 에 거부의 코드가 늘면 여기도 함께 늘려야 한다.
    - **몇 번째 행인지, 어느 열인지를 문구에 넣지 못하는 거부가 있다.** link 는 `UNCLOSED_QUOTE`, `BLANK_COLUMN_NAME`, `DUPLICATE_COLUMN_NAME`, `INVALID_HEADER`, `INVALID_COLUMN_NAME` 의 위치를 예외의 문구에만 담고 이유의 값으로는 돌려주지 않는다. 투입 기록에도 남지 않는다. link 가 이유의 값을 채워야 한다 (link 의 변경).
    - 투입의 알림(`notices`)은 문구 없이 코드와 값으로 준다. 화면이 풀어 보여 줘야 한다.
    - 파일의 이름은 폴더 부분을 떼고 남긴다. 이름이 없으면 남기지 않는다.
@@ -1805,3 +1875,5 @@ GET /api/v1/verification-results?packId={Pack 의 id}
     - (닫힘, AD-357: 한도를 넘은 단계에서 멈춘다. 아래는 그 전의 기록이다) **답의 크기는 막히지만 하는 일의 양은 막히지 않는다.** 자르기 전의 수(`totalNodes`)를 세려고 깊이 안의 이웃을 끝까지 읽는다. A-07 의 가운데 크기의 자료(개체 3,000, 관계 62,000. 개체 하나에 나가는 관계 31개)에서 변동 대상을 가운데로 잰 값 (개발용 PC 한 대, 30번의 가운데 값): 깊이 1 은 13 ms, 깊이 2 는 89 ms, 깊이 3 은 414 ms. 큰 자료(개체 30,000, 관계 200만. 개체 하나에 나가는 관계 100개)에서는 깊이 3 이 17.1 초였다. 도착 개체로 찾는 색인을 더한 뒤 [AD-356] 깊이 1 이 30 ~ 42 ms, 깊이 2 가 0.33 ~ 0.36 초, **깊이 3 이 4.8 ~ 5.6 초**다 (D9 의 A-06). 남은 시간은 저장소가 아니라 제품이 관계 100만 행을 받아 정리하는 시간이다. 대표가 수의 뜻을 그대로 두기로 했다 [AD-356]. 담당자 누구나 요청 하나로 부를 수 있다. 읽는 양에 한도를 두면 `totalNodes` 의 뜻이 바뀐다 (설계 변경 절차). 실행 계획은 재는 실행의 기록(어림값)으로 보았다. 개발 DB 에서 직접 보지는 못했다.
     - `totalNodes` 는 `reachedDepth` 까지 찾은 것만 센다 [AD-357]. 같은 깊이 안에서 유형의 이름 순으로 자르는 것은 뜻이 있는 순서가 아니다.
     - 깊이별·유형별 수는 주지 않는다. 화면이 세지 않는다 (잘린 답에서는 셀 수도 없다).
+
+19. (닫힘, 2026-11-30. 대표가 정했다, AD-489 의 (8) ~ (10)) **소스의 남은 물음.** (가) 항목은 그대로 두고 쓰지 않음으로만 바꾸는 요청은 Pack 과 입력 자료를 확인하지 않는다. (나) 비밀 값마다 보낼 수 있는 곳 (종류, 방식, 호스트, 포트)을 설치 설정에 함께 적어 묶는다. (다) 주소의 물음표 뒤 (질의 문자열)를 받지 않는다.

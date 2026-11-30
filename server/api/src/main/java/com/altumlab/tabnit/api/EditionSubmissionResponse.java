@@ -170,7 +170,7 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 			Optional<PackDefinition> pack, Map<String, EntityViews.Item> entities) {
 		boolean accepted = result.ingest().outcome() == IngestOutcome.ACCEPTED;
 		// 받아들이지 않았어도 link 가 준 결과가 있으면 그 알림을 싣는다: 바꾸는 것이 없어 판을 만들지 않은 변경
-		// 묶음의 건너뛴 행이다 (저장하지 않는 알림이라 이 답에만 있다, D2 AD-492).
+		// 묶음의 건너뛴 행이다 (저장하지 않는 알림이라 이 답에만 있다, D2 AD-494).
 		MappingOutcome mapping = result.ingest().mapping();
 		// 이 요청이 처리한 것을 변동 이벤트의 식별자로 찾는 데만 쓴다.
 		Map<String, ProcessedChange> processed = new TreeMap<>();

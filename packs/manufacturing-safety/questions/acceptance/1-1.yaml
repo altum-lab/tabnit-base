@@ -66,36 +66,43 @@
       "id": "1-1-c",
       "title": "데이터베이스의 표를 소스로 등록한다",
       "kind": "seam",
-      "status": "not-yet",
-      "reason": "소스를 등록하는 길과 데이터베이스 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5, 4-6 (질문 13)",
+      "status": "pass",
       "seam": "register-source",
       "input": {
         "kind": "database",
-        "rowsFrom": "data/substance-v1.csv"
+        "rowsFrom": "data/substance-v1.csv",
+        "inputSource": "substance",
+        "orderColumns": [
+          "물질번호"
+        ]
       },
       "expect": {
         "registered": true
       },
       "sources": [
-        "data/substance-v1.csv 의 행을 표로 옮긴 모의 데이터베이스: 등록이 되어야 한다"
+        "data/substance-v1.csv 의 행을 표로 옮긴 모의 데이터베이스: 등록이 되어야 한다",
+        "등록은 그 표가 들어갈 입력 자료 (substance)와, 행의 차례를 정하는 열 (그 파일의 첫 열 물질번호: 행마다 값이 다르다)을 함께 적는다 (D7 \"소스\", 카드 C-23, C-24)",
+        "등록되고 제품이 그 데이터베이스에 붙어 표를 읽을 수 있어야 등록된 것으로 친다 (연결 테스트)"
       ]
     },
     {
       "id": "1-1-d",
       "title": "REST API 를 소스로 등록한다",
       "kind": "seam",
-      "status": "not-yet",
-      "reason": "소스를 등록하는 길과 API 커넥터가 제품에 없다. 범위 대조 문서의 카드 4-5 (질문 13)",
+      "status": "pass",
       "seam": "register-source",
       "input": {
         "kind": "rest-api",
-        "rowsFrom": "data/substance-v1.csv"
+        "rowsFrom": "data/substance-v1.csv",
+        "inputSource": "substance"
       },
       "expect": {
         "registered": true
       },
       "sources": [
-        "data/substance-v1.csv 의 행을 답하는 모의 REST API: 등록이 되어야 한다"
+        "data/substance-v1.csv 의 행을 답하는 모의 REST API (행마다 객체 하나인 표 모양의 JSON): 등록이 되어야 한다",
+        "등록은 그 답이 들어갈 입력 자료 (substance)를 함께 적는다 (D7 \"소스\", 카드 C-23, C-25)",
+        "등록되고 제품이 그 주소를 불러 답을 받아야 등록된 것으로 친다 (연결 테스트)"
       ]
     },
     {

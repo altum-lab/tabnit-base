@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 개체를 하나씩 등록한다 (규격의 registerEntity. 카드 C-20, D7 4절 "개체 등록", D2 AD-476, AD-493).
+ * 개체를 하나씩 등록한다 (규격의 registerEntity. 카드 C-20, D7 4절 "개체 등록", D2 AD-476, AD-495).
  *
  * <p>받고, 확인하고, 넘기고, 돌려준다. 등록 하나는 그 유형의 "직접 등록" 입력 자료의 변경 묶음 하나다. 등록의 규칙
  * (값을 읽는 법, 새 개체만 받는 것, 제약을 어기면 받지 않는 것)은 link 의 {@link DirectRegistration} 이 정하고, 넣고

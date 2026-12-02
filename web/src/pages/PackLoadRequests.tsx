@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
+import { Pager } from "./Pager";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 
@@ -17,7 +18,7 @@ type PackProblem = components["schemas"]["PackProblem"];
 
 type View =
   | { kind: "loading" }
-  | { kind: "loaded"; total: number; requests: Request[] }
+  | { kind: "loaded"; total: number; offset: number; limit: number; requests: Request[] }
   | { kind: "failed"; message: string };
 
 type Decided =
@@ -43,20 +44,23 @@ export function PackLoadRequests({ refreshKey, onLoaded }: Props) {
   const session = useContext(SessionContext);
   const [view, setView] = useState<View>({ kind: "loading" });
   const [decided, setDecided] = useState<Decided>({ kind: "none" });
+  const [offset, setOffset] = useState(0);
+  // 이미 적재된 Pack 을 바꾸는 요청을 승인하겠다고 눌러 확인을 기다리는 중인 요청 (D2 AD-416 의 확인과 같다).
+  const [confirming, setConfirming] = useState<Request | null>(null);
   const latest = useRef(0);
 
   async function load() {
     const turn = ++latest.current;
     try {
       const { data, error, response } = await api.GET("/api/v1/pack-load-requests", {
-        params: { query: { status: "PENDING" } },
+        params: { query: { status: "PENDING", offset } },
       });
       if (turn !== latest.current) {
         return;
       }
       setView(
         data
-          ? { kind: "loaded", total: data.total, requests: data.requests }
+          ? { kind: "loaded", total: data.total, offset: data.offset, limit: data.limit, requests: data.requests }
           : { kind: "failed", message: messageOf(error, response.status) },
       );
     } catch {
@@ -68,9 +72,19 @@ export function PackLoadRequests({ refreshKey, onLoaded }: Props) {
 
   useEffect(() => {
     void load();
-  }, [refreshKey]);
+  }, [refreshKey, offset]);
+
+  function pressApprove(request: Request) {
+    if (request.previousVersion !== null) {
+      // 정의가 바뀌면 그 뒤의 계산에 바로 닿는다. 한 번 확인을 받는다.
+      setConfirming(request);
+      return;
+    }
+    void decide(request, "APPROVE");
+  }
 
   async function decide(request: Request, decision: "APPROVE" | "REJECT") {
+    setConfirming(null);
     setDecided({ kind: "deciding" });
     try {
       const { data, error, response } = await api.POST("/api/v1/pack-load-decisions", {
@@ -118,6 +132,19 @@ export function PackLoadRequests({ refreshKey, onLoaded }: Props) {
               권한이 있는 사람이 승인하면 그때 적재됩니다. 승인 전의 Pack 은 적재되지 않은 것입니다.
             </small>
           </p>
+          {/* 한 쪽에 다 들어오면 쪽을 넘기는 단추를 보이지 않는다. */}
+          {(view.offset > 0 || view.total > view.requests.length) && (
+            <Pager
+              total={view.total}
+              offset={view.offset}
+              limit={view.limit}
+              shown={view.requests.length}
+              onMove={(next) => {
+                setConfirming(null);
+                setOffset(next);
+              }}
+            />
+          )}
           <table aria-labelledby="pack-load-requests-title">
             <thead>
               <tr>
@@ -149,7 +176,11 @@ export function PackLoadRequests({ refreshKey, onLoaded }: Props) {
                       {mine ? (
                         <small data-testid="request-mine">내가 올린 요청입니다. 다른 사람이 승인해야 합니다. </small>
                       ) : (
-                        <button type="button" disabled={decided.kind === "deciding"} onClick={() => void decide(request, "APPROVE")}>
+                        <button
+                          type="button"
+                          disabled={decided.kind === "deciding" || confirming !== null}
+                          onClick={() => pressApprove(request)}
+                        >
                           승인
                         </button>
                       )}{" "}
@@ -165,6 +196,19 @@ export function PackLoadRequests({ refreshKey, onLoaded }: Props) {
         </>
       )}
 
+      {confirming && (
+        <p data-testid="approve-confirm">
+          <strong>{confirming.packId}</strong> 은(는) 이미 적재된 Pack 입니다 (버전 {confirming.previousVersion} →{" "}
+          {confirming.packVersion}). 승인하면 서버의 폴더에 놓인 내용으로 지금의 정의를 바꿉니다. 바뀐 정의는 그 뒤의
+          계산부터 쓰입니다.{" "}
+          <button type="button" onClick={() => void decide(confirming, "APPROVE")}>
+            승인해 적재
+          </button>{" "}
+          <button type="button" onClick={() => setConfirming(null)}>
+            그만두기
+          </button>
+        </p>
+      )}
       {decided.kind === "deciding" && <p>판정하는 중입니다…</p>}
       {decided.kind === "done" && (
         <>

@@ -325,8 +325,15 @@ test("승인을 요구하는 설치에서는 적재를 요청하고, 남이 올�
   await baseExpect(theirs).toContainText("5줄");
   await baseExpect(theirs.getByTestId("request-by")).toHaveText("e2e-someone-else");
 
+  // 이미 적재된 Pack 을 바꾸는 요청은 승인하기 전에 한 번 확인을 받는다. 그만두면 보내지 않는다.
+  await theirs.getByRole("button", { name: "승인" }).click();
+  await baseExpect(requests.getByTestId("approve-confirm")).toContainText("3 → 4");
+  await requests.getByRole("button", { name: "그만두기" }).click();
+  await baseExpect(requests.getByTestId("approve-confirm")).toHaveCount(0);
+  baseExpect(sent).toHaveLength(1);
   // 서버가 승인을 받지 않으면 그 문구를 보인다.
   await theirs.getByRole("button", { name: "승인" }).click();
+  await requests.getByRole("button", { name: "승인해 적재" }).click();
   await baseExpect(requests.getByTestId("request-refused")).toContainText("요청한 때와 다릅니다");
   baseExpect(sent[1]?.body).toEqual({ packId: "e2e-theirs", seq: 3, decision: "APPROVE" });
 

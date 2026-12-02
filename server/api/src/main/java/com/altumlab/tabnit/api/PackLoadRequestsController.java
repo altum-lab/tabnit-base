@@ -1,6 +1,9 @@
 package com.altumlab.tabnit.api;
 
+import com.altumlab.tabnit.common.ApiToken;
+import com.altumlab.tabnit.common.ApiTokens;
 import com.altumlab.tabnit.pack.PackLoadCheck;
+import com.altumlab.tabnit.pack.PackLoadRequestRejectedException;
 import com.altumlab.tabnit.pack.PackLoadRequest;
 import com.altumlab.tabnit.pack.PackLoadRequestPage;
 import com.altumlab.tabnit.pack.PackLoadRequests;
@@ -38,10 +41,14 @@ class PackLoadRequestsController {
 
 	private final Clock clock;
 
-	PackLoadRequestsController(PackLoading loading, PackLoadRequests requests, Clock clock) {
+	/** 토큰의 기록. 토큰이 올린 요청을 그 토큰을 만든 사람이 승인하지 못하게 하는 데 쓴다. */
+	private final ApiTokens tokens;
+
+	PackLoadRequestsController(PackLoading loading, PackLoadRequests requests, Clock clock, ApiTokens tokens) {
 		this.loading = loading;
 		this.requests = requests;
 		this.clock = clock;
+		this.tokens = tokens;
 	}
 
 	/** 규격의 PackLoadRequestRecord. */
@@ -104,9 +111,12 @@ class PackLoadRequestsController {
 				.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_STATUS", "status",
 						"요청의 상태(status)가 틀렸습니다. PENDING, APPROVED, REJECTED 가운데 하나를 넣거나 빼고 다시 보내세요."));
 		}
+		if (packId != null && packId.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
+					"Pack 의 식별자(packId)가 비었습니다. Pack 의 식별자를 넣거나, 모든 Pack 의 요청을 받으려면 빼고 다시 보내세요.");
+		}
 		PageRequest page = PageRequest.of(offset, limit);
-		PackLoadRequestPage found = this.requests.list(packId == null || packId.isEmpty() ? null : packId, wanted, page.offset(),
-				page.limit());
+		PackLoadRequestPage found = this.requests.list(packId, wanted, page.offset(), page.limit());
 		return new RequestList(found.total(), page.offset(), page.limit(),
 				found.requests().stream().map(Request::of).toList());
 	}
@@ -136,14 +146,16 @@ class PackLoadRequestsController {
 		AuditTrail.detail("decision", (String) decision);
 		String actor = authentication.getName();
 		// 요청을 먼저 찾는다: 없는 요청은 Pack 의 폴더가 있든 없든 없는 요청이다.
+		// 없다는 것도 pack 의 거부와 같은 길로 알린다: 감사 기록에 까닭이 남는다.
 		PackLoadRequest found = this.requests.find(packId, seq)
-			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_LOAD_REQUEST_NOT_FOUND", "seq",
+			.orElseThrow(() -> new PackLoadRequestRejectedException(PackLoadRequestRejectedException.Reason.NOT_FOUND,
 					"그런 적재 요청이 없습니다. 요청의 목록을 다시 받아 packId 와 seq 를 확인하세요."));
 		if ("REJECT".equals(decision)) {
 			PackLoadRequest rejected = this.requests.reject(packId, seq, actor, this.clock.instant());
 			AuditTrail.detail("requestedBy", rejected.requestedBy());
 			return new Decision(packId, seq, rejected.status().name(), null, List.of());
 		}
+		requireNotOwnToken(found, actor);
 		PackLoadResult result = this.loading.loadApproved(packId, seq, actor);
 		AuditTrail.detail("outcome", result.outcome().name());
 		// 누가 올린 것을 승인했는지를 함께 남긴다: 올린 사람과 승인한 사람이 한 줄에 있다.
@@ -153,6 +165,24 @@ class PackLoadRequestsController {
 		}
 		return new Decision(packId, seq, PackLoadRequest.Status.APPROVED.name(), result.outcome().name(),
 				warnings(result.warnings()));
+	}
+
+	/**
+	 * 토큰이 올린 요청은 그 토큰을 만든 사람이 승인하지 못한다 (D7 10절 "적재의 승인", D2 AD-498): 토큰을 만들어 요청하고
+	 * 자기 로그인으로 승인하면 혼자 적재하는 것이다. 이름이 다른지는 pack 이 본다. 여기서는 토큰의 뒤에 있는 사람을 본다.
+	 * 명령으로 만든 토큰 (만든 사람이 없다)과 기록이 없는 토큰의 요청은 여기서 막지 않는다.
+	 */
+	private void requireNotOwnToken(PackLoadRequest request, String actor) {
+		if (request.status() != PackLoadRequest.Status.PENDING || !request.requestedBy().startsWith(ApiToken.ACTOR_PREFIX)) {
+			return;
+		}
+		String name = request.requestedBy().substring(ApiToken.ACTOR_PREFIX.length());
+		boolean own = this.tokens.find(name).map(token -> actor.equals(token.createdBy())).orElse(false);
+		if (own) {
+			throw new PackLoadRequestRejectedException(PackLoadRequestRejectedException.Reason.SAME_PERSON,
+					"이 요청은 내가 만든 토큰이 올렸습니다. 내가 만든 토큰의 요청은 내가 승인할 수 없습니다. Pack 관리 권한이 있는"
+							+ " 다른 사람이 승인해야 합니다.");
+		}
 	}
 
 	/** 글자가 아닌 값(수, 목록)은 글자로 바꿔 받지 않는다. */

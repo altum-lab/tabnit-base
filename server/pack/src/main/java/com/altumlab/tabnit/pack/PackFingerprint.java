@@ -21,7 +21,11 @@ import java.util.TreeMap;
  *
  * <p>적재를 요청한 때의 폴더와 승인하는 때의 폴더가 같은지를 견주는 데 쓴다. 서명 파일을 포함해 모든 파일을 담는다.
  * 파일의 이름은 폴더 안에서의 길 (빗금으로 잇는다)이고, 이름의 글자 코드 순으로 늘어놓는다: 파일 시스템이 주는 차례에
- * 기대지 않는다. 바로가기는 따라가지 않는다: 바로가기와 그 밖의 파일이 아닌 것은 이름만 담는다.
+ * 기대지 않는다.
+ *
+ * <p><b>바로가기와 그 밖의 파일이 아닌 것이 있는 폴더는 지문을 만들지 않고 거부한다.</b> 읽는 쪽은 바로가기를 따라가는데
+ * 지문은 가리키는 곳의 내용을 담지 못한다: 받아 두면 요청한 뒤에 가리키는 곳을 바꿔, 승인한 것과 다른 내용을 적재할 수
+ * 있다. 서명한 Pack 의 규칙 ({@link PackSignature})과 같다.
  */
 final class PackFingerprint {
 
@@ -30,22 +34,43 @@ final class PackFingerprint {
 
     /**
      * @return 소문자 16진 64자
-     * @throws PackInvalidException 폴더나 그 안의 파일을 읽지 못했을 때
+     * @throws PackInvalidException 폴더나 그 안의 파일을 읽지 못했을 때, 폴더 안에 바로가기나 그 밖의 파일이 아닌 것이 있을 때
      */
     static String of(Path packDirectory) {
         Map<String, String> entries = new TreeMap<>(PackOrder.STRINGS);
+        // 파일이 아닌 것의 이름. 이름의 글자 코드 순으로 알린다.
+        java.util.TreeSet<String> notFiles = new java.util.TreeSet<>(PackOrder.STRINGS);
+        // 읽지 못한 파일이나 폴더의 이름과 까닭.
+        Map<String, String> unreadable = new TreeMap<>(PackOrder.STRINGS);
         try {
             Files.walkFileTree(packDirectory, new SimpleFileVisitor<Path>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
-                    entries.put(nameOf(packDirectory, file), attributes.isRegularFile() ? "f " + sha256(file) : "x");
+                    // 바로가기는 따라가지 않으므로 바로가기인 폴더도 여기로 온다.
+                    if (!attributes.isRegularFile()) {
+                        notFiles.add(nameOf(packDirectory, file));
+                        return FileVisitResult.CONTINUE;
+                    }
+                    try {
+                        entries.put(nameOf(packDirectory, file), "f " + sha256(file));
+                    }
+                    catch (IOException e) {
+                        return visitFileFailed(file, e);
+                    }
                     return FileVisitResult.CONTINUE;
                 }
 
                 @Override
-                public FileVisitResult postVisitDirectory(Path directory, IOException e) throws IOException {
+                public FileVisitResult visitFileFailed(Path file, IOException e) {
+                    // 서버의 오류로 끝내지 않고 어느 것을 읽지 못했는지 알린다. 서버의 경로는 담지 않는다.
+                    unreadable.putIfAbsent(nameOf(packDirectory, file), e.getClass().getSimpleName());
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path directory, IOException e) {
                     if (e != null) {
-                        throw e;
+                        return visitFileFailed(directory, e);
                     }
                     // 빈 폴더도 담는다: 폴더가 생기거나 없어진 것도 바뀐 것이다.
                     if (!directory.equals(packDirectory)) {
@@ -59,6 +84,20 @@ final class PackFingerprint {
             throw new PackInvalidException(packDirectory.toString(), List.of(new PackProblem("", "",
                     "Pack 폴더의 파일을 읽지 못해 폴더의 지문을 만들지 못했습니다 (" + e.getClass().getSimpleName()
                             + "). 서버가 폴더와 그 안의 파일을 읽을 수 있는지 확인한 뒤 다시 시도하세요.")));
+        }
+        if (!notFiles.isEmpty() || !unreadable.isEmpty()) {
+            List<PackProblem> problems = new java.util.ArrayList<>();
+            for (Map.Entry<String, String> entry : unreadable.entrySet()) {
+                problems.add(new PackProblem(entry.getKey(), "", "파일이나 폴더를 읽지 못해 폴더의 지문을 만들지 못했습니다 ("
+                        + entry.getValue() + "). 서버가 읽을 수 있는지 확인한 뒤 다시 시도하세요."));
+            }
+            for (String name : notFiles) {
+                problems.add(new PackProblem(name, "", "파일이 아닙니다 (바로가기나 그 밖의 것). 승인을 거쳐 적재하는 Pack 에는 파일과"
+                        + " 폴더만 둘 수 있습니다: 바로가기가 가리키는 곳은 승인한 뒤에도 바뀔 수 있습니다. 이것을 치우거나 파일로 바꾼"
+                        + " 뒤 다시 요청하세요."));
+            }
+            problems.sort(PackOrder.PROBLEMS);
+            throw new PackInvalidException(packDirectory.toString(), problems);
         }
         MessageDigest digest = sha256();
         for (Map.Entry<String, String> entry : entries.entrySet()) {

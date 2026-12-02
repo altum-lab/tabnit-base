@@ -228,12 +228,13 @@ public class PackLoader {
     private record Read(PackReader.Result result, String fingerprint, boolean signatureVerified) {
     }
 
-    /** 서명을 보고 읽는다. 읽기 앞뒤의 지문이 다르면 (읽는 사이에 폴더가 바뀌었다) 받지 않는다. */
+    /** 지문을 뜨고, 서명을 보고, 읽는다. 앞뒤의 지문이 다르면 (그 사이에 폴더가 바뀌었다) 받지 않는다. */
     private Read read(Path packDirectory, Path directory, Instant readAt) {
-        // 서명을 먼저 본다: 서명이 맞지 않는 Pack 은 읽지 않는다.
-        boolean signatureVerified = PackSignature.require(directory, signaturePolicy);
+        // 지문을 가장 먼저 뜬다: 서명을 본 폴더와 읽은 폴더가 모두 이 지문의 폴더다 (끝에서 다시 떠서 견준다).
         // 폴더가 없으면 지문을 만들 수 없다: 읽는 쪽이 폴더가 없다고 알린다.
         String before = java.nio.file.Files.isDirectory(directory) ? PackFingerprint.of(directory) : "";
+        // 서명을 읽기보다 먼저 본다: 서명이 맞지 않는 Pack 은 읽지 않는다.
+        boolean signatureVerified = PackSignature.require(directory, signaturePolicy);
         PackReader.Result result = PackReader.read(directory, readAt);
         if (!result.problems().isEmpty()) {
             throw new PackInvalidException(packDirectory.toString(), result.problems());

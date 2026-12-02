@@ -188,6 +188,57 @@ class PackLoadRequestsTest {
     }
 
     @Test
+    void 바로가기가_든_폴더는_요청도_승인도_받지_않는다() throws IOException {
+        // 읽는 쪽은 바로가기를 따라간다: 받아 두면 요청한 뒤에 가리키는 곳을 바꿔 승인하지 않은 내용을 적재할 수 있다.
+        Path dir = pack("plr-link", "1", "ex:A a owl:Class ; rdfs:label \"가\" .");
+        Path outside = temp.resolve("plr-link-outside.ttl");
+        Files.move(dir.resolve("ontology.ttl"), outside);
+        Files.createSymbolicLink(dir.resolve("ontology.ttl"), outside);
+
+        assertThatThrownBy(() -> loader.check(dir, REQUESTED_AT, List.of()))
+            .isInstanceOfSatisfying(PackInvalidException.class, e -> {
+                assertThat(e.problems()).extracting(PackProblem::file).containsExactly("ontology.ttl");
+                assertThat(e.problems().get(0).message()).contains("바로가기");
+            });
+        // 바로가기인 폴더, 끊어진 바로가기도 같다. 이름의 글자 코드 순으로 모두 알린다.
+        Path folderOutside = Files.createDirectories(temp.resolve("plr-link-folder-outside"));
+        Files.createSymbolicLink(dir.resolve("mappings"), folderOutside);
+        Files.createSymbolicLink(dir.resolve("broken"), temp.resolve("없는-파일"));
+        assertThatThrownBy(() -> PackFingerprint.of(dir)).isInstanceOfSatisfying(PackInvalidException.class,
+                e -> assertThat(e.problems()).extracting(PackProblem::file).containsExactly("broken", "mappings", "ontology.ttl"));
+        assertThat(requests.list("plr-link", null, 0, 10).total()).isZero();
+
+        // 요청한 뒤에 파일을 바로가기로 바꿔도 승인을 받지 않는다 (가리키는 곳의 내용이 같아도).
+        Path later = pack("plr-link-later", "1", "ex:A a owl:Class ; rdfs:label \"가\" .");
+        requests.request(loader.check(later, REQUESTED_AT, List.of()), "올린-사람", REQUESTED_AT);
+        Path moved = temp.resolve("plr-link-later-outside.ttl");
+        Files.move(later.resolve("ontology.ttl"), moved);
+        Files.createSymbolicLink(later.resolve("ontology.ttl"), moved);
+        assertThatThrownBy(() -> loader.loadApproved(later, DECIDED_AT, List.of(), 1, "승인한-사람"))
+            .isInstanceOf(PackInvalidException.class);
+        assertThat(definitions.find("plr-link-later")).isEmpty();
+        assertThat(requests.find("plr-link-later", 1).orElseThrow().status()).isEqualTo(PackLoadRequest.Status.PENDING);
+    }
+
+    @Test
+    void 읽지_못한_파일은_어느_것인지_알린다() throws IOException {
+        Path dir = Files.createDirectories(temp.resolve("plr-unreadable"));
+        Files.writeString(dir.resolve("a.txt"), "가", StandardCharsets.UTF_8);
+        Path locked = Files.writeString(dir.resolve("locked.txt"), "나", StandardCharsets.UTF_8);
+        org.junit.jupiter.api.Assumptions.assumeTrue(locked.toFile().setReadable(false) && !Files.isReadable(locked),
+                "읽을 권한을 뺄 수 없는 환경이다 (관리자로 돌린다)");
+        try {
+            assertThatThrownBy(() -> PackFingerprint.of(dir)).isInstanceOfSatisfying(PackInvalidException.class, e -> {
+                assertThat(e.problems()).extracting(PackProblem::file).containsExactly("locked.txt");
+                assertThat(e.problems().get(0).message()).doesNotContain(temp.toString());
+            });
+        }
+        finally {
+            locked.toFile().setReadable(true);
+        }
+    }
+
+    @Test
     void 기다리는_요청은_Pack_마다_하나이고_반려하면_다시_요청할_수_있다() throws IOException {
         Path dir = pack("plr-pending", "1", "ex:A a owl:Class ; rdfs:label \"가\" .");
         Path other = pack("plr-pending-other", "1", "ex:A a owl:Class ; rdfs:label \"가\" .");

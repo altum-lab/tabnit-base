@@ -199,6 +199,14 @@ class PackLoadApprovalApiTests {
 			.andExpect(jsonPath("$.packs[?(@.packId == 'pla-changed')]", hasSize(0)));
 		// 요청은 그대로 기다린다: 폴더를 되돌리면 승인할 수 있다.
 		Files.delete(extra);
+		// 폴더 안에 바로가기가 생겼다: 가리키는 곳은 승인한 뒤에도 바뀔 수 있어 받지 않는다. 서버의 경로를 담지 않는다.
+		Path outside = Files.writeString(PACKS.resolve("pla-changed-outside.txt"), "폴더 밖의 파일", StandardCharsets.UTF_8);
+		Path link = Files.createSymbolicLink(pack.resolve("linked.txt"), outside);
+		decide(APPROVER, "pla-changed", 1, "APPROVE").andExpect(status().isUnprocessableContent())
+			.andExpect(jsonPath("$.code", is("PACK_INVALID")))
+			.andExpect(jsonPath("$.problems[0].file", is("linked.txt")))
+			.andExpect(jsonPath("$.problems[0].message", org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(PACKS.toString()))));
+		Files.delete(link);
 		decide(APPROVER, "pla-changed", 1, "APPROVE").andExpect(status().isOk()).andExpect(jsonPath("$.outcome", is("LOADED")));
 	}
 
@@ -242,8 +250,10 @@ class PackLoadApprovalApiTests {
 		PackCopies.copyInto(PACKS, "pla-token", text -> text);
 		// 이 제품의 토큰의 값은 정해진 앞 글자로 시작한다. 지어낸 값이다.
 		String secret = ApiTokenSecrets.PREFIX + "pla-token-secret-0123456789-abcdefghij";
+		// 토큰은 사용자 관리 권한이 있는 pla-admin 이 만들었다.
 		this.tokens.issue("pla-robot", secret, Set.of(Permission.READ, Permission.PACK_MANAGE), "pla-admin",
 				Instant.parse("2026-07-01T00:00:00Z"), null);
+		long mark = this.audit.lastId();
 
 		this.mvc
 			.perform(post("/api/v1/pack-load-requests").header("Authorization", "Bearer " + secret)
@@ -259,6 +269,14 @@ class PackLoadApprovalApiTests {
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code", is("PACK_LOAD_DECISION_NEEDS_LOGIN")));
 		}
+		// 토큰을 만든 사람은 그 토큰이 올린 요청을 승인하지 못한다: 혼자 요청하고 승인하는 길이다. 거둘 수는 있다.
+		decide("pla-admin", "pla-token", 1, "APPROVE").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("PACK_LOAD_SAME_PERSON")));
+		this.mvc.perform(get("/api/v1/packs").with(user(UPLOADER).roles("RULE_MANAGER")))
+			.andExpect(jsonPath("$.packs[?(@.packId == 'pla-token')]", hasSize(0)));
+		assertThat(this.audit.after(mark).stream().map(row -> row.actor() + " " + row.action() + " " + row.detail()).toList())
+			.contains("pla-admin decidePackLoad decision=APPROVE; rejected=SAME_PERSON");
+		// 다른 사람은 승인한다.
 		decide(APPROVER, "pla-token", 1, "APPROVE").andExpect(status().isOk());
 	}
 
@@ -279,8 +297,16 @@ class PackLoadApprovalApiTests {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code", is("INVALID_DECISION")));
 		}
+		long mark = this.audit.lastId();
 		decide(APPROVER, "pla-none", 1, "APPROVE").andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code", is("PACK_LOAD_REQUEST_NOT_FOUND")));
+		// 없는 요청의 판정도 까닭과 함께 감사 기록에 남는다.
+		assertThat(this.audit.after(mark).stream().map(row -> row.action() + " " + row.detail()).toList())
+			.contains("decidePackLoad decision=APPROVE; rejected=NOT_FOUND");
+		// 빈 packId 는 "모든 Pack" 이 아니다.
+		this.mvc.perform(get("/api/v1/pack-load-requests").param("packId", "").with(user(APPROVER).roles("RULE_MANAGER")))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("MISSING_PACK_ID")));
 		this.mvc.perform(get("/api/v1/pack-load-requests").param("status", "WAITING").with(user(APPROVER).roles("RULE_MANAGER")))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code", is("INVALID_STATUS")));

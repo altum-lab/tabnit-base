@@ -44,7 +44,7 @@ public class PackLoads {
                 Integer total = jdbc.queryForObject("select count(*) from pack_load where pack_id = ?", Integer.class, packId);
                 List<PackLoad> loads = jdbc.query("""
                         select pack_id, seq, outcome, pack_version, previous_version, format_version, loaded_at, loaded_by,
-                               change_count
+                               change_count, approved_by
                           from pack_load
                          where pack_id = ?
                          order by seq desc
@@ -53,7 +53,7 @@ public class PackLoads {
                         PackLoadResult.Outcome.valueOf(rs.getString("outcome")), rs.getString("pack_version"),
                         rs.getString("previous_version"), rs.getInt("format_version"),
                         rs.getObject("loaded_at", OffsetDateTime.class).toInstant(), rs.getString("loaded_by"),
-                        rs.getInt("change_count")), packId, limit, offset);
+                        rs.getInt("change_count"), rs.getString("approved_by")), packId, limit, offset);
                 return new PackLoadPage(loads, total == null ? 0 : total);
             });
         }

@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
+import { PackLoadRequests } from "./PackLoadRequests";
 
 // Pack 을 골라 적재하는 칸 (카드 D-22, D7 10절, D2 AD-416). Pack 관리 권한이 있는 사람에게만 보인다.
-// 서버의 listPackFolders 와 loadPack (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
+// 서버의 listPackFolders 와 loadPack (docs/api/openapi.yaml) 의 값을 그대로 보여 준다. 승인을 요구하는 설치에서는
+// loadPack 대신 requestPackLoad 로 요청을 남긴다 (카드 B-33, D2 AD-498): 승인과 반려는 PackLoadRequests 가 한다.
 //
 // 이 칸은 Pack 을 읽거나 검증하지 않는다. 무엇이 놓여 있는지, 적재됐는지, 문제와 경고는 서버가 준 것이다.
 // 수는 서버가 준 목록의 길이를 적은 것이다. Pack 은 올리지 않는다: 서버에 놓인 것을 고른다.
@@ -15,13 +17,15 @@ type PackProblem = components["schemas"]["PackProblem"];
 
 type Folders =
   | { kind: "loading" }
-  | { kind: "loaded"; configured: boolean; folders: Folder[] }
+  | { kind: "loaded"; configured: boolean; approvalRequired: boolean; folders: Folder[] }
   | { kind: "failed"; message: string };
 
 type Result =
   | { kind: "none" }
   | { kind: "loading" }
   | { kind: "loaded"; packId: string; outcome: string; warnings: Warning[] }
+  // 승인을 요구하는 설치: 적재하지 않고 요청을 남겼다 (D7 10절 "적재의 승인").
+  | { kind: "requested"; packId: string; outcome: string; warnings: Warning[] }
   | { kind: "invalid"; packId: string; message: string; problems: PackProblem[] }
   | { kind: "rejected"; packId: string; message: string; reasons: string[] }
   | { kind: "failed"; message: string };
@@ -47,6 +51,9 @@ export function PackLoader({ onLoaded }: Props) {
   // 이 화면에서 방금 적재한 Pack. 폴더의 목록을 다시 받기 전이거나 받은 것이 옛것이어도, 다시 적재할 때 확인을 받는다
   // (D2 AD-416).
   const justLoaded = useRef(new Set<string>());
+  // 요청을 남길 때마다 올린다: 기다리는 요청의 목록이 다시 받는다.
+  const [requestsVersion, setRequestsVersion] = useState(0);
+  const approvalRequired = folders.kind === "loaded" && folders.approvalRequired;
 
   async function loadFolders() {
     const turn = ++latest.current;
@@ -57,7 +64,7 @@ export function PackLoader({ onLoaded }: Props) {
       }
       setFolders(
         data
-          ? { kind: "loaded", configured: data.configured, folders: data.folders }
+          ? { kind: "loaded", configured: data.configured, approvalRequired: data.approvalRequired, folders: data.folders }
           : { kind: "failed", message: messageOf(error, response.status) },
       );
       // 고른 폴더가 서버에서 사라졌으면 고른 것을 푼다: 고르는 칸은 비어 보이는데 단추만 켜져 있지 않게 한다.
@@ -83,6 +90,11 @@ export function PackLoader({ onLoaded }: Props) {
   }
 
   function press() {
+    if (approvalRequired) {
+      // 요청은 정의를 바꾸지 않는다: 확인은 승인하는 사람이 한다.
+      void request();
+      return;
+    }
     const folder = folders.kind === "loaded" ? folders.folders.find((candidate) => candidate.packId === chosen) : undefined;
     if (folder?.loaded || justLoaded.current.has(chosen)) {
       // 정의가 바뀌면 그 뒤의 계산에 바로 닿는다. 한 번 확인을 받는다.
@@ -90,6 +102,35 @@ export function PackLoader({ onLoaded }: Props) {
       return;
     }
     void load();
+  }
+
+  // 거부한 까닭은 서버가 준 목록 그대로다.
+  function refused(packId: string, error: unknown, status: number): Result {
+    const problem = error as { code?: string; problems?: PackProblem[]; reasons?: string[] } | undefined;
+    const message = messageOf(error, status);
+    if (problem?.code === "PACK_INVALID" && Array.isArray(problem.problems)) {
+      return { kind: "invalid", packId, message, problems: problem.problems };
+    }
+    if (problem?.code === "PACK_CHANGE_REJECTED" && Array.isArray(problem.reasons)) {
+      return { kind: "rejected", packId, message, reasons: problem.reasons };
+    }
+    return { kind: "failed", message };
+  }
+
+  async function request() {
+    const packId = chosen;
+    setResult({ kind: "loading" });
+    try {
+      const { data, error, response } = await api.POST("/api/v1/pack-load-requests", { body: { packId } });
+      setResult(
+        data
+          ? { kind: "requested", packId: data.packId, outcome: data.outcome, warnings: data.warnings }
+          : refused(packId, error, response.status),
+      );
+    } catch {
+      setResult({ kind: "failed", message: CONNECTION_FAILED });
+    }
+    setRequestsVersion((current) => current + 1);
   }
 
   async function load() {
@@ -103,16 +144,7 @@ export function PackLoader({ onLoaded }: Props) {
         setResult({ kind: "loaded", packId: data.packId, outcome: data.outcome, warnings: data.warnings });
         onLoaded(data.packId);
       } else {
-        // 거부한 까닭은 서버가 준 목록 그대로다.
-        const problem = error as { code?: string; problems?: PackProblem[]; reasons?: string[] } | undefined;
-        const message = messageOf(error, response.status);
-        if (problem?.code === "PACK_INVALID" && Array.isArray(problem.problems)) {
-          setResult({ kind: "invalid", packId, message, problems: problem.problems });
-        } else if (problem?.code === "PACK_CHANGE_REJECTED" && Array.isArray(problem.reasons)) {
-          setResult({ kind: "rejected", packId, message, reasons: problem.reasons });
-        } else {
-          setResult({ kind: "failed", message });
-        }
+        setResult(refused(packId, error, response.status));
       }
     } catch {
       setResult({ kind: "failed", message: CONNECTION_FAILED });
@@ -130,6 +162,14 @@ export function PackLoader({ onLoaded }: Props) {
           정의뿐입니다: 개체와 관계는 판을 올려 넣습니다.
         </small>
       </p>
+      {approvalRequired && (
+        <p data-testid="approval-required">
+          <small>
+            이 설치는 Pack 을 적재할 때 승인을 요구합니다. 적재를 요청하면 Pack 을 검증해 요청으로 남기고, Pack 관리 권한이
+            있는 다른 사람이 승인하면 그때 적재됩니다.
+          </small>
+        </p>
+      )}
 
       {folders.kind === "loading" && <p>서버에 놓인 Pack 을 불러오는 중입니다…</p>}
       {folders.kind === "failed" && (
@@ -162,7 +202,7 @@ export function PackLoader({ onLoaded }: Props) {
             ))}
           </select>{" "}
           <button type="button" disabled={!chosen || confirming || result.kind === "loading"} onClick={press}>
-            적재
+            {approvalRequired ? "적재 요청" : "적재"}
           </button>
         </p>
       )}
@@ -180,7 +220,32 @@ export function PackLoader({ onLoaded }: Props) {
         </p>
       )}
 
-      {result.kind === "loading" && <p>적재하는 중입니다…</p>}
+      {result.kind === "loading" && <p>{approvalRequired ? "Pack 을 검증해 요청하는 중입니다…" : "적재하는 중입니다…"}</p>}
+      {result.kind === "requested" && (
+        <>
+          <p data-testid="request-result">
+            <strong>{result.packId}</strong>:{" "}
+            {result.outcome === "UNCHANGED"
+              ? "이미 적재된 것과 같아 요청하지 않았습니다"
+              : "적재를 요청했습니다. 아직 적재되지 않았습니다: 다른 사람이 승인하면 적재됩니다"}
+            .{result.warnings.length > 0 && <> 경고 {result.warnings.length}건이 있습니다.</>}
+          </p>
+          {result.warnings.length > 0 && (
+            <ul aria-label="Pack 의 경고">
+              {result.warnings.map((warning, index) => (
+                <li key={index}>
+                  <small>
+                    <code>
+                      {warning.file} {warning.item}
+                    </code>
+                  </small>{" "}
+                  {warning.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
       {result.kind === "failed" && <p role="alert">{result.message}</p>}
       {result.kind === "loaded" && (
         <>
@@ -240,6 +305,16 @@ export function PackLoader({ onLoaded }: Props) {
             ))}
           </ol>
         </>
+      )}
+      {approvalRequired && (
+        <PackLoadRequests
+          refreshKey={requestsVersion}
+          onLoaded={(packId) => {
+            justLoaded.current.add(packId);
+            onLoaded(packId);
+            void loadFolders();
+          }}
+        />
       )}
     </section>
   );

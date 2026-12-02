@@ -43,8 +43,9 @@ class PackLoadsController {
 	 * 규격의 PackFolderList.
 	 *
 	 * @param configured 서버에 Pack 폴더가 정해져 있고 그 폴더가 있는가. 거짓이면 목록은 비어 있다
+	 * @param approvalRequired 승인을 요구하는 설치인가 (D7 10절 "적재의 승인")
 	 */
-	record FolderList(boolean configured, List<Folder> folders) {
+	record FolderList(boolean configured, boolean approvalRequired, List<Folder> folders) {
 	}
 
 	/** @param loaded 그 이름의 Pack 이 이미 적재되어 있는가 */
@@ -65,7 +66,7 @@ class PackLoadsController {
 		for (String name : snapshot.folders()) {
 			folders.add(new Folder(name, loaded.contains(name)));
 		}
-		return new FolderList(snapshot.configured(), folders);
+		return new FolderList(snapshot.configured(), this.loading.approvalRequired(), folders);
 	}
 
 	/** 규격의 PackLoadHistory. */
@@ -74,7 +75,7 @@ class PackLoadsController {
 
 	/** 규격의 PackLoadRecord. */
 	record Load(int seq, String outcome, String packVersion, String previousVersion, int formatVersion, String loadedAt,
-			String loadedBy, int changeCount) {
+			String loadedBy, int changeCount, String approvedBy) {
 	}
 
 	/** 규격의 PackLoadChangeList. */
@@ -100,7 +101,8 @@ class PackLoadsController {
 				found.loads()
 					.stream()
 					.map(load -> new Load(load.seq(), load.outcome().name(), load.packVersion(), load.previousVersion(),
-							load.formatVersion(), load.loadedAt().toString(), load.loadedBy(), load.changeCount()))
+							load.formatVersion(), load.loadedAt().toString(), load.loadedBy(), load.changeCount(),
+							load.approvedBy()))
 					.toList());
 	}
 

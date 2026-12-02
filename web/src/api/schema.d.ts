@@ -505,6 +505,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pack-load-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pack 의 적재 요청을 승인하거나 반려한다
+         * @description 승인 (APPROVE)하면 그때 그 Pack 을 적재한다: 요청을 승인으로 바꾸는 것과 적재가 함께 되거나 함께 안 된다. 올린 사람은 자기 요청을 승인하지 못한다 (409, PACK_LOAD_SAME_PERSON). 승인한 것과 적재되는 것이 같아야 한다: Pack 폴더가 요청한 때와 다르면 승인을 받지 않는다 (409, PACK_FOLDER_CHANGED. 요청은 그대로 기다린다). 승인할 때 Pack 을 다시 읽어 검증한다: 틀리면 422 (PACK_INVALID), 요청한 뒤의 일로 그 변경을 받을 수 없게 됐으면 409 (PACK_CHANGE_REJECTED)이고 요청은 그대로 기다린다. 반려 (REJECT)하면 적재하지 않는다: 올린 사람이 자기 요청을 거두는 것도 반려다. 이미 판정한 요청은 다시 판정하지 못한다 (409, PACK_LOAD_REQUEST_NOT_PENDING). Pack 관리 권한 (PACK_MANAGE)이 있어야 부르고, 로그인한 사용자만 부른다: 토큰으로는 판정하지 못한다 (403, PACK_LOAD_DECISION_NEEDS_LOGIN). 누가 판정했는지는 요청에서 받지 않는다: 로그인한 사람이다
+         */
+        post: operations["decidePackLoad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pack-load-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pack 의 적재 요청의 목록을 돌려준다
+         * @description 승인을 기다리는 요청과 판정한 요청이다. 순서는 Pack 의 식별자의 글자 코드 순, 같은 Pack 안에서는 새것부터다 (seq 가 큰 것부터). Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다
+         */
+        get: operations["listPackLoadRequests"];
+        put?: never;
+        /**
+         * Pack 의 적재를 요청한다 (승인을 요구하는 설치)
+         * @description 승인을 요구하는 설치 (설치 설정 tabnit.pack-load.approval-required 가 true)에서 Pack 을 올리는 길이다. 서버가 그 폴더를 적재할 때와 같이 읽어 검증한다: 틀리면 적재와 같은 답으로 거부한다 (422 PACK_INVALID, 409 PACK_CHANGE_REJECTED). 맞으면 요청을 남긴다. **정의는 저장하지 않는다: 승인 전의 Pack 은 적재되지 않은 것이다.** 요청한 때의 Pack 폴더의 지문 (모든 파일의 이름과 내용의 해시)을 적어 두고, 승인할 때 폴더가 그와 같은지 본다. 이미 적재된 것과 같은 Pack 은 요청을 만들지 않는다 (outcome 이 UNCHANGED). 그 Pack 에 기다리는 요청이 이미 있으면 받지 않는다 (409, PACK_LOAD_REQUEST_PENDING). 승인을 요구하지 않는 설치에서는 받지 않는다 (409, PACK_LOAD_APPROVAL_NOT_REQUIRED: loadPack 으로 적재한다). Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 누가 올렸는지는 요청에서 받지 않는다: 로그인한 사람이나 토큰이다
+         */
+        post: operations["requestPackLoad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pack-loads": {
         parameters: {
             query?: never;
@@ -520,7 +564,7 @@ export interface paths {
         put?: never;
         /**
          * 서버의 Pack 폴더에 있는 Pack 하나를 적재한다
-         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 설치할 때 정한 Pack 폴더(설치 설정 tabnit.packs-dir) 바로 아래의 폴더를 이름으로 고른다. 폴더의 이름이 Pack 의 id 다. 서버가 그 폴더를 읽어 검증하고 정의를 적재한다. 문제가 하나라도 있으면 아무것도 적재하지 않는다. 같은 Pack 을 다시 적재하면 바뀐 것만 고친다. Pack 이 따른 형식의 버전이 이 제품이 읽는 것과 다르면 거부한다 (422). 내용을 고친 Pack 은 버전을 올려야 한다: 버전이 같거나 낮으면 거부한다 (409). 정의가 바뀐 적재는 누가 했는지와 함께 적재 이력에 남는다 (listPackLoads). 서명한 Pack (폴더의 맨 위에 MANIFEST.sha256 과 MANIFEST.sig 가 있다)은 설치 설정의 공개 열쇠로 서명을 검증한 뒤에 읽는다: 서명이 맞지 않거나, 서명을 요구하는 설치인데 서명이 없으면 거부한다 (422, PACK_INVALID. problems 에 맞지 않는 파일이 온다)
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 설치할 때 정한 Pack 폴더(설치 설정 tabnit.packs-dir) 바로 아래의 폴더를 이름으로 고른다. 폴더의 이름이 Pack 의 id 다. 서버가 그 폴더를 읽어 검증하고 정의를 적재한다. 문제가 하나라도 있으면 아무것도 적재하지 않는다. 같은 Pack 을 다시 적재하면 바뀐 것만 고친다. Pack 이 따른 형식의 버전이 이 제품이 읽는 것과 다르면 거부한다 (422). 내용을 고친 Pack 은 버전을 올려야 한다: 버전이 같거나 낮으면 거부한다 (409). 정의가 바뀐 적재는 누가 했는지와 함께 적재 이력에 남는다 (listPackLoads). 서명한 Pack (폴더의 맨 위에 MANIFEST.sha256 과 MANIFEST.sig 가 있다)은 설치 설정의 공개 열쇠로 서명을 검증한 뒤에 읽는다: 서명이 맞지 않거나, 서명을 요구하는 설치인데 서명이 없으면 거부한다 (422, PACK_INVALID. problems 에 맞지 않는 파일이 온다). 승인을 요구하는 설치 (설치 설정 tabnit.pack-load.approval-required 가 true)에서는 받지 않는다 (409, PACK_LOAD_APPROVAL_REQUIRED): requestPackLoad 로 요청하고 다른 사람이 decidePackLoad 로 승인한다
          */
         post: operations["loadPack"];
         delete?: never;
@@ -1592,6 +1636,8 @@ export interface components {
         PackFolderList: {
             /** @description 서버에 Pack 폴더(설치 설정 tabnit.packs-dir)가 정해져 있고 그 폴더가 있는가 */
             configured: boolean;
+            /** @description 승인을 요구하는 설치인가 (설치 설정 tabnit.pack-load.approval-required). true 면 loadPack 은 받지 않고 requestPackLoad 로 요청한다 */
+            approvalRequired: boolean;
             /** @description 적재할 수 있는 이름의 폴더. 이름의 글자 코드 순 */
             folders: components["schemas"]["PackFolder"][];
         };
@@ -1605,6 +1651,83 @@ export interface components {
             /** @description 적재할 Pack 의 id. 서버의 Pack 폴더 바로 아래에 있는 폴더의 이름이다 */
             packId: string;
         };
+        PackLoadRequested: {
+            packId: string;
+            /**
+             * @description REQUESTED 요청을 남겼다. UNCHANGED 이미 적재된 것과 같아 요청을 만들지 않았다
+             * @enum {string}
+             */
+            outcome: "REQUESTED" | "UNCHANGED";
+            /** @description 남긴 요청. UNCHANGED 면 null */
+            request: components["schemas"]["PackLoadRequestRecord"] | null;
+            /** @description 경고. 적재할 때의 것과 같다. 요청을 막지 않는다 */
+            warnings: components["schemas"]["PackWarning"][];
+        };
+        PackLoadRequestList: {
+            /** @description 고른 요청의 전체 수 */
+            total: number;
+            offset: number;
+            limit: number;
+            /** @description Pack 의 식별자의 글자 코드 순, 같은 Pack 안에서는 새것부터다 */
+            requests: components["schemas"]["PackLoadRequestRecord"][];
+        };
+        /** @description Pack 의 적재 요청 하나 */
+        PackLoadRequestRecord: {
+            packId: string;
+            /** @description 그 Pack 의 요청의 차례 */
+            seq: number;
+            /**
+             * @description PENDING 승인을 기다린다. APPROVED 승인해 적재했다. REJECTED 반려했다 (올린 사람이 거둔 것도 이것이다)
+             * @enum {string}
+             */
+            status: "PENDING" | "APPROVED" | "REJECTED";
+            /** @description 요청한 Pack 의 버전 */
+            packVersion: string;
+            /** @description 요청한 때 적재되어 있던 버전. 처음 적재하는 것이면 null */
+            previousVersion: string | null;
+            /** @description 요청한 때 본, 승인하면 바뀔 것의 줄 수. 처음 적재하는 것과 버전만 올린 것은 0 */
+            changeCount: number;
+            /**
+             * Format: date-time
+             * @description 요청한 때. 협정 세계시다
+             */
+            requestedAt: string;
+            /** @description 올린 사람 (사용자의 아이디, 토큰이면 token:이름) */
+            requestedBy: string;
+            /**
+             * Format: date-time
+             * @description 판정한 때. 기다리는 요청이면 null
+             */
+            decidedAt: string | null;
+            /** @description 판정한 사람. 기다리는 요청이면 null */
+            decidedBy: string | null;
+            /** @description 승인해 생긴 적재의 차례 (listPackLoads 의 seq). 반려했거나, 승인했는데 바뀐 것이 없었으면 null */
+            loadSeq: number | null;
+        };
+        PackLoadDecisionRequest: {
+            /** @description 요청의 Pack 의 식별자 */
+            packId: string;
+            /** @description 요청의 차례. listPackLoadRequests 가 준 값 */
+            seq: number;
+            /**
+             * @description APPROVE 승인해 적재한다. REJECT 반려한다
+             * @enum {string}
+             */
+            decision: "APPROVE" | "REJECT";
+        };
+        PackLoadDecision: {
+            packId: string;
+            seq: number;
+            /** @enum {string} */
+            status: "APPROVED" | "REJECTED";
+            /**
+             * @description 승인해 적재한 결과 (loadPack 의 것과 같다). 반려했으면 null
+             * @enum {string|null}
+             */
+            outcome: "LOADED" | "UPDATED" | "UNCHANGED" | null;
+            /** @description 승인해 적재하면서 나온 경고. 반려했으면 빈 목록이다 */
+            warnings: components["schemas"]["PackWarning"][];
+        };
         PackLoadHistory: {
             packId: string;
             /** @description 적재 이력의 전체 수 */
@@ -1616,6 +1739,8 @@ export interface components {
         };
         /** @description 저장된 정의가 바뀐 적재 하나 */
         PackLoadRecord: {
+            /** @description 누가 승인했는가 (사용자의 아이디). 승인을 거치지 않은 적재면 null. 있으면 loadedBy 는 올린 사람이다 */
+            approvedBy: string | null;
             /** @description 그 Pack 의 적재의 차례 */
             seq: number;
             /**
@@ -3965,6 +4090,101 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    decidePackLoad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackLoadDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description 판정한 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoadDecision"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listPackLoadRequests: {
+        parameters: {
+            query?: {
+                /** @description 이 Pack 의 요청만. 없으면 모든 Pack */
+                packId?: string;
+                /** @description 이 상태의 요청만. 없으면 모든 상태 */
+                status?: "PENDING" | "APPROVED" | "REJECTED";
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 나눠 준다. total 은 전체 수다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoadRequestList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    requestPackLoad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackLoadRequest"];
+            };
+        };
+        responses: {
+            /** @description 요청한 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoadRequested"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

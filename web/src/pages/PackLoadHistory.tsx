@@ -120,6 +120,7 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
                 <th scope="col">차례</th>
                 <th scope="col">적재한 때</th>
                 <th scope="col">누가</th>
+                <th scope="col">승인</th>
                 <th scope="col">무엇을</th>
                 <th scope="col">버전</th>
                 <th scope="col">바뀐 것</th>
@@ -135,6 +136,7 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
                       <time dateTime={entry.loadedAt}>{formatInstant(entry.loadedAt, session?.timeZone)}</time>
                     </td>
                     <td data-testid="load-by">{entry.loadedBy ?? "명령으로 적재 (누구인지 남지 않음)"}</td>
+                    <td data-testid="load-approved-by">{entry.approvedBy ?? "승인 없이 적재"}</td>
                     <td data-testid="load-outcome">{entry.outcome === "LOADED" ? "처음 적재" : "고쳐 적재"}</td>
                     <td data-testid="load-version">
                       {entry.previousVersion === null ? entry.packVersion : `${entry.previousVersion} → ${entry.packVersion}`}
@@ -163,7 +165,7 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
                   </tr>,
                   isOpen && (
                     <tr key={`${entry.seq}#changes`}>
-                      <td colSpan={6} data-changes-of={entry.seq}>
+                      <td colSpan={7} data-changes-of={entry.seq}>
                         <Changes packId={packId} seq={entry.seq} />
                       </td>
                     </tr>

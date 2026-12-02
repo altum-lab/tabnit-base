@@ -132,6 +132,9 @@ class RolesApiTests {
 				// Pack 관리: 규칙 관리자.
 				new Guarded("Pack 적재", json("/api/v1/pack-loads"), rule),
 				new Guarded("서버에 놓인 Pack 의 폴더", get("/api/v1/pack-folders"), rule),
+				new Guarded("Pack 적재의 요청", json("/api/v1/pack-load-requests"), rule),
+				new Guarded("Pack 적재 요청의 목록", get("/api/v1/pack-load-requests"), rule),
+				new Guarded("Pack 적재 요청의 판정", json("/api/v1/pack-load-decisions"), rule),
 				new Guarded("검증 질문 돌리기", get("/api/v1/verification-results").param("packId", "없는-pack"), rule),
 				// 변동 관리, 사용자 관리, 감사 보기, 시스템: 시스템 운영자.
 				new Guarded("다시 처리", json("/api/v1/change-reprocessings"), operator),
@@ -397,6 +400,8 @@ class RolesApiTests {
 			.andExpect(jsonPath("$.loads[0].packVersion").value("2"))
 			.andExpect(jsonPath("$.loads[0].previousVersion").value("1"))
 			.andExpect(jsonPath("$.loads[0].loadedBy").value("role-admin"))
+			// 승인을 거치지 않은 적재에는 승인한 사람이 없다 (B-33).
+			.andExpect(jsonPath("$.loads[0].approvedBy").value(org.hamcrest.Matchers.nullValue()))
 			.andExpect(jsonPath("$.loads[0].changeCount").value(2))
 			.andExpect(jsonPath("$.loads[1].seq").value(1))
 			.andExpect(jsonPath("$.loads[1].outcome").value("LOADED"))

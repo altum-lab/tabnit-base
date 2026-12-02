@@ -132,6 +132,9 @@ class SecurityConfiguration {
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			.requestMatchers(PackLoadsController.FOLDERS_PATH)
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
+			// 적재의 요청, 요청의 목록, 승인과 반려 (D2 AD-498).
+			.requestMatchers(PackLoadRequestsController.PATH, PackLoadRequestsController.DECISIONS_PATH)
+			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			.requestMatchers(VerificationController.PATH)
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			// 변동 관리: 다시 처리, 변동 이벤트의 철회와 되돌리기 (D2 AD-460). 철회의 차례를 보는 것은 "보기"다.

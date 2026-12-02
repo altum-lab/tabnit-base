@@ -216,3 +216,123 @@ baseTest("적재한 뒤 Pack 의 목록을 받지 못하면 까닭만 알리고 
   baseExpect(definitionRequests).toBe(0);
   await baseExpect(page.getByTestId("definition")).toHaveCount(0);
 });
+
+// ── B-33: 적재의 승인 (D7 10절 "적재의 승인", D2 AD-498) ─────────────────────────────
+//
+// 시험용 서버는 승인을 요구하지 않는 설치다 (기본). 승인을 요구하는 설치의 화면은 서버의 답을 지어내 본다: 규칙 (올린
+// 사람과 승인한 사람이 달라야 한다, 폴더가 그대로여야 한다)은 서버의 시험 (PackLoadApprovalApiTests)이 본다. 여기서는
+// 화면이 서버의 답을 그대로 보이는지와 무엇을 보내는지를 본다. 모든 이름은 지어낸 것이다.
+
+test("승인을 요구하지 않는 설치에는 요청의 칸이 없다", async ({ page, context }) => {
+  await openAsAdmin(page, context);
+  await baseExpect(loader(page).getByRole("button", { name: "적재", exact: true })).toBeVisible();
+  await baseExpect(loader(page).getByTestId("approval-required")).toHaveCount(0);
+  await baseExpect(loader(page).getByRole("region", { name: "승인을 기다리는 적재 요청" })).toHaveCount(0);
+});
+
+test("승인을 요구하는 설치에서는 적재를 요청하고, 남이 올린 요청만 승인할 수 있다", async ({ page, context }) => {
+  const pending: {
+    packId: string;
+    seq: number;
+    status: string;
+    packVersion: string;
+    previousVersion: string | null;
+    changeCount: number;
+    requestedAt: string;
+    requestedBy: string;
+    decidedAt: null;
+    decidedBy: null;
+    loadSeq: null;
+  }[] = [
+    {
+      packId: "e2e-theirs",
+      seq: 3,
+      status: "PENDING",
+      packVersion: "4",
+      previousVersion: "3",
+      changeCount: 5,
+      requestedAt: "2026-03-02T01:00:00Z",
+      requestedBy: "e2e-someone-else",
+      decidedAt: null,
+      decidedBy: null,
+      loadSeq: null,
+    },
+  ];
+  const sent: { url: string; body: unknown }[] = [];
+  await page.route("**/api/v1/pack-folders", (route) =>
+    route.fulfill({
+      json: { configured: true, approvalRequired: true, folders: [{ packId: "e2e-mine", loaded: false }] },
+    }),
+  );
+  await page.route("**/api/v1/pack-load-requests**", (route) => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({ json: { total: pending.length, offset: 0, limit: 50, requests: pending } });
+    }
+    sent.push({ url: route.request().url(), body: route.request().postDataJSON() });
+    const made = {
+      packId: "e2e-mine",
+      seq: 1,
+      status: "PENDING",
+      packVersion: "1",
+      previousVersion: null,
+      changeCount: 0,
+      requestedAt: "2026-03-02T02:00:00Z",
+      requestedBy: E2E_OTHER_USER.loginId,
+      decidedAt: null,
+      decidedBy: null,
+      loadSeq: null,
+    };
+    pending.push(made);
+    return route.fulfill({ json: { packId: "e2e-mine", outcome: "REQUESTED", request: made, warnings: [] } });
+  });
+  await page.route("**/api/v1/pack-load-decisions", (route) => {
+    const body = route.request().postDataJSON() as { packId: string; seq: number; decision: string };
+    sent.push({ url: route.request().url(), body });
+    if (body.decision === "APPROVE") {
+      return route.fulfill({
+        status: 409,
+        contentType: "application/problem+json",
+        json: { code: "PACK_FOLDER_CHANGED", detail: "Pack e2e-theirs 의 폴더가 적재를 요청한 때와 다릅니다." },
+      });
+    }
+    pending.splice(
+      pending.findIndex((item) => item.packId === body.packId),
+      1,
+    );
+    return route.fulfill({ json: { packId: body.packId, seq: body.seq, status: "REJECTED", outcome: null, warnings: [] } });
+  });
+
+  await openAsAdmin(page, context);
+  await baseExpect(loader(page).getByTestId("approval-required")).toBeVisible();
+  const requests = loader(page).getByRole("region", { name: "승인을 기다리는 적재 요청" });
+  await baseExpect(requests.getByTestId("pack-load-requests-total")).toHaveText("1");
+
+  // 적재가 아니라 요청을 보낸다.
+  await loader(page).getByLabel("서버에 둔 Pack").selectOption("e2e-mine");
+  await loader(page).getByRole("button", { name: "적재 요청", exact: true }).click();
+  await baseExpect(loader(page).getByTestId("request-result")).toContainText("아직 적재되지 않았습니다");
+  baseExpect(sent[0]?.url).toContain("/api/v1/pack-load-requests");
+  baseExpect(sent[0]?.body).toEqual({ packId: "e2e-mine" });
+  await baseExpect(requests.getByTestId("pack-load-requests-total")).toHaveText("2");
+
+  // 내가 올린 요청에는 승인 단추가 없고 거둘 수만 있다. 남이 올린 요청에는 승인과 반려가 있다.
+  const mine = requests.locator('tr[data-request-pack="e2e-mine"]');
+  await baseExpect(mine.getByTestId("request-mine")).toBeVisible();
+  await baseExpect(mine.getByRole("button", { name: "승인" })).toHaveCount(0);
+  await baseExpect(mine.getByRole("button", { name: "요청 거두기" })).toBeVisible();
+  const theirs = requests.locator('tr[data-request-pack="e2e-theirs"]');
+  await baseExpect(theirs).toContainText("3 → 4");
+  await baseExpect(theirs).toContainText("5줄");
+  await baseExpect(theirs.getByTestId("request-by")).toHaveText("e2e-someone-else");
+
+  // 서버가 승인을 받지 않으면 그 문구를 보인다.
+  await theirs.getByRole("button", { name: "승인" }).click();
+  await baseExpect(requests.getByTestId("request-refused")).toContainText("요청한 때와 다릅니다");
+  baseExpect(sent[1]?.body).toEqual({ packId: "e2e-theirs", seq: 3, decision: "APPROVE" });
+
+  // 반려하면 목록에서 빠진다.
+  await theirs.getByRole("button", { name: "반려" }).click();
+  await baseExpect(requests.getByTestId("request-decided")).toContainText("반려했습니다");
+  baseExpect(sent[2]?.body).toEqual({ packId: "e2e-theirs", seq: 3, decision: "REJECT" });
+  await baseExpect(requests.locator('tr[data-request-pack="e2e-theirs"]')).toHaveCount(0);
+});

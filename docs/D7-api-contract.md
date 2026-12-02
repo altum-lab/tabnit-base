@@ -1748,6 +1748,43 @@ X-XSRF-TOKEN: (XSRF-TOKEN 쿠키의 값)
 
 `docs/api/openapi.yaml` 의 `loadPack` 이 이 API 의 규격이다.
 
+### 적재의 승인
+
+승인을 요구하는 설치에서는 Pack 을 올린 사람과 승인한 사람이 달라야 적재된다. [AD-479] [AD-498] 규칙 (무엇을 보는가, 폴더의 지문)은 D6 9절 "적재의 승인"이다. 요청을 남기고, 다른 사람인지와 폴더가 그대로인지를 보고, 적재하는 것은 pack 이 한다. api 가 정하는 것은 설치 설정과 토큰의 규칙이다.
+
+- **설치 설정** `tabnit.pack-load.approval-required` (환경 변수 `TABNIT_PACK_LOAD_APPROVAL_REQUIRED`. 적지 않으면 false). true 면 `POST /api/v1/pack-loads` 는 409 `PACK_LOAD_APPROVAL_REQUIRED` 로 거부한다: 아래의 요청과 승인으로만 적재한다. false 면 전과 같고, 요청은 받지 않는다 (409 `PACK_LOAD_APPROVAL_NOT_REQUIRED`). `GET /api/v1/pack-folders` 의 `approvalRequired` 가 어느 쪽인지 알려 준다.
+- 셋 모두 **Pack 관리 권한**이 있어야 부른다. 누가 했는지는 요청에서 받지 않는다: 로그인한 사람이나 토큰이다.
+
+| 주소 | 하는 일 |
+|---|---|
+| `POST /api/v1/pack-load-requests` (`requestPackLoad`) | 본문 `{packId}`. Pack 을 적재할 때와 같이 검증하고 요청을 남긴다. 정의는 저장하지 않는다. 답: `outcome` 이 `REQUESTED` 면 `request` 에 남긴 요청, `UNCHANGED` (이미 적재된 것과 같다)면 `request` 는 null. `warnings` 는 적재할 때의 것과 같다 |
+| `GET /api/v1/pack-load-requests` (`listPackLoadRequests`) | 요청의 목록. `packId`, `status` (`PENDING`, `APPROVED`, `REJECTED`)로 고른다 (둘 다 없어도 된다). Pack 의 식별자의 글자 코드 순, 같은 Pack 안에서는 새것부터 (`seq` 가 큰 것부터). `offset`, `limit` 으로 나눠 받는다 |
+| `POST /api/v1/pack-load-decisions` (`decidePackLoad`) | 본문 `{packId, seq, decision}`. `APPROVE` 면 그때 적재하고 답의 `outcome` 이 적재의 결과다 (`LOADED`, `UPDATED`, `UNCHANGED`). `REJECT` 면 적재하지 않고 `outcome` 은 null |
+
+- 요청 하나: `packId`, `seq`, `status`, `packVersion`, `previousVersion` (처음 적재하는 것이면 null), `changeCount` (요청한 때 본, 바뀔 것의 줄 수), `requestedAt`, `requestedBy`, `decidedAt`, `decidedBy`, `loadSeq` (승인해 생긴 적재의 차례. 적재 이력의 `seq`).
+- 적재 이력 (`listPackLoads`)의 줄에 `approvedBy` 가 더해졌다: 승인을 거친 적재면 승인한 사람이고 `loadedBy` 는 올린 사람이다. 승인을 거치지 않은 적재는 null 이다.
+- **판정은 로그인한 사용자만 한다**: 토큰으로 부르면 403 `PACK_LOAD_DECISION_NEEDS_LOGIN` 이다 (승인도 반려도). 토큰으로 요청은 할 수 있다 (`requestedBy` 가 `token:이름` 이다).
+
+| 상황 | HTTP 상태 | `code` |
+|---|---|---|
+| 요청: 틀린 Pack, 받을 수 없는 변경, 없는 폴더, 틀린 이름 | 적재와 같다 | 적재와 같다 (`PACK_INVALID`, `PACK_CHANGE_REJECTED`, `PACK_FOLDER_NOT_FOUND`, `INVALID_PACK_ID`, `MISSING_PACK_ID`) |
+| 요청: 그 Pack 에 기다리는 요청이 이미 있다 | 409 | `PACK_LOAD_REQUEST_PENDING` |
+| 요청: 승인을 요구하지 않는 설치 | 409 | `PACK_LOAD_APPROVAL_NOT_REQUIRED` |
+| 목록: `status` 가 틀렸다 | 400 | `INVALID_STATUS` |
+| 판정: `packId` 가 없다, `seq` 가 1 이상의 정수가 아니다, `decision` 이 `APPROVE` 나 `REJECT` 가 아니다 | 400 | `MISSING_PACK_ID`, `INVALID_SEQ`, `INVALID_DECISION` |
+| 판정: 토큰으로 불렀다 | 403 | `PACK_LOAD_DECISION_NEEDS_LOGIN` |
+| 판정: 그런 요청이 없다 | 404 | `PACK_LOAD_REQUEST_NOT_FOUND` |
+| 판정: 이미 판정한 요청이다 | 409 | `PACK_LOAD_REQUEST_NOT_PENDING` |
+| 승인: 올린 사람이 자기 요청을 승인하려 했다 | 409 | `PACK_LOAD_SAME_PERSON` |
+| 승인: Pack 폴더가 요청한 때와 다르다 | 409 | `PACK_FOLDER_CHANGED` |
+| 승인: 다시 읽은 Pack 이 틀렸다, 요청한 뒤의 일로 그 변경을 받을 수 없다 | 422, 409 | `PACK_INVALID`, `PACK_CHANGE_REJECTED` |
+
+- 보는 차례 (판정): 토큰인가 → 입력의 모양 → 요청이 있는가 → (승인) 기다리는 요청인가 → 올린 사람과 다른가 → 폴더가 그대로인가 → Pack 의 검증 → 적재. 거부하면 요청은 그대로 기다린다.
+- **감사 기록**: 요청은 `requestPackLoad` (대상 `packId`, 세부 `outcome=REQUESTED; seq=`), 판정은 `decidePackLoad` (대상 `packId`, `seq`. 세부 `decision=`, 승인이면 `outcome=`, 그리고 올린 사람 `requestedBy=`)로 남는다: 승인의 한 줄에 올린 사람과 승인한 사람 (그 줄의 행위자)이 함께 있다. 받지 않은 요청과 판정은 세부에 `rejected=` 와 까닭 (`PENDING_EXISTS`, `NOT_FOUND`, `NOT_PENDING`, `SAME_PERSON`, `FOLDER_CHANGED`)이 남는다. 승인을 요구하는 설치에서 거부한 `loadPack` 도 감사 기록에 남는다.
+- **하지 않은 것**: 승인을 요구하는 설치에서 Pack 관리 권한이 있는 사람이 한 명뿐이면 화면으로 적재할 수 없다 (역할을 한 사람 더 준다). 요청을 승인하는 사람에게 알림을 보내지 않는다. 기다리는 요청은 저절로 닫히지 않는다.
+
+규격은 `docs/api/openapi.yaml` 의 `requestPackLoad`, `listPackLoadRequests`, `decidePackLoad` 다.
+
 ### 서버에 놓인 Pack 의 폴더
 
 관리자가 적재할 Pack 을 고를 수 있게, 서버의 Pack 폴더(`tabnit.packs-dir`)에 무엇이 놓여 있는지 답한다. [AD-416]

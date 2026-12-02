@@ -371,16 +371,26 @@ final class PackTables {
      * 적재 하나를 이력에 남긴다 (D2 AD-458). 정의를 바꾸는 것과 같은 트랜잭션에서 부른다. 차례는 그 Pack 의 마지막 다음이다:
      * 부르는 쪽이 그 Pack 의 적재를 하나씩 하게 잠가 둔다.
      */
-    void insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
+    int insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
             List<PackLoadChange> changes) {
+        return insertLoad(pack, outcome, previousVersion, loadedBy, null, changes);
+    }
+
+    /**
+     * 위와 같고, 승인을 거친 적재면 누가 승인했는지를 남긴다 (D2 AD-498).
+     *
+     * @return 그 적재의 차례
+     */
+    int insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
+            String approvedBy, List<PackLoadChange> changes) {
         Integer seq = jdbc.queryForObject("select coalesce(max(seq), 0) + 1 from pack_load where pack_id = ?", Integer.class,
                 pack.packId());
         jdbc.update("""
                 insert into pack_load (pack_id, seq, outcome, pack_version, previous_version, format_version, loaded_at,
-                                       loaded_by, change_count)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                       loaded_by, change_count, approved_by)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, pack.packId(), seq, outcome.name(), pack.packVersion(), previousVersion, pack.formatVersion(),
-                Timestamp.from(pack.loadedAt()), loadedBy, changes.size());
+                Timestamp.from(pack.loadedAt()), loadedBy, changes.size(), approvedBy);
         for (PackLoadChange change : changes) {
             jdbc.update("""
                     insert into pack_load_change (pack_id, seq, position, kind, name, change, field, before_value, after_value)
@@ -388,6 +398,7 @@ final class PackTables {
                     """, pack.packId(), seq, change.position(), change.kind().name(), change.name(), change.change().name(),
                     change.field(), change.before(), change.after());
         }
+        return seq;
     }
 
     void delete(String packId) {

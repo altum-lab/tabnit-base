@@ -53,6 +53,9 @@ class PackLoading {
 	/** 판 처리. 같은 Pack 의 판 처리와 재적재가 한 번에 하나만 되게 그 차례를 함께 쓴다 (D2 AD-331). */
 	private final EditionProcessing processing;
 
+	/** 승인을 요구하는 설치인가. 설치 설정 tabnit.pack-load.approval-required (D7 10절 "적재의 승인", D2 AD-498). */
+	private final boolean approvalRequired;
+
 	PackLoading(DataSource dataSource, Clock clock, String packsDirectory, EditionProcessing processing) {
 		this(dataSource, clock, packsDirectory, processing, PackSignaturePolicy.none());
 	}
@@ -62,6 +65,15 @@ class PackLoading {
 	 */
 	PackLoading(DataSource dataSource, Clock clock, String packsDirectory, EditionProcessing processing,
 			PackSignaturePolicy signaturePolicy) {
+		this(dataSource, clock, packsDirectory, processing, signaturePolicy, false);
+	}
+
+	/**
+	 * @param approvalRequired 승인을 요구하는 설치인가. 참이면 한 번에 적재하는 길 ({@link #load})을 닫는다
+	 */
+	PackLoading(DataSource dataSource, Clock clock, String packsDirectory, EditionProcessing processing,
+			PackSignaturePolicy signaturePolicy, boolean approvalRequired) {
+		this.approvalRequired = approvalRequired;
 		this.loader = new PackLoader(dataSource, signaturePolicy);
 		this.editions = new EditionRecords(dataSource);
 		this.clock = clock;
@@ -89,6 +101,46 @@ class PackLoading {
 	 * @param loadedBy 적재한 사람의 아이디. 모르면 null
 	 */
 	PackLoadResult load(String packId, String loadedBy) {
+		if (this.approvalRequired) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "PACK_LOAD_APPROVAL_REQUIRED", null,
+					"이 설치는 Pack 을 적재할 때 승인을 요구합니다. 적재를 요청하고 (pack-load-requests), Pack 관리 권한이 있는 다른"
+							+ " 사람이 승인하면 적재됩니다.");
+		}
+		// 적재한 때는 차례를 잡은 뒤에 읽는다.
+		// 판이 들어온 입력 자료의 매핑만 막는다. 그 Pack 의 판 처리가 끝난 뒤에 묻는다 (D2 AD-142, AD-159).
+		return inTurn(packId, folder -> this.loader.load(folder, this.clock.instant(),
+				this.editions.inputSourcesWithEditions(packId), loadedBy));
+	}
+
+	/** 승인을 요구하는 설치인가. */
+	boolean approvalRequired() {
+		return this.approvalRequired;
+	}
+
+	/**
+	 * 그 Pack 을 적재하면 어떻게 될지를 본다. 저장하지 않는다. 적재의 요청에 쓴다 (D7 10절 "적재의 승인").
+	 *
+	 * @throws ApiProblemException 이름이 틀렸거나 그 폴더가 없을 때
+	 * @throws PackLoadRejectedException pack 이 그 Pack 을 받지 않을 때
+	 */
+	com.altumlab.tabnit.pack.PackLoadCheck check(String packId) {
+		return inTurn(packId,
+				folder -> this.loader.check(folder, this.clock.instant(), this.editions.inputSourcesWithEditions(packId)));
+	}
+
+	/**
+	 * 승인한 요청의 Pack 을 적재한다. 요청을 승인으로 바꾸는 것과 적재는 pack 이 한 번에 한다.
+	 *
+	 * @param approvedBy 승인한 사람의 아이디
+	 * @throws com.altumlab.tabnit.pack.PackLoadRequestRejectedException 그 요청을 승인할 수 없을 때
+	 */
+	PackLoadResult loadApproved(String packId, int requestSeq, String approvedBy) {
+		return inTurn(packId, folder -> this.loader.loadApproved(folder, this.clock.instant(),
+				this.editions.inputSourcesWithEditions(packId), requestSeq, approvedBy));
+	}
+
+	/** 이름을 보고, 폴더를 찾고, 그 Pack 의 차례를 잡아 일을 한다. pack 의 거부를 응답에 담을 모양으로 바꾼다. */
+	private <T> T inTurn(String packId, java.util.function.Function<Path, T> work) {
 		if (!isAcceptableName(packId)) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_PACK_ID", "packId",
 					"Pack 의 이름에 쓸 수 없는 글자가 있거나 너무 깁니다. 영어 소문자, 숫자, 붙임표(-)만 써서 100자 이하로 적어 다시 보내세요.");
@@ -101,10 +153,7 @@ class PackLoading {
 			return this.processing.inTurn(packId, () -> {
 				this.oneAtATime.lock();
 				try {
-					// 적재한 때는 차례를 잡은 뒤에 읽는다.
-					// 판이 들어온 입력 자료의 매핑만 막는다. 그 Pack 의 판 처리가 끝난 뒤에 묻는다 (D2 AD-142, AD-159).
-					return this.loader.load(folder, this.clock.instant(), this.editions.inputSourcesWithEditions(packId),
-							loadedBy);
+					return work.apply(folder);
 				}
 				finally {
 					this.oneAtATime.unlock();

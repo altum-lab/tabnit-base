@@ -1191,6 +1191,124 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /api/v1/pack-load-decisions:
+    post:
+      operationId: decidePackLoad
+      summary: Pack 의 적재 요청을 승인하거나 반려한다
+      description: >-
+        승인 (APPROVE)하면 그때 그 Pack 을 적재한다: 요청을 승인으로 바꾸는 것과 적재가 함께 되거나 함께 안 된다.
+        올린 사람은 자기 요청을 승인하지 못한다 (409, PACK_LOAD_SAME_PERSON). 승인한 것과 적재되는 것이 같아야 한다:
+        Pack 폴더가 요청한 때와 다르면 승인을 받지 않는다 (409, PACK_FOLDER_CHANGED. 요청은 그대로 기다린다).
+        승인할 때 Pack 을 다시 읽어 검증한다: 틀리면 422 (PACK_INVALID), 요청한 뒤의 일로 그 변경을 받을 수 없게 됐으면
+        409 (PACK_CHANGE_REJECTED)이고 요청은 그대로 기다린다. 반려 (REJECT)하면 적재하지 않는다: 올린 사람이 자기
+        요청을 거두는 것도 반려다. 이미 판정한 요청은 다시 판정하지 못한다 (409, PACK_LOAD_REQUEST_NOT_PENDING).
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부르고, 로그인한 사용자만 부른다: 토큰으로는 판정하지 못한다
+        (403, PACK_LOAD_DECISION_NEEDS_LOGIN). 누가 판정했는지는 요청에서 받지 않는다: 로그인한 사람이다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PackLoadDecisionRequest'
+      responses:
+        '200':
+          description: 판정한 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackLoadDecision'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/pack-load-requests:
+    get:
+      operationId: listPackLoadRequests
+      summary: Pack 의 적재 요청의 목록을 돌려준다
+      description: >-
+        승인을 기다리는 요청과 판정한 요청이다. 순서는 Pack 의 식별자의 글자 코드 순, 같은 Pack 안에서는 새것부터다
+        (seq 가 큰 것부터). Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다
+      parameters:
+        - name: packId
+          in: query
+          required: false
+          description: 이 Pack 의 요청만. 없으면 모든 Pack
+          schema:
+            type: string
+            minLength: 1
+        - name: status
+          in: query
+          required: false
+          description: 이 상태의 요청만. 없으면 모든 상태
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED]
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 요청을 나눠 준다. total 은 전체 수다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackLoadRequestList'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: requestPackLoad
+      summary: Pack 의 적재를 요청한다 (승인을 요구하는 설치)
+      description: >-
+        승인을 요구하는 설치 (설치 설정 tabnit.pack-load.approval-required 가 true)에서 Pack 을 올리는 길이다.
+        서버가 그 폴더를 적재할 때와 같이 읽어 검증한다: 틀리면 적재와 같은 답으로 거부한다 (422 PACK_INVALID,
+        409 PACK_CHANGE_REJECTED). 맞으면 요청을 남긴다. **정의는 저장하지 않는다: 승인 전의 Pack 은 적재되지 않은
+        것이다.** 요청한 때의 Pack 폴더의 지문 (모든 파일의 이름과 내용의 해시)을 적어 두고, 승인할 때 폴더가 그와
+        같은지 본다. 이미 적재된 것과 같은 Pack 은 요청을 만들지 않는다 (outcome 이 UNCHANGED). 그 Pack 에 기다리는
+        요청이 이미 있으면 받지 않는다 (409, PACK_LOAD_REQUEST_PENDING). 승인을 요구하지 않는 설치에서는 받지 않는다
+        (409, PACK_LOAD_APPROVAL_NOT_REQUIRED: loadPack 으로 적재한다). Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다.
+        누가 올렸는지는 요청에서 받지 않는다: 로그인한 사람이나 토큰이다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PackLoadRequest'
+      responses:
+        '200':
+          description: 요청한 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackLoadRequested'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
   /api/v1/pack-loads:
     get:
       operationId: listPackLoads
@@ -1236,7 +1354,9 @@ paths:
         다르면 거부한다 (422). 내용을 고친 Pack 은 버전을 올려야 한다: 버전이 같거나 낮으면 거부한다 (409). 정의가
         바뀐 적재는 누가 했는지와 함께 적재 이력에 남는다 (listPackLoads). 서명한 Pack (폴더의 맨 위에 MANIFEST.sha256 과
         MANIFEST.sig 가 있다)은 설치 설정의 공개 열쇠로 서명을 검증한 뒤에 읽는다: 서명이 맞지 않거나, 서명을 요구하는
-        설치인데 서명이 없으면 거부한다 (422, PACK_INVALID. problems 에 맞지 않는 파일이 온다)
+        설치인데 서명이 없으면 거부한다 (422, PACK_INVALID. problems 에 맞지 않는 파일이 온다).
+        승인을 요구하는 설치 (설치 설정 tabnit.pack-load.approval-required 가 true)에서는 받지 않는다
+        (409, PACK_LOAD_APPROVAL_REQUIRED): requestPackLoad 로 요청하고 다른 사람이 decidePackLoad 로 승인한다
       requestBody:
         required: true
         content:
@@ -3495,11 +3615,16 @@ components:
             - type: 'null'
     PackFolderList:
       type: object
-      required: [configured, folders]
+      required: [configured, approvalRequired, folders]
       properties:
         configured:
           type: boolean
           description: 서버에 Pack 폴더(설치 설정 tabnit.packs-dir)가 정해져 있고 그 폴더가 있는가
+        approvalRequired:
+          type: boolean
+          description: >-
+            승인을 요구하는 설치인가 (설치 설정 tabnit.pack-load.approval-required). true 면 loadPack 은 받지 않고
+            requestPackLoad 로 요청한다
         folders:
           type: array
           description: 적재할 수 있는 이름의 폴더. 이름의 글자 코드 순
@@ -3525,6 +3650,125 @@ components:
           maxLength: 100
           pattern: '^[a-z0-9-]+$'
           description: 적재할 Pack 의 id. 서버의 Pack 폴더 바로 아래에 있는 폴더의 이름이다
+    PackLoadRequested:
+      type: object
+      required: [packId, outcome, request, warnings]
+      properties:
+        packId:
+          type: string
+        outcome:
+          type: string
+          enum: [REQUESTED, UNCHANGED]
+          description: REQUESTED 요청을 남겼다. UNCHANGED 이미 적재된 것과 같아 요청을 만들지 않았다
+        request:
+          description: 남긴 요청. UNCHANGED 면 null
+          oneOf:
+            - $ref: '#/components/schemas/PackLoadRequestRecord'
+            - type: 'null'
+        warnings:
+          type: array
+          description: 경고. 적재할 때의 것과 같다. 요청을 막지 않는다
+          items:
+            $ref: '#/components/schemas/PackWarning'
+    PackLoadRequestList:
+      type: object
+      required: [total, offset, limit, requests]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: 고른 요청의 전체 수
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+        requests:
+          type: array
+          description: Pack 의 식별자의 글자 코드 순, 같은 Pack 안에서는 새것부터다
+          items:
+            $ref: '#/components/schemas/PackLoadRequestRecord'
+    PackLoadRequestRecord:
+      type: object
+      description: Pack 의 적재 요청 하나
+      required: [packId, seq, status, packVersion, previousVersion, changeCount, requestedAt, requestedBy, decidedAt, decidedBy, loadSeq]
+      properties:
+        packId:
+          type: string
+        seq:
+          type: integer
+          minimum: 1
+          description: 그 Pack 의 요청의 차례
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+          description: PENDING 승인을 기다린다. APPROVED 승인해 적재했다. REJECTED 반려했다 (올린 사람이 거둔 것도 이것이다)
+        packVersion:
+          type: string
+          description: 요청한 Pack 의 버전
+        previousVersion:
+          type: [string, 'null']
+          description: 요청한 때 적재되어 있던 버전. 처음 적재하는 것이면 null
+        changeCount:
+          type: integer
+          minimum: 0
+          description: 요청한 때 본, 승인하면 바뀔 것의 줄 수. 처음 적재하는 것과 버전만 올린 것은 0
+        requestedAt:
+          type: string
+          format: date-time
+          description: 요청한 때. 협정 세계시다
+        requestedBy:
+          type: string
+          description: 올린 사람 (사용자의 아이디, 토큰이면 token:이름)
+        decidedAt:
+          type: [string, 'null']
+          format: date-time
+          description: 판정한 때. 기다리는 요청이면 null
+        decidedBy:
+          type: [string, 'null']
+          description: 판정한 사람. 기다리는 요청이면 null
+        loadSeq:
+          type: [integer, 'null']
+          minimum: 1
+          description: 승인해 생긴 적재의 차례 (listPackLoads 의 seq). 반려했거나, 승인했는데 바뀐 것이 없었으면 null
+    PackLoadDecisionRequest:
+      type: object
+      required: [packId, seq, decision]
+      properties:
+        packId:
+          type: string
+          minLength: 1
+          description: 요청의 Pack 의 식별자
+        seq:
+          type: integer
+          minimum: 1
+          description: 요청의 차례. listPackLoadRequests 가 준 값
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+          description: APPROVE 승인해 적재한다. REJECT 반려한다
+    PackLoadDecision:
+      type: object
+      required: [packId, seq, status, outcome, warnings]
+      properties:
+        packId:
+          type: string
+        seq:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [APPROVED, REJECTED]
+        outcome:
+          type: [string, 'null']
+          enum: [LOADED, UPDATED, UNCHANGED, null]
+          description: 승인해 적재한 결과 (loadPack 의 것과 같다). 반려했으면 null
+        warnings:
+          type: array
+          description: 승인해 적재하면서 나온 경고. 반려했으면 빈 목록이다
+          items:
+            $ref: '#/components/schemas/PackWarning'
     PackLoadHistory:
       type: object
       required: [packId, total, offset, limit, loads]
@@ -3549,8 +3793,11 @@ components:
     PackLoadRecord:
       type: object
       description: 저장된 정의가 바뀐 적재 하나
-      required: [seq, outcome, packVersion, previousVersion, formatVersion, loadedAt, loadedBy, changeCount]
+      required: [seq, outcome, packVersion, previousVersion, formatVersion, loadedAt, loadedBy, changeCount, approvedBy]
       properties:
+        approvedBy:
+          type: [string, 'null']
+          description: 누가 승인했는가 (사용자의 아이디). 승인을 거치지 않은 적재면 null. 있으면 loadedBy 는 올린 사람이다
         seq:
           type: integer
           minimum: 1

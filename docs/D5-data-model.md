@@ -329,8 +329,34 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `loaded_at` | timestamptz | 적재한 때. 밖에서 받아 넘긴 시각 |
 | `loaded_by` | text, 없을 수 있음 | 누가 적재했는가 (사용자의 아이디). 명령으로 한 적재는 없다 |
 | `change_count` | integer | 바뀐 것의 줄 수. 처음 적재한 것과 버전만 올린 것은 0 이다 |
+| `approved_by` | text, 없을 수 있음 | 누가 승인했는가 (스키마 변경 V39). [AD-498] 승인을 거치지 않은 적재는 없다. 있으면 `loaded_by` 는 올린 사람이고, 둘은 다르다 (제약) |
 
 - 기본 키: `(pack_id, seq)`.
+
+### 적재 요청의 테이블
+
+승인을 요구하는 설치에서 올린 사람이 남기는 적재의 요청이다 (스키마 변경 V39). [AD-498] **정의를 담지 않는다**: 요청한 때의 Pack 폴더의 지문만 적어 두고, 승인할 때 폴더가 그와 같은지 본다. 판정은 줄의 상태를 한 번 바꾼다 (기다림 → 승인 또는 반려). 지우지 않는다.
+
+`pack_load_request`: 요청 하나.
+
+| 열 | 형식 | 뜻 |
+|---|---|---|
+| `pack_id` | text | Pack 의 식별자. 아직 적재되지 않은 Pack 일 수 있어 `pack_definition` 을 가리키지 않는다 |
+| `seq` | integer | 그 Pack 의 요청의 차례. 1 부터 |
+| `status` | text | `PENDING` (승인을 기다린다), `APPROVED` (승인해 적재했다), `REJECTED` (반려했다. 올린 사람이 거둔 것도 이것이다) |
+| `pack_version` | text | 요청한 Pack 의 버전 |
+| `previous_version` | text, 없을 수 있음 | 요청한 때 적재되어 있던 버전. 처음 적재하는 것이면 없다 |
+| `change_count` | integer | 요청한 때 본, 승인하면 바뀔 것의 줄 수 |
+| `fingerprint` | text | 요청한 때의 Pack 폴더의 지문. 소문자 16진 64자 (D6 9절 "적재의 승인") |
+| `requested_at` | timestamptz | 요청한 때. 밖에서 받아 넘긴 시각 |
+| `requested_by` | text | 올린 사람 (사용자의 아이디, 토큰이면 `token:이름`) |
+| `decided_at` | timestamptz, 없을 수 있음 | 판정한 때. 기다리는 요청이면 없다 |
+| `decided_by` | text, 없을 수 있음 | 판정한 사람. 기다리는 요청이면 없다 |
+| `load_seq` | integer, 없을 수 있음 | 승인해 생긴 적재의 차례 (`pack_load.seq`). 반려했거나, 승인했는데 바뀐 것이 없었으면 없다 |
+
+- 기본 키: `(pack_id, seq)`. `(pack_id, load_seq)` 는 `pack_load` 를 가리킨다.
+- 기다리는 요청은 Pack 마다 하나다 (`status = 'PENDING'` 인 줄의 `pack_id` 에 유일 색인).
+- 제약: 기다리는 요청에는 판정한 사람과 때가 없고 판정한 요청에는 있다. 승인한 요청의 판정한 사람은 올린 사람과 다르다. `load_seq` 는 승인한 요청에만 있다.
 
 `pack_load_change`: 그 적재에서 바뀐 것 한 줄.
 

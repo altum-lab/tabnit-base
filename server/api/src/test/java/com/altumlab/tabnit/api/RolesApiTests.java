@@ -112,6 +112,7 @@ class RolesApiTests {
 		java.util.List<Guarded> table = java.util.List.of(
 				// 보기: 모든 역할.
 				new Guarded("Pack 의 목록", get("/api/v1/packs"), null),
+				new Guarded("수집의 이력", get("/api/v1/source-collection-runs").param("sourceId", "999999999"), null),
 				new Guarded("조치의 목록", get("/api/v1/actions").param("packId", "없는-pack"), null),
 				new Guarded("규칙 돌려 보기", get("/api/v1/rule-simulation").param("changeEventId", "없는-변동"), null),
 				new Guarded("철회의 차례 보기", get("/api/v1/change-event-withdrawals").param("changeEventId", "없는-변동"), null),
@@ -125,6 +126,7 @@ class RolesApiTests {
 				new Guarded("격리된 행의 판정", json("/api/v1/quarantine-decisions"), data),
 				new Guarded("변동 피드", multipart("/api/v1/change-feeds"), data),
 				new Guarded("소스에서 읽어 오기", json("/api/v1/source-collections"), data),
+				new Guarded("소스의 수집을 지금 돌리기", json("/api/v1/source-collection-runs"), data),
 				// 조치 결정: 현업 담당자.
 				new Guarded("조치의 결정", json("/api/v1/action-decisions"), field),
 				new Guarded("조치를 한 번에 바꾸기", json("/api/v1/action-bulk-decisions"), field),

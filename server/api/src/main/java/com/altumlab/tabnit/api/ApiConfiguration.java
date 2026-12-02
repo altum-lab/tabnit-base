@@ -408,6 +408,30 @@ class ApiConfiguration implements WebMvcConfigurer {
 				collectionTimeout, maxConcurrent);
 	}
 
+	/** 수집의 이력과 소스마다 마지막으로 읽은 표 (카드 C-26, D2 AD-499). */
+	@Bean
+	com.altumlab.tabnit.connect.CollectionRuns collectionRuns(DataSource dataSource) {
+		return new com.altumlab.tabnit.connect.CollectionRuns(dataSource);
+	}
+
+	/** 소스 하나의 수집을 돌리는 일. 예약이 돌리는 것과 사람이 지금 돌리는 것이 함께 쓴다. */
+	@Bean
+	SourceCollectionRuns sourceCollectionRuns(com.altumlab.tabnit.connect.TableCollector collector,
+			com.altumlab.tabnit.connect.CollectionRuns runs, com.altumlab.tabnit.pack.PackDefinitions packs,
+			EditionsController editions, AuditLog auditLog, ZoneId installationZone) {
+		return new SourceCollectionRuns(collector, runs, packs, editions, auditLog, installationZone);
+	}
+
+	/**
+	 * 예약한 수집을 돌리는 일꾼. 예약을 보는 주기는 설치 설정 tabnit.sources.schedule-tick 이다 (기본 30초. 0 이면 일꾼을
+	 * 띄우지 않아 예약이 돌지 않는다). 지금 시각은 서버의 시계에서 읽어 넘긴다.
+	 */
+	@Bean
+	SourceCollectionScheduler sourceCollectionScheduler(com.altumlab.tabnit.connect.Sources sources, SourceCollectionRuns runs,
+			Clock clock, @Value("${tabnit.sources.schedule-tick:30s}") java.time.Duration tick) {
+		return new SourceCollectionScheduler(sources, runs, clock, tick);
+	}
+
 	/**
 	 * 환경 변수에서 읽고, 없으면 JVM 의 시스템 속성에서 읽는다 (시험과, 환경 변수를 줄 수 없는 실행). 값을 글자 그대로
 	 * 읽는다: 설정 값을 푸는 길 (자리 표시자 풀이)을 거치지 않으므로 값에 <code>${</code> 가 있어도 달라지거나 오류의

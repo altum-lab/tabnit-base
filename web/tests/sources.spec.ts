@@ -107,3 +107,104 @@ test("시스템 권한이 없는 사람에게는 소스의 메뉴가 보이지 �
   await expect(page.getByTestId("sources-denied")).toBeVisible();
   await expect(page.getByRole("form", { name: "소스 등록" })).toHaveCount(0);
 });
+
+// ── C-26: 예약의 간격과 수집의 이력 (D7 "수집의 예약과 증분", D2 AD-499) ─────────────────────
+//
+// 예약이 실제로 돌아 바뀐 것만 들어오는 것은 서버의 시험 (ScheduledCollectionApiTests)과 합격 기준 1-2 가 본다. 여기서는
+// 화면이 예약을 적고, 고치고, 서버가 준 것을 그대로 보이는지를 본다.
+
+test("소스에 예약의 간격을 적고 고치며, 쓰지 않음으로 바꿔도 예약은 그대로다", async ({ context, page }) => {
+  await login(context, E2E_OTHER_USER);
+  await open(page);
+  const name = fresh("e2e-scheduled");
+  const form = page.getByRole("form", { name: "소스 등록" });
+  await form.getByLabel("이름", { exact: true }).fill(name);
+  await form.getByLabel("종류", { exact: true }).selectOption("REST_API");
+  await form.getByLabel("주소", { exact: true }).fill(HEALTH_URL);
+  await form.getByLabel("입력 자료", { exact: true }).selectOption("program");
+  await form.getByLabel("예약 간격 (분)", { exact: true }).fill("1440");
+  await form.getByRole("button", { name: "등록" }).click();
+  await expect(page.getByTestId("sources-result")).toContainText(`소스 ${name} 을(를) 등록했습니다`);
+  await expect(row(page, name).getByTestId("source-schedule")).toHaveAttribute("data-minutes", "1440");
+  await expect(row(page, name).getByTestId("source-schedule")).toContainText("1440분마다");
+
+  // 쓰지 않음으로 바꿔도 예약은 지워지지 않는다. 쓰지 않는 소스는 돌지 않는다고 알린다.
+  await row(page, name).getByRole("button", { name: "쓰지 않음으로" }).click();
+  await expect(row(page, name).getByTestId("source-enabled")).toHaveText("쓰지 않음");
+  await expect(row(page, name).getByTestId("source-schedule")).toHaveAttribute("data-minutes", "1440");
+  await expect(row(page, name).getByTestId("source-schedule")).toContainText("돌지 않습니다");
+
+  // 고친다. 틀린 값은 서버의 문구로 거부하고 예약은 그대로다.
+  const input = row(page, name).getByLabel(`${name} 의 예약 간격 (분)`);
+  await input.fill("0");
+  await row(page, name).getByRole("button", { name: "예약 저장" }).click();
+  await expect(page.getByTestId("sources-result")).toHaveRole("alert");
+  await expect(page.getByTestId("sources-result")).toContainText("예약의 간격");
+  await expect(row(page, name).getByTestId("source-schedule")).toHaveAttribute("data-minutes", "1440");
+  await input.fill("60");
+  await row(page, name).getByRole("button", { name: "예약 저장" }).click();
+  await expect(page.getByTestId("sources-result")).toContainText("60분마다 수집하도록 예약했습니다");
+  await expect(row(page, name).getByTestId("source-schedule")).toHaveAttribute("data-minutes", "60");
+  // 비우면 예약을 지운다.
+  await input.fill("");
+  await row(page, name).getByRole("button", { name: "예약 저장" }).click();
+  await expect(page.getByTestId("sources-result")).toContainText("예약을 지웠습니다");
+  await expect(row(page, name).getByTestId("source-schedule")).toHaveAttribute("data-minutes", "");
+  await expect(row(page, name).getByTestId("source-schedule")).toContainText("없음");
+
+  // 수집의 이력을 편다: 서버가 준 것을 보인다 (등록하고 끄는 사이에 예약이 한 번 돌았을 수 있다).
+  await row(page, name).getByRole("button", { name: "수집 이력", exact: true }).click();
+  const runs = page.getByTestId("source-runs");
+  await expect(runs.getByRole("heading", { name: `${name} 의 수집 이력` })).toBeVisible();
+  await expect(runs.getByTestId("source-runs-empty").or(runs.getByRole("table"))).toBeVisible();
+  await row(page, name).getByRole("button", { name: "수집 이력 접기" }).click();
+  await expect(page.getByTestId("source-runs")).toHaveCount(0);
+});
+
+test("수집의 이력은 서버가 준 때, 결과, 건수를 그대로 보인다", async ({ context, page }) => {
+  await login(context, E2E_OTHER_USER);
+  await open(page);
+  const name = fresh("e2e-runs");
+  const form = page.getByRole("form", { name: "소스 등록" });
+  await form.getByLabel("이름", { exact: true }).fill(name);
+  await form.getByLabel("종류", { exact: true }).selectOption("REST_API");
+  await form.getByLabel("주소", { exact: true }).fill(HEALTH_URL);
+  await form.getByLabel("입력 자료", { exact: true }).selectOption("program");
+  await form.getByRole("button", { name: "등록" }).click();
+  await expect(row(page, name)).toBeVisible();
+  const sourceId = await row(page, name).getAttribute("data-source-id");
+  // 서버의 답을 지어낸다: 예약이 돌렸으나 읽어 오지 못한 것, 예약이 돌린 증분, 사람이 읽어 온 전체 판.
+  const run = { rowCount: null, incrementCount: null, changeCount: null, editionId: null, reasonCode: null };
+  await page.route("**/api/v1/source-collection-runs?*", (route) =>
+    route.fulfill({
+      json: {
+        sourceId,
+        total: 3,
+        offset: 0,
+        limit: 50,
+        runs: [
+          { ...run, sourceId, seq: 3, trigger: "SCHEDULED", startedAt: "2026-03-01T04:00:00Z", outcome: "FAILED", mode: null, reasonCode: "COLLECTION_UNREACHABLE", actor: "system:scheduler" },
+          { ...run, sourceId, seq: 2, trigger: "SCHEDULED", startedAt: "2026-03-01T03:00:00Z", outcome: "ACCEPTED", mode: "INCREMENT", rowCount: 60, incrementCount: 6, changeCount: 6, editionId: "e2e-made-up-edition", actor: "system:scheduler" },
+          { ...run, sourceId, seq: 1, trigger: "MANUAL", startedAt: "2026-01-01T00:00:00Z", outcome: "ACCEPTED", mode: "FULL", rowCount: 59, changeCount: 59, editionId: "e2e-made-up-edition-0", actor: "e2e-someone" },
+        ],
+      },
+    }),
+  );
+  await row(page, name).getByRole("button", { name: "수집 이력", exact: true }).click();
+  const runs = page.getByTestId("source-runs");
+  const failed = runs.locator('tr[data-run-seq="3"]');
+  await expect(failed.getByTestId("run-outcome")).toContainText("읽어 오지 못함");
+  await expect(failed.getByTestId("run-outcome")).toContainText("COLLECTION_UNREACHABLE");
+  await expect(failed.getByTestId("run-actor")).toHaveText("예약");
+  const increment = runs.locator('tr[data-run-seq="2"]');
+  await expect(increment.getByTestId("run-outcome")).toContainText("판이 생김");
+  await expect(increment).toContainText("바뀐 것만");
+  await expect(increment.getByTestId("run-increment")).toHaveText("6");
+  const manual = runs.locator('tr[data-run-seq="1"]');
+  await expect(manual.getByTestId("run-actor")).toHaveText("e2e-someone");
+  await expect(manual).toContainText("전체 판");
+  await expect(manual.getByTestId("run-increment")).toHaveText("—");
+  // 서버가 준 차례 그대로다 (새것부터).
+  await expect(runs.locator("tbody tr")).toHaveCount(3);
+  await expect(runs.locator("tbody tr").first()).toHaveAttribute("data-run-seq", "3");
+});

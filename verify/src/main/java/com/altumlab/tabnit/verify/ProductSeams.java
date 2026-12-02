@@ -59,6 +59,9 @@ final class ProductSeams {
         if ("ingest-feed".equals(seam) && context != null && context.admin() != null) {
             return ingestFeed(input, context);
         }
+        if ("incremental-ingest".equals(seam) && context != null && context.admin() != null) {
+            return incrementalIngest(input, context);
+        }
         if ("register-source".equals(seam) && "database".equals(input.get("kind")) && context != null && context.admin() != null) {
             return registerDatabaseSource(input, context.admin(), context.packId(), context.packDir());
         }
@@ -90,45 +93,9 @@ final class ProductSeams {
         }
         String inputSource = String.valueOf(input.get("inputSource"));
         HttpProduct admin = context.admin();
-        // Pack 의 사본: 폴더의 이름과 정의 파일 안의 식별자를 바꾼다. 서명 파일은 옮기지 않는다.
-        String feedPackId = context.packId() + "-feed-" + how.toLowerCase(java.util.Locale.ROOT);
-        Path copy = context.packDir().resolveSibling(feedPackId);
-        try (java.util.stream.Stream<Path> files = Files.walk(context.packDir())) {
-            for (Path source : files.sorted().toList()) {
-                Path target = copy.resolve(context.packDir().relativize(source).toString());
-                if (Files.isDirectory(source)) {
-                    Files.createDirectories(target);
-                }
-                else if (source.getFileName().toString().startsWith("MANIFEST.")) {
-                    continue;
-                }
-                else if (source.toString().endsWith(".ttl")) {
-                    // 식별자가 적힌 두 자리만 바꾼다: 주소의 앞머리와 Pack 의 식별자의 값. 다른 낱말의 일부는 바꾸지 않는다.
-                    Files.writeString(target, Files.readString(source, StandardCharsets.UTF_8)
-                        .replace("urn:tabnit:pack:" + context.packId() + ":", "urn:tabnit:pack:" + feedPackId + ":")
-                        .replace("tabnit:packId \"" + context.packId() + "\"", "tabnit:packId \"" + feedPackId + "\""),
-                            StandardCharsets.UTF_8);
-                }
-                else {
-                    Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-        }
-        Product.Reply loaded = admin.loadPack(feedPackId);
-        if (loaded.status() != 200) {
-            throw new IllegalStateException("피드를 넣을 Pack 의 사본을 적재하지 못했습니다: HTTP " + loaded.status() + " " + loaded.body());
-        }
-        // 항목의 키가 되는 열은 제품의 Pack 의 정의에서 읽는다.
-        Product.Reply definition = admin.get("/api/v1/pack-definition?packId=" + HttpProduct.encoded(feedPackId));
-        List<String> keyColumns = new ArrayList<>();
-        for (Object source : AcceptanceChecks.list(AcceptanceChecks.field(definition.body(), "inputSources"))) {
-            if (inputSource.equals(AcceptanceChecks.field(source, "inputSourceId"))) {
-                AcceptanceChecks.list(AcceptanceChecks.field(source, "itemKeyColumns")).forEach(column -> keyColumns.add(String.valueOf(column)));
-            }
-        }
-        if (definition.status() != 200 || keyColumns.isEmpty()) {
-            throw new IllegalStateException("입력 자료 " + inputSource + " 의 항목의 키를 읽지 못했습니다: HTTP " + definition.status());
-        }
+        PackCopy made = packCopy(context, "-feed-" + how.toLowerCase(java.util.Locale.ROOT), inputSource);
+        String feedPackId = made.packId();
+        List<String> keyColumns = made.keyColumns();
         Map<String, Object> beforeInput = new LinkedHashMap<>();
         beforeInput.put("rowsFrom", input.get("before"));
         Map<String, Object> afterInput = new LinkedHashMap<>();
@@ -328,6 +295,224 @@ final class ProductSeams {
             throw new IllegalStateException("모의 소스에 옮길 입력 파일이 비어 있습니다: " + input.get("rowsFrom"));
         }
         return lines;
+    }
+
+    /**
+     * @param packId 사본의 식별자
+     * @param keyColumns 그 입력 자료의 항목의 키가 되는 열. 제품의 Pack 의 정의에서 읽은 것이다
+     */
+    private record PackCopy(String packId, List<String> keyColumns) {
+    }
+
+    /**
+     * 이 실행의 Pack 의 사본을 다른 식별자로 하나 더 적재한다: 판을 넣어 보는 확인이 이 실행의 Pack 의 판을 바꾸지 않는다.
+     * 폴더의 이름과 정의 파일 안의 식별자를 바꾼다. 서명 파일은 옮기지 않는다.
+     */
+    private static PackCopy packCopy(AcceptanceChecks.Context context, String suffix, String inputSource) throws IOException {
+        HttpProduct admin = context.admin();
+        String copyId = context.packId() + suffix;
+        Path copy = context.packDir().resolveSibling(copyId);
+        try (java.util.stream.Stream<Path> files = Files.walk(context.packDir())) {
+            for (Path source : files.sorted().toList()) {
+                Path target = copy.resolve(context.packDir().relativize(source).toString());
+                if (Files.isDirectory(source)) {
+                    Files.createDirectories(target);
+                }
+                else if (source.getFileName().toString().startsWith("MANIFEST.")) {
+                    continue;
+                }
+                else if (source.toString().endsWith(".ttl")) {
+                    // 식별자가 적힌 두 자리만 바꾼다: 주소의 앞머리와 Pack 의 식별자의 값. 다른 낱말의 일부는 바꾸지 않는다.
+                    Files.writeString(target, Files.readString(source, StandardCharsets.UTF_8)
+                        .replace("urn:tabnit:pack:" + context.packId() + ":", "urn:tabnit:pack:" + copyId + ":")
+                        .replace("tabnit:packId \"" + context.packId() + "\"", "tabnit:packId \"" + copyId + "\""),
+                            StandardCharsets.UTF_8);
+                }
+                else {
+                    Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+        Product.Reply loaded = admin.loadPack(copyId);
+        if (loaded.status() != 200) {
+            throw new IllegalStateException("Pack 의 사본 " + copyId + " 을 적재하지 못했습니다: HTTP " + loaded.status() + " " + loaded.body());
+        }
+        // 항목의 키가 되는 열은 제품의 Pack 의 정의에서 읽는다.
+        Product.Reply definition = admin.get("/api/v1/pack-definition?packId=" + HttpProduct.encoded(copyId));
+        List<String> keyColumns = new ArrayList<>();
+        for (Object source : AcceptanceChecks.list(AcceptanceChecks.field(definition.body(), "inputSources"))) {
+            if (inputSource.equals(AcceptanceChecks.field(source, "inputSourceId"))) {
+                AcceptanceChecks.list(AcceptanceChecks.field(source, "itemKeyColumns")).forEach(column -> keyColumns.add(String.valueOf(column)));
+            }
+        }
+        if (definition.status() != 200 || keyColumns.isEmpty()) {
+            throw new IllegalStateException("입력 자료 " + inputSource + " 의 항목의 키를 읽지 못했습니다: HTTP " + definition.status());
+        }
+        return new PackCopy(copyId, keyColumns);
+    }
+
+    /** 예약한 수집이 돌기를 기다리는 한도. 예약을 보는 주기 (이 실행은 짧게 둔다)보다 넉넉하다. */
+    private static final long SCHEDULE_WAIT_MILLIS = 60_000;
+
+    /**
+     * 원천을 고친 뒤 예약한 수집이 돌아 바뀐 것만 들어오는지 본다 (카드 C-26, D7 "수집의 예약과 증분", D2 AD-499).
+     *
+     * <p>앞 파일의 행을 옮긴 표를 가진 PostgreSQL 을 띄워 소스로 등록하고, 그 표를 읽어 첫 판으로 넣는다 (Pack 의 사본에).
+     * 표를 뒤 파일의 행으로 바꾼 (원천을 고친) 뒤에 그 소스에 예약을 적고, **제품의 예약이 스스로 그 수집을 돌릴 때까지
+     * 기다린다**: 이 길이 수집을 직접 돌리지 않는다. 예약이 돌린 수집이 변경 묶음으로 받아들여졌을 때만 그 증분 건수를 답한다.
+     *
+     * @param input inputSource (입력 자료), before (앞 파일), after (뒤 파일)
+     * @return incrementCount: 예약이 돌린 수집의 증분 건수
+     */
+    private static Map<String, Object> incrementalIngest(Map<String, Object> input, AcceptanceChecks.Context context) throws IOException {
+        String inputSource = String.valueOf(input.get("inputSource"));
+        HttpProduct admin = context.admin();
+        PackCopy made = packCopy(context, "-increment", inputSource);
+        List<List<String>> before = tableLines(context.packDir(), input.get("before"));
+        List<List<String>> after = tableLines(context.packDir(), input.get("after"));
+        try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
+            database.start();
+            fillTable(database, before);
+            System.setProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET, database.getPassword());
+            System.setProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET + "_TARGET",
+                    "postgresql://" + database.getHost() + ":" + database.getMappedPort(5432));
+            String sourceId = null;
+            String definition = null;
+            int version = 0;
+            try {
+                StringBuilder order = new StringBuilder();
+                for (String column : made.keyColumns()) {
+                    order.append(order.isEmpty() ? "" : ",").append(HttpProduct.quoted(column));
+                }
+                definition = "\"packId\":" + HttpProduct.quoted(made.packId()) + ",\"name\":\"acceptance-increment\",\"kind\":\"DATABASE\","
+                        + "\"databaseKind\":\"POSTGRESQL\",\"host\":" + HttpProduct.quoted(database.getHost()) + ",\"port\":"
+                        + database.getMappedPort(5432) + ",\"database\":" + HttpProduct.quoted(database.getDatabaseName())
+                        + ",\"table\":\"acceptance_rows\",\"username\":" + HttpProduct.quoted(database.getUsername())
+                        + ",\"secretName\":\"" + MOCK_SECRET + "\",\"inputSourceId\":" + HttpProduct.quoted(inputSource)
+                        + ",\"orderColumns\":[" + order + "]";
+                Product.Reply registered = admin.postJson("/api/v1/sources", "{" + definition + "}");
+                if (registered.status() != 200 || !(AcceptanceChecks.field(registered.body(), "id") instanceof String id)) {
+                    throw new IllegalStateException("모의 데이터베이스를 소스로 등록하지 못했습니다: HTTP " + registered.status() + " " + registered.body());
+                }
+                sourceId = id;
+                // 첫 판: 표 전체. 적용일은 이 실행의 시계의 날보다 앞이다 (변경 묶음이 같은 날의 것을 고치지 않게).
+                Product.Reply base = admin.postJson("/api/v1/source-collections",
+                        "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"effectiveDate\":\"2026-01-01\"}");
+                if (base.status() != 200 || !"ACCEPTED".equals(AcceptanceChecks.field(base.body(), "outcome"))) {
+                    throw new IllegalStateException("첫 판을 읽어 넣지 못했습니다: HTTP " + base.status() + " " + base.body());
+                }
+                // 원천을 고친다.
+                fillTable(database, after);
+                // 예약을 적는다. 그 뒤로는 제품이 스스로 돈다.
+                Product.Reply scheduled = admin.postJson("/api/v1/source-updates", "{" + definition + ",\"id\":" + HttpProduct.quoted(sourceId)
+                        + ",\"version\":" + version + ",\"enabled\":true,\"scheduleMinutes\":1}");
+                if (scheduled.status() != 200) {
+                    throw new IllegalStateException("소스에 예약을 적지 못했습니다: HTTP " + scheduled.status() + " " + scheduled.body());
+                }
+                version = AcceptanceChecks.number(AcceptanceChecks.field(scheduled.body(), "version"));
+                Object run = waitForScheduledRun(admin, sourceId);
+                if (!"ACCEPTED".equals(AcceptanceChecks.field(run, "outcome")) || !"INCREMENT".equals(AcceptanceChecks.field(run, "mode"))
+                        || !(AcceptanceChecks.field(run, "incrementCount") instanceof Number)) {
+                    // 예약은 돌았으나 바뀐 것만 변경 묶음으로 들어오지 않았다: 이 길로는 통과가 아니다.
+                    return Map.of("scheduledRun", String.valueOf(run));
+                }
+                int increment = AcceptanceChecks.number(AcceptanceChecks.field(run, "incrementCount"));
+                // 묶음에 담은 행의 수와 그 묶음으로 생긴 변동의 수가 다르면 담은 것이 다 들어가지 않은 것이다.
+                if (!(AcceptanceChecks.field(run, "changeCount") instanceof Number)
+                        || AcceptanceChecks.number(AcceptanceChecks.field(run, "changeCount")) != increment) {
+                    return Map.of("scheduledRun", String.valueOf(run));
+                }
+                return Map.of("incrementCount", increment);
+            }
+            finally {
+                // 예약을 지운다: 모의 데이터베이스가 내려간 뒤에 예약이 다시 돌지 않게 한다.
+                if (sourceId != null && definition != null) {
+                    Product.Reply now = admin.get("/api/v1/sources?packId=" + HttpProduct.encoded(made.packId()));
+                    for (Object source : AcceptanceChecks.list(AcceptanceChecks.field(now.body(), "sources"))) {
+                        if (sourceId.equals(AcceptanceChecks.field(source, "id"))) {
+                            version = AcceptanceChecks.number(AcceptanceChecks.field(source, "version"));
+                        }
+                    }
+                    admin.postJson("/api/v1/source-updates", "{" + definition + ",\"id\":" + HttpProduct.quoted(sourceId) + ",\"version\":"
+                            + version + ",\"enabled\":false}");
+                }
+                System.clearProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET);
+                System.clearProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET + "_TARGET");
+            }
+        }
+    }
+
+    /** 예약이 돌린 첫 수집의 기록을 기다려 읽는다. 한도 안에 돌지 않으면 예약이 돌지 않는 것이다. */
+    private static Object waitForScheduledRun(HttpProduct admin, String sourceId) {
+        long deadline = System.nanoTime() + SCHEDULE_WAIT_MILLIS * 1_000_000;
+        while (System.nanoTime() < deadline) {
+            Product.Reply runs = admin.get("/api/v1/source-collection-runs?sourceId=" + HttpProduct.encoded(sourceId));
+            // 새것부터 온다: 예약이 돌린 것 가운데 가장 오랜 것 (첫 예약 실행)을 고른다.
+            Object first = null;
+            for (Object run : AcceptanceChecks.list(AcceptanceChecks.field(runs.body(), "runs"))) {
+                if ("SCHEDULED".equals(AcceptanceChecks.field(run, "trigger"))) {
+                    first = run;
+                }
+            }
+            if (first != null) {
+                return first;
+            }
+            try {
+                Thread.sleep(200);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("예약한 수집을 기다리다가 멈췄습니다.", e);
+            }
+        }
+        throw new NoProductPath("incremental-ingest (예약한 수집이 " + SCHEDULE_WAIT_MILLIS / 1000 + "초 안에 돌지 않았습니다)");
+    }
+
+    /** Pack 폴더 안의 CSV 파일의 줄을 칸으로 나눠 읽는다. 첫 줄은 열의 이름이다. */
+    private static List<List<String>> tableLines(Path packDir, Object name) {
+        Path file = packDir.resolve(String.valueOf(name)).normalize();
+        if (!file.startsWith(packDir) || !Files.isRegularFile(file)) {
+            throw new IllegalStateException("모의 데이터베이스에 옮길 입력 파일이 Pack 폴더 안에 없습니다: " + name);
+        }
+        try {
+            List<List<String>> lines = Files.readAllLines(file, StandardCharsets.UTF_8).stream().filter(line -> !line.isBlank())
+                .map(ProductSeams::cells).toList();
+            if (lines.isEmpty()) {
+                throw new IllegalStateException("모의 데이터베이스에 옮길 입력 파일이 비어 있습니다: " + name);
+            }
+            return lines;
+        }
+        catch (IOException e) {
+            throw new IllegalStateException("입력 파일을 읽지 못했습니다: " + name, e);
+        }
+    }
+
+    /** 모의 데이터베이스의 표를 그 줄들로 다시 만든다. 열은 모두 글자다. */
+    private static void fillTable(PostgreSQLContainer database, List<List<String>> lines) {
+        List<String> columns = lines.get(0);
+        try (Connection connection = DriverManager.getConnection(database.getJdbcUrl(), database.getUsername(), database.getPassword())) {
+            StringBuilder create = new StringBuilder("create table acceptance_rows (");
+            StringBuilder marks = new StringBuilder();
+            for (String column : columns) {
+                create.append(marks.isEmpty() ? "" : ", ").append('"').append(column.replace("\"", "\"\"")).append("\" text");
+                marks.append(marks.isEmpty() ? "?" : ", ?");
+            }
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("drop table if exists acceptance_rows");
+                statement.execute(create.append(")").toString());
+            }
+            try (PreparedStatement insert = connection.prepareStatement("insert into acceptance_rows values (" + marks + ")")) {
+                for (List<String> row : lines.subList(1, lines.size())) {
+                    for (int i = 0; i < columns.size(); i++) {
+                        insert.setString(i + 1, i < row.size() ? row.get(i) : "");
+                    }
+                    insert.executeUpdate();
+                }
+            }
+        }
+        catch (SQLException e) {
+            throw new IllegalStateException("모의 데이터베이스에 표를 만들지 못했습니다: " + e.getMessage(), e);
+        }
     }
 
     /** 모의 데이터베이스의 비밀번호를 담는 설치 설정의 이름. 제품과 이 실행기가 한 JVM 에서 돈다: 시스템 속성으로 넣는다. */

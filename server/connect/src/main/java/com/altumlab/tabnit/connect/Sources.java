@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.RowMapper;
 public class Sources {
 
     private static final String COLUMNS = "id, pack_id, name, kind, database_kind, host, port, database_name, table_name, username,"
-            + " url, secret_name, input_source_id, order_columns, enabled, version, created_at";
+            + " url, secret_name, input_source_id, order_columns, enabled, version, created_at, schedule_minutes";
 
     private static final RowMapper<Source> ROW = Sources::read;
 
@@ -36,17 +36,28 @@ public class Sources {
      * @throws SourceRejectedException 항목이 틀렸거나 (INVALID_SOURCE) 그 Pack 에 같은 이름의 소스가 있다 (SOURCE_NAME_TAKEN)
      */
     public Source register(SourceDefinition definition, Instant createdAt) {
+        return register(definition, null, createdAt);
+    }
+
+    /**
+     * 위와 같고, 예약의 간격을 함께 적는다 (카드 C-26).
+     *
+     * @param scheduleMinutes 몇 분마다 수집하는가. 예약하지 않으면 null
+     */
+    public Source register(SourceDefinition definition, Integer scheduleMinutes, Instant createdAt) {
         definition.validate();
+        requireSchedule(scheduleMinutes);
         try {
             Long id = this.jdbc.queryForObject("""
                     insert into connect_source (pack_id, name, kind, database_kind, host, port, database_name, table_name,
-                                                username, url, secret_name, input_source_id, order_columns, created_at)
-                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                username, url, secret_name, input_source_id, order_columns, created_at,
+                                                schedule_minutes)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     returning id
                     """, Long.class, definition.packId(), definition.name(), definition.kind().name(),
                     definition.databaseKind() == null ? null : definition.databaseKind().name(), definition.host(), definition.port(),
                     definition.database(), definition.table(), definition.username(), definition.url(), definition.secretName(),
-                    definition.inputSourceId(), joined(definition.orderColumns()), Timestamp.from(createdAt));
+                    definition.inputSourceId(), joined(definition.orderColumns()), Timestamp.from(createdAt), scheduleMinutes);
             return find(String.valueOf(id)).orElseThrow(() -> new IllegalStateException("방금 등록한 소스를 읽지 못했습니다"));
         }
         catch (DuplicateKeyException e) {
@@ -62,7 +73,18 @@ public class Sources {
      *         SOURCE_NAME_TAKEN
      */
     public Source update(String id, SourceDefinition definition, boolean enabled, int expectedVersion) {
+        Integer kept = find(id).map(Source::scheduleMinutes).orElse(null);
+        return update(id, definition, enabled, kept, expectedVersion);
+    }
+
+    /**
+     * 위와 같고, 예약의 간격도 고친다 (카드 C-26).
+     *
+     * @param scheduleMinutes 몇 분마다 수집하는가. 예약하지 않으면 null
+     */
+    public Source update(String id, SourceDefinition definition, boolean enabled, Integer scheduleMinutes, int expectedVersion) {
         definition.validate();
+        requireSchedule(scheduleMinutes);
         Source stored = find(id).orElseThrow(() -> new SourceRejectedException("SOURCE_NOT_FOUND", "id",
                 "그런 소스가 없습니다. 소스의 목록을 다시 읽어 확인하세요."));
         if (stored.definition().kind() != definition.kind()) {
@@ -78,12 +100,13 @@ public class Sources {
             updated = this.jdbc.update("""
                     update connect_source
                        set name = ?, database_kind = ?, host = ?, port = ?, database_name = ?, table_name = ?, username = ?,
-                           url = ?, secret_name = ?, input_source_id = ?, order_columns = ?, enabled = ?, version = version + 1
+                           url = ?, secret_name = ?, input_source_id = ?, order_columns = ?, enabled = ?,
+                           schedule_minutes = ?, version = version + 1
                      where id = ? and version = ?
                     """, definition.name(), definition.databaseKind() == null ? null : definition.databaseKind().name(),
                     definition.host(), definition.port(), definition.database(), definition.table(), definition.username(),
                     definition.url(), definition.secretName(), definition.inputSourceId(), joined(definition.orderColumns()), enabled,
-                    Long.valueOf(stored.id()),
+                    scheduleMinutes, Long.valueOf(stored.id()),
                     expectedVersion);
         }
         catch (DuplicateKeyException e) {
@@ -122,6 +145,33 @@ public class Sources {
         return this.jdbc.query("select " + COLUMNS + " from connect_source where pack_id = ? order by name, id", ROW, packId);
     }
 
+    /**
+     * 그 때에 예약한 수집을 돌릴 소스 (카드 C-26, D2 AD-499). 식별자의 차례다.
+     *
+     * <p>쓰는 소스이고 예약이 있으며, 예약이 돌린 마지막 수집의 때에 간격을 더한 때가 지났거나 예약이 돌린 수집이 아직
+     * 없는 것이다. 사람이 돌린 수집은 예약의 때를 바꾸지 않는다. 놓친 때가 여럿이어도 한 번만 돈다: 돌고 나면 다음 때는
+     * 그 수집의 때에 간격을 더한 때다.
+     *
+     * @param now 지금. 부르는 쪽이 준다
+     */
+    public List<Source> due(Instant now) {
+        return this.jdbc.query("select " + COLUMNS + """
+                  from connect_source s
+                 where s.enabled and s.schedule_minutes is not null
+                   and not exists (select 1 from connect_collection_run r
+                                    where r.source_id = s.id and r.trigger_kind = 'SCHEDULED'
+                                      and r.started_at + make_interval(mins => s.schedule_minutes) > ?)
+                 order by s.id
+                """, ROW, Timestamp.from(now));
+    }
+
+    private static void requireSchedule(Integer scheduleMinutes) {
+        if (scheduleMinutes != null && (scheduleMinutes < 1 || scheduleMinutes > Source.SCHEDULE_MINUTES_MAX)) {
+            throw new SourceRejectedException("INVALID_SOURCE", "scheduleMinutes", "예약의 간격이 틀렸습니다. 몇 분마다 수집할지를 1 에서 "
+                    + Source.SCHEDULE_MINUTES_MAX + " (한 해) 사이의 수로 넣거나, 예약하지 않으려면 비워 두세요.");
+        }
+    }
+
     /** 소스 하나. 없거나 식별자의 모양이 아니면 비어 있다. */
     public Optional<Source> find(String id) {
         // 식별자는 준 그대로의 글자여야 한다: "007" 이나 "+7" 은 7 번이 아니다.
@@ -154,7 +204,9 @@ public class Sources {
                 row.getString("host"), portOrNull, row.getString("database_name"), row.getString("table_name"),
                 row.getString("username"), row.getString("url"), row.getString("secret_name"), row.getString("input_source_id"),
                 split(row.getString("order_columns")));
+        int minutes = row.getInt("schedule_minutes");
+        Integer schedule = row.wasNull() ? null : minutes;
         return new Source(String.valueOf(row.getLong("id")), definition, row.getBoolean("enabled"), row.getInt("version"),
-                row.getTimestamp("created_at").toInstant());
+                row.getTimestamp("created_at").toInstant(), schedule);
     }
 }

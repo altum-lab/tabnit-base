@@ -317,6 +317,8 @@ public final class AcceptanceMain {
             settings.put("tabnit.pack-signature.public-keys", signer.publicKeySetting());
             // 서명한 변동 피드를 넣는 확인 (3-3)이 쓴다: 같은 열쇠로 피드에 서명한다 (설정은 따로다, D2 AD-497).
             settings.put("tabnit.feed-signature.public-keys", signer.publicKeySetting());
+            // 예약한 수집을 보는 확인 (1-2)이 쓴다: 예약을 보는 주기를 짧게 둔다 (기본은 30초다).
+            settings.put("tabnit.sources.schedule-tick", "200ms");
             settings.put("spring.main.banner-mode", "off");
             settings.put("logging.level.root", "WARN");
             AtomicLong seconds = new AtomicLong();

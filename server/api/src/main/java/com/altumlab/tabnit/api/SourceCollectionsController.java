@@ -39,16 +39,26 @@ class SourceCollectionsController {
 
 	private final EditionsController editions;
 
-	SourceCollectionsController(Sources sources, TableCollector collector, PackDefinitions packs, EditionsController editions) {
+	/** 수집의 이력 (카드 C-26). 읽어 와 판이 된 것을 남기고, 그 표를 다음 수집이 견줄 표로 둔다. */
+	private final SourceCollectionRuns runs;
+
+	private final java.time.Clock clock;
+
+	SourceCollectionsController(Sources sources, TableCollector collector, PackDefinitions packs, EditionsController editions,
+			SourceCollectionRuns runs, java.time.Clock clock) {
 		this.sources = sources;
 		this.collector = collector;
 		this.packs = packs;
 		this.editions = editions;
+		this.runs = runs;
+		this.clock = clock;
 	}
 
 	@PostMapping(PATH)
 	@Audited(action = "collectSource")
-	EditionSubmissionResponse collect(@RequestBody Map<String, Object> body) {
+	EditionSubmissionResponse collect(@RequestBody Map<String, Object> body,
+			org.springframework.security.core.Authentication authentication) {
+		String actor = authentication.getName();
 		for (String field : new TreeSet<>(body.keySet())) {
 			if (!field.equals("sourceId") && !field.equals("effectiveDate")) {
 				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_COLLECTION", null,
@@ -102,13 +112,17 @@ class SourceCollectionsController {
 			if (database) {
 				return this.collector.collect(source.definition(), table -> {
 					AuditTrail.detail("rows", String.valueOf(table.rows().size()));
-					return submit(source, packId, inputSourceId, fileName, table.toCsv(), date);
+					EditionSubmissionResponse answer = submit(source, packId, inputSourceId, fileName, table.toCsv(), date);
+					this.runs.collected(source, table, answer, actor, this.clock.instant());
+					return answer;
 				});
 			}
 			// 주소가 답한 바이트를 고치지 않는다: 그것이 판의 원본이다. 행의 수는 link 가 읽어야 안다 (답에 있다).
 			return this.collector.collectDocument(source.definition(), document -> {
 				AuditTrail.detail("bytes", String.valueOf(document.length));
-				return submit(source, packId, inputSourceId, fileName, document, date);
+				EditionSubmissionResponse answer = submit(source, packId, inputSourceId, fileName, document, date);
+				this.runs.collected(source, null, answer, actor, this.clock.instant());
+				return answer;
 			});
 		}
 		catch (CollectionRejectedException e) {

@@ -385,6 +385,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/source-collection-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 소스 하나의 수집의 이력을 새것부터 돌려준다
+         * @description 그 소스에서 읽어 온 수집마다 한 줄이다: 예약이 돌린 것, 지금 돌린 것 (runSourceCollection), 사람이 적용일을 적어 읽어 와 판이 된 것 (collectSource). 때, 결과, 읽은 행의 수, 증분 건수, 생긴 판이 있다. 읽어 오지 못한 수집도 까닭의 코드와 함께 있다 (밖의 시스템의 문구는 싣지 않는다). 보기 권한 (READ)이 있어야 부른다
+         */
+        get: operations["listSourceCollectionRuns"];
+        put?: never;
+        /**
+         * 예약을 기다리지 않고 그 소스의 수집을 지금 한 번 돌린다 (바뀐 것만 넣는다)
+         * @description 예약이 돌리는 수집과 같은 일을 지금 한다. 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 적용일은 받지 않는다: 수집이 돈 날 (설치 설정의 시간대)이다. 데이터베이스의 소스는 표 전체를 읽어, 그 소스에서 마지막으로 읽어 넣은 표와 항목의 키 (그 입력 자료의 매핑의 키 열)로 견줘 더한 행, 바뀐 행, 없어진 행만 담은 변경 묶음 (PARTIAL)으로 넣는다. 증분 건수 (incrementCount)는 그 묶음에 담긴 행의 수다. 바뀐 것이 없으면 판을 만들지 않는다 (UNCHANGED, 증분 0건). 마지막으로 읽은 표가 없거나 견줄 수 없으면 (열이 달라졌다, 키가 비었거나 겹친다) 표 전체를 전체 판 (FULL)으로 넣는다. REST API 의 소스는 늘 전체 판으로 넣는다. 수집의 결과는 이 답이고 이력에도 남는다: 읽어 오지 못했거나 (FAILED) 판으로 받아들여지지 않은 것 (REJECTED)도 200 으로 답하고 reasonCode 에 까닭의 코드가 온다. 그 소스의 다른 수집이 돌고 있으면 돌지 않는다 (SKIPPED)
+         */
+        post: operations["runSourceCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/source-collections": {
         parameters: {
             query?: never;
@@ -1436,6 +1460,8 @@ export interface components {
             inputSourceId: string;
             /** @description kind 가 DATABASE 일 때. 행의 차례를 정하는 열의 이름 (표의 열의 이름 그대로). 읽어 올 때 이 열들의 값의 글자 코드 순으로 행을 놓는다. 행마다 값이 달라야 한다 (보통 기본 키의 열). 없어도 등록은 되지만 읽어 오지는 못한다 */
             orderColumns?: string[];
+            /** @description 예약의 간격: 몇 분마다 수집하는가 (1분에서 한 해까지). 없거나 null 이면 예약하지 않는다. 쓰는 소스만 예약한 때에 돈다. 다음 수집의 때는 예약이 돌린 앞의 수집의 때에 이 간격을 더한 때다 (D7 "수집의 예약과 증분") */
+            scheduleMinutes?: number | null;
         };
         Source: {
             id: string;
@@ -1455,12 +1481,61 @@ export interface components {
             inputSourceId: string;
             /** @description 행의 차례를 정하는 열. 적지 않았으면 비어 있다 */
             orderColumns: string[];
+            /** @description 예약의 간격 (분). 예약하지 않았으면 null */
+            scheduleMinutes: number | null;
             /** @description 쓰는가 */
             enabled: boolean;
             /** @description 고친 횟수. 고칠 때 본 값을 그대로 보낸다 */
             version: number;
             /** Format: date-time */
             createdAt: string;
+        };
+        SourceCollectionRunList: {
+            sourceId: string;
+            /** @description 그 소스의 수집의 전체 수 */
+            total: number;
+            offset: number;
+            limit: number;
+            /** @description 새것부터다 (seq 가 큰 것부터) */
+            runs: components["schemas"]["SourceCollectionRun"][];
+        };
+        /** @description 수집 하나의 기록 */
+        SourceCollectionRun: {
+            sourceId: string;
+            /** @description 그 소스의 수집의 차례 */
+            seq: number;
+            /**
+             * @description SCHEDULED 예약이 돌렸다. MANUAL 사람이 돌렸다
+             * @enum {string}
+             */
+            trigger: "SCHEDULED" | "MANUAL";
+            /**
+             * Format: date-time
+             * @description 수집을 시작한 때. 협정 세계시다
+             */
+            startedAt: string;
+            /**
+             * @description ACCEPTED 판이 생겼다. UNCHANGED 바뀐 것이 없어 판이 생기지 않았다. REJECTED 읽어 온 것을 판으로 받아들이지 않았다. FAILED 읽어 오지 못했다. SKIPPED 그 소스의 다른 수집이 돌고 있어 돌지 않았다
+             * @enum {string}
+             */
+            outcome: "ACCEPTED" | "UNCHANGED" | "REJECTED" | "FAILED" | "SKIPPED";
+            /**
+             * @description FULL 전체 판으로 넣었다. INCREMENT 바뀐 행만 변경 묶음으로 넣었다. 읽기 전에 끝난 수집이면 null
+             * @enum {string|null}
+             */
+            mode: "FULL" | "INCREMENT" | null;
+            /** @description 읽은 행의 수. 표를 읽지 못했거나 REST API 의 소스면 null */
+            rowCount: number | null;
+            /** @description 증분 건수. 변경 묶음에 담은 행 (더한 행, 바뀐 행, 없어진 행)의 수. 전체 판으로 넣었으면 null */
+            incrementCount: number | null;
+            /** @description 그 수집으로 생긴 변동의 수. 판을 넣지 못했으면 null */
+            changeCount: number | null;
+            /** @description 생긴 판. 판이 생기지 않았으면 null */
+            editionId: string | null;
+            /** @description 받아들여지지 않았거나 실패한 까닭의 코드. 읽어 오지 못한 것은 COLLECTION_ 으로 시작한다 (collectSource 의 것과 같다). 판으로 받아들여지지 않은 것은 판 올리기의 reasonCode 다. 없으면 null */
+            reasonCode: string | null;
+            /** @description 누가 돌렸는가. 예약이면 system:scheduler */
+            actor: string;
         };
         SourceList: {
             sources: components["schemas"]["Source"][];
@@ -3907,6 +3982,71 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listSourceCollectionRuns: {
+        parameters: {
+            query: {
+                /** @description 소스의 식별자 */
+                sourceId: string;
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 수집의 이력을 나눠 준다. total 은 전체 수다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceCollectionRunList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    runSourceCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 수집할 소스의 식별자 */
+                    sourceId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 돌린 수집의 기록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceCollectionRun"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

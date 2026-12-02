@@ -186,6 +186,7 @@ bash install.sh restore backups/tabnit-날짜-시각.dump
 |---|---|---|
 | `tabnit.time-zone` | "오늘"과 화면의 시각을 정하는 시간대 | Asia/Seoul |
 | `tabnit.packs-dir` | Pack 을 둔 폴더 | 컨테이너 안의 `/app/packs` |
+| `tabnit.sources.schedule-tick` | 예약한 수집을 보는 주기. 소스에 적은 간격이 찼는지를 이 주기마다 본다. 0 이면 예약이 돌지 않는다 | 30초 |
 | `tabnit.pack-load.approval-required` | Pack 을 적재할 때 승인을 요구하는가. 켜면 올린 사람이 적재를 요청하고, Pack 관리 권한이 있는 다른 사람이 승인해야 적재된다. Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다 | false (요구하지 않는다) |
 | `tabnit.login.max-failures`, `tabnit.login.lock-duration` | 로그인을 몇 번 틀리면 얼마 동안 막는가 | 5번, 15분 |
 | `tabnit.exports.max-rows` | 한 번에 내보내는 행의 한도 | 100,000 |

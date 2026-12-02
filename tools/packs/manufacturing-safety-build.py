@@ -1055,7 +1055,6 @@ feature("1-2", "수집 스케줄·증분", "원천을 고친 뒤 예약 실행: 
     check("1-2-a", "인원 목록의 첫 판과 둘째 판 사이의 증분 건수가 바뀐 행의 수와 같다", "seam",
           ["%s 와 %s 를 항목의 키 (사번)로 견줘 추가, 변경, 삭제된 행을 셌다: %d건" % (file_of("worker", 1), file_of("worker", 2), len(wrk_events))]
           + ["%s: %s" % (event_src(STEP_B, e[0]), {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]]) for e in wrk_events],
-          status="not-yet", reason="예약해 수집하고 바뀐 것만 넣는 길이 제품에 없다. 범위 대조 문서의 카드 4-7 (질문 8)",
           seam="incremental-ingest", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2)},
           expect={"incrementCount": len(wrk_events)}),
 ])

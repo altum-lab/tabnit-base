@@ -299,7 +299,8 @@ class PackLoadApprovalApiTests {
 		}
 		long mark = this.audit.lastId();
 		decide(APPROVER, "pla-none", 1, "APPROVE").andExpect(status().isNotFound())
-			.andExpect(jsonPath("$.code", is("PACK_LOAD_REQUEST_NOT_FOUND")));
+			.andExpect(jsonPath("$.code", is("PACK_LOAD_REQUEST_NOT_FOUND")))
+			.andExpect(jsonPath("$.field", is("seq")));
 		// 없는 요청의 판정도 까닭과 함께 감사 기록에 남는다.
 		assertThat(this.audit.after(mark).stream().map(row -> row.action() + " " + row.detail()).toList())
 			.contains("decidePackLoad decision=APPROVE; rejected=NOT_FOUND");

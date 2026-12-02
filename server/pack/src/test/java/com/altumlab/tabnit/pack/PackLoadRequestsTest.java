@@ -95,6 +95,12 @@ class PackLoadRequestsTest {
         Files.delete(b.resolve("empty"));
         Files.move(b.resolve("sub").resolve("two.txt"), b.resolve("two.txt"));
         assertThat(PackFingerprint.of(b)).isNotEqualTo(same);
+        // 한글 이름: 자모를 풀어 담은 이름 (NFD)과 모아 담은 이름 (NFC)의 폴더는 지문이 같다.
+        Path composed = Files.createDirectories(temp.resolve("nfc"));
+        Path decomposed = Files.createDirectories(temp.resolve("nfd"));
+        Files.writeString(composed.resolve(java.text.Normalizer.normalize("가나.txt", java.text.Normalizer.Form.NFC)), "가", StandardCharsets.UTF_8);
+        Files.writeString(decomposed.resolve(java.text.Normalizer.normalize("가나.txt", java.text.Normalizer.Form.NFD)), "가", StandardCharsets.UTF_8);
+        assertThat(PackFingerprint.of(decomposed)).isEqualTo(PackFingerprint.of(composed));
         // 빈 폴더끼리는 같다.
         Path e1 = Files.createDirectories(temp.resolve("e1"));
         Path e2 = Files.createDirectories(temp.resolve("e2"));

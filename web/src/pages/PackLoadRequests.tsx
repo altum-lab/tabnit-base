@@ -58,6 +58,10 @@ export function PackLoadRequests({ refreshKey, onLoaded }: Props) {
       if (turn !== latest.current) {
         return;
       }
+      // 확인을 기다리던 요청이 그 사이에 판정됐으면 (목록에 없다) 확인을 거둔다: 낡은 요청을 승인하게 두지 않는다.
+      setConfirming((current) =>
+        current && data?.requests.some((item) => item.packId === current.packId && item.seq === current.seq) ? current : null,
+      );
       setView(
         data
           ? { kind: "loaded", total: data.total, offset: data.offset, limit: data.limit, requests: data.requests }
@@ -139,6 +143,7 @@ export function PackLoadRequests({ refreshKey, onLoaded }: Props) {
               offset={view.offset}
               limit={view.limit}
               shown={view.requests.length}
+              disabled={decided.kind === "deciding"}
               onMove={(next) => {
                 setConfirming(null);
                 setOffset(next);

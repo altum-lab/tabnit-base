@@ -40,6 +40,8 @@ final class PackFingerprint {
         Map<String, String> entries = new TreeMap<>(PackOrder.STRINGS);
         // 파일이 아닌 것의 이름. 이름의 글자 코드 순으로 알린다.
         java.util.TreeSet<String> notFiles = new java.util.TreeSet<>(PackOrder.STRINGS);
+        // 글자를 담는 모양만 다른 (또는 서버가 이름의 글자를 읽지 못해 같아진) 같은 이름의 파일.
+        java.util.TreeSet<String> clashing = new java.util.TreeSet<>(PackOrder.STRINGS);
         // 읽지 못한 파일이나 폴더의 이름과 까닭.
         Map<String, String> unreadable = new TreeMap<>(PackOrder.STRINGS);
         try {
@@ -52,7 +54,10 @@ final class PackFingerprint {
                         return FileVisitResult.CONTINUE;
                     }
                     try {
-                        entries.put(nameOf(packDirectory, file), "f " + sha256(file));
+                        if (entries.put(nameOf(packDirectory, file), "f " + sha256(file)) != null) {
+                            // 이름이 겹치면 한 파일이 지문에서 빠진다: 그 파일을 고쳐도 지문이 같다. 받지 않는다.
+                            clashing.add(nameOf(packDirectory, file));
+                        }
                     }
                     catch (IOException e) {
                         return visitFileFailed(file, e);
@@ -85,8 +90,12 @@ final class PackFingerprint {
                     "Pack 폴더의 파일을 읽지 못해 폴더의 지문을 만들지 못했습니다 (" + e.getClass().getSimpleName()
                             + "). 서버가 폴더와 그 안의 파일을 읽을 수 있는지 확인한 뒤 다시 시도하세요.")));
         }
-        if (!notFiles.isEmpty() || !unreadable.isEmpty()) {
+        if (!notFiles.isEmpty() || !unreadable.isEmpty() || !clashing.isEmpty()) {
             List<PackProblem> problems = new java.util.ArrayList<>();
+            for (String name : clashing) {
+                problems.add(new PackProblem(name, "", "같은 이름으로 읽히는 파일이 둘 있습니다 (글자를 담는 모양만 다르거나, 서버가"
+                        + " 이름의 글자를 읽지 못합니다). 하나를 치우거나 이름을 바꾼 뒤 다시 시도하세요."));
+            }
             for (Map.Entry<String, String> entry : unreadable.entrySet()) {
                 problems.add(new PackProblem(entry.getKey(), "", "파일이나 폴더를 읽지 못해 폴더의 지문을 만들지 못했습니다 ("
                         + entry.getValue() + "). 서버가 읽을 수 있는지 확인한 뒤 다시 시도하세요."));
@@ -118,7 +127,9 @@ final class PackFingerprint {
             }
             name.append(part.toString());
         }
-        return name.toString();
+        // 같은 글자를 다르게 담는 파일 시스템이 있다 (한글의 자모를 풀어 담는다). 한 모양으로 맞춘다: 같은 폴더를 다른
+        // 파일 시스템으로 옮겨도 지문이 같다.
+        return java.text.Normalizer.normalize(name.toString(), java.text.Normalizer.Form.NFC);
     }
 
     private static String sha256(Path file) throws IOException {

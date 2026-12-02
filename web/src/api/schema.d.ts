@@ -516,7 +516,7 @@ export interface paths {
         put?: never;
         /**
          * Pack 의 적재 요청을 승인하거나 반려한다
-         * @description 승인 (APPROVE)하면 그때 그 Pack 을 적재한다: 요청을 승인으로 바꾸는 것과 적재가 함께 되거나 함께 안 된다. 올린 사람은 자기 요청을 승인하지 못하고, 토큰이 올린 요청은 그 토큰을 만든 사람이 승인하지 못한다 (409, PACK_LOAD_SAME_PERSON). 승인한 것과 적재되는 것이 같아야 한다: Pack 폴더가 요청한 때와 다르면 승인을 받지 않는다 (409, PACK_FOLDER_CHANGED. 요청은 그대로 기다린다). 승인할 때 Pack 을 다시 읽어 검증한다: 틀리면 422 (PACK_INVALID), 요청한 뒤의 일로 그 변경을 받을 수 없게 됐으면 409 (PACK_CHANGE_REJECTED)이고 요청은 그대로 기다린다. 반려 (REJECT)하면 적재하지 않는다: 올린 사람이 자기 요청을 거두는 것도 반려다. 이미 판정한 요청은 다시 판정하지 못한다 (409, PACK_LOAD_REQUEST_NOT_PENDING). Pack 관리 권한 (PACK_MANAGE)이 있어야 부르고, 로그인한 사용자만 부른다: 토큰으로는 판정하지 못한다 (403, PACK_LOAD_DECISION_NEEDS_LOGIN). 누가 판정했는지는 요청에서 받지 않는다: 로그인한 사람이다
+         * @description 승인 (APPROVE)하면 그때 그 Pack 을 적재한다: 요청을 승인으로 바꾸는 것과 적재가 함께 되거나 함께 안 된다. 올린 사람은 자기 요청을 승인하지 못하고, 토큰이 올린 요청은 그 토큰을 만든 사람이 승인하지 못한다 (409, PACK_LOAD_SAME_PERSON). 승인한 것과 적재되는 것이 같아야 한다: Pack 폴더가 요청한 때와 다르면 승인을 받지 않는다 (409, PACK_FOLDER_CHANGED. 요청은 그대로 기다린다). 서버에서 그 폴더가 없어졌으면 404 (PACK_FOLDER_NOT_FOUND), 폴더 안에 바로가기가 생겼으면 422 (PACK_INVALID)다. 승인할 때 Pack 을 다시 읽어 검증한다: 틀리면 422 (PACK_INVALID), 요청한 뒤의 일로 그 변경을 받을 수 없게 됐으면 409 (PACK_CHANGE_REJECTED)이고 요청은 그대로 기다린다. 반려 (REJECT)하면 적재하지 않는다: 올린 사람이 자기 요청을 거두는 것도 반려다. 이미 판정한 요청은 다시 판정하지 못한다 (409, PACK_LOAD_REQUEST_NOT_PENDING). Pack 관리 권한 (PACK_MANAGE)이 있어야 부르고, 로그인한 사용자만 부른다: 토큰으로는 판정하지 못한다 (403, PACK_LOAD_DECISION_NEEDS_LOGIN). 누가 판정했는지는 요청에서 받지 않는다: 로그인한 사람이다
          */
         post: operations["decidePackLoad"];
         delete?: never;

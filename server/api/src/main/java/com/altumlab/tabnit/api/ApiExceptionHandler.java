@@ -91,7 +91,8 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 		};
 		// 감사 기록에 왜 받지 않았는지를 남긴다.
 		AuditTrail.detail("rejected", e.reason().name());
-		return problem(status, title(status), code, null, e.getMessage());
+		// 없는 요청은 요청의 차례가 틀린 것이다.
+		return problem(status, title(status), code, status == HttpStatus.NOT_FOUND ? "seq" : null, e.getMessage());
 	}
 
 	/** 지금의 상태에서는 할 수 없는 확정이나 보류. 조치의 지금 상태와 마지막 이력을 함께 담는다 (D7 7절). */

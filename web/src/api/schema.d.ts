@@ -2981,7 +2981,7 @@ export interface components {
         };
         /** @description 공통 오류 형식에 거부한 이유를 더했다 */
         EditionRejectedProblem: components["schemas"]["Problem"] & {
-            /** @description 거부한 이유의 코드. 투입 기록에 남은 것과 같다 */
+            /** @description 거부한 이유의 코드. 투입 기록에 남은 것과 같다. FEED_ 로 시작하는 코드는 변동 피드의 서명 때문의 거부이고, 투입 기록에는 남지 않고 감사 기록에 남는다 */
             reasonCode: string;
             /** @description 거부한 이유의 값 (예. 없는 열의 이름). 없으면 null */
             reasonDetail: string | null;

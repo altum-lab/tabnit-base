@@ -781,7 +781,7 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 | `FEED_CONTENT_MISMATCH` | 파일의 내용이 목록에 적힌 것과 다르다 (파일이 바뀌었다) |
 | `FEED_TARGET_MISMATCH` | 목록에 적힌 넣을 곳이 이 요청의 `packId`, `inputSourceId`, `effectiveDate` 와 다르다 |
 
-- 보는 차례는 위의 표의 차례다. 서명이 맞지 않는 목록은 읽지 않는다. 너무 긴 목록은 서명이 맞아도 `FEED_INVALID_MANIFEST`, 너무 긴 서명은 `FEED_SIGNATURE_MISMATCH` 다.
+- 보는 차례는 위의 표의 차례다. 서명이 맞지 않는 목록은 읽지 않는다. 너무 긴 목록 (1,024 바이트를 넘는다)은 서명이 맞아도 `FEED_INVALID_MANIFEST`, 너무 긴 서명은 `FEED_SIGNATURE_MISMATCH` 다. 목록과 서명은 4,096 바이트까지만 읽는다: 그보다 긴 목록은 잘린 채로 서명을 견주므로 `FEED_SIGNATURE_MISMATCH` 로 답한다 (받지 않는 것은 같다). 글자 값과 파일 부분을 함께 보내면 글자 값을 쓴다.
 - **서명은 출처와 온전함의 확인이지 권한이 아니다**: 판 올리기 권한이 있으면 서명 없이도 같은 내용을 변경 묶음으로 넣을 수 있다 (D6 7절 "변동 피드"). 피드로 들어온 판은 판의 기록에서는 다른 변경 묶음과 같다: 서명을 검증했다는 것은 감사 기록에 있다.
 - 그 밖의 오류: `manifest` 가 없다 400 `MISSING_MANIFEST`, `signature` 가 없거나 빈칸뿐이다 400 `MISSING_SIGNATURE`, 그리고 판 올리기의 것 (`MISSING_PACK_ID`, `MISSING_INPUT_SOURCE_ID`, `MISSING_EFFECTIVE_DATE`, `INVALID_EFFECTIVE_DATE`, `MISSING_FILE`, 404 `PACK_NOT_FOUND`·`INPUT_SOURCE_NOT_FOUND`, 413 `FILE_TOO_LARGE`, 변경 묶음의 거부 422). 요청의 모양을 먼저 보고, 그 다음에 서명을 보고, 그 다음에 Pack 과 입력 자료를 본다: 서명이 맞지 않는 요청에는 그 Pack 이 있는지를 알리지 않는다.
 - 감사 기록: `submitChangeFeed` (`target` 에 `packId=`, `inputSourceId=`, `effectiveDate=`. `detail` 에, 서명 때문에 거부했으면 `outcome=REJECTED` 와 `reasonCode=FEED_…`, 서명이 맞았으면 `signature=VERIFIED` 와 판 올리기의 `outcome=`, `editionId=`). 거부의 사유는 코드로 남는다 (코드마다의 까닭은 위의 표다). 목록과 서명과 파일의 내용은 남기지 않는다.

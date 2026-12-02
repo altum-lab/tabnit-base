@@ -63,6 +63,9 @@ class ChangeFeedApiTests {
 	static void feedKeys(DynamicPropertyRegistry registry) {
 		registry.add("tabnit.feed-signature.public-keys",
 				() -> Base64.getEncoder().encodeToString(SENDER.getPublic().getEncoded()));
+		// Pack 의 서명의 열쇠는 따로다: 그 열쇠로 서명한 피드는 받지 않는다 (D2 AD-497).
+		registry.add("tabnit.pack-signature.public-keys",
+				() -> Base64.getEncoder().encodeToString(STRANGER.getPublic().getEncoded()));
 	}
 
 	@Autowired
@@ -102,6 +105,19 @@ class ChangeFeedApiTests {
 		assertThat(editions.findEdition(packId + "|guideline|2").orElseThrow().kind()).isEqualTo(EditionKind.PARTIAL);
 		assertThat(editions.changeEvents(packId + "|guideline|2")).hasSize(3)
 			.allSatisfy(event -> assertThat(event.status()).isEqualTo(ChangeEventStatus.PROCESSED));
+		// 목록과 서명을 파일 부분으로 보내도 받는다: 끝에 줄바꿈이 있는 목록, 줄을 나눈 base64 의 서명 (보내는 쪽이 만든 파일
+		// 그대로다). 같은 피드라 판은 생기지 않는다 (변경 묶음의 규칙).
+		String wrapped = Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
+			.encodeToString(Base64.getDecoder().decode(sign(SENDER, manifest))) + "\n";
+		this.mvc
+			.perform(multipart("/api/v1/change-feeds").file(new MockMultipartFile("file", "피드.csv", "text/csv", content))
+				.file(new MockMultipartFile("manifest", "feed.manifest", "text/plain", manifest.getBytes(StandardCharsets.UTF_8)))
+				.file(new MockMultipartFile("signature", "feed.sig", "text/plain", wrapped.getBytes(StandardCharsets.US_ASCII)))
+				.param("packId", packId)
+				.param("inputSourceId", "guideline")
+				.param("effectiveDate", "2026-03-01"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome").value("UNCHANGED"));
 		// 같은 피드를 다시 넣으면 판이 생기지 않는다 (변경 묶음의 규칙).
 		feed(packId, "guideline", "2026-03-01", content, manifest, sign(SENDER, manifest)).andExpect(status().isOk())
 			.andExpect(jsonPath("$.outcome").value("UNCHANGED"));
@@ -123,7 +139,7 @@ class ChangeFeedApiTests {
 			.andExpect(jsonPath("$.code").value("EDITION_REJECTED"))
 			.andExpect(jsonPath("$.reasonCode").value("FEED_CONTENT_MISMATCH"))
 			.andExpect(jsonPath("$.detail").isNotEmpty());
-		// 믿지 않는 열쇠의 서명, 고친 서명.
+		// 믿지 않는 열쇠의 서명 (이 설치에서 Pack 의 서명의 열쇠다: 피드에는 쓰지 못한다), 고친 서명.
 		feed(packId, "guideline", "2026-03-01", content, manifest, sign(STRANGER, manifest)).andExpect(status().isUnprocessableEntity())
 			.andExpect(jsonPath("$.reasonCode").value("FEED_SIGNATURE_MISMATCH"));
 		feed(packId, "guideline", "2026-03-01", content, manifest, "서명이 아니다").andExpect(status().isUnprocessableEntity())
@@ -137,8 +153,12 @@ class ChangeFeedApiTests {
 		String twoLines = manifest + manifest;
 		feed(packId, "guideline", "2026-03-01", content, twoLines, sign(SENDER, twoLines)).andExpect(status().isUnprocessableEntity())
 			.andExpect(jsonPath("$.reasonCode").value("FEED_INVALID_MANIFEST"));
-		feed(packId, "guideline", "2026-03-01", content, "x".repeat(2000), signature).andExpect(status().isUnprocessableEntity())
+		String tooLong = "x".repeat(2000);
+		feed(packId, "guideline", "2026-03-01", content, tooLong, sign(SENDER, tooLong)).andExpect(status().isUnprocessableEntity())
 			.andExpect(jsonPath("$.reasonCode").value("FEED_INVALID_MANIFEST"));
+		// 서명을 먼저 본다: 서명이 맞지 않는 긴 목록은 서명 때문에 거부한다 (목록을 읽지 않는다).
+		feed(packId, "guideline", "2026-03-01", content, tooLong, signature).andExpect(status().isUnprocessableEntity())
+			.andExpect(jsonPath("$.reasonCode").value("FEED_SIGNATURE_MISMATCH"));
 
 		// 아무것도 들어가지 않았다.
 		EditionRecords editions = new EditionRecords(this.dataSource);

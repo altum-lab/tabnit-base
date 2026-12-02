@@ -766,8 +766,8 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 |---|---|---|
 | `packId`, `inputSourceId`, `effectiveDate` | 예 | 넣을 곳과 적용일. 판 올리기와 같다. 목록에 적힌 것과 같아야 한다 |
 | `file` | 예 | 변경 묶음의 파일 |
-| `manifest` | 예 | 목록 한 줄. 받은 글자 그대로에 서명을 견준다 (끝의 줄바꿈까지). 1,024자까지 |
-| `signature` | 예 | 목록에 대한 서명 (DER 를 base64 로). 앞뒤의 빈칸과 줄바꿈은 뗀다. 1,024자까지 |
+| `manifest` | 예 | 목록 한 줄. **글자 값으로도 파일 부분으로도 보낼 수 있다.** 받은 바이트 그대로에 서명을 견준다 (끝의 줄바꿈까지): 파일 부분으로 보내면 바이트가 그대로 간다. 1,024 바이트까지 |
+| `signature` | 예 | 목록에 대한 서명 (DER 를 base64 로). 글자 값으로도 파일 부분으로도 보낼 수 있다. 줄을 나눠 적어도 된다. 1,024자까지 |
 
 - **서명은 반드시 있어야 한다.** 서명이 없는 변경 묶음은 이 길로 받지 않는다 (판 올리기에 `kind=PARTIAL` 로 넣는다).
 - 서명이 맞으면 그 파일을 변경 묶음으로 넣는다: 그 뒤는 판 올리기와 같다 (같은 차례로 변동을 처리하고, 답은 `EditionSubmission` 이다. `kind` 는 `PARTIAL`).
@@ -781,9 +781,10 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 | `FEED_CONTENT_MISMATCH` | 파일의 내용이 목록에 적힌 것과 다르다 (파일이 바뀌었다) |
 | `FEED_TARGET_MISMATCH` | 목록에 적힌 넣을 곳이 이 요청의 `packId`, `inputSourceId`, `effectiveDate` 와 다르다 |
 
-- 보는 차례는 위의 표의 차례다. 서명이 맞지 않는 목록은 읽지 않는다.
+- 보는 차례는 위의 표의 차례다. 서명이 맞지 않는 목록은 읽지 않는다. 너무 긴 목록은 서명이 맞아도 `FEED_INVALID_MANIFEST`, 너무 긴 서명은 `FEED_SIGNATURE_MISMATCH` 다.
+- **서명은 출처와 온전함의 확인이지 권한이 아니다**: 판 올리기 권한이 있으면 서명 없이도 같은 내용을 변경 묶음으로 넣을 수 있다 (D6 7절 "변동 피드"). 피드로 들어온 판은 판의 기록에서는 다른 변경 묶음과 같다: 서명을 검증했다는 것은 감사 기록에 있다.
 - 그 밖의 오류: `manifest` 가 없다 400 `MISSING_MANIFEST`, `signature` 가 없거나 빈칸뿐이다 400 `MISSING_SIGNATURE`, 그리고 판 올리기의 것 (`MISSING_PACK_ID`, `MISSING_INPUT_SOURCE_ID`, `MISSING_EFFECTIVE_DATE`, `INVALID_EFFECTIVE_DATE`, `MISSING_FILE`, 404 `PACK_NOT_FOUND`·`INPUT_SOURCE_NOT_FOUND`, 413 `FILE_TOO_LARGE`, 변경 묶음의 거부 422). 요청의 모양을 먼저 보고, 그 다음에 서명을 보고, 그 다음에 Pack 과 입력 자료를 본다: 서명이 맞지 않는 요청에는 그 Pack 이 있는지를 알리지 않는다.
-- 감사 기록: `submitChangeFeed` (`target` 에 `packId=`, `inputSourceId=`, `effectiveDate=`. `detail` 에, 서명 때문에 거부했으면 `outcome=REJECTED` 와 `reasonCode=FEED_…`, 서명이 맞았으면 `signature=VERIFIED` 와 판 올리기의 `outcome=`, `editionId=`). 목록과 서명과 파일의 내용은 남기지 않는다.
+- 감사 기록: `submitChangeFeed` (`target` 에 `packId=`, `inputSourceId=`, `effectiveDate=`. `detail` 에, 서명 때문에 거부했으면 `outcome=REJECTED` 와 `reasonCode=FEED_…`, 서명이 맞았으면 `signature=VERIFIED` 와 판 올리기의 `outcome=`, `editionId=`). 거부의 사유는 코드로 남는다 (코드마다의 까닭은 위의 표다). 목록과 서명과 파일의 내용은 남기지 않는다.
 - 화면은 없다: 밖의 시스템이 토큰으로 부르거나 운영하는 사람이 명령줄에서 부른다.
 - 하지 않은 것: 여러 입력 자료의 묶음을 한 번에 받는 꾸러미, 누가 서명했는지 (어느 열쇠인지)를 남기는 것, 열쇠의 폐기 목록과 기한, 한 번 넣은 피드를 다시 넣지 못하게 막는 것 (같은 곳에 다시 넣으면 바꾸는 것이 없어 판이 생기지 않을 뿐이다).
 

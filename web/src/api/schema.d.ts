@@ -4140,9 +4140,9 @@ export interface operations {
                      * @description 변경 묶음의 파일 (D6 7절 "변경 묶음")
                      */
                     file: string;
-                    /** @description 목록 한 줄. 받은 글자 그대로에 서명을 견준다 (끝의 줄바꿈까지) */
+                    /** @description 목록 한 줄 (1,024 바이트까지). 글자 값으로도 파일 부분으로도 보낼 수 있다. 받은 바이트 그대로에 서명을 견준다 (끝의 줄바꿈까지): 파일 부분으로 보내면 바이트가 그대로 간다 */
                     manifest: string;
-                    /** @description 목록에 대한 서명. DER 를 base64 로 적은 글 */
+                    /** @description 목록에 대한 서명. DER 를 base64 로 적은 글 (줄을 나눠 적어도 된다). 글자 값으로도 파일 부분으로도 보낼 수 있다 */
                     signature: string;
                 };
             };

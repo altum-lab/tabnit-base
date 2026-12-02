@@ -324,7 +324,10 @@ class ApiConfiguration implements WebMvcConfigurer {
 			return new ChangeFeedsController.TrustedKeys(PackSignaturePolicy.of(publicKeys, false).trustedKeys());
 		}
 		catch (IllegalArgumentException e) {
-			throw new IllegalStateException("설치 설정 tabnit.feed-signature.public-keys 를 확인하세요. " + e.getMessage(), e);
+			// 열쇠의 글을 읽는 것은 pack 의 것을 쓴다: 그 문구는 Pack 의 서명을 말한다. 어느 설정인지를 앞에 밝힌다.
+			throw new IllegalStateException("설치 설정 tabnit.feed-signature.public-keys (변동 피드의 서명을 검증할 공개 열쇠)를"
+					+ " 읽지 못했습니다. ECDSA P-256 의 공개 열쇠를 PEM 이나 그 안의 base64 로 적어야 합니다. 읽는 쪽이 알린 까닭: "
+					+ e.getMessage(), e);
 		}
 	}
 

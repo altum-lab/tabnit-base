@@ -58,7 +58,7 @@ final class HttpProduct implements Product {
         return postFile("/api/v1/mapping-tests", packId, inputSourceId, effectiveDate, fileName, content);
     }
 
-    /** 서명이 붙은 변동 피드를 넣는다 (D7 5절 "변동 피드"). 목록의 끝은 줄바꿈이 아니어야 한다 (폼의 값이라 그대로 간다). */
+    /** 서명이 붙은 변동 피드를 넣는다 (D7 5절 "변동 피드"). 목록과 서명은 폼의 글자 값으로 보낸다: 준 글자 그대로 간다. */
     Reply submitChangeFeed(String packId, String inputSourceId, LocalDate effectiveDate, String fileName, byte[] content,
             String manifest, String signature) {
         return postFile("/api/v1/change-feeds", packId, inputSourceId, effectiveDate, fileName, content,

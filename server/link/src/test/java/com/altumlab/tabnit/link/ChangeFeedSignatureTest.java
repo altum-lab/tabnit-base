@@ -42,6 +42,16 @@ class ChangeFeedSignatureTest {
         assertThatCode(() -> verify(List.of(OTHER.getPublic(), KEYS.getPublic()), manifest, sign(KEYS, manifest), CONTENT,
                 "feed-pack", "src", DAY))
             .doesNotThrowAnyException();
+        // 서명의 base64 는 줄을 나눠 적어도 된다 (openssl 과 base64 는 줄을 나눈다).
+        String wrapped = Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
+            .encodeToString(Base64.getDecoder().decode(sign(KEYS, manifest))) + "\n";
+        org.assertj.core.api.Assertions.assertThat(wrapped.strip()).contains("\n");
+        assertThatCode(() -> verify(List.of(KEYS.getPublic()), manifest, wrapped, CONTENT, "feed-pack", "src", DAY))
+            .doesNotThrowAnyException();
+        // 윈도우에서 만든 목록: 줄의 끝이 CRLF 다. 서명은 그 바이트 그대로에 대한 것이다.
+        byte[] crlf = new String(manifest, StandardCharsets.UTF_8).replace("\n", "\r\n").getBytes(StandardCharsets.UTF_8);
+        assertThatCode(() -> verify(List.of(KEYS.getPublic()), crlf, sign(KEYS, crlf), CONTENT, "feed-pack", "src", DAY))
+            .doesNotThrowAnyException();
         // 목록의 끝의 줄바꿈은 없어도 된다 (서명은 받은 바이트 그대로에 대한 것이다). 서명의 앞뒤의 빈칸과 줄바꿈은 뗀다.
         byte[] bare = new String(manifest, StandardCharsets.UTF_8).strip().getBytes(StandardCharsets.UTF_8);
         assertThatCode(() -> verify(List.of(KEYS.getPublic()), bare, "  " + sign(KEYS, bare) + "\n", CONTENT, "feed-pack", "src", DAY))
@@ -67,7 +77,7 @@ class ChangeFeedSignatureTest {
         assertRejected(() -> verify(List.of(KEYS.getPublic()), edited, signature, CONTENT, "feed-pack", "src",
                 LocalDate.parse("2026-03-02")), "SIGNATURE_MISMATCH");
         for (String broken : new String[] { signature.substring(0, signature.length() - 8) + "AAAAAAA=", "서명이 아니다", "", "AAAA",
-                Base64.getEncoder().encodeToString(new byte[200]) }) {
+                Base64.getEncoder().encodeToString(new byte[200]), "A".repeat(5000) }) {
             assertRejected(() -> verify(List.of(KEYS.getPublic()), manifest, broken, CONTENT, "feed-pack", "src", DAY),
                     "SIGNATURE_MISMATCH");
         }
@@ -105,13 +115,15 @@ class ChangeFeedSignatureTest {
     void 목록의_모양이_틀리면_서명이_맞아도_받지_않는다() {
         String hash = HexFormat.of().formatHex(sha256(CONTENT));
         String target = "feed-pack/src/2026-03-01";
-        // 줄이 둘, 빈칸이 하나, 대문자의 해시, 짧은 해시, 이름이 없는 것, 글자가 아닌 바이트, 빈 목록, 아주 긴 목록.
+        // 줄이 둘, 빈칸이 하나, 대문자의 해시, 짧은 해시, 이름이 없는 것, 글자가 아닌 바이트, 빈 목록, 아주 긴 목록, 줄바꿈이 둘.
         for (byte[] bad : new byte[][] { (hash + "  " + target + "\n" + hash + "  " + target + "\n").getBytes(StandardCharsets.UTF_8),
                 (hash + " " + target + "\n").getBytes(StandardCharsets.UTF_8),
                 (hash.toUpperCase() + "  " + target + "\n").getBytes(StandardCharsets.UTF_8),
                 (hash.substring(1) + "  " + target + "\n").getBytes(StandardCharsets.UTF_8),
                 (hash + "  \n").getBytes(StandardCharsets.UTF_8), new byte[] { (byte) 0xff, (byte) 0xfe, 0x20, 0x20, 0x61 },
-                new byte[0], (hash + "  " + "x".repeat(5000) + "\n").getBytes(StandardCharsets.UTF_8) }) {
+                new byte[0], (hash + "  " + "x".repeat(5000) + "\n").getBytes(StandardCharsets.UTF_8),
+                (hash + "  " + target + "\n\n").getBytes(StandardCharsets.UTF_8),
+                (hash + "  " + target + "\r").getBytes(StandardCharsets.UTF_8) }) {
             assertRejected(() -> verify(List.of(KEYS.getPublic()), bad, sign(KEYS, bad), CONTENT, "feed-pack", "src", DAY),
                     "INVALID_MANIFEST");
         }

@@ -463,10 +463,17 @@ Pack 을 적재할 때 매핑이 온톨로지와 맞는지 본다. 틀리면 파
 
 ```sh
 printf '%s  %s\n' "$(sha256sum feed.csv | cut -d' ' -f1)" 'pack-id/input-source/2026-12-20' > feed.manifest
-openssl dgst -sha256 -sign sender-private.pem feed.manifest | base64 -w0 > feed.sig
+openssl dgst -sha256 -sign sender-private.pem feed.manifest | openssl base64 > feed.sig
+# 넣는 쪽: 목록과 서명을 파일 그대로 보낸다 (바이트가 그대로 간다).
+curl -H "Authorization: Bearer $TOKEN" -F packId=pack-id -F inputSourceId=input-source -F effectiveDate=2026-12-20 \
+     -F file=@feed.csv -F manifest=@feed.manifest -F signature=@feed.sig https://서버/api/v1/change-feeds
 ```
 
+- **서명은 목록의 바이트 그대로에 대한 것이다** (끝의 줄바꿈까지). 목록을 글자 값으로 옮겨 보내다가 끝의 줄바꿈이 떨어지거나 바뀌면 서명이 맞지 않는다: 파일 그대로 보내는 것이 안전하다. 줄의 끝은 없어도 되고 LF 나 CRLF 하나여도 된다. 1,024 바이트까지다.
+- 서명의 base64 는 줄을 나눠 적어도 된다 (`openssl base64` 와 `base64` 는 줄을 나눈다).
+
 - **서명은 내용과 넣을 곳을 함께 덮는다.** 서명이 맞는 피드를 다른 Pack 이나 다른 입력 자료나 다른 적용일로 다시 넣지 못한다. 같은 곳에 같은 피드를 다시 넣으면 변경 묶음의 규칙대로 바꾸는 것이 없어 판이 생기지 않는다.
+- **서명은 출처와 온전함의 확인이지 권한이 아니다.** 나르는 동안 바뀐 파일과 다른 곳에 잘못 넣는 것을 막는다. 판 올리기 권한이 있는 사람은 서명 없이도 같은 내용을 변경 묶음으로 넣을 수 있다 (판 올리기): 피드만 넣을 수 있는 권한은 따로 없다. 서명에는 기한이 없다: 받아 두고 넣지 않은 옛 피드는, 그 입력 자료의 마지막 판의 적용일이 그 피드의 적용일보다 늦어지기 전까지는 넣을 수 있다. 같은 열쇠와 같은 Pack 의 식별자를 쓰는 다른 설치에도 넣을 수 있다.
 - 제품은 검증만 한다: 서명을 만들지 않는다. 믿는 공개 열쇠는 설치 설정 `tabnit.feed-signature.public-keys` 에 둔다 (Pack 의 서명의 열쇠와 따로다). 열쇠가 없는 설치는 피드를 받지 않는다.
 - 검증하는 차례: 믿는 열쇠가 있는가, 서명이 받은 목록의 바이트와 맞는가 (여러 열쇠 가운데 하나), 목록의 모양, 목록의 해시가 파일의 것과 같은가, 목록의 넣을 곳이 이 요청의 것과 같은가. 하나라도 틀리면 아무것도 넣지 않는다.
 - Pack 의 식별자와 입력 자료의 식별자에는 빗금을 쓰지 않으므로 넣을 곳은 한 가지로만 읽힌다.

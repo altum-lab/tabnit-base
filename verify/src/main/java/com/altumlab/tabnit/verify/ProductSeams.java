@@ -103,7 +103,10 @@ final class ProductSeams {
                     continue;
                 }
                 else if (source.toString().endsWith(".ttl")) {
-                    Files.writeString(target, Files.readString(source, StandardCharsets.UTF_8).replace(context.packId(), feedPackId),
+                    // 식별자가 적힌 두 자리만 바꾼다: 주소의 앞머리와 Pack 의 식별자의 값. 다른 낱말의 일부는 바꾸지 않는다.
+                    Files.writeString(target, Files.readString(source, StandardCharsets.UTF_8)
+                        .replace("urn:tabnit:pack:" + context.packId() + ":", "urn:tabnit:pack:" + feedPackId + ":")
+                        .replace("tabnit:packId \"" + context.packId() + "\"", "tabnit:packId \"" + feedPackId + "\""),
                             StandardCharsets.UTF_8);
                 }
                 else {
@@ -185,10 +188,12 @@ final class ProductSeams {
         }
         Product.Reply reply = admin.submitChangeFeed(feedPackId, inputSource, day, "feed.csv", content, manifest, signature);
         boolean accepted = reply.status() == 200 && "ACCEPTED".equals(AcceptanceChecks.field(reply.body(), "outcome"));
-        if (!accepted && !(reply.status() == 422 && reply.body() instanceof Map<?, ?> body
-                && String.valueOf(body.get("reasonCode")).startsWith("FEED_"))) {
-            // 이 확인이 보려는 것은 "서명 때문에 거부한다"다. 다른 까닭의 거부나 오류는 견주지 않고 멈춘다.
-            throw new IllegalStateException("피드가 서명이 아닌 까닭으로 받아들여지지 않았습니다: HTTP " + reply.status() + " " + reply.body());
+        if (!accepted && !(how.equals("TAMPERED") && reply.status() == 422 && reply.body() instanceof Map<?, ?> body
+                && "FEED_CONTENT_MISMATCH".equals(body.get("reasonCode")))) {
+            // 이 확인이 보려는 것은 "내용이 바뀐 피드를 서명으로 알아보고 거부한다"다. 다른 까닭의 거부 (열쇠가 없다, 넣을 곳이
+            // 다르다)나 오류, 서명이 맞는 피드의 거부는 견주지 않고 멈춘다.
+            throw new IllegalStateException("피드가 기대한 까닭이 아닌 것으로 받아들여지지 않았습니다: HTTP " + reply.status() + " "
+                    + reply.body());
         }
         // 변동 이벤트의 수는 저장된 것을 센다 (그 사본에는 이 피드의 것만 있다: 첫 판은 변동을 만들지 않는다).
         Product.Reply events = admin.get("/api/v1/change-events?packId=" + HttpProduct.encoded(feedPackId));

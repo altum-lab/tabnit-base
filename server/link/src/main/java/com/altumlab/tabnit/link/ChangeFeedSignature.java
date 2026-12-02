@@ -33,9 +33,13 @@ import java.util.regex.Pattern;
 public final class ChangeFeedSignature {
 
     /** 목록의 크기의 한도 (바이트). 한 줄이다. */
-    static final int MAX_MANIFEST_BYTES = 1024;
+    public static final int MAX_MANIFEST_BYTES = 1024;
 
-    private static final Pattern LINE = Pattern.compile("([0-9a-f]{64})  ([^\\r\\n]+)\\n?");
+    /** 서명의 글의 길이의 한도 (글자). 서명 하나다 (P-256 의 서명은 base64 로 100자 안팎이다). */
+    public static final int MAX_SIGNATURE_LENGTH = 1024;
+
+    /** 줄의 끝은 없어도 되고, LF 나 CRLF 하나여도 된다 (윈도우에서 만든 목록). 서명은 받은 바이트 그대로에 대한 것이다. */
+    private static final Pattern LINE = Pattern.compile("([0-9a-f]{64})  ([^\\r\\n]+)(?:\\r?\\n)?");
 
     private ChangeFeedSignature() {
     }
@@ -43,7 +47,7 @@ public final class ChangeFeedSignature {
     /**
      * @param trustedKeys 믿는 공개 열쇠. 어느 하나와 맞으면 된다
      * @param manifest 목록의 바이트. 서명은 이 바이트 그대로에 대한 것이다
-     * @param signature 서명. DER 를 base64 로 적은 글. 앞뒤의 빈칸과 줄바꿈은 뗀다
+     * @param signature 서명. DER 를 base64 로 적은 글. 줄을 나눠 적어도 된다
      * @param content 피드의 파일의 바이트
      * @throws ChangeFeedRejectedException 받지 않을 때. 무엇이 틀렸는지를 코드로 담는다
      */
@@ -69,7 +73,7 @@ public final class ChangeFeedSignature {
         if (line == null || !line.matches()) {
             throw new ChangeFeedRejectedException("INVALID_MANIFEST", "변동 피드의 목록의 모양이 틀렸습니다. 한 줄이어야 합니다: 파일의"
                     + " SHA-256 (소문자 16진수 64자), 빈칸 둘, Pack/입력 자료/적용일 (예: 3b…9f  pack-id/input-source/2026-03-01)."
-                    + " 피드를 보낸 쪽에서 다시 만들어야 합니다.");
+                    + " " + MAX_MANIFEST_BYTES + " 바이트까지입니다. 피드를 보낸 쪽에서 다시 만들어야 합니다.");
         }
         if (!MessageDigest.isEqual(HexFormat.of().parseHex(line.group(1)), sha256(content))) {
             throw new ChangeFeedRejectedException("CONTENT_MISMATCH", "변동 피드의 파일의 내용이 서명한 목록에 적힌 것과 다릅니다. 파일이"
@@ -86,7 +90,15 @@ public final class ChangeFeedSignature {
     private static boolean signed(List<PublicKey> trustedKeys, byte[] manifest, String signature) {
         byte[] der;
         try {
-            der = Base64.getDecoder().decode(signature.strip());
+            // base64 는 줄을 나눠 적어도 된다 (openssl 과 base64 는 줄을 나눈다. Pack 의 서명과 같다). base64 가 아닌 글은
+            // 서명이 아니다.
+            if (signature.length() > MAX_SIGNATURE_LENGTH || !signature.matches("[A-Za-z0-9+/=\\s]*")) {
+                return false;
+            }
+            der = Base64.getMimeDecoder().decode(signature.strip());
+            if (der.length == 0) {
+                return false;
+            }
         }
         catch (IllegalArgumentException e) {
             return false;
@@ -100,8 +112,13 @@ public final class ChangeFeedSignature {
                     return true;
                 }
             }
+            catch (java.security.SignatureException e) {
+                // 서명의 모양 (DER)이 아니다. 맞지 않는 서명이다: 다음 열쇠로도 같으므로 여기서 끝낸다.
+                return false;
+            }
             catch (GeneralSecurityException e) {
-                // 이 열쇠로는 맞지 않거나 서명의 모양이 틀렸다. 다음 열쇠를 본다: 모두 맞지 않으면 받지 않는다.
+                // 서명이 아니라 이 설치의 문제다 (열쇠를 쓸 수 없다, 알고리즘이 없다). 서명이 맞지 않는다고 답하지 않는다.
+                throw new IllegalStateException("이 자바에서 ECDSA P-256 의 서명을 검증할 수 없습니다.", e);
             }
         }
         return false;

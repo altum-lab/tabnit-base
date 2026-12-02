@@ -25,8 +25,8 @@ class ChangeFeedsController {
 
 	static final String PATH = "/api/v1/change-feeds";
 
-	/** 목록과 서명의 길이의 한도 (바이트, 글자). 한 줄과 서명 하나다. */
-	private static final int MAX_PROOF_LENGTH = 1024;
+	/** 목록과 서명을 읽을 때의 한도 (바이트). link 의 한도보다 조금 크게 읽어, 넘은 것을 link 가 알아보고 거부하게 한다. */
+	private static final int READ_LIMIT = 4096;
 
 	/** 변동 피드의 서명을 검증할 공개 열쇠. 설치 설정에서 읽은 것이다. */
 	record TrustedKeys(List<PublicKey> keys) {
@@ -49,11 +49,15 @@ class ChangeFeedsController {
 	@Audited(action = "submitChangeFeed", params = { "packId", "inputSourceId", "effectiveDate" })
 	EditionSubmissionResponse submit(@RequestParam(required = false) String packId,
 			@RequestParam(required = false) String inputSourceId, @RequestParam(required = false) String effectiveDate,
-			@RequestParam(required = false) MultipartFile file, @RequestParam(required = false) String manifest,
-			@RequestParam(required = false) String signature) {
+			@RequestParam(required = false) MultipartFile file, jakarta.servlet.http.HttpServletRequest request) {
 		LocalDate date = EditionsController.effectiveDate(packId, inputSourceId, effectiveDate);
 		byte[] content = EditionsController.content(file);
-		if (manifest == null || manifest.isEmpty()) {
+		// 목록과 서명은 글자 값으로도, 파일 부분으로도 받는다 (보내는 쪽은 둘을 파일로 갖고 있다). 파일 부분이면 바이트가
+		// 그대로 온다: 끝의 줄바꿈이 떨어지거나 바뀌지 않는다.
+		byte[] manifest = proof(request, "manifest");
+		byte[] signatureBytes = proof(request, "signature");
+		String signature = signatureBytes == null ? null : new String(signatureBytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+		if (manifest == null || manifest.length == 0) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_MANIFEST", "manifest",
 					"목록이 없습니다. manifest 에 피드를 보낸 쪽이 준 목록 (한 줄: 파일의 SHA-256, 빈칸 둘, Pack/입력 자료/적용일)을"
 							+ " 넣어 다시 보내세요.");
@@ -64,16 +68,12 @@ class ChangeFeedsController {
 							+ " 서명이 없는 변경 묶음은 판 올리기로 넣습니다.");
 		}
 		try {
-			if (manifest.length() > MAX_PROOF_LENGTH || signature.length() > MAX_PROOF_LENGTH) {
-				// 한 줄과 서명 하나다. 아주 긴 것은 읽지 않고 모양이 틀린 것으로 본다.
-				throw new ChangeFeedRejectedException(manifest.length() > MAX_PROOF_LENGTH ? "INVALID_MANIFEST" : "SIGNATURE_MISMATCH",
-						"변동 피드의 목록이나 서명이 너무 깁니다. 목록은 한 줄이고 서명은 하나입니다. 피드를 보낸 쪽에서 다시 받으세요.");
-			}
-			ChangeFeedSignature.verify(this.trusted.keys(), manifest.getBytes(java.nio.charset.StandardCharsets.UTF_8), signature,
-					content, packId, inputSourceId, date);
+			// 길이와 모양은 link 가 본다: 보는 차례 (열쇠, 서명, 목록의 모양, 내용, 넣을 곳)가 한 곳에 있다.
+			ChangeFeedSignature.verify(this.trusted.keys(), manifest, signature, content, packId, inputSourceId, date);
 		}
 		catch (ChangeFeedRejectedException e) {
-			// 서명 때문에 받지 않는다. 아무것도 넣지 않았다. 거부의 코드를 감사 기록에 남긴다 (사유의 문구는 코드마다 정해져 있다).
+			// 서명 때문에 받지 않는다. 아무것도 넣지 않았다. 거부의 코드를 감사 기록에 남긴다: 코드가 곧 사유다 (D7 5절
+			// "변동 피드"의 표).
 			AuditTrail.detail("outcome", "REJECTED");
 			AuditTrail.detail("reasonCode", "FEED_" + e.code());
 			throw new EditionRejectedException("FEED_" + e.code(), null, false, e.getMessage());
@@ -81,5 +81,29 @@ class ChangeFeedsController {
 		AuditTrail.detail("signature", "VERIFIED");
 		return this.editions.submitted(packId, inputSourceId, EditionsController.fileName(file), content, date,
 				EditionKind.PARTIAL);
+	}
+
+	/**
+	 * 요청에서 목록이나 서명을 읽는다: 글자 값이면 그 글자의 UTF-8 바이트, 파일 부분이면 그 바이트 그대로다. 없으면 null.
+	 * 한도보다 긴 것은 한도의 바로 위까지만 읽는다 (link 가 너무 길다고 거부한다).
+	 */
+	private static byte[] proof(jakarta.servlet.http.HttpServletRequest request, String name) {
+		String text = request.getParameter(name);
+		if (text != null) {
+			String kept = text.length() > READ_LIMIT ? text.substring(0, READ_LIMIT) : text;
+			return kept.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		}
+		if (request instanceof org.springframework.web.multipart.MultipartHttpServletRequest multipart) {
+			MultipartFile part = multipart.getFile(name);
+			if (part != null) {
+				try (java.io.InputStream in = part.getInputStream()) {
+					return in.readNBytes(READ_LIMIT);
+				}
+				catch (java.io.IOException e) {
+					throw new IllegalStateException("올린 " + name + " 을(를) 읽지 못했습니다.", e);
+				}
+			}
+		}
+		return null;
 	}
 }

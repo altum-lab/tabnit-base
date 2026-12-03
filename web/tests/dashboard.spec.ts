@@ -55,3 +55,29 @@ test("Pack 을 고르지 않으면 수를 묻지 않고 고르라고 알린다",
   await expect(page.getByTestId("dashboard-guide")).toBeVisible();
   await expect(page.getByTestId("stat-change-events")).toHaveCount(0);
 });
+
+// D-32: 마지막에 본 Pack 을 이 브라우저가 기억한다. 주소에 Pack 이 없이 대시보드를 열면 그 Pack 으로 연다.
+test("다른 화면에서 본 Pack 을 기억해 대시보드가 그 Pack 으로 열린다", async ({ page }) => {
+  await page.goto(`/actions?packId=${PACK}`);
+  await expect(page.getByRole("table", { name: "조치 목록" })).toBeVisible();
+
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/dashboard\?packId=e2e-actions$/);
+  await expect(page.getByLabel("Pack", { exact: true })).toHaveValue(PACK);
+  await expect(page.getByTestId("stat-change-events")).toBeVisible();
+
+  // 고르지 않음으로 돌리면 잊는다: 다시 열어도 고르라고 알린다.
+  await page.getByLabel("Pack", { exact: true }).selectOption("");
+  await expect(page.getByTestId("dashboard-guide")).toBeVisible();
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("dashboard-guide")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test("기억한 Pack 이 더 없으면 쓰지 않는다", async ({ page }) => {
+  await page.goto("/actions?packId=없는-pack");
+  await expect(page.getByRole("heading", { name: "조치", level: 1 })).toBeVisible();
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("dashboard-guide")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
+});

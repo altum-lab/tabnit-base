@@ -23,7 +23,7 @@ const TEMPORARY = "지어낸-임시-비밀번호-설명서";
 const CHOSEN = "스스로-정한-비밀번호-설명서";
 const REFUSAL = "이 일을 할 권한이 없습니다";
 const ROLES = ["데이터 관리자", "규칙 관리자", "현업 담당자", "시스템 운영자"];
-const COMMON_MENU = ["변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의", "용어 사전"];
+const COMMON_MENU = ["대시보드", "변동 감지", "영향 범위", "조치", "관계 지도", "Pack 정의", "용어 사전"];
 
 function nextDay(date: string) {
   const next = new Date(`${date}T00:00:00Z`);

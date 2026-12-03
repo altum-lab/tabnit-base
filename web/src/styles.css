@@ -643,6 +643,68 @@ button:disabled {
   outline-offset: 2px;
 }
 
+/* ── 대시보드 (D-30): 흐름의 네 칸. 칸마다 큰 수 하나와 그 이름이다. ── */
+.pipeline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 1100px) {
+  .pipeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.stat:hover {
+  border-color: var(--accent);
+}
+
+.stat-step {
+  color: var(--accent-ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.stat strong {
+  font-family: var(--f-display);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat[data-tone="warn"] strong {
+  color: var(--amber);
+}
+
+.stat-name {
+  color: var(--ink2);
+  font-weight: 600;
+}
+
+.stat small {
+  margin-top: 2px;
+}
+
 /* ── 상태의 배지 (D-27). 바탕은 한 가지 색으로 칠한다 (명암비를 잴 수 있게). ── */
 .badge {
   display: inline-block;

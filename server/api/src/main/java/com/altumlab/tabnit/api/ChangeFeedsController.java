@@ -73,10 +73,11 @@ class ChangeFeedsController {
 		}
 		catch (ChangeFeedRejectedException e) {
 			// 서명 때문에 받지 않는다. 아무것도 넣지 않았다. 거부의 코드와 사유의 문구를 감사 기록에 남긴다 (D2 AD-501).
-			// 문구는 link 가 쓴 것이다: 목록과 서명과 파일의 내용은 담기지 않는다 (요청의 넣을 곳은 target 에도 남는다).
+			// 문구는 link 가 기록에 남기라고 준 것이다: 목록, 서명, 파일의 내용도, 요청이 보낸 값 (넣을 곳)도 담기지 않는다.
+			// 요청의 값이 섞이면 기록의 다른 항목처럼 보이는 글을 끼워 넣을 수 있다. 넣을 곳은 target 에 따로 남는다.
 			AuditTrail.detail("outcome", "REJECTED");
 			AuditTrail.detail("reasonCode", "FEED_" + e.code());
-			AuditTrail.detail("reason", e.getMessage());
+			AuditTrail.detail("reason", e.recordedReason());
 			throw new EditionRejectedException("FEED_" + e.code(), null, false, e.getMessage());
 		}
 		AuditTrail.detail("signature", "VERIFIED");

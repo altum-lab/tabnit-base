@@ -13,9 +13,29 @@ public class ChangeFeedRejectedException extends RuntimeException {
 
     private final String code;
 
+    /** 기록에 남길 사유. 요청이 보낸 값을 담지 않는다. */
+    private final String recordedReason;
+
     public ChangeFeedRejectedException(String code, String message) {
+        this(code, message, message);
+    }
+
+    /**
+     * @param message 보낸 쪽에 보일 문구. 요청의 값 (넣을 곳)을 담을 수 있다
+     * @param recordedReason 기록 (감사 기록)에 남길 사유. 제품이 쓴 글뿐이다: 요청이 보낸 값을 담지 않는다
+     */
+    public ChangeFeedRejectedException(String code, String message, String recordedReason) {
         super(message);
         this.code = code;
+        this.recordedReason = recordedReason;
+    }
+
+    /**
+     * 기록에 남길 사유. 요청이 보낸 값을 담지 않은 글이다: 기록의 다른 항목처럼 보이는 글을 요청으로 끼워 넣지 못한다
+     * (D2 AD-501).
+     */
+    public String recordedReason() {
+        return recordedReason;
     }
 
     public String code() {

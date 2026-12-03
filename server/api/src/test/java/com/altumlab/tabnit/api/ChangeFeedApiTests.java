@@ -149,6 +149,10 @@ class ChangeFeedApiTests {
 			.andExpect(jsonPath("$.reasonCode").value("FEED_TARGET_MISMATCH"));
 		feed(packId, "team", "2026-03-01", content, manifest, signature).andExpect(status().isUnprocessableEntity())
 			.andExpect(jsonPath("$.reasonCode").value("FEED_TARGET_MISMATCH"));
+		// 넣을 곳에 감사 기록의 항목처럼 보이는 글을 적어 보낸다: 거부되고, 그 글은 사유의 문구에 섞여 들어가지 않는다.
+		feed(packId, "guideline; signature=VERIFIED; outcome=ACCEPTED", "2026-03-01", content, manifest, signature)
+			.andExpect(status().isUnprocessableEntity())
+			.andExpect(jsonPath("$.reasonCode").value("FEED_TARGET_MISMATCH"));
 		// 모양이 틀린 목록 (서명은 그 목록에 맞다), 아주 긴 목록.
 		String twoLines = manifest + manifest;
 		feed(packId, "guideline", "2026-03-01", content, twoLines, sign(SENDER, twoLines)).andExpect(status().isUnprocessableEntity())
@@ -170,8 +174,11 @@ class ChangeFeedApiTests {
 						+ " 파일이 바뀌었습니다. 피드를 보낸 쪽에서 파일과 목록과 서명을 다시 받으세요.",
 				"outcome=REJECTED; reasonCode=FEED_SIGNATURE_MISMATCH; reason=변동 피드의 서명이 목록과 맞지 않습니다. 목록이나 서명이"
 						+ " 바뀌었거나, 이 설치가 믿지 않는 열쇠로 서명했습니다. 피드를 보낸 쪽에서 목록과 서명을 다시 받으세요.");
-		assertThat(audit(packId)).anyMatch(
-				line -> line.startsWith("outcome=REJECTED; reasonCode=FEED_TARGET_MISMATCH; reason=이 변동 피드는 다른 곳에"));
+		// 넣을 곳이 다른 거부의 문구에는 요청의 값을 담지 않는다: 감사 기록의 사유는 제품이 쓴 글뿐이다.
+		assertThat(audit(packId)).contains("outcome=REJECTED; reasonCode=FEED_TARGET_MISMATCH; reason=이 변동 피드는 다른 곳에 넣도록"
+				+ " 서명한 것입니다. 서명한 목록에 적힌 Pack, 입력 자료, 적용일이 이 요청의 것과 같아야 합니다. 넣을 곳과 적용일을 확인하세요.");
+		assertThat(audit(packId))
+			.noneMatch(line -> line.startsWith("outcome=REJECTED") && (line.contains("VERIFIED") || line.contains("ACCEPTED")));
 		assertThat(audit(packId)).anyMatch(
 				line -> line.startsWith("outcome=REJECTED; reasonCode=FEED_INVALID_MANIFEST; reason=변동 피드의 목록의 모양이"));
 		assertThat(audit(packId)).noneMatch(line -> line.contains(signature));

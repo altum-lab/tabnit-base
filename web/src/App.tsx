@@ -17,6 +17,7 @@ import { RelationsPage } from "./pages/RelationsPage";
 import { PasswordChangePage } from "./pages/PasswordChangePage";
 import { SourcesPage } from "./pages/SourcesPage";
 import { UsersPage } from "./pages/UsersPage";
+import { rememberPack } from "./lastPack";
 import { can, type Permission, roleLabels } from "./roles";
 
 // 화면의 뼈대. 주소로 화면을 가른다 (D2 AD-257).
@@ -107,6 +108,18 @@ function InboxLink() {
   );
 }
 
+
+// 어느 화면에서든 주소에 Pack 이 있으면 그것을 마지막에 본 Pack 으로 적어 둔다 (카드 D-32).
+function RememberPack({ loginId }: { loginId: string }) {
+  const location = useLocation();
+  useEffect(() => {
+    const packId = new URLSearchParams(location.search).get("packId");
+    if (packId) {
+      rememberPack(loginId, packId);
+    }
+  }, [location.search, loginId]);
+  return null;
+}
 
 const SESSION_ENDED_NOTICE = "로그인이 끝났습니다. 다시 로그인하세요.";
 
@@ -259,6 +272,7 @@ export function App() {
       </nav>
       <main>
         <SessionContext.Provider value={state.session}>
+        <RememberPack loginId={state.session.loginId} />
         <Routes>
           <Route path="/inbox" element={<InboxPage />} />
           <Route

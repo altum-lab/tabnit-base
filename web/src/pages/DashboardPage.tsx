@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { api, type ChangeEventList, type EditionList, type PackList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { Badge } from "../Badge";
+import { forgetPack, recallPack } from "../lastPack";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { EntityName } from "./EntityName";
@@ -40,7 +41,9 @@ type View =
 class Failed extends Error {}
 
 export function DashboardPage() {
-  const timeZone = useContext(SessionContext)?.timeZone;
+  const session = useContext(SessionContext);
+  const timeZone = session?.timeZone;
+  const loginId = session?.loginId;
   const [params, setParams] = useSearchParams();
   const packId = params.get("packId") ?? "";
   const [packs, setPacks] = useState<Packs>({ kind: "loading" });
@@ -60,6 +63,17 @@ export function DashboardPage() {
   useEffect(() => {
     void loadPacks();
   }, [loadPacks]);
+
+  // 주소에 Pack 이 없으면 마지막에 본 Pack 으로 연다 (카드 D-32). 서버가 준 목록에 있는 Pack 일 때만이다.
+  useEffect(() => {
+    if (packId || packs.kind !== "loaded" || !loginId) {
+      return;
+    }
+    const last = recallPack(loginId);
+    if (last && packs.packs.some((pack) => pack.packId === last)) {
+      setParams({ packId: last }, { replace: true });
+    }
+  }, [packId, packs, loginId, setParams]);
 
   const load = useCallback(async () => {
     if (!packId) {
@@ -154,7 +168,13 @@ export function DashboardPage() {
         <form onSubmit={(event) => event.preventDefault()}>
           <p>
             <label htmlFor="dashboard-pack">Pack</label>{" "}
-            <select id="dashboard-pack" value={packId} onChange={(event) => setParams(event.target.value ? { packId: event.target.value } : {})}>
+            <select id="dashboard-pack" value={packId} onChange={(event) => {
+                // 고르지 않음으로 돌리면 기억한 것도 지운다: 그러지 않으면 곧바로 그 Pack 으로 되돌아간다.
+                if (!event.target.value && loginId) {
+                  forgetPack(loginId);
+                }
+                setParams(event.target.value ? { packId: event.target.value } : {});
+              }}>
               <option value="">Pack 을 고르세요</option>
               {packs.packs.map((pack) => (
                 <option key={pack.packId} value={pack.packId}>

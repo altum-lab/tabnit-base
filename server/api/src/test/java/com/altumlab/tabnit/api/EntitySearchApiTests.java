@@ -327,7 +327,7 @@ class EntitySearchApiTests {
 	}
 
 	@Test
-	void 속성으로_거른_것은_감사_기록에_속성의_이름만_남고_견준_값은_남지_않는다() throws Exception {
+	void 속성으로_거른_것은_감사_기록에_속성의_이름과_견준_값이_남는다() throws Exception {
 		String packId = "es-attribute-audit";
 		load(packId);
 		long mark = this.audit.lastId();
@@ -338,9 +338,9 @@ class EntitySearchApiTests {
 		List<AuditRecord> rows = this.audit.after(mark);
 		assertThat(rows).hasSize(2);
 		assertThat(rows).extracting(AuditRecord::action).containsOnly("searchEntities");
-		assertThat(rows.get(1).target()).contains(packId).contains("사업명");
+		// 검색어와 같다: 누가 무엇으로 찾았는지가 시작의 줄과 결과의 줄에 다 남는다 (AD-517).
 		for (AuditRecord row : rows) {
-			assertThat(String.valueOf(row.target()) + row.detail()).doesNotContain("지어낸-견줄-값");
+			assertThat(row.target()).contains(packId).contains("사업명").contains("지어낸-견줄-값");
 		}
 	}
 

@@ -65,7 +65,7 @@ class EntitiesController {
 	}
 
 	@GetMapping("/api/v1/entities")
-	@Audited(action = "searchEntities", params = { "packId", "q", "attribute" })
+	@Audited(action = "searchEntities", params = { "packId", "q", "attribute", "attributeValue" })
 	ListResponse search(@RequestParam(required = false) String packId, @RequestParam(required = false) String q,
 			@RequestParam(required = false) String asOf, @RequestParam(required = false) String offset,
 			@RequestParam(required = false) String limit, HttpServletRequest request) {

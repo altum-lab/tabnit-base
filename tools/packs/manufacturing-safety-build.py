@@ -1265,11 +1265,24 @@ for n_ed, (name, _, cols, rows) in enumerate(SOURCES["substance"], start=1):
             if not any(s.startswith("%s %s" % (r[0], "")) for s in sub_rows): sub_rows.append("%s ← data/%s %d행" % (r[0], name, i + 2))
 sub_rows = sorted(set(sub_rows))
 assert sorted(s.split(" ")[0] for s in sub_rows) == [e.split("|")[2] for e in subs], "화학물질의 출처가 개체와 맞지 않는다"
+# 속성으로 거르기 (D2 AD-506): 조회 시점에 유효한 값이 그 값과 같은 개체.
+eqps = sorted(e for e in ALL_ENTITIES if type_of(e) == T_EQP)
+FILTER_VALUE = "운영"
+filtered = [e for e in eqps if attr(e, "설비상태", CURRENT, CURRENT) == FILTER_VALUE]
+filtered_first = [e for e in eqps if attr(e, "설비상태", D0, D0) == FILTER_VALUE]
+assert filtered and len(filtered) < len(eqps), "속성으로 거르는 예가 알맞지 않다: 맞는 것과 맞지 않는 것이 함께 있어야 한다"
+assert len(filtered) != len(filtered_first), "속성으로 거르는 예가 알맞지 않다: 조회 시점에 따라 달라야 한다"
 feature("2-2", "검색·필터", "유형·속성 필터 결과가 정답 집합과 일치 (2-1 과 한 줄)", [
     check("2-2-a", "유형으로 거른 개체의 집합이 정답과 같다", "entity-search",
           ["물질의 입력 자료의 모든 판에서 항목의 키 (물질번호)를 모았다: %d개" % len(subs)] + sub_rows,
           entityType=T_SUB, asOf=CURRENT, expect={"keys": [e.split("|")[2] for e in subs]}),
-], [unwritten("속성 필터", "'어느 속성이 어느 값'으로 거르는 것인지, 값의 일부로 찾는 것인지 정해지지 않았다 (D2 AD-411 의 (바))")])
+    check("2-2-b", "속성 하나로 거른 개체의 집합이 정답과 같다", "entity-search",
+          ["속성 필터가 무엇인지: D2 AD-506, AD-514 (대표가 정했다, 2026-12-03, 12-04). 속성 하나를 골라 조회 시점에 그 값이 적은 값과 같은 개체만 남긴다 (값 전체가 같아야 한다. 영어 대소문자만 가리지 않는다)",
+           "설비의 입력 자료의 모든 판에서, 조회 시점 %s 에 유효한 설비상태의 값이 '%s' 인 설비를 모았다 (이 도구가 계산했다): %d개. 다른 값의 설비 %d개는 빠진다" % (CURRENT, FILTER_VALUE, len(filtered), len(eqps) - len(filtered)),
+           "값은 판이 바뀌며 달라진다: 같은 속성과 값으로 조회 시점 %s 에 물으면 %d개다 (이 확인은 %s 로 묻는다)" % (D0, len(filtered_first), CURRENT)],
+          entityType=T_EQP, attribute="설비상태", attributeValue=FILTER_VALUE, asOf=CURRENT,
+          expect={"keys": [e.split("|")[2] for e in filtered]}),
+])
 
 # 2-3: 두 개체 사이의 가장 짧은 경로. 그 날짜에 유효한 관계를 방향과 무관하게 너비 우선으로 넓힌다.
 def shortest(a, b, day):

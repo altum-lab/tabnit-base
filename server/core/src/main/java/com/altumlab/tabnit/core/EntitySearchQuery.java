@@ -33,9 +33,11 @@ public class EntitySearchQuery {
 
     /*
      * 인자의 차례: Pack, 모든 유형인가, 유형의 배열, 검색어가 비었는가, 검색어 그대로(식별자와 견준다),
-     * 소문자로 바꾼 검색어(키), 기준 날짜 둘, 소문자로 바꾼 검색어(값).
+     * 소문자로 바꾼 검색어(키), 기준 날짜 둘, 소문자로 바꾼 검색어(값), 속성으로 거르지 않는가, 속성의 이름,
+     * 기준 날짜 둘, 소문자로 바꾼 견줄 값.
      * lower 는 "C" 순서에서 영어 글자만 바꾼다. entity_key 는 열이 "C" 다.
      * 유효기간: 시작일 포함, 종료일 제외. 종료일이 없으면 계속 유효하다 (D3 4절).
+     * 속성으로 거를 때는 그 속성의 값 전체가 같아야 한다 (D2 AD-506, AD-514): 검색어는 값의 일부로 찾는다.
      */
     private static final String MATCHING = """
             from entity e
@@ -46,7 +48,12 @@ public class EntitySearchQuery {
                    or exists (select 1 from attribute_value v
                               where v.pack_id = e.pack_id and v.entity_id = e.id
                                 and v.valid_from <= ? and (v.valid_to is null or ? < v.valid_to)
-                                and position(? in lower(v.value collate "C")) > 0))""";
+                                and position(? in lower(v.value collate "C")) > 0))
+              and (? or exists (select 1 from attribute_value f
+                                where f.pack_id = e.pack_id and f.entity_id = e.id
+                                  and f.attribute_name = ?
+                                  and f.valid_from <= ? and (f.valid_to is null or ? < f.valid_to)
+                                  and lower(f.value collate "C") = ?))""";
 
     /* 순서: 식별자. 글자 코드 순이다. 식별자는 유일하므로 동률이 없다. */
     private static final String PAGE = "select e.pack_id, e.entity_type, e.entity_key\n" + MATCHING
@@ -85,6 +92,18 @@ public class EntitySearchQuery {
      */
     public EntityPage search(String packId, String text, Collection<String> entityTypes, LocalDate asOf, int offset,
             int limit) {
+        return search(packId, text, entityTypes, null, asOf, offset, limit);
+    }
+
+    /**
+     * 개체를 찾아 나눠 돌려준다. 속성 하나로 거를 수 있다 (카드 A-23, D2 AD-506, AD-514).
+     *
+     * @param attribute 속성 하나와 값. 기준 날짜에 그 속성의 값이 이 값과 같은 개체만 남긴다 (영어 글자의 대소문자만
+     *        가리지 않는다). 거르지 않으면 null 이다. 검색어, 유형과 함께 주면 모두에 맞는 개체만이다
+     * @see #search(String, String, Collection, LocalDate, int, int) 나머지 인자와 예외는 같다
+     */
+    public EntityPage search(String packId, String text, Collection<String> entityTypes, AttributeMatch attribute,
+            LocalDate asOf, int offset, int limit) {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(text, "검색어는 반드시 있어야 합니다. 없으면 빈 글자를 넘깁니다");
         Objects.requireNonNull(entityTypes, "개체 유형의 목록은 반드시 있어야 합니다. 모든 유형이면 빈 목록을 넘깁니다");
@@ -108,10 +127,10 @@ public class EntitySearchQuery {
         try {
             // 전체 수와 그 쪽은 한 시점의 것으로 읽는다. 따로 읽으면 그 사이에 개체가 늘어 수와 목록이 어긋날 수 있다.
             return snapshot.execute(status -> {
-                Integer total = jdbc.query(COUNT, statement -> bind(statement, packId, typeNames, text, folded, asOf),
+                Integer total = jdbc.query(COUNT, statement -> bind(statement, packId, typeNames, text, folded, attribute, asOf),
                         rs -> rs.next() ? rs.getInt(1) : 0);
                 List<EntityRef> entities = jdbc.query(PAGE, statement -> {
-                    int next = bind(statement, packId, typeNames, text, folded, asOf);
+                    int next = bind(statement, packId, typeNames, text, folded, attribute, asOf);
                     statement.setInt(next, limit);
                     statement.setInt(next + 1, offset);
                 }, EntityQuery::toEntity);
@@ -126,7 +145,7 @@ public class EntitySearchQuery {
 
     /** 조건의 인자를 채운다. 다음에 채울 자리를 돌려준다. */
     private static int bind(PreparedStatement statement, String packId, String[] typeNames, String text, String folded,
-            LocalDate asOf) throws SQLException {
+            AttributeMatch attribute, LocalDate asOf) throws SQLException {
         Array types = statement.getConnection().createArrayOf("text", typeNames);
         statement.setString(1, packId);
         statement.setBoolean(2, typeNames.length == 0);
@@ -137,7 +156,13 @@ public class EntitySearchQuery {
         statement.setObject(7, asOf);
         statement.setObject(8, asOf);
         statement.setString(9, folded);
-        return 10;
+        // 속성으로 거르지 않으면 뒤의 넷은 쓰이지 않는다: 빈 글자로 채운다.
+        statement.setBoolean(10, attribute == null);
+        statement.setString(11, attribute == null ? "" : attribute.attributeName());
+        statement.setObject(12, asOf);
+        statement.setObject(13, asOf);
+        statement.setString(14, attribute == null ? "" : foldEnglishCase(attribute.value()));
+        return 15;
     }
 
     /** 영어 대문자(A ~ Z)만 소문자로 바꾼다. 저장소의 lower 가 "C" 순서에서 하는 것과 같다. */

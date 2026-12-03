@@ -196,6 +196,154 @@ class EntitySearchApiTests {
 		assertThat(found).doesNotHaveDuplicates().hasSize(expected.size());
 	}
 
+	// ── A-23: 속성 하나를 골라 그 값이 같은 개체로 거른다 (D2 AD-506, AD-514) ───────────────
+
+	@Test
+	void 제조_안전_Pack_에서_속성으로_거른_것이_정답_집합과_같다() throws Exception {
+		String packId = "es-attribute-manufacturing";
+		Path pack = copyExample("manufacturing-safety", packId);
+		new PackLoader(this.dataSource).load(pack, Instant.parse("2026-07-01T00:00:00Z"));
+		Path file = pack.resolve("data/equipment-v1.csv");
+		upload(packId, "equipment", "2026-01-01", file).andExpect(status().isOk());
+		List<String[]> rows = rows(file);
+		// 속성과 값은 자료에서 고른다: 첫 줄 (열의 이름)의 둘째와 셋째 칸이 속성의 이름이고, 값은 첫 행의 것이다.
+		String[] header = Files.readAllLines(file, StandardCharsets.UTF_8).get(0).split(",", -1);
+		for (int column : new int[] { 1, 2 }) {
+			String value = rows.get(0)[column];
+			TreeSet<String> expected = new TreeSet<>();
+			for (String[] cells : rows) {
+				// 값 전체가 같아야 한다. 일부만 같은 것은 아니다. 엔진과 따로 센다.
+				if (cells[column].equals(value)) {
+					expected.add(packId + "|공정설비|" + cells[0]);
+				}
+			}
+			assertThat(expected).as(header[column] + " = " + value).isNotEmpty();
+
+			String body = search(packId).param("attribute", header[column]).param("attributeValue", value)
+				.param("asOf", "2026-01-01").param("limit", "200")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.attribute", is(header[column])))
+				.andExpect(jsonPath("$.attributeValue", is(value)))
+				.andExpect(jsonPath("$.total", is(expected.size())))
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+			List<String> ids = JsonPath.read(body, "$.entities[*].entityId");
+			assertThat(ids).as(header[column] + " = " + value).containsExactlyElementsOf(expected);
+		}
+		// 값의 일부만 적으면 맞는 것이 없다 (일부로 찾는 것은 검색어다).
+		String part = rows.get(0)[1].substring(0, rows.get(0)[1].length() - 1);
+		search(packId).param("attribute", header[1]).param("attributeValue", part).param("asOf", "2026-01-01")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total", is(0)));
+	}
+
+	@Test
+	void 시험용_Pack_에서도_속성으로_거르고_검색어와_유형과_함께_쓰며_조회_시점의_값으로_견준다() throws Exception {
+		String packId = "es-attribute-mini";
+		Path pack = load(packId);
+		List<String[]> rows = rows(pack.resolve("data/program-v1.csv"));
+		String name = rows.get(0)[1];
+		String key = rows.get(0)[0];
+
+		// 사업명이 그 값인 의료사업 하나다. 영어 대소문자는 가리지 않지만 이 값은 한글이라 그대로다.
+		search(packId).param("attribute", "사업명").param("attributeValue", name).param("asOf", "2026-01-01")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total", is(1)))
+			.andExpect(jsonPath("$.entities[0].entityId", is(packId + "|의료사업|" + key)));
+		// 유형과 함께: 그 유형이 아니면 없다. 검색어와 함께: 키에 맞지 않으면 없다.
+		search(packId).param("attribute", "사업명").param("attributeValue", name).param("entityType", "전담팀")
+			.param("asOf", "2026-01-01").andExpect(status().isOk()).andExpect(jsonPath("$.total", is(0)));
+		search(packId).param("attribute", "사업명").param("attributeValue", name).param("q", key).param("asOf", "2026-01-01")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total", is(1)));
+		search(packId).param("attribute", "사업명").param("attributeValue", name).param("q", "없는 글자")
+			.param("asOf", "2026-01-01").andExpect(status().isOk()).andExpect(jsonPath("$.total", is(0)));
+		// 값이 들어오기 전의 날짜에는 없다 (첫 판의 적용일은 2026-01-01 이다).
+		search(packId).param("attribute", "사업명").param("attributeValue", name).param("asOf", "2025-12-31")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total", is(0)));
+		// 거르지 않으면 답의 두 항목은 null 이다.
+		search(packId).param("asOf", "2026-01-01").andExpect(status().isOk())
+			.andExpect(jsonPath("$.attribute").value(org.hamcrest.Matchers.nullValue()))
+			.andExpect(jsonPath("$.attributeValue").value(org.hamcrest.Matchers.nullValue()));
+	}
+
+	@Test
+	void 속성으로_거르는_틀린_입력은_어느_항목인지_알리며_거부한다() throws Exception {
+		String packId = "es-attribute-bad";
+		load(packId);
+
+		// 둘은 함께 온다: 하나만 오면 없는 쪽을 알린다.
+		problem(search(packId).param("attribute", "사업명"), 400, "MISSING_ATTRIBUTE_VALUE", "attributeValue");
+		problem(search(packId).param("attribute", "사업명").param("attributeValue", ""), 400, "MISSING_ATTRIBUTE_VALUE",
+				"attributeValue");
+		problem(search(packId).param("attributeValue", "값"), 400, "MISSING_ATTRIBUTE", "attribute");
+		problem(search(packId).param("attribute", "").param("attributeValue", "값"), 400, "MISSING_ATTRIBUTE", "attribute");
+		// 그 Pack 에 없는 속성.
+		problem(search(packId).param("attribute", "없는속성").param("attributeValue", "값"), 400, "UNKNOWN_ATTRIBUTE", "attribute");
+		// 값의 길이와 글자.
+		problem(search(packId).param("attribute", "사업명").param("attributeValue", "가".repeat(201)), 400,
+				"INVALID_ATTRIBUTE_VALUE", "attributeValue");
+		problem(search(packId).param("attribute", "사업명").param("attributeValue", "가\u0000"), 400, "INVALID_ATTRIBUTE_VALUE",
+				"attributeValue");
+		search(packId).param("attribute", "사업명").param("attributeValue", "가".repeat(200)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.total", is(0)));
+		// 한 번에 속성 하나, 값 하나다: 둘을 주면 거부한다.
+		problem(search(packId).param("attribute", "사업명").param("attribute", "운영여부").param("attributeValue", "값"), 400,
+				"INVALID_ATTRIBUTE", "attribute");
+		problem(search(packId).param("attribute", "사업명").param("attributeValue", "값").param("attributeValue", "다른 값"), 400,
+				"INVALID_ATTRIBUTE_VALUE", "attributeValue");
+		// 짝 없는 대리 문자는 저장소가 담지 못하는 글자다.
+		problem(search(packId).param("attribute", "사업명").param("attributeValue", "가\ud800"), 400, "INVALID_ATTRIBUTE_VALUE",
+				"attributeValue");
+	}
+
+	@Test
+	void 속성의_값은_영어_대소문자만_가리지_않고_견준다() throws Exception {
+		String packId = "es-attribute-case";
+		Path pack = load(packId);
+		// 첫 행의 사업명을 영어 글자가 든 지어낸 이름으로 바꾼 둘째 판을 올린다 (다른 칸은 그대로다).
+		List<String> lines = new ArrayList<>(Files.readAllLines(pack.resolve("data/program-v1.csv"), StandardCharsets.UTF_8));
+		String[] first = lines.get(1).split(",", -1);
+		String key = first[0];
+		String korean = first[1];
+		lines.set(1, lines.get(1).replaceFirst(java.util.regex.Pattern.quote(korean), "Home Visit ABC"));
+		Path changed = this.temp.resolve("program-english.csv");
+		Files.write(changed, lines, StandardCharsets.UTF_8);
+		upload(packId, "program", "2026-02-01", changed).andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome", is("ACCEPTED")));
+
+		for (String typed : List.of("Home Visit ABC", "home visit abc", "HOME VISIT ABC")) {
+			search(packId).param("attribute", "사업명").param("attributeValue", typed).param("asOf", "2026-02-01")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.total", is(1)))
+				.andExpect(jsonPath("$.entities[0].entityId", is(packId + "|의료사업|" + key)))
+				// 답의 값은 요청에 적힌 그대로다 (접은 글자가 아니다).
+				.andExpect(jsonPath("$.attributeValue", is(typed)));
+		}
+		// 값 전체가 같아야 한다. 그리고 그 날 앞에는 앞 판의 이름이다.
+		search(packId).param("attribute", "사업명").param("attributeValue", "home visit").param("asOf", "2026-02-01")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total", is(0)));
+		search(packId).param("attribute", "사업명").param("attributeValue", "home visit abc").param("asOf", "2026-01-31")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total", is(0)));
+		search(packId).param("attribute", "사업명").param("attributeValue", korean).param("asOf", "2026-01-31")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total", is(1)));
+	}
+
+	@Test
+	void 속성으로_거른_것은_감사_기록에_속성의_이름만_남고_견준_값은_남지_않는다() throws Exception {
+		String packId = "es-attribute-audit";
+		load(packId);
+		long mark = this.audit.lastId();
+
+		search(packId).param("attribute", "사업명").param("attributeValue", "지어낸-견줄-값").param("asOf", "2026-01-01")
+			.andExpect(status().isOk());
+
+		List<AuditRecord> rows = this.audit.after(mark);
+		assertThat(rows).hasSize(2);
+		assertThat(rows).extracting(AuditRecord::action).containsOnly("searchEntities");
+		assertThat(rows.get(1).target()).contains(packId).contains("사업명");
+		for (AuditRecord row : rows) {
+			assertThat(String.valueOf(row.target()) + row.detail()).doesNotContain("지어낸-견줄-값");
+		}
+	}
+
 	// ── 수용 기준: 나눠 주고 전체 수를 준다 ─────────────────────────────
 
 	@Test

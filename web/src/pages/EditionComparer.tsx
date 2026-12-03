@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type EditionComparison, type EditionList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
+import { Badge } from "../Badge";
 
 // 같은 입력 자료의 두 판을 골라 견준다 (C-16, D7 5절 "두 판의 비교", D2 AD-418).
 // 서버의 compareEditions (docs/api/openapi.yaml) 의 답을 그대로 보여 준다.
@@ -166,7 +167,9 @@ export function EditionComparer({ packId, editions }: { packId: string; editions
                 {compared.result.changes.map((change) => (
                   <tr key={change.itemKey} data-compared-item-key={change.itemKey}>
                     <td>{change.itemKey}</td>
-                    <td data-testid="compared-kind">{KIND_LABEL[change.kind] ?? change.kind}</td>
+                    <td data-testid="compared-kind">
+                      <Badge value={change.kind}>{KIND_LABEL[change.kind] ?? change.kind}</Badge>
+                    </td>
                     <td>
                       <EntityName entity={change.primaryEntity} />
                     </td>

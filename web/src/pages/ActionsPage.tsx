@@ -18,6 +18,7 @@ import { ExportButtons } from "./ExportButtons";
 import { Pager } from "./Pager";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
+import { Badge } from "../Badge";
 
 // 조치 화면. Pack 의 조치를 근거와 함께 보고, 그 자리에서 확정하거나 보류한다.
 // 서버의 listActions, getAction, getChangeImpactScope, decideAction (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -457,7 +458,9 @@ export function ActionsPage() {
                         <br />
                         <small>적용일 {action.basis.effectiveDate}</small>
                       </td>
-                      <td data-testid="status">{STATUS_LABEL[action.status] ?? action.status}</td>
+                      <td data-testid="status">
+                        <Badge value={action.status}>{STATUS_LABEL[action.status] ?? action.status}</Badge>
+                      </td>
                       {/* 담당자는 조치가 만들어질 때 Pack 의 배정 표로 정해진다. 서버가 준 값이다. */}
                       <td data-testid="assignee">{action.assignee ?? "미배정"}</td>
                       <td>

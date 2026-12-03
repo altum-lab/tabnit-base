@@ -27,8 +27,14 @@
   --accent-line: #8cc9c2;
   --red: #b3261e;
   --red-soft: #fbeceb;
-  --amber: #8a5a00;
+  --amber: #7a4f00;
   --amber-soft: #fdf1d8;
+  --amber-line: #e6c98a;
+  --red-line: #e8b4b0;
+  --accent-ink: #075e56;
+  --green: #17693a;
+  --green-soft: #e6f5ec;
+  --green-line: #a5d6b7;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
 
   --f-display: "Outfit", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
@@ -62,6 +68,12 @@
     --red-soft: #33202b;
     --amber: #f0b25a;
     --amber-soft: #33291f;
+    --amber-line: #6b532c;
+    --red-line: #6e3b46;
+    --accent-ink: #3fd1c5;
+    --green: #6fd08f;
+    --green-soft: #15302a;
+    --green-line: #2f6b4b;
     --shadow: none;
   }
 }
@@ -629,6 +641,45 @@ button:disabled {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* ── 상태의 배지 (D-27). 바탕은 한 가지 색으로 칠한다 (명암비를 잴 수 있게). ── */
+.badge {
+  display: inline-block;
+  padding: 1px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--head);
+  color: var(--ink2);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.badge[data-tone="ok"] {
+  background: var(--green-soft);
+  border-color: var(--green-line);
+  color: var(--green);
+}
+
+.badge[data-tone="warn"] {
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+  color: var(--amber);
+}
+
+.badge[data-tone="hot"] {
+  background: var(--red-soft);
+  border-color: var(--red-line);
+  color: var(--red);
+}
+
+.badge[data-tone="accent"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  /* 옅은 강조색 바탕 위에서는 강조색보다 진한 글자를 쓴다 (밝은 바탕에서 명암비 4.5 를 넘게). */
+  color: var(--accent-ink);
 }
 
 /* ── 알림과 상태. 글자는 본문 색으로 두고, 띠의 색으로 종류를 알린다. ── */

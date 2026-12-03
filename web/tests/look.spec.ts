@@ -112,10 +112,29 @@ for (const scheme of ["light", "dark"] as const) {
     await expectReadable(page.getByLabel("Pack"), "고르는 칸");
     await expectReadable(page.locator("main small").first(), "작은 글자");
     await expectReadable(page.locator("main code").first(), "식별자");
+    // 상태의 배지 (카드 D-27): 조치의 상태마다 말에 색이 입혀지고, 그 색에서도 읽을 수 있다.
+    const statuses = table.locator('[data-testid="status"] .badge');
+    await expect(statuses.first()).toBeVisible();
+    for (const badge of await statuses.all()) {
+      await expectReadable(badge, `조치의 상태 배지 (${await badge.innerText()})`);
+      expect(await badge.evaluate((element) => getComputedStyle(element).borderRadius), "배지는 둥글다").not.toBe("0px");
+    }
 
     // 변동 감지 화면: 보내는 단추.
     await page.goto("/changes");
     await expectReadable(page.getByRole("button", { name: "올리기" }), "보내는 단추");
+    await page.goto("/changes?packId=e2e-actions");
+    const kinds = page.getByRole("region", { name: "변동 이벤트" }).locator(".badge");
+    await expect(kinds.first()).toBeVisible();
+    // 이 목록에는 종류 (추가, 변경, 삭제)와 상태 (처리됨)가 함께 있다: 뜻이 다르면 색이 다르다.
+    const tones = new Map<string, string>();
+    for (const badge of await kinds.all()) {
+      const text = await badge.innerText();
+      await expectReadable(badge, `변동 이벤트의 배지 (${text})`);
+      tones.set(text, (await badge.getAttribute("data-tone"))!);
+    }
+    expect(tones.get("추가"), "추가와 삭제는 색이 다르다").not.toBe(tones.get("삭제"));
+    expect(new Set(tones.values()).size, "배지의 색이 여럿이다").toBeGreaterThan(2);
 
     // 영향 범위 화면: 안내와 알림.
     await page.goto("/impact");

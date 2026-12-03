@@ -3871,10 +3871,15 @@ components:
           description: 적재할 Pack 의 id. 서버의 Pack 폴더 바로 아래에 있는 폴더의 이름이다
     PackLoadRequested:
       type: object
-      required: [packId, outcome, request, warnings]
+      required: [packId, outcome, request, warnings, approverAvailable]
       properties:
         packId:
           type: string
+        approverAvailable:
+          type: boolean
+          description: >-
+            이 요청을 승인할 수 있는 다른 사람이 있는가. 쓰는 계정 가운데 요청한 사람이 아니고 Pack 관리 권한이 있는 사람이
+            있으면 true 다. false 여도 요청은 남는다. 그런 사람이 생길 때까지 승인되지 않는다. UNCHANGED 면 늘 true 다
         outcome:
           type: string
           enum: [REQUESTED, UNCHANGED]

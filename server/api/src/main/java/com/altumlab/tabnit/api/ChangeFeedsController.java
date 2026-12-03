@@ -72,10 +72,11 @@ class ChangeFeedsController {
 			ChangeFeedSignature.verify(this.trusted.keys(), manifest, signature, content, packId, inputSourceId, date);
 		}
 		catch (ChangeFeedRejectedException e) {
-			// 서명 때문에 받지 않는다. 아무것도 넣지 않았다. 거부의 코드를 감사 기록에 남긴다: 코드가 곧 사유다 (D7 5절
-			// "변동 피드"의 표).
+			// 서명 때문에 받지 않는다. 아무것도 넣지 않았다. 거부의 코드와 사유의 문구를 감사 기록에 남긴다 (D2 AD-501).
+			// 문구는 link 가 쓴 것이다: 목록과 서명과 파일의 내용은 담기지 않는다 (요청의 넣을 곳은 target 에도 남는다).
 			AuditTrail.detail("outcome", "REJECTED");
 			AuditTrail.detail("reasonCode", "FEED_" + e.code());
+			AuditTrail.detail("reason", e.getMessage());
 			throw new EditionRejectedException("FEED_" + e.code(), null, false, e.getMessage());
 		}
 		AuditTrail.detail("signature", "VERIFIED");

@@ -1750,6 +1750,8 @@ export interface components {
         };
         PackLoadRequested: {
             packId: string;
+            /** @description 이 요청을 승인할 수 있는 다른 사람이 있는가. 쓰는 계정 가운데 요청한 사람이 아니고 Pack 관리 권한이 있는 사람이 있으면 true 다. false 여도 요청은 남는다. 그런 사람이 생길 때까지 승인되지 않는다. UNCHANGED 면 늘 true 다 */
+            approverAvailable: boolean;
             /**
              * @description REQUESTED 요청을 남겼다. UNCHANGED 이미 적재된 것과 같아 요청을 만들지 않았다
              * @enum {string}

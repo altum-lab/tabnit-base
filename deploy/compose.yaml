@@ -39,6 +39,9 @@ services:
       # 적지 않으면 서명한 Pack 을 받지 않고 서명이 없는 Pack 은 받는다. REQUIRED 를 true 로 하면 서명이 없는 Pack 을 거부한다.
       TABNIT_PACK_SIGNATURE_PUBLIC_KEYS: ${TABNIT_PACK_SIGNATURE_PUBLIC_KEYS:-}
       TABNIT_PACK_SIGNATURE_REQUIRED: ${TABNIT_PACK_SIGNATURE_REQUIRED:-false}
+      # 변동 피드의 서명 (D7 5절 "변동 피드", D2 AD-497). 피드를 보내는 쪽의 공개 열쇠다. 적는 법은 Pack 의 서명의 열쇠와 같고
+      # 그 열쇠와 따로다. 적지 않으면 변동 피드를 받지 않는다.
+      TABNIT_FEED_SIGNATURE_PUBLIC_KEYS: ${TABNIT_FEED_SIGNATURE_PUBLIC_KEYS:-}
     ports:
       # 이 PC 에서만 열린다.
       - "127.0.0.1:${TABNIT_PORT:-8088}:8080"

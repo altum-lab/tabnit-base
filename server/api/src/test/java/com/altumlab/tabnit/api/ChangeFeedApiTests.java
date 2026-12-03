@@ -164,10 +164,17 @@ class ChangeFeedApiTests {
 		EditionRecords editions = new EditionRecords(this.dataSource);
 		assertThat(editions.latestEdition(packId, "guideline").orElseThrow().editionNo()).isEqualTo(1);
 		assertThat(editions.latestEdition(packId, "team")).isEmpty();
-		// 거부의 코드가 감사 기록에 남는다.
-		assertThat(audit(packId)).contains("outcome=REJECTED; reasonCode=FEED_CONTENT_MISMATCH",
-				"outcome=REJECTED; reasonCode=FEED_SIGNATURE_MISMATCH", "outcome=REJECTED; reasonCode=FEED_TARGET_MISMATCH",
-				"outcome=REJECTED; reasonCode=FEED_INVALID_MANIFEST");
+		// 거부의 코드와 사유의 문구가 감사 기록에 남는다 (D2 AD-501). 문구는 제품이 쓴 것이다: 목록과 서명은 담기지 않는다.
+		assertThat(audit(packId)).contains(
+				"outcome=REJECTED; reasonCode=FEED_CONTENT_MISMATCH; reason=변동 피드의 파일의 내용이 서명한 목록에 적힌 것과 다릅니다."
+						+ " 파일이 바뀌었습니다. 피드를 보낸 쪽에서 파일과 목록과 서명을 다시 받으세요.",
+				"outcome=REJECTED; reasonCode=FEED_SIGNATURE_MISMATCH; reason=변동 피드의 서명이 목록과 맞지 않습니다. 목록이나 서명이"
+						+ " 바뀌었거나, 이 설치가 믿지 않는 열쇠로 서명했습니다. 피드를 보낸 쪽에서 목록과 서명을 다시 받으세요.");
+		assertThat(audit(packId)).anyMatch(
+				line -> line.startsWith("outcome=REJECTED; reasonCode=FEED_TARGET_MISMATCH; reason=이 변동 피드는 다른 곳에"));
+		assertThat(audit(packId)).anyMatch(
+				line -> line.startsWith("outcome=REJECTED; reasonCode=FEED_INVALID_MANIFEST; reason=변동 피드의 목록의 모양이"));
+		assertThat(audit(packId)).noneMatch(line -> line.contains(signature));
 
 		// 서명이 맞아도 변경 묶음으로 받지 않는 것은 판 올리기와 같이 거부한다 (앞 판보다 앞선 적용일).
 		String early = manifest(content, packId + "/guideline/2025-12-31");

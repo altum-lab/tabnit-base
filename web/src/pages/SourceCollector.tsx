@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type EditionSubmission, type Source } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
+import type { components } from "../api/schema";
+import { CollectionOutcome } from "./CollectionOutcome";
+
+type CollectionRun = components["schemas"]["SourceCollectionRun"];
 
 // 소스에서 읽어 오기 (카드 C-24, C-25, D7 "소스에서 읽어 오기", D2 AD-492, AD-493). 변동 감지 화면에서 고른 입력 자료에 등록된
 // 소스 (데이터베이스의 표, REST API 의 주소)가 있으면, 파일을 올리는 대신 그 소스에서 읽어 새 판으로 넣는다. 서버의
@@ -20,6 +24,7 @@ export function SourceCollector({
   onStart,
   onDone,
   onFailed,
+  onRan,
 }: {
   packId: string;
   inputSourceId: string;
@@ -29,6 +34,8 @@ export function SourceCollector({
   onStart: () => void;
   onDone: (result: EditionSubmission) => void;
   onFailed: (message: string) => void;
+  // 지금 돌린 수집이 끝났다 (카드 D-35). 판이 생겼을 수 있으니 부르는 쪽이 목록을 다시 받는다.
+  onRan: () => void;
 }) {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [collecting, setCollecting] = useState<string | null>(null);
@@ -36,6 +43,9 @@ export function SourceCollector({
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [scheduling, setScheduling] = useState<string | null>(null);
   const [scheduled, setScheduled] = useState<{ sourceId: string; ok: boolean; message: string } | null>(null);
+  // 지금 돌리고 있는 소스와, 마지막으로 돌린 결과 (서버가 준 수집의 기록이나, 돌리지 못한 까닭의 문구).
+  const [running, setRunning] = useState<string | null>(null);
+  const [ran, setRan] = useState<{ sourceId: string; run?: CollectionRun; message?: string } | null>(null);
   // 가장 나중에 고른 Pack 의 답만 쓴다.
   const latest = useRef(0);
 
@@ -76,6 +86,29 @@ export function SourceCollector({
       onFailed(CONNECTION_FAILED);
     } finally {
       setCollecting(null);
+    }
+  }
+
+  // 예약을 기다리지 않고 지금 한 번 돌린다 (서버의 runSourceCollection). 적용일은 받지 않는다: 수집이 돈 날이다.
+  // 읽어 오지 못했거나 받아들여지지 않은 것도 수집의 결과로 온다 (200): 결과의 칸에 그대로 보인다.
+  async function runNow(source: Source) {
+    if (running || collecting || disabled) {
+      return;
+    }
+    setRunning(source.id);
+    setRan(null);
+    try {
+      const { data, error, response } = await api.POST("/api/v1/source-collection-runs", { body: { sourceId: source.id } });
+      if (data) {
+        setRan({ sourceId: source.id, run: data });
+        onRan();
+      } else {
+        setRan({ sourceId: source.id, message: messageOf(error, response.status) });
+      }
+    } catch {
+      setRan({ sourceId: source.id, message: CONNECTION_FAILED });
+    } finally {
+      setRunning(null);
     }
   }
 
@@ -147,7 +180,32 @@ export function SourceCollector({
             <button type="button" disabled={disabled || collecting !== null || !effectiveDate} onClick={() => void collect(source)}>
               읽어 오기
             </button>
-            {collecting === source.id && <span role="status"> 읽어 오는 중입니다…</span>}
+            {collecting === source.id && <span role="status"> 읽어 오는 중입니다…</span>}{" "}
+            <button type="button" disabled={disabled || collecting !== null || running !== null} onClick={() => void runNow(source)}>
+              지금 돌리기
+            </button>
+            {running === source.id && <span role="status"> 수집을 돌리는 중입니다…</span>}
+            {ran?.sourceId === source.id && ran.message !== undefined && (
+              <span role="alert" data-testid="collector-run-result">
+                {" "}
+                {ran.message}
+              </span>
+            )}
+            {ran?.sourceId === source.id && ran.run !== undefined && (
+              <span role="status" data-testid="collector-run-result">
+                {" "}
+                <CollectionOutcome run={ran.run} />
+                {ran.run.rowCount !== null && (
+                  <>
+                    {" "}
+                    읽은 행 {ran.run.rowCount}
+                    {ran.run.incrementCount !== null && `, 넣은 행 ${ran.run.incrementCount}`}
+                    {ran.run.changeCount !== null && `, 생긴 변동 ${ran.run.changeCount}`}
+                    {ran.run.deferredCount !== null && ran.run.deferredCount > 0 && `, 다음 날로 미룬 행 ${ran.run.deferredCount}`}
+                  </>
+                )}
+              </span>
+            )}
             <br />
             <span data-testid="collector-schedule" data-minutes={source.scheduleMinutes ?? ""}>
               예약: {source.scheduleMinutes === null ? "없음" : `${source.scheduleMinutes}분마다 (예약한 사람: ${source.scheduledBy})`}
@@ -172,10 +230,11 @@ export function SourceCollector({
           </li>
         ))}
       </ul>
-      {!effectiveDate && <p>읽어 오려면 위에서 적용일을 정하세요.</p>}
+      {!effectiveDate && <p>읽어 오려면 위에서 적용일을 정하세요. 지금 돌리기는 적용일을 받지 않습니다: 수집이 돈 날이 적용일입니다.</p>}
       <p>
         <small>
-          예약 간격 (분)을 적어 저장하면 서버가 그 간격마다 이 소스를 스스로 수집합니다 (예: 60 은 한 시간마다, 1440 은 하루마다.
+          <strong>지금 돌리기</strong>는 예약을 기다리지 않고 같은 수집을 한 번 돌립니다 (앞에 읽어 넣은 표와 견줘 바뀐 행만
+          넣습니다). 예약 간격 (분)을 적어 저장하면 서버가 그 간격마다 이 소스를 스스로 수집합니다 (예: 60 은 한 시간마다, 1440 은 하루마다.
           비우고 저장하면 예약을 지웁니다). 데이터베이스의 소스는 앞에 읽어 넣은 표와 견줘 바뀐 행만 넣습니다. 그 날 이미 넣은
           행이 다시 바뀌면 다음 날의 수집에 들어갑니다. 결과는 소스 화면의 "수집 이력"에 남습니다.
         </small>

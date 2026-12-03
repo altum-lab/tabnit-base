@@ -335,6 +335,11 @@ export function ChangesPage() {
             void loadPacks();
           }}
           onFailed={(message) => setUpload({ kind: "failed", message })}
+          onRan={() => {
+            // 지금 돌린 수집이 판을 만들었을 수 있다: 아래의 목록들과 Pack 의 목록을 다시 받는다.
+            setUploadCount((count) => count + 1);
+            void loadPacks();
+          }}
         />
       )}
 

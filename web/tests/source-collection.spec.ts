@@ -136,3 +136,60 @@ test("읽어 오기의 자리에서 소스에 예약을 적고 지운다", async
   await expect(row.getByTestId("collector-schedule")).toContainText("없음");
   expect(sent.map((body) => (body as { scheduleMinutes: number | null }).scheduleMinutes)).toEqual([0, 60, null]);
 });
+
+// D-35 수용 기준: 변동 감지 화면에서 소스의 수집을 지금 돌리고 (바뀐 것만, 적용일은 오늘), 결과를 한국어로 본다.
+// 소스 화면의 수집 이력은 결과를 배지로, 까닭을 코드만이 아니라 무엇을 하면 되는지의 글로 보인다.
+test("소스의 수집을 지금 돌리면 결과가 한국어로 나오고, 수집 이력에 그 줄이 배지와 함께 남는다", async ({ context, page }) => {
+  await login(context, E2E_OTHER_USER);
+  await choose(page);
+  const row = page.getByTestId("source-collector").locator(`li[data-source-name="${SOURCE}"]`);
+  // 지금 돌리기는 적용일을 받지 않는다: 적용일을 정하지 않아도 누를 수 있다.
+  const run = row.getByRole("button", { name: "지금 돌리기" });
+  await expect(run).toBeEnabled();
+  await run.click();
+  const result = row.getByTestId("collector-run-result");
+  await expect(result).toBeVisible();
+  // 표가 그대로이면 바뀐 것이 없고, 처음이면 판이 생긴다 (띄워 둔 서버를 다시 써도 되도록 둘 다 받는다).
+  await expect(result.locator(".badge")).toHaveText(/^(판이 생김|바뀐 것 없음)$/);
+  await expect(result).toContainText(/읽은 행 \d+/);
+
+  // 수집 이력: 맨 위의 줄이 방금 돌린 것이다 (내가 돌렸다).
+  await page.goto("/sources");
+  await page.getByLabel("Pack").selectOption(PACK);
+  await page.locator(`tr[data-source-name="${SOURCE}"]`).getByRole("button", { name: "수집 이력", exact: true }).click();
+  const first = page.getByTestId("source-runs").locator("tbody tr").first();
+  await expect(first.getByTestId("run-actor")).toHaveText(E2E_OTHER_USER.loginId);
+  await expect(first.getByTestId("run-outcome").locator(".badge")).toHaveText(/^(판이 생김|바뀐 것 없음)$/);
+});
+
+test("읽어 오지 못한 수집은 까닭을 코드와 함께 무엇을 하면 되는지의 글로 보인다", async ({ context, page }) => {
+  await login(context, E2E_OTHER_USER);
+  const run = (seq: number, outcome: string, reasonCode: string | null) => ({
+    sourceId: "지어낸-소스", seq, trigger: "SCHEDULED", startedAt: "2026-03-01T00:00:00Z", outcome, mode: null,
+    rowCount: null, incrementCount: null, changeCount: null, deferredCount: null, editionId: null, reasonCode, actor: "token:지어낸",
+  });
+  // 서버의 답을 지어낸다: 밖의 데이터베이스가 느리거나 닿지 않는 일을 시험용 서버로는 만들 수 없다.
+  await page.route("**/api/v1/source-collection-runs*", (route) =>
+    route.fulfill({
+      json: {
+        sourceId: "지어낸-소스", total: 3, offset: 0, limit: 50,
+        runs: [run(3, "FAILED", "COLLECTION_TIMEOUT"), run(2, "REJECTED", "지어낸_모르는_코드"), run(1, "SKIPPED", null)],
+      },
+    }),
+  );
+  await page.goto("/sources");
+  await page.getByLabel("Pack").selectOption(PACK);
+  await page.locator(`tr[data-source-name="${SOURCE}"]`).getByRole("button", { name: "수집 이력", exact: true }).click();
+  const rows = page.getByTestId("source-runs").locator("tbody tr");
+  await expect(rows).toHaveCount(3);
+  // 아는 코드: 무엇이 일어났고 무엇을 하면 되는지.
+  await expect(rows.nth(0).getByTestId("run-outcome").locator('.badge[data-tone="hot"]')).toHaveText("읽어 오지 못함");
+  await expect(rows.nth(0).getByTestId("run-reason")).toContainText("제한 시간");
+  await expect(rows.nth(0).getByTestId("run-reason")).toContainText("COLLECTION_TIMEOUT");
+  // 모르는 코드: 코드를 그대로 보이고 어디서 까닭을 볼 수 있는지 알린다.
+  await expect(rows.nth(1).getByTestId("run-reason")).toContainText("지어낸_모르는_코드");
+  await expect(rows.nth(1).getByTestId("run-reason")).toContainText("올리지 않고 돌려 보기");
+  // 까닭이 없는 줄에는 까닭의 글이 없다.
+  await expect(rows.nth(2).getByTestId("run-reason")).toHaveCount(0);
+  await expect(rows.nth(2).getByTestId("run-outcome").locator(".badge")).toHaveText("다른 수집이 돌고 있어 건너뜀");
+});

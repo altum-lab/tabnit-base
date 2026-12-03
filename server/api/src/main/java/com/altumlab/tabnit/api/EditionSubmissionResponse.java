@@ -25,7 +25,7 @@ import java.util.TreeMap;
  */
 record EditionSubmissionResponse(String outcome, String editionId, String packId, String inputSourceId,
 		String inputSourceLabel, int editionNo, String kind,
-		LocalDate effectiveDate, int itemCount, List<Change> changes, List<Notice> notices,
+		LocalDate effectiveDate, String contentHash, int itemCount, List<Change> changes, List<Notice> notices,
 		List<QuarantinedRowSummary> quarantinedRows, List<Retried> retriedChanges, boolean processingNotStarted) {
 
 	/**
@@ -136,7 +136,8 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 			.toList();
 		return new EditionSubmissionResponse(IngestOutcome.ACCEPTED.name(), edition.id(), edition.packId(),
 				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.kind().name(),
-				edition.effectiveDate(), itemCount, changes, shown, QuarantinedRowSummary.of(quarantined, pack), List.of(),
+				edition.effectiveDate(), edition.contentHash(), itemCount, changes, shown,
+				QuarantinedRowSummary.of(quarantined, pack), List.of(),
 				false);
 	}
 
@@ -211,7 +212,9 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 		}
 		return new EditionSubmissionResponse(result.ingest().outcome().name(), edition.id(), edition.packId(),
 				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.kind().name(),
-				edition.effectiveDate(), accepted && mapping != null ? mapping.items().size() : 0, changes, notices,
+				// 원본의 해시는 link 가 저장해 둔 그 판의 값이다 (D2 AD-504). 여기서 다시 계산하지 않는다.
+				edition.effectiveDate(), edition.contentHash(), accepted && mapping != null ? mapping.items().size() : 0, changes,
+				notices,
 				// 받아들인 판의 것만 싣는다: 판이 되지 않았으면 격리한 것도 저장하지 않았다.
 				QuarantinedRowSummary.of(accepted && mapping != null ? mapping.quarantined() : List.of(), pack), retried,
 				result.processingNotStarted());

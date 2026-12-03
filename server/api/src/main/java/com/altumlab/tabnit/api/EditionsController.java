@@ -81,7 +81,8 @@ class EditionsController {
 
 	/** 규격의 EditionListItem. 수는 link 가 저장된 것을 센 값이다. */
 	record ListItem(String editionId, String inputSourceId, String inputSourceLabel, int editionNo, String kind,
-			LocalDate effectiveDate, Instant receivedAt, String fileName, int itemCount, int changeCount, int noticeCount) {
+			LocalDate effectiveDate, Instant receivedAt, String fileName, String contentHash, int itemCount, int changeCount,
+			int noticeCount) {
 	}
 
 	/** 지난 판의 목록 (규격의 listEditions, D7 5절 "지난 판", D2 AD-383). 나누는 일과 순서는 link 가 정한다. */
@@ -104,7 +105,7 @@ class EditionsController {
 			.map(entry -> new ListItem(entry.edition().id(), entry.edition().inputSourceId(),
 					labels.label(packId, entry.edition().inputSourceId()), entry.edition().editionNo(),
 					entry.edition().kind().name(), entry.edition().effectiveDate(), entry.edition().receivedAt(),
-					entry.edition().fileName(),
+					entry.edition().fileName(), entry.edition().contentHash(),
 					entry.itemCount(), entry.changeCount(), entry.noticeCount()))
 			.toList();
 		return new ListResponse(packId, found.total(), page.offset(), page.limit(), items);

@@ -37,9 +37,32 @@ export function LoginPage({ notice, onLogin }: { notice: string | null; onLogin:
   }
 
   return (
-    <main>
-      <section aria-labelledby="login-title" className="login">
+    <main className="login-screen">
+      <div className="login-hero">
         <Brand />
+        <p className="login-lead">
+          문서나 규정이 바뀌면 <em>영향이 닿는 대상</em>을 찾고, <em>해야 할 일</em>을 만들어 담당자가 확정합니다.
+        </p>
+        <ol className="login-flow">
+          <li>
+            <strong>변동</strong>
+            <span>새 판을 올리면 앞 판과 견줘 바뀐 항목을 찾습니다</span>
+          </li>
+          <li>
+            <strong>영향</strong>
+            <span>관계를 따라 영향이 닿는 대상과 그 경로를 찾습니다</span>
+          </li>
+          <li>
+            <strong>조치</strong>
+            <span>규칙으로 해야 할 일을 만들고 근거 조항을 붙입니다</span>
+          </li>
+          <li>
+            <strong>확정</strong>
+            <span>담당자가 근거를 확인하고 확정합니다</span>
+          </li>
+        </ol>
+      </div>
+      <section aria-labelledby="login-title" className="login">
         <h1 id="login-title">로그인</h1>
         {notice && <p role="status">{notice}</p>}
         <form onSubmit={submit}>

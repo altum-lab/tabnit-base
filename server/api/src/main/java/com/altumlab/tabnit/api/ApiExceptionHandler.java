@@ -38,7 +38,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler(ApiProblemException.class)
 	ProblemDetail handle(ApiProblemException e) {
-		return problem(e.status(), title(e.status()), e.code(), e.field(), e.getMessage());
+		ProblemDetail problem = problem(e.status(), title(e.status()), e.code(), e.field(), e.getMessage());
+		if (e instanceof ConstraintViolationProblem violated) {
+			// 등록하려는 개체가 어긴 제약을 모두 담는다 (D7 4절 "개체 등록").
+			problem.setProperty("violations", violated.violations());
+		}
+		return problem;
 	}
 
 	/** 올린 파일을 받아들이지 않았다. 거부한 이유의 코드와 값을 함께 담는다 (D7 5절). */

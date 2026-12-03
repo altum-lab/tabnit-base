@@ -54,7 +54,11 @@ export interface paths {
          */
         get: operations["searchEntities"];
         put?: never;
-        post?: never;
+        /**
+         * 개체 하나를 등록한다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 밖의 시스템은 그 권한의 토큰으로 부른다. 새 개체 하나와 그 속성 값을 넣는다: 그 유형의 "직접 등록" 입력 자료 (id 는 direct:유형)의 변경 묶음 하나가 되어, 판이 하나 생기고 추가의 변동 이벤트가 판 올리기와 같은 차례로 처리된다 (영향 범위, 규칙, 조치). 값은 적용일부터 유효하다. 이미 있는 개체는 받지 않는다 (409 ENTITY_EXISTS: 파일로 들어왔든, 직접 등록했든, 관계의 끝으로만 만들어졌든). Pack 의 제약을 어기는 개체는 받지 않는다 (400 CONSTRAINT_VIOLATION, violations 에 어긴 것이 모두 있다. 값을 하나도 주지 않은 등록에도 건다): 판으로 올리는 자료가 제약을 어겨도 받고 보고하는 것과 다르다. 관계는 등록하지 않는다. 등록한 개체를 고치거나 지우는 길은 없다
+         */
+        post: operations["registerEntity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2352,6 +2356,40 @@ export interface components {
             /** @description 그 관계의 도착 개체. 표시 이름은 판의 적용일의 값이다 */
             target: components["schemas"]["EntityRef"];
         };
+        /** @description 개체 하나를 등록한 결과 */
+        EntityRegistration: {
+            packId: string;
+            /**
+             * Format: date
+             * @description 조회 시점. 이 등록의 적용일이다. entity 의 표시 이름은 이 날짜의 값이다
+             */
+            asOf: string;
+            entity: components["schemas"]["EntityRef"];
+            /** @description 근거. 어느 입력 자료의 어느 판으로 들어갔는가 */
+            basis: {
+                /** @description 그 유형의 직접 등록 입력 자료의 id (direct:유형) */
+                inputSourceId: string;
+                inputSourceLabel: string;
+                editionNo: number;
+                /** Format: date */
+                effectiveDate: string;
+            };
+            /** @description 이 등록이 만든 판 (변경 묶음)의 id */
+            editionId: string;
+            /** @description 이 등록의 변동 이벤트의 id. 읽지 못했으면 null (등록은 됐다) */
+            changeEventId: string | null;
+            /** @description 그 변동 이벤트의 처리 결과. 변동 이벤트를 읽지 못했으면 null */
+            processing: {
+                /** @enum {string} */
+                status: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
+                failedStage: string | null;
+                failureCode: string | null;
+                /** @description 이 변동으로 만든 조치의 수 */
+                actionCount: number;
+            } | null;
+            /** @description 등록은 됐는데 변동의 처리를 시작하지 못했는가. 그러면 변동은 대기로 남아 다음 처리에서 처리된다 */
+            processingNotStarted: boolean;
+        };
         EntityList: {
             packId: string;
             /**
@@ -2392,6 +2430,19 @@ export interface components {
             /** @description 답에 쓴 한 번에 주는 수 */
             limit: number;
             violations: components["schemas"]["ConstraintViolation"][];
+        };
+        /** @description 등록할 개체가 어긴 제약 하나 */
+        EntityRegistrationViolation: {
+            /** @description 어긴 속성의 이름. 속성에 건 제약이 아니면 null */
+            attribute: string | null;
+            /** @description 걸린 값 (표준 표기). 값이 없어서 어긴 것이면 null */
+            value: string | null;
+            /** @description 제약의 종류 (예 MinInclusive, MinCount) */
+            constraintKind: string;
+            /** @description 그 제약이 딸린, 이름 있는 제약의 이름. 없으면 null */
+            constraintName: string | null;
+            /** @description 알리는 한국어 문구 */
+            message: string;
         };
         /** @description 제약의 위반 하나 */
         ConstraintViolation: {
@@ -2794,13 +2845,15 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
             problems?: components["schemas"]["PackProblem"][];
             /** @description code 가 PACK_CHANGE_REJECTED 일 때만 있다. 이미 적재된 정의와 맞지 않는 곳. pack 이 준 순서 그대로다 */
             reasons?: string[];
+            /** @description code 가 CONSTRAINT_VIOLATION 일 때만 있다. 등록할 개체가 어긴 제약 전부. pack 이 준 순서 그대로다 */
+            violations?: components["schemas"]["EntityRegistrationViolation"][];
         };
     };
     responses: {
@@ -2929,6 +2982,52 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    registerEntity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @description 개체 유형의 이름. 그 Pack 의 온톨로지에 있어야 한다 */
+                    entityType: string;
+                    /** @description 개체의 키. 앞뒤에 빈칸 (줄 바꿈 없는 빈칸 포함)과 가운데의 줄바꿈 (CR)이 없어야 한다. 길이는 세로 막대와 역빗금을 두 글자로 세어 200자까지다 */
+                    key: string;
+                    /** @description 속성의 이름에서 값. 그 유형 (과 그 상위 유형)의 속성만 받는다. 값은 표준 표기로 받는다: 정수는 수나 숫자의 글자, 소수는 숫자와 소수점의 글자 ("0.75". 소수점이 있는 수는 정밀도를 잃을 수 있어 받지 않는다), 날짜는 2026-03-01 모양의 글자, 참·거짓은 true 와 false, 글자는 그대로 (앞뒤의 빈칸은 뗀다. 여러 줄이면 줄바꿈은 LF 로만 적는다: 캐리지 리턴 CR 이 든 값은 받지 않는다). 값이 없는 속성은 적지 않는다 (null 과 빈 글자는 받지 않는다). 없으면 값 없이 개체만 등록한다 (그때도 제약에 건다) */
+                    values?: {
+                        [key: string]: string | number | boolean;
+                    };
+                    /**
+                     * Format: date
+                     * @description 적용일. 값이 이 날부터 유효하고 변동의 날짜가 된다. 없으면 설치 설정의 시간대에서의 오늘. 0001-01-02 부터 9999-12-31 까지. 같은 유형의 앞 등록의 적용일보다 앞설 수 없다
+                     */
+                    effectiveDate?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 등록했다. 등록한 개체, 조회 시점 (적용일), 근거 (입력 자료와 판), 변동 이벤트와 그 처리 결과 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityRegistration"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

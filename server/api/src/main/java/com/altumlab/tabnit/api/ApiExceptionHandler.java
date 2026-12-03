@@ -75,6 +75,26 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 		return problem;
 	}
 
+	/** 적재의 요청이나 판정을 받지 않았다. 아무것도 바뀌지 않았다 (D7 10절 "적재의 승인"). 문구는 pack 이 준 것이다. */
+	@ExceptionHandler(com.altumlab.tabnit.pack.PackLoadRequestRejectedException.class)
+	ProblemDetail handle(com.altumlab.tabnit.pack.PackLoadRequestRejectedException e) {
+		HttpStatus status = switch (e.reason()) {
+			case NOT_FOUND -> HttpStatus.NOT_FOUND;
+			case PENDING_EXISTS, NOT_PENDING, SAME_PERSON, FOLDER_CHANGED -> HttpStatus.CONFLICT;
+		};
+		String code = switch (e.reason()) {
+			case NOT_FOUND -> "PACK_LOAD_REQUEST_NOT_FOUND";
+			case PENDING_EXISTS -> "PACK_LOAD_REQUEST_PENDING";
+			case NOT_PENDING -> "PACK_LOAD_REQUEST_NOT_PENDING";
+			case SAME_PERSON -> "PACK_LOAD_SAME_PERSON";
+			case FOLDER_CHANGED -> "PACK_FOLDER_CHANGED";
+		};
+		// 감사 기록에 왜 받지 않았는지를 남긴다.
+		AuditTrail.detail("rejected", e.reason().name());
+		// 없는 요청은 요청의 차례가 틀린 것이다.
+		return problem(status, title(status), code, status == HttpStatus.NOT_FOUND ? "seq" : null, e.getMessage());
+	}
+
 	/** 지금의 상태에서는 할 수 없는 확정이나 보류. 조치의 지금 상태와 마지막 이력을 함께 담는다 (D7 7절). */
 	@ExceptionHandler(ActionDecisionConflictException.class)
 	ProblemDetail handle(ActionDecisionConflictException e) {

@@ -138,7 +138,8 @@ class ApiConfiguration implements WebMvcConfigurer {
 	@Bean
 	PackLoading packLoading(DataSource dataSource, Clock clock, @Value("${tabnit.packs-dir:}") String packsDirectory,
 			EditionProcessing processing, @Value("${tabnit.pack-signature.public-keys:}") String signatureKeys,
-			@Value("${tabnit.pack-signature.required:false}") boolean signatureRequired) {
+			@Value("${tabnit.pack-signature.required:false}") boolean signatureRequired,
+			@Value("${tabnit.pack-load.approval-required:false}") boolean approvalRequired) {
 		// Pack 의 서명을 검증할 공개 열쇠와, 서명이 없는 Pack 을 거부할지는 설치 설정에서 받는다 (D2 AD-472, AD-490).
 		// 열쇠를 읽지 못하면 서버가 뜨지 않는다: 틀린 설정으로 서명을 보지 않은 채 돌지 않는다.
 		PackSignaturePolicy signaturePolicy;
@@ -149,7 +150,7 @@ class ApiConfiguration implements WebMvcConfigurer {
 			throw new IllegalStateException("설치 설정 tabnit.pack-signature.public-keys 와 tabnit.pack-signature.required 를"
 					+ " 확인하세요. " + e.getMessage(), e);
 		}
-		return new PackLoading(dataSource, clock, packsDirectory, processing, signaturePolicy);
+		return new PackLoading(dataSource, clock, packsDirectory, processing, signaturePolicy, approvalRequired);
 	}
 
 	/** 감사 기록의 저장 (common). */
@@ -313,6 +314,29 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new EditionRecords(dataSource);
 	}
 
+	/**
+	 * 변동 피드의 서명을 검증할 공개 열쇠 (카드 C-21, D2 AD-472, AD-497). Pack 의 서명의 열쇠와 따로 둔다: 피드를 보내는
+	 * 쪽의 열쇠로 Pack 을 적재할 수 없고 그 반대도 안 된다. 적지 않으면 피드를 받지 않는다. 열쇠를 읽지 못하면 서버가 뜨지
+	 * 않는다: 틀린 설정으로 서명을 보지 않은 채 돌지 않는다.
+	 */
+	@Bean
+	ChangeFeedsController.TrustedKeys changeFeedKeys(@Value("${tabnit.feed-signature.public-keys:}") String publicKeys) {
+		try {
+			return new ChangeFeedsController.TrustedKeys(PackSignaturePolicy.of(publicKeys, false).trustedKeys());
+		}
+		catch (IllegalArgumentException e) {
+			// 열쇠의 글을 읽는 것은 pack 의 것을 쓴다: 그 문구는 Pack 의 서명을 말한다. 어느 설정인지를 앞에 밝힌다.
+			throw new IllegalStateException("설치 설정 tabnit.feed-signature.public-keys (변동 피드의 서명을 검증할 공개 열쇠)를"
+					+ " 읽지 못했습니다. ECDSA P-256 의 공개 열쇠를 PEM 이나 그 안의 base64 로 적어야 합니다. 읽는 쪽이 알린 까닭: "
+					+ e.getMessage(), e);
+		}
+	}
+
+	@Bean
+	com.altumlab.tabnit.link.QuarantinedRows quarantinedRows(DataSource dataSource) {
+		return new com.altumlab.tabnit.link.QuarantinedRows(dataSource);
+	}
+
 	@Bean
 	ActionRecords actionRecords(DataSource dataSource) {
 		return new ActionRecords(dataSource);
@@ -342,6 +366,11 @@ class ApiConfiguration implements WebMvcConfigurer {
 	@Bean
 	EntityViews entityViews(EntityQuery entityQuery, DataSource dataSource, PackDefinitions packDefinitions) {
 		return new EntityViews(entityQuery, new com.altumlab.tabnit.core.AttributeValueQuery(dataSource), packDefinitions);
+	}
+
+	@Bean
+	com.altumlab.tabnit.pack.PackLoadRequests packLoadRequests(DataSource dataSource) {
+		return new com.altumlab.tabnit.pack.PackLoadRequests(dataSource);
 	}
 
 	@Bean
@@ -377,6 +406,30 @@ class ApiConfiguration implements WebMvcConfigurer {
 		// 읽는 크기의 한도는 판으로 받는 파일의 크기의 한도와 같다: 그보다 큰 것은 어차피 판이 되지 못한다.
 		return new com.altumlab.tabnit.connect.TableCollector(ApiConfiguration::sourceSecret, timeout, maxRows, maxFileSize.toBytes(),
 				collectionTimeout, maxConcurrent);
+	}
+
+	/** 수집의 이력과 소스마다 마지막으로 읽은 표 (카드 C-26, D2 AD-499). */
+	@Bean
+	com.altumlab.tabnit.connect.CollectionRuns collectionRuns(DataSource dataSource) {
+		return new com.altumlab.tabnit.connect.CollectionRuns(dataSource);
+	}
+
+	/** 소스 하나의 수집을 돌리는 일. 예약이 돌리는 것과 사람이 지금 돌리는 것이 함께 쓴다. */
+	@Bean
+	SourceCollectionRuns sourceCollectionRuns(com.altumlab.tabnit.connect.TableCollector collector,
+			com.altumlab.tabnit.connect.CollectionRuns runs, com.altumlab.tabnit.pack.PackDefinitions packs,
+			EditionsController editions, AuditLog auditLog, ZoneId installationZone) {
+		return new SourceCollectionRuns(collector, runs, packs, editions, auditLog, installationZone);
+	}
+
+	/**
+	 * 예약한 수집을 돌리는 일꾼. 예약을 보는 주기는 설치 설정 tabnit.sources.schedule-tick 이다 (기본 30초. 0 이면 일꾼을
+	 * 띄우지 않아 예약이 돌지 않는다). 지금 시각은 서버의 시계에서 읽어 넘긴다.
+	 */
+	@Bean
+	SourceCollectionScheduler sourceCollectionScheduler(com.altumlab.tabnit.connect.Sources sources, SourceCollectionRuns runs,
+			Clock clock, @Value("${tabnit.sources.schedule-tick:30s}") java.time.Duration tick) {
+		return new SourceCollectionScheduler(sources, runs, clock, tick);
 	}
 
 	/**

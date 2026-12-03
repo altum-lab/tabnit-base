@@ -62,7 +62,7 @@ class SourcesController {
 	/** 규격의 Source. 비밀 값은 없다: 이름뿐이다. */
 	record SourceView(String id, String packId, String name, String kind, String databaseKind, String host, Integer port,
 			String database, String table, String username, String url, String secretName, String inputSourceId,
-			List<String> orderColumns, boolean enabled, int version, String createdAt) {
+			List<String> orderColumns, boolean enabled, int version, String createdAt, Integer scheduleMinutes, String scheduledBy) {
 	}
 
 	/** 규격의 SourceList. 이름의 글자 코드 순이다 (connect 가 준 순서 그대로). */
@@ -141,7 +141,12 @@ class SourcesController {
 			if (stored.definition().kind() == definition.kind() && stored.definition().packId().equals(definition.packId())) {
 				checkPack(definition);
 			}
-			return view(this.sources.update(id, definition, enabled, version));
+			Source updated = this.sources.update(id, definition, enabled, version);
+			// 읽는 곳이나 넣는 곳을 고치면 connect 가 예약을 지운다 (카드 C-26, D2 AD-499). 지워졌으면 남긴다.
+			if (stored.scheduleMinutes() != null && updated.scheduleMinutes() == null) {
+				AuditTrail.detail("scheduleCleared", "true");
+			}
+			return view(updated);
 		}
 		catch (SourceRejectedException e) {
 			throw problem(e);
@@ -317,7 +322,7 @@ class SourcesController {
 	}
 
 	/** connect 가 거부한 까닭을 공통 오류 형식으로 옮긴다. 문구는 connect 가 쓴 사용자 문구다: 비밀 값은 담기지 않는다. */
-	private static ApiProblemException problem(SourceRejectedException e) {
+	static ApiProblemException problem(SourceRejectedException e) {
 		HttpStatus status = switch (e.code()) {
 			case "INVALID_SOURCE" -> HttpStatus.BAD_REQUEST;
 			case "SOURCE_NOT_FOUND" -> HttpStatus.NOT_FOUND;
@@ -326,11 +331,12 @@ class SourcesController {
 		return new ApiProblemException(status, e.code(), e.field(), e.getMessage());
 	}
 
-	private static SourceView view(Source source) {
+	static SourceView view(Source source) {
 		SourceDefinition definition = source.definition();
 		return new SourceView(source.id(), definition.packId(), definition.name(), definition.kind().name(),
 				definition.databaseKind() == null ? null : definition.databaseKind().name(), definition.host(), definition.port(),
 				definition.database(), definition.table(), definition.username(), definition.url(), definition.secretName(),
-				definition.inputSourceId(), definition.orderColumns(), source.enabled(), source.version(), source.createdAt().toString());
+				definition.inputSourceId(), definition.orderColumns(), source.enabled(), source.version(), source.createdAt().toString(),
+				source.scheduleMinutes(), source.scheduledBy());
 	}
 }

@@ -3,13 +3,15 @@ import { api, type PackSummary, type Source, type SourceConnectionTest } from ".
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { can } from "../roles";
 import { SessionContext } from "../session";
+import { SourceCollectionRuns } from "./SourceCollectionRuns";
 import { formatInstant } from "../time";
 import { Badge } from "../Badge";
 import { useLastPack } from "../lastPack";
 
 // 소스 (카드 C-23, D7 "소스", D2 AD-485, AD-489). 시스템 권한이 있는 사람이 밖의 시스템 (데이터베이스, REST API)에서 읽을
 // 것을 등록하고, 연결을 시험하고, 쓰지 않음으로 바꾼다. 서버의 listSources, createSource, updateSource,
-// testSourceConnection 을 부른다.
+// testSourceConnection 을 부른다. 소스의 예약 (카드 C-26, D2 AD-499)은 여기서 적지 않고 보이기만 한다: 예약은 판 올리기
+// 권한의 일이라 변동 감지 화면의 "소스에서 읽어 오기"에서 적는다. 수집의 이력을 펴 본다.
 //
 // 이 화면은 정하지 않는다: 항목의 규칙, 붙을 수 있는지, 왜 붙지 못했는지는 서버가 정하고 화면은 서버의 문구를 그대로 보인다.
 // 비밀 값 (비밀번호, 접속 키)을 적는 칸은 없다: 설치 설정에 두고 그 이름만 적는다. 소스를 지우는 단추도 없다.
@@ -56,6 +58,8 @@ export function SourcesPage() {
   // 차례를 정하는 열. 쉼표로 나눠 적는다.
   const [orderColumns, setOrderColumns] = useState("");
   const [inputSourceId, setInputSourceId] = useState("");
+  // 수집의 이력을 펴 둔 소스.
+  const [opened, setOpened] = useState<string | null>(null);
 
   useEffect(() => {
     if (!allowed) {
@@ -96,6 +100,7 @@ export function SourcesPage() {
     setInputSourceId("");
     setResult(null);
     setTests({});
+    setOpened(null);
     void load(pack);
   }
 
@@ -178,7 +183,10 @@ export function SourcesPage() {
       if (data) {
         setResult({
           ok: true,
-          message: enabled ? `소스 ${data.name} 을(를) 다시 씁니다.` : `소스 ${data.name} 을(를) 쓰지 않음으로 바꿨습니다.`,
+          message:
+            (enabled ? `소스 ${data.name} 을(를) 다시 씁니다.` : `소스 ${data.name} 을(를) 쓰지 않음으로 바꿨습니다.`) +
+            // 서버가 준 것을 견줘 알린다: 읽는 곳이나 넣는 곳을 고치면 서버가 예약을 지운다.
+            (source.scheduleMinutes !== null && data.scheduleMinutes === null ? " 예약이 지워졌습니다." : ""),
         });
       } else {
         setResult({ ok: false, message: messageOf(error, response.status) });
@@ -327,7 +335,8 @@ export function SourcesPage() {
               곳 (종류, http 와 https, 호스트, 포트)이 그것과 다르면 값을 보내지 않습니다. 주소에는 키를 적지 않습니다: 물음표 뒤는 받지 않고, 경로에도 적지 않습니다 (주소는 목록을 보는 모든 사람에게 보입니다). 데이터베이스는 비밀번호, REST API 는 접속 키입니다. 없으면 비워
               둡니다. 등록할 때는 붙어 보지 않습니다. 차례를 정하는 열은 표의 열의 이름을 쉼표로 나눠 적습니다 (보통 기본 키의 열.
               행마다 값이 달라야 합니다): 읽어 올 때 그 값의 글자 코드 순으로 행을 놓습니다. 적지 않으면 등록은 되지만 읽어 오지는
-              못합니다. 읽어 오는 것은 변동 감지 화면에서 합니다.
+              못합니다. 읽어 오는 것과, 정한 간격마다 스스로 수집하도록 예약하는 것은 변동 감지 화면에서 합니다 (판 올리기
+              권한의 일입니다). 수집의 결과는 목록의 "수집 이력"에 남습니다.
             </small>
           </p>
         </form>
@@ -356,6 +365,7 @@ export function SourcesPage() {
               <th scope="col">비밀 값의 이름</th>
               <th scope="col">입력 자료</th>
               <th scope="col">상태</th>
+              <th scope="col">예약</th>
               <th scope="col">등록한 때</th>
               <th scope="col">연결 테스트</th>
               <th scope="col">하는 일</th>
@@ -364,7 +374,7 @@ export function SourcesPage() {
           <tbody>
             {view.sources.map((source) => {
               const tested = tests[source.id];
-              return (
+              return [
                 <tr key={source.id} data-source-id={source.id} data-source-name={source.name}>
                   <td>{source.name}</td>
                   <td data-testid="source-kind">
@@ -377,6 +387,16 @@ export function SourcesPage() {
                   <td>{source.inputSourceId}</td>
                   <td data-testid="source-enabled">
                     <Badge tone={source.enabled ? "ok" : "neutral"}>{source.enabled ? "씀" : "쓰지 않음"}</Badge>
+                  </td>
+                  <td data-testid="source-schedule" data-minutes={source.scheduleMinutes ?? ""}>
+                    {source.scheduleMinutes === null ? (
+                      "없음"
+                    ) : (
+                      <>
+                        {source.scheduleMinutes}분마다 <small>(예약한 사람: {source.scheduledBy})</small>
+                        {!source.enabled && <small> 쓰지 않는 소스라 돌지 않습니다</small>}
+                      </>
+                    )}
                   </td>
                   <td>
                     <time dateTime={source.createdAt}>{formatInstant(source.createdAt, session?.timeZone)}</time>
@@ -402,10 +422,24 @@ export function SourcesPage() {
                       <button type="button" disabled={busy} onClick={() => void setEnabled(source, true)}>
                         다시 씀으로
                       </button>
-                    )}
+                    )}{" "}
+                    <button
+                      type="button"
+                      aria-expanded={opened === source.id}
+                      onClick={() => setOpened((before) => (before === source.id ? null : source.id))}
+                    >
+                      {opened === source.id ? "수집 이력 접기" : "수집 이력"}
+                    </button>
                   </td>
-                </tr>
-              );
+                </tr>,
+                opened === source.id && (
+                  <tr key={`${source.id}-runs`}>
+                    <td colSpan={12}>
+                      <SourceCollectionRuns sourceId={source.id} sourceName={source.name} />
+                    </td>
+                  </tr>
+                ),
+              ];
             })}
           </tbody>
         </table>

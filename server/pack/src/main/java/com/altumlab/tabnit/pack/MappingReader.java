@@ -275,6 +275,8 @@ final class MappingReader {
                 problem(item, "tabnit:defaultDatePattern \"" + defaultDatePattern + "\" 을(를) 쓸 수 없습니다: " + fault);
             }
         }
+        // 격리의 기준 (D6 7절 "품질 게이트", D2 AD-496).
+        java.math.BigDecimal qualityThreshold = threshold(top, item);
         List<String> required = columns(top, V + "requiredColumns", "tabnit:requiredColumns", item, false);
         List<String> itemKey = columns(top, V + "itemKeyColumns", "tabnit:itemKeyColumns", item, true);
 
@@ -346,7 +348,44 @@ final class MappingReader {
             return null;
         }
         return new MappingDefinition(source, format, sheet, defaultDatePattern, required, itemKey, primary, List.copyOf(entities.values()),
-                List.copyOf(relations), label);
+                List.copyOf(relations), label, qualityThreshold);
+    }
+
+    /**
+     * 격리의 기준을 읽는다: 0 보다 크고 1 이하인 수 하나, 소수 둘째 자리까지 (점수가 그 자리까지다). 없으면 null:
+     * 그 입력 자료는 행을 격리하지 않는다. 틀리면 문제를 남기고 null.
+     */
+    private java.math.BigDecimal threshold(Block top, String item) {
+        List<Node> nodes = top.take(V + "qualityThreshold");
+        if (nodes.isEmpty()) {
+            return null;
+        }
+        String how = " 0 보다 크고 1 이하인 수 하나를 소수 둘째 자리까지 적으세요 (예: tabnit:qualityThreshold 0.85). 점수가 이 값에"
+                + " 못 미치는 행을 격리합니다. 격리하지 않으려면 이 줄을 빼세요.";
+        if (nodes.size() > 1) {
+            problem(item, "tabnit:qualityThreshold 은(는) 하나만 적습니다 (지금 " + nodes.size() + "개)." + how);
+            return null;
+        }
+        Node node = nodes.get(0);
+        String datatype = node.isLiteral() ? node.getLiteralDatatypeURI() : null;
+        if (!(PackReader.XSD + "decimal").equals(datatype) && !(PackReader.XSD + "integer").equals(datatype)) {
+            problem(item, "tabnit:qualityThreshold 은(는) 따옴표 없이 적은 수여야 합니다 (지금 " + PackReader.show(node) + ")." + how);
+            return null;
+        }
+        String lexical = node.getLiteralLexicalForm();
+        // 길이를 먼저 본다: 아주 긴 숫자를 수로 바꾸느라 오래 걸리지 않게 한다.
+        if (lexical.length() > 8 || !lexical.matches("\\+?[0-9]*\\.?[0-9]+|\\+?[0-9]+\\.")) {
+            problem(item, "tabnit:qualityThreshold " + (lexical.length() > 20 ? lexical.substring(0, 20) + "…" : lexical)
+                    + " 을(를) 쓸 수 없습니다." + how);
+            return null;
+        }
+        java.math.BigDecimal value = new java.math.BigDecimal(lexical.endsWith(".") ? lexical + "0" : lexical);
+        if (value.signum() <= 0 || value.compareTo(java.math.BigDecimal.ONE) > 0
+                || value.stripTrailingZeros().scale() > RowQuality.SCALE) {
+            problem(item, "tabnit:qualityThreshold " + lexical + " 을(를) 쓸 수 없습니다." + how);
+            return null;
+        }
+        return value.setScale(RowQuality.SCALE);
     }
 
     /** 이 매핑이 그 이름의 열을 읽는가: 있어야 하는 열, 키 열, 속성의 열, 유효기간의 열, 관계의 끝과 유효기간의 열. */

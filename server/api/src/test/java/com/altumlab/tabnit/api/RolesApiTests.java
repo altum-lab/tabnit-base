@@ -112,6 +112,7 @@ class RolesApiTests {
 		java.util.List<Guarded> table = java.util.List.of(
 				// 보기: 모든 역할.
 				new Guarded("Pack 의 목록", get("/api/v1/packs"), null),
+				new Guarded("수집의 이력", get("/api/v1/source-collection-runs").param("sourceId", "999999999"), null),
 				new Guarded("조치의 목록", get("/api/v1/actions").param("packId", "없는-pack"), null),
 				new Guarded("규칙 돌려 보기", get("/api/v1/rule-simulation").param("changeEventId", "없는-변동"), null),
 				new Guarded("철회의 차례 보기", get("/api/v1/change-event-withdrawals").param("changeEventId", "없는-변동"), null),
@@ -122,7 +123,11 @@ class RolesApiTests {
 				new Guarded("판 올리기", multipart("/api/v1/editions"), data),
 				new Guarded("매핑에 돌려 보기", multipart("/api/v1/mapping-tests"), data),
 				new Guarded("개체 등록", json("/api/v1/entities"), data),
+				new Guarded("격리된 행의 판정", json("/api/v1/quarantine-decisions"), data),
+				new Guarded("변동 피드", multipart("/api/v1/change-feeds"), data),
 				new Guarded("소스에서 읽어 오기", json("/api/v1/source-collections"), data),
+				new Guarded("소스의 수집을 지금 돌리기", json("/api/v1/source-collection-runs"), data),
+				new Guarded("소스에 예약 적기", json("/api/v1/source-schedules"), data),
 				// 조치 결정: 현업 담당자.
 				new Guarded("조치의 결정", json("/api/v1/action-decisions"), field),
 				new Guarded("조치를 한 번에 바꾸기", json("/api/v1/action-bulk-decisions"), field),
@@ -130,6 +135,9 @@ class RolesApiTests {
 				// Pack 관리: 규칙 관리자.
 				new Guarded("Pack 적재", json("/api/v1/pack-loads"), rule),
 				new Guarded("서버에 놓인 Pack 의 폴더", get("/api/v1/pack-folders"), rule),
+				new Guarded("Pack 적재의 요청", json("/api/v1/pack-load-requests"), rule),
+				new Guarded("Pack 적재 요청의 목록", get("/api/v1/pack-load-requests"), rule),
+				new Guarded("Pack 적재 요청의 판정", json("/api/v1/pack-load-decisions"), rule),
 				new Guarded("검증 질문 돌리기", get("/api/v1/verification-results").param("packId", "없는-pack"), rule),
 				// 변동 관리, 사용자 관리, 감사 보기, 시스템: 시스템 운영자.
 				new Guarded("다시 처리", json("/api/v1/change-reprocessings"), operator),
@@ -395,6 +403,8 @@ class RolesApiTests {
 			.andExpect(jsonPath("$.loads[0].packVersion").value("2"))
 			.andExpect(jsonPath("$.loads[0].previousVersion").value("1"))
 			.andExpect(jsonPath("$.loads[0].loadedBy").value("role-admin"))
+			// 승인을 거치지 않은 적재에는 승인한 사람이 없다 (B-33).
+			.andExpect(jsonPath("$.loads[0].approvedBy").value(org.hamcrest.Matchers.nullValue()))
 			.andExpect(jsonPath("$.loads[0].changeCount").value(2))
 			.andExpect(jsonPath("$.loads[1].seq").value(1))
 			.andExpect(jsonPath("$.loads[1].outcome").value("LOADED"))

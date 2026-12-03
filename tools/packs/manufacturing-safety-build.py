@@ -952,6 +952,8 @@ CONFIRMED = {
     "1-5-b": ("2026-11-29", "9d7c1f8fd576bc48"), "3-3-a": ("2026-11-29", "9218d897edf677ec"), "3-3-b": ("2026-11-29", "76f11c661069d410"), "5-4-c": ("2026-11-29", "ed6ad0aa67566e4b"),
     # 네 역할의 허용 표 (2026-11-30, 카드 E-29, D2 AD-487)
     "5-1-c": ("2026-11-30", "adc40359637b19c6"),
+    # 품질 게이트의 정답 (2026-12-03, 카드 C-22, D2 AD-500)
+    "1-4-a": ("2026-12-03", "406b2a924978ea45"),
 }
 def answer_print(c):
     kept = {k: v for k, v in c.items() if k not in ("title", "sources", "confirmed", "status", "reason")}
@@ -1055,7 +1057,6 @@ feature("1-2", "수집 스케줄·증분", "원천을 고친 뒤 예약 실행: 
     check("1-2-a", "인원 목록의 첫 판과 둘째 판 사이의 증분 건수가 바뀐 행의 수와 같다", "seam",
           ["%s 와 %s 를 항목의 키 (사번)로 견줘 추가, 변경, 삭제된 행을 셌다: %d건" % (file_of("worker", 1), file_of("worker", 2), len(wrk_events))]
           + ["%s: %s" % (event_src(STEP_B, e[0]), {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]]) for e in wrk_events],
-          status="not-yet", reason="예약해 수집하고 바뀐 것만 넣는 길이 제품에 없다. 범위 대조 문서의 카드 4-7 (질문 8)",
           seam="incremental-ingest", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2)},
           expect={"incrementCount": len(wrk_events)}),
 ])
@@ -1091,9 +1092,72 @@ feature("1-3", "정제·식별자 매핑", "매핑 결과와 실패 건이 정�
           expect={"outcome": "WOULD_ACCEPT", "itemCount": len(w_rows), "added": 1, "changed": 1, "removed": 1, "skippedRows": skipped}),
 ])
 
-# 1-4
-feature("1-4", "품질 규칙 검사·리포트", "결함을 심은 레코드: 격리 대상 집합 일치 (누락·과잉 0), 점수 일치", [], [
-    unwritten("격리 대상의 집합과 점수", "점수의 산식과 격리의 기준이 정해지지 않았다. 기준에 못 미치는 행을 넣지 않을지도 정해지지 않았다", [14])])
+# 1-4: 결함을 심은 물질안전자료 목록 (카드 C-22, D2 AD-471, AD-496). 물질안전자료의 매핑에 격리의 기준을 적은 사본에서 돌려 본다:
+# 예시 Pack 의 매핑에는 기준을 적지 않는다 (이미 확정된 정답이 그대로다).
+# 점수의 규칙 (D6 6절 "행의 점수")을 엔진과 따로 구현한다: 점수 = 제약을 지킨 속성의 수 ÷ 제약이 걸린 속성의 수, 소수 둘째 자리 (반은 올린다).
+# 물질안전자료에 제약이 걸린 속성은 둘이다 (constraints.ttl 의 물질안전자료제약): 자료판번호 (있어야 하고 1 이상), 노출기준값 (있으면 0 이상).
+Q_THRESHOLD = "0.85"
+threshold_at = 'tabnit:inputSourceId "safety-sheet" ;'
+assert sheet_mapping.count(threshold_at) == 1, "물질안전자료의 매핑에 입력 자료의 식별자를 적은 줄이 하나여야 한다"
+Q_VARIANT = {"edits": [{"file": "mappings/safety-sheet.ttl", "find": threshold_at,
+                        "replace": threshold_at + "\n    tabnit:qualityThreshold " + Q_THRESHOLD + " ;"}]}
+q_name, q_date, q_cols, q_rows = SOURCES["safety-sheet"][-1]
+assert q_cols == SDS_COLS and len(q_rows) >= 3
+q_defect = [list(r) for r in q_rows]
+q_defect[0][1] = "0"                                  # 2행: 있던 자료의 판 번호가 0 (1 이상이어야 한다)
+q_defect[1][4] = "-1"                                 # 3행: 있던 자료의 노출 기준값이 음수 (0 이상이어야 한다)
+q_defect[2][4] = ""                                   # 4행: 있던 자료의 노출 기준값을 비웠다 (있어야 하는 속성이 아니다: 지킨 것이다)
+q_first_new = len(q_defect) + 2
+q_defect += [["SDS-93", "", "2026-12-01", "피부자극성 구분2", "5", "아니오"],       # 판 번호가 없다 (있어야 한다)
+             ["SDS-94", "0", "2026-12-01", "피부자극성 구분2", "-0.5", "아니오"],   # 둘 다 어겼다
+             ["SDS-95", "1", "2026-12-01", "피부자극성 구분2", "5", "아니오"],      # 맞는 새 행
+             ["SDS-96", "많음", "2026-12-01", "피부자극성 구분2", "5", "아니오"]]   # 판 번호가 숫자가 아니다: 읽지 못해 건너뛴다 (격리가 아니다)
+def q_score(row):
+    """행의 점수와 어긴 속성. 엔진과 따로 구현한 계산이다."""
+    failed = []
+    if row[1] == "" or int(row[1]) < 1:
+        failed.append("자료판번호")
+    if row[4] != "" and float(row[4]) < 0:
+        failed.append("노출기준값")
+    # 둘 가운데 지킨 수: 2 → 1.00, 1 → 0.50, 0 → 0.00 (소수 둘째 자리).
+    # 어긴 속성은 이름의 글자 코드 순으로 적는다 (D7 5절).
+    return "%.2f" % ((2 - len(failed)) / 2), sorted(failed)
+q_quarantined, q_skipped, q_accepted = [], [], 0
+for q_i, q_row in enumerate(q_defect):
+    if not q_row[1].lstrip("-").isdigit() and q_row[1] != "":
+        q_skipped.append(q_i + 2)
+        continue
+    q_s, q_failed = q_score(q_row)
+    if float(q_s) < float(Q_THRESHOLD):
+        q_quarantined.append({"rowNo": q_i + 2, "score": q_s, "failedAttributes": q_failed})
+    else:
+        q_accepted += 1
+buf = io.StringIO()
+w = csv.writer(buf, lineterminator="\n")
+w.writerow(q_cols)
+w.writerows(q_defect)
+open(os.path.join(ACC, "data", "safety-sheet-defects.csv"), "w", encoding="utf-8").write(buf.getvalue())
+# 받아들일 항목: 지킨 행, 그리고 격리된 행 가운데 앞 판에 있던 항목 (그 항목은 앞 판의 것이 그대로 이어진다: 삭제가 아니다).
+q_carried = sum(1 for q in q_quarantined if q["rowNo"] - 2 < len(q_rows))
+feature("1-4", "품질 규칙 검사·리포트", "결함을 심은 레코드: 격리 대상 집합 일치 (누락·과잉 0), 점수 일치", [
+    check("1-4-a", "결함을 심은 물질안전자료 목록을 돌리면 격리될 행의 집합과 그 점수와 어긴 속성이 정답과 같다", "mapping-test",
+          ["questions/acceptance/data/safety-sheet-defects.csv: %s (마지막 판, 항목 %d개)에서 만들었다" % (file_of("safety-sheet", len(SOURCES["safety-sheet"])), len(q_rows)),
+           "mappings/safety-sheet.ttl 에 격리의 기준 %s 를 적은 사본으로 시나리오를 처음부터 넣고 돌려 본다 (예시 Pack 의 매핑에는 기준이 없다)" % Q_THRESHOLD,
+           "점수 = 제약을 지킨 속성의 수 ÷ 제약이 걸린 속성의 수, 소수 둘째 자리 (D6 6절 \"행의 점수\", D2 AD-496). 점수가 기준에 못 미치는 행을 격리한다",
+           "constraints.ttl 의 물질안전자료제약: 제약이 걸린 속성은 둘이다. 자료판번호는 있어야 하고 1 이상 (sh:minCount 1, sh:minInclusive 1), 노출기준값은 0 이상 (sh:minInclusive 0)",
+           "2행: 항목 %s 의 자료판번호를 0 으로 고쳤다: 하나를 어겼다 (0.50, 격리). 앞 판의 그 항목은 그대로 이어진다" % q_defect[0][0],
+           "3행: 항목 %s 의 노출기준값을 -1 로 고쳤다: 하나를 어겼다 (0.50, 격리). 앞 판의 그 항목은 그대로 이어진다" % q_defect[1][0],
+           "4행: 항목 %s 의 노출기준값을 비웠다: 있어야 하는 속성이 아니므로 어긴 것이 없다 (1.00, 받아들인다. 변경 1)" % q_defect[2][0],
+           "%d행: 새 항목 SDS-93, 자료판번호가 없다: 하나를 어겼다 (0.50, 격리)" % q_first_new,
+           "%d행: 새 항목 SDS-94, 자료판번호 0 과 노출기준값 -0.5: 둘 다 어겼다 (0.00, 격리)" % (q_first_new + 1),
+           "%d행: 새 항목 SDS-95, 값이 모두 맞다 (1.00, 받아들인다. 추가 1)" % (q_first_new + 2),
+           "%d행: 새 항목 SDS-96, 자료판번호가 숫자가 아니다: 읽지 못하는 행은 점수를 매기지 않고 건너뛴다 (격리가 아니다)" % (q_first_new + 3),
+           "받아들일 항목의 수 = 지킨 행 %d + 격리된 행 가운데 앞 판의 것이 이어지는 항목 %d" % (q_accepted, q_carried),
+           "이 확인이 보지 않는 것: 격리된 행을 승인하거나 반려한 뒤의 상태 (제품의 시험이 본다)"],
+          variant=Q_VARIANT, inputSource="safety-sheet", effectiveDate="2026-12-20", file="questions/acceptance/data/safety-sheet-defects.csv",
+          expect={"outcome": "WOULD_ACCEPT", "itemCount": q_accepted + q_carried, "added": 1, "changed": 1, "removed": 0,
+                  "skippedRows": q_skipped, "quarantinedRows": q_quarantined}),
+])
 
 # 1-5
 pack_text = open(os.path.join(OUT, "pack.ttl"), encoding="utf-8").read()
@@ -1249,13 +1313,11 @@ feature("3-3", "오프라인 변동 피드 반입", "서명 훼손 파일은 거
           + ["%s: %s" % (event_src(STEP_B, e[0]), {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}[e[1]]) for e in wrk_events]
           + ["피드는 일부만 담은 변경 묶음이다 (D2 AD-467). 서명은 제품이 검증만 하고 공개 열쇠는 설치 설정에 둔다 (D2 AD-472)",
              "피드의 파일의 모양과 서명의 방식은 이 정답이 정하지 않는다: 카드 C-19 와 B-32 가 정한다"],
-          status="not-yet", reason="변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
           seam="ingest-feed", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2), "signature": "VALID"},
           expect={"accepted": True, "eventCount": len(wrk_events)}),
     check("3-3-b", "서명이 훼손된 변동 피드는 거부하고 변동 이벤트가 생기지 않는다", "seam",
           ["3-3-a 와 같은 피드의 내용을 한 글자 고친 것 (서명은 그대로): 서명이 맞지 않는다",
            "정답: 거부하고 변동 이벤트는 0건이다 (기준의 글 그대로)"],
-          status="not-yet", reason="변동 피드를 받는 길이 제품에 없다. D9 의 카드 C-21 (선행 C-19, B-32)",
           seam="ingest-feed", input={"inputSource": "worker", "before": file_of("worker", 1), "after": file_of("worker", 2), "signature": "TAMPERED"},
           expect={"accepted": False, "eventCount": 0}),
 ])

@@ -29,6 +29,9 @@ class E2eSeedData {
 	/** 화면 시험(web/tests/changes.spec.ts)이 고르는 Pack 의 식별자. */
 	private static final String CHANGES_PACK = "e2e-changes";
 
+	/** 품질 게이트의 화면 시험 (web/tests/quarantine.spec.ts)이 고르는 Pack 의 식별자 (카드 C-22). */
+	private static final String QUALITY_PACK = "e2e-quality";
+
 	/** 소스에서 읽어 오는 화면 시험이 쓰는 Pack (카드 C-24). */
 	private static final String COLLECT_PACK = "e2e-collect";
 
@@ -105,6 +108,10 @@ class E2eSeedData {
 			}
 			// 변동 감지 화면의 시험이 판을 올릴 Pack: 시험용 Pack 의 사본이다. 판은 시험이 화면으로 올린다.
 			PackCopies.load(dataSource, java.nio.file.Files.createTempDirectory("tabnit-e2e-pack"), CHANGES_PACK, text -> text);
+			// 품질 게이트의 화면 시험 (카드 C-22)이 쓸 Pack: 운영지침 목록에 격리의 기준 0.85 를 적은 사본이다.
+			PackCopies.load(dataSource, java.nio.file.Files.createTempDirectory("tabnit-e2e-pack"), QUALITY_PACK,
+					text -> text.replace("tabnit:inputSourceId \"guideline\" ;",
+							"tabnit:inputSourceId \"guideline\" ;\n    tabnit:qualityThreshold 0.85 ;"));
 			// 소스에서 읽어 오는 화면 시험 (카드 C-24)이 쓸 Pack 과 "밖의 데이터베이스". 밖의 데이터베이스는 이 시험용
 			// PostgreSQL 안의 다른 스키마이고, 읽기만 하는 사용자로 붙는다. 표는 시험용 Pack 의 예시 입력 파일과 같은 행이다.
 			// 비밀 값과 그것을 보낼 곳은 설치 설정에 두듯 시스템 속성으로 넣는다. 이름과 값은 모두 지어낸 것이다.

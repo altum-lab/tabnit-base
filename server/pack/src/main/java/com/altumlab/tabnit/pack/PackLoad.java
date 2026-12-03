@@ -12,7 +12,8 @@ import java.time.Instant;
  * @param loadedAt 적재한 때
  * @param loadedBy 누가 적재했는가. 사용자의 아이디. 모르면 (명령으로 한 적재) null
  * @param changeCount 바뀐 것의 줄 수. 처음 적재한 것과 버전만 올린 것은 0 이다
+ * @param approvedBy 누가 승인했는가 (D2 AD-498). 승인을 거치지 않은 적재면 null
  */
 public record PackLoad(String packId, int seq, PackLoadResult.Outcome outcome, String packVersion, String previousVersion,
-        int formatVersion, Instant loadedAt, String loadedBy, int changeCount) {
+        int formatVersion, Instant loadedAt, String loadedBy, int changeCount, String approvedBy) {
 }

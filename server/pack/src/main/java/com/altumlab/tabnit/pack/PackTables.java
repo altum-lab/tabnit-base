@@ -74,25 +74,25 @@ final class PackTables {
 
     /** 매핑 한 행. 안쪽(열, 개체, 관계)은 이 목록을 다 읽은 뒤에 채운다. 결과를 읽는 도중에 다른 질의를 보내지 않는다. */
     private record MappingRow(String source, MappingFileFormat format, String sheet, String defaultDatePattern,
-            MappedEntityRef primary, String label) {
+            MappedEntityRef primary, String label, java.math.BigDecimal qualityThreshold) {
     }
 
     private List<MappingDefinition> readMappings(String packId) {
         List<MappingRow> rows = jdbc.query("""
                 select input_source_id, file_format, sheet_name, default_date_pattern,
-                       primary_entity_type, primary_key_column, label
+                       primary_entity_type, primary_key_column, label, quality_threshold
                 from pack_mapping where pack_id = ? order by input_source_id collate "C\"""",
                 (rs, n) -> new MappingRow(rs.getString("input_source_id"),
                         MappingFileFormat.valueOf(rs.getString("file_format")), rs.getString("sheet_name"),
                         rs.getString("default_date_pattern"), new MappedEntityRef(rs.getString("primary_entity_type"), rs.getString("primary_key_column")),
-                        rs.getString("label")),
+                        rs.getString("label"), rs.getBigDecimal("quality_threshold")),
                 packId);
         List<MappingDefinition> mappings = new ArrayList<>();
         for (MappingRow row : rows) {
             mappings.add(new MappingDefinition(row.source(), row.format(), row.sheet(), row.defaultDatePattern(),
                     readColumns(packId, row.source(), "REQUIRED"), readColumns(packId, row.source(), "ITEM_KEY"),
                     row.primary(), readMappedEntities(packId, row.source()),
-                    readMappedRelations(packId, row.source()), row.label()));
+                    readMappedRelations(packId, row.source()), row.label(), row.qualityThreshold()));
         }
         return mappings;
     }
@@ -147,9 +147,11 @@ final class PackTables {
         String source = mapping.inputSourceId();
         jdbc.update("""
                 insert into pack_mapping (pack_id, input_source_id, file_format, sheet_name, default_date_pattern,
-                                          primary_entity_type, primary_key_column, label) values (?, ?, ?, ?, ?, ?, ?, ?)""",
+                                          primary_entity_type, primary_key_column, label, quality_threshold)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 packId, source, mapping.fileFormat().name(), mapping.sheetName(), mapping.defaultDatePattern(),
-                mapping.primaryEntity().entityType(), mapping.primaryEntity().keyColumn(), mapping.label());
+                mapping.primaryEntity().entityType(), mapping.primaryEntity().keyColumn(), mapping.label(),
+                mapping.qualityThreshold());
         insertColumns(packId, source, "REQUIRED", mapping.requiredColumns());
         insertColumns(packId, source, "ITEM_KEY", mapping.itemKeyColumns());
         for (MappedEntity entity : mapping.entities()) {
@@ -369,16 +371,26 @@ final class PackTables {
      * 적재 하나를 이력에 남긴다 (D2 AD-458). 정의를 바꾸는 것과 같은 트랜잭션에서 부른다. 차례는 그 Pack 의 마지막 다음이다:
      * 부르는 쪽이 그 Pack 의 적재를 하나씩 하게 잠가 둔다.
      */
-    void insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
+    int insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
             List<PackLoadChange> changes) {
+        return insertLoad(pack, outcome, previousVersion, loadedBy, null, changes);
+    }
+
+    /**
+     * 위와 같고, 승인을 거친 적재면 누가 승인했는지를 남긴다 (D2 AD-498).
+     *
+     * @return 그 적재의 차례
+     */
+    int insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
+            String approvedBy, List<PackLoadChange> changes) {
         Integer seq = jdbc.queryForObject("select coalesce(max(seq), 0) + 1 from pack_load where pack_id = ?", Integer.class,
                 pack.packId());
         jdbc.update("""
                 insert into pack_load (pack_id, seq, outcome, pack_version, previous_version, format_version, loaded_at,
-                                       loaded_by, change_count)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                       loaded_by, change_count, approved_by)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, pack.packId(), seq, outcome.name(), pack.packVersion(), previousVersion, pack.formatVersion(),
-                Timestamp.from(pack.loadedAt()), loadedBy, changes.size());
+                Timestamp.from(pack.loadedAt()), loadedBy, changes.size(), approvedBy);
         for (PackLoadChange change : changes) {
             jdbc.update("""
                     insert into pack_load_change (pack_id, seq, position, kind, name, change, field, before_value, after_value)
@@ -386,6 +398,7 @@ final class PackTables {
                     """, pack.packId(), seq, change.position(), change.kind().name(), change.name(), change.change().name(),
                     change.field(), change.before(), change.after());
         }
+        return seq;
     }
 
     void delete(String packId) {

@@ -100,8 +100,10 @@ public class PackLoader {
         }
         PackDefinition pack = read.definition();
         try {
-            PackLoadResult stored = transaction
-                .execute(status -> store(pack, read.warnings(), inputSourcesWithEditions, loadedBy));
+            PackLoadResult stored = transaction.execute(status -> {
+                lock(pack.packId());
+                return store(pack, read.warnings(), inputSourcesWithEditions, loadedBy, null).result();
+            });
             return new PackLoadResult(stored.packId(), stored.outcome(), stored.warnings(), signatureVerified);
         }
         catch (DataAccessException | TransactionException e) {
@@ -110,24 +112,188 @@ public class PackLoader {
         }
     }
 
-    private PackLoadResult store(PackDefinition pack, List<PackWarning> warnings,
-            Collection<String> inputSourcesWithEditions, String loadedBy) {
-        // 같은 Pack 을 동시에 적재하면 한쪽이 기다린다. 트랜잭션이 끝나면 풀린다.
-        jdbc.query("select pg_advisory_xact_lock(hashtext(?))", rs -> {
-        }, "tabnit-pack:" + pack.packId());
-        Optional<PackDefinition> existing = tables.read(pack.packId());
-        if (existing.isEmpty()) {
+    /**
+     * Pack 폴더를 적재하면 어떻게 될지를 본다. 아무것도 저장하지 않는다 (D6 9절 "적재의 승인", D2 AD-498).
+     *
+     * <p>폴더의 지문을 먼저 뜨고 (바로가기가 있거나 읽지 못하는 파일이 있으면 거부한다), 적재와 같은 것을 같은 차례로
+     * 본다: 서명, 형식과 정의, 이미 적재된 것과 견준 변경. 받을 수 없는 Pack 은 적재와 같은 예외로 알린다. 본 때의 폴더의 지문을 함께 준다: 승인할 때 폴더가 그대로인지 견주는 데 쓴다.
+     *
+     * @param checkedAt 본 때. 밖에서 받아 넘긴다
+     * @throws PackInvalidException Pack 이 틀렸거나, 보는 사이에 폴더가 바뀌었을 때
+     * @throws PackChangeRejectedException 이미 적재된 Pack 을 받을 수 없는 방식으로 고쳤을 때
+     */
+    public PackLoadCheck check(Path packDirectory, Instant checkedAt, Collection<String> inputSourcesWithEditions) {
+        Objects.requireNonNull(packDirectory, "Pack 폴더는 반드시 있어야 합니다");
+        Objects.requireNonNull(checkedAt, "본 때는 반드시 있어야 합니다");
+        Path directory = packDirectory.toAbsolutePath().normalize();
+        Read read = read(packDirectory, directory, checkedAt);
+        PackDefinition pack = read.result().definition();
+        try {
+            Plan plan = transaction.execute(status -> plan(pack, inputSourcesWithEditions));
+            return new PackLoadCheck(pack.packId(), plan.outcome(), pack.packVersion(),
+                    plan.stored() == null ? null : plan.stored().packVersion(), plan.changes().size(), read.fingerprint(),
+                    read.result().warnings(), read.signatureVerified());
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new PackStorageException("Pack " + pack.packId() + " 의 적재된 정의를 읽지 못했습니다. 저장소의 상태를 확인한 뒤"
+                    + " 다시 시도하세요. 저장된 것은 그대로입니다.", e);
+        }
+    }
+
+    /**
+     * 승인한 적재 요청의 Pack 을 적재한다. 요청을 승인으로 바꾸는 것과 적재가 한 트랜잭션이다: 둘 다 되거나 둘 다 안 된다
+     * (D6 9절 "적재의 승인", D2 AD-498).
+     *
+     * <p>승인한 것과 적재되는 것이 같아야 한다: 폴더의 지문이 요청한 때의 것과 다르면 받지 않는다. 올린 사람은 자기 요청을
+     * 승인하지 못한다. 적재 이력에는 올린 사람이 적재한 사람으로, 승인한 사람이 승인한 사람으로 남는다.
+     *
+     * @param requestSeq 그 Pack 의 요청의 차례. Pack 은 폴더의 Pack 이다 (폴더의 이름이 Pack 의 식별자다)
+     * @param approvedBy 승인한 사람
+     * @param approvedAt 승인한 때이자 적재한 때. 밖에서 받아 넘긴다
+     * @throws PackLoadRequestRejectedException 그런 요청이 없거나, 이미 판정했거나, 올린 사람이 승인하려 했거나, 요청한 뒤에
+     *         폴더가 바뀌었을 때. 요청은 그대로다
+     * @throws PackInvalidException Pack 이 틀렸을 때. 요청은 그대로다
+     * @throws PackChangeRejectedException 요청한 뒤의 일 (판이 들어옴 따위)로 그 변경을 받을 수 없게 됐을 때. 요청은 그대로다
+     */
+    public PackLoadResult loadApproved(Path packDirectory, Instant approvedAt, Collection<String> inputSourcesWithEditions,
+            int requestSeq, String approvedBy) {
+        Objects.requireNonNull(packDirectory, "Pack 폴더는 반드시 있어야 합니다");
+        Objects.requireNonNull(approvedAt, "승인한 때는 반드시 있어야 합니다");
+        PackLoadRequests.requireActor(approvedBy);
+        Path directory = packDirectory.toAbsolutePath().normalize();
+        // 폴더의 이름이 Pack 의 식별자다. 틀린 Pack 을 읽기 전에 요청과 폴더의 지문을 먼저 본다: 요청한 뒤에 폴더를 고쳐
+        // 틀리게 된 것은 "폴더가 바뀌었다"로 알린다.
+        String folderName = directory.getFileName() == null ? "" : directory.getFileName().toString();
+        try {
+            PackLoadRequest asked = PackLoadRequests.requirePending(PackLoadRequests.read(jdbc, folderName, requestSeq, false),
+                    folderName, requestSeq);
+            requireOtherPerson(asked, approvedBy);
+            if (java.nio.file.Files.isDirectory(directory)
+                    && !fingerprintOf(folderName, requestSeq).equals(PackFingerprint.of(directory))) {
+                throw folderChanged(folderName, requestSeq);
+            }
+        }
+        catch (DataAccessException e) {
+            throw new PackStorageException("Pack " + folderName + " 의 적재 요청을 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시"
+                    + " 시도하세요. 요청과 저장된 정의는 그대로입니다.", e);
+        }
+        Read read = read(packDirectory, directory, approvedAt);
+        PackDefinition pack = read.result().definition();
+        try {
+            PackLoadResult stored = transaction.execute(status -> {
+                lock(pack.packId());
+                // 잠근 뒤에 다시 본다: 그 사이에 다른 사람이 판정했을 수 있다.
+                PackLoadRequest request = PackLoadRequests
+                    .requirePending(PackLoadRequests.read(jdbc, pack.packId(), requestSeq, true), pack.packId(), requestSeq);
+                requireOtherPerson(request, approvedBy);
+                if (!read.fingerprint().equals(fingerprintOf(pack.packId(), requestSeq))) {
+                    throw folderChanged(pack.packId(), requestSeq);
+                }
+                Stored done = store(pack, read.result().warnings(), inputSourcesWithEditions, request.requestedBy(),
+                        approvedBy);
+                jdbc.update("""
+                        update pack_load_request set status = 'APPROVED', decided_at = ?, decided_by = ?, load_seq = ?
+                         where pack_id = ? and seq = ?
+                        """, java.sql.Timestamp.from(approvedAt), approvedBy, done.loadSeq(), pack.packId(), requestSeq);
+                return done.result();
+            });
+            return new PackLoadResult(stored.packId(), stored.outcome(), stored.warnings(), read.signatureVerified());
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new PackStorageException("Pack 을 저장하지 못했습니다. Pack: " + pack.packId()
+                    + ". 저장소의 상태를 확인한 뒤 다시 승인하세요. 요청과 저장된 정의는 승인 전과 같습니다.", e);
+        }
+    }
+
+    private String fingerprintOf(String packId, int requestSeq) {
+        return jdbc.queryForObject("select fingerprint from pack_load_request where pack_id = ? and seq = ?", String.class,
+                packId, requestSeq);
+    }
+
+    private static void requireOtherPerson(PackLoadRequest request, String approvedBy) {
+        if (request.requestedBy().equals(approvedBy)) {
+            throw new PackLoadRequestRejectedException(PackLoadRequestRejectedException.Reason.SAME_PERSON,
+                    "올린 사람은 자기 요청을 승인할 수 없습니다. Pack 관리 권한이 있는 다른 사람이 승인해야 합니다.");
+        }
+    }
+
+    private static PackLoadRequestRejectedException folderChanged(String packId, int requestSeq) {
+        return new PackLoadRequestRejectedException(PackLoadRequestRejectedException.Reason.FOLDER_CHANGED,
+                "Pack " + packId + " 의 폴더가 적재를 요청한 때와 다릅니다. 승인한 것과 적재되는 것이 같아야 하므로 승인을 받지"
+                        + " 않습니다. 폴더를 요청한 때의 것으로 되돌리거나, 요청 " + requestSeq + " 을 반려하고 지금의 폴더로 다시"
+                        + " 요청하세요.");
+    }
+
+    /** 폴더를 읽은 것과, 읽기 앞뒤로 같았던 폴더의 지문. */
+    private record Read(PackReader.Result result, String fingerprint, boolean signatureVerified) {
+    }
+
+    /** 지문을 뜨고, 서명을 보고, 읽는다. 앞뒤의 지문이 다르면 (그 사이에 폴더가 바뀌었다) 받지 않는다. */
+    private Read read(Path packDirectory, Path directory, Instant readAt) {
+        // 지문을 가장 먼저 뜬다: 서명을 본 폴더와 읽은 폴더가 모두 이 지문의 폴더다 (끝에서 다시 떠서 견준다).
+        // 폴더가 없으면 지문을 만들 수 없다: 읽는 쪽이 폴더가 없다고 알린다.
+        String before = java.nio.file.Files.isDirectory(directory) ? PackFingerprint.of(directory) : "";
+        // 서명을 읽기보다 먼저 본다: 서명이 맞지 않는 Pack 은 읽지 않는다.
+        boolean signatureVerified = PackSignature.require(directory, signaturePolicy);
+        PackReader.Result result = PackReader.read(directory, readAt);
+        if (!result.problems().isEmpty()) {
+            throw new PackInvalidException(packDirectory.toString(), result.problems());
+        }
+        if (!java.nio.file.Files.isDirectory(directory) || !before.equals(PackFingerprint.of(directory))) {
+            throw new PackInvalidException(packDirectory.toString(), List.of(new PackProblem("", "",
+                    "Pack 폴더를 읽는 사이에 폴더의 내용이 바뀌었습니다. 폴더를 고치는 일이 끝난 뒤에 다시 시도하세요.")));
+        }
+        return new Read(result, before, signatureVerified);
+    }
+
+    /** 같은 Pack 을 동시에 적재하면 한쪽이 기다린다. 트랜잭션이 끝나면 풀린다. */
+    private void lock(String packId) {
+        PackLoadRequests.lock(jdbc, packId);
+    }
+
+    /**
+     * 적재하면 어떻게 될지.
+     *
+     * @param stored 지금 적재되어 있는 정의. 없으면 null
+     */
+    private record Plan(PackLoadResult.Outcome outcome, PackDefinition stored, List<PackLoadChange> changes) {
+    }
+
+    /** @param loadSeq 적재 이력에 남긴 차례. 바뀐 것이 없어 남기지 않았으면 null */
+    private record Stored(PackLoadResult result, Integer loadSeq) {
+    }
+
+    /** 부르는 쪽이 그 Pack 을 잠근 트랜잭션 안에서 부른다. */
+    private Stored store(PackDefinition pack, List<PackWarning> warnings, Collection<String> inputSourcesWithEditions,
+            String loadedBy, String approvedBy) {
+        Plan plan = plan(pack, inputSourcesWithEditions);
+        Integer loadSeq = null;
+        if (plan.outcome() == PackLoadResult.Outcome.LOADED) {
             tables.insert(pack);
             // 처음 적재한 것은 바뀐 것이 없다: 정의 전체가 그 내용이다.
-            tables.insertLoad(pack, PackLoadResult.Outcome.LOADED, null, loadedBy, List.of());
-            return new PackLoadResult(pack.packId(), PackLoadResult.Outcome.LOADED, warnings);
+            loadSeq = tables.insertLoad(pack, PackLoadResult.Outcome.LOADED, null, loadedBy, approvedBy, List.of());
+        }
+        else if (plan.outcome() == PackLoadResult.Outcome.UPDATED) {
+            tables.delete(pack.packId());
+            tables.insert(pack);
+            loadSeq = tables.insertLoad(pack, PackLoadResult.Outcome.UPDATED, plan.stored().packVersion(), loadedBy,
+                    approvedBy, plan.changes());
+        }
+        return new Stored(new PackLoadResult(pack.packId(), plan.outcome(), warnings), loadSeq);
+    }
+
+    /** 이미 적재된 것과 견줘 적재하면 어떻게 될지를 정한다. 저장하지 않는다. 받을 수 없는 변경이면 던진다. */
+    private Plan plan(PackDefinition pack, Collection<String> inputSourcesWithEditions) {
+        Optional<PackDefinition> existing = tables.read(pack.packId());
+        if (existing.isEmpty()) {
+            return new Plan(PackLoadResult.Outcome.LOADED, null, List.of());
         }
         PackDefinition stored = existing.get();
         boolean same = stored.sameContentAs(pack);
         // 버전은 수로 견준다: "1" 과 "1.0.0" 은 같다 (D2 AD-458).
         int order = PackVersion.compare(pack.packVersion(), stored.packVersion());
         if (same && order == 0) {
-            return new PackLoadResult(pack.packId(), PackLoadResult.Outcome.UNCHANGED, warnings);
+            return new Plan(PackLoadResult.Outcome.UNCHANGED, stored, List.of());
         }
         if (order < 0) {
             throw new PackChangeRejectedException(pack.packId(), List.of("Pack 의 버전이 낮아졌습니다: 지금 적재된 버전은 "
@@ -145,11 +311,7 @@ public class PackLoader {
                 throw new PackChangeRejectedException(pack.packId(), reasons);
             }
         }
-        List<PackLoadChange> changes = PackItems.diff(stored, pack);
-        tables.delete(pack.packId());
-        tables.insert(pack);
-        tables.insertLoad(pack, PackLoadResult.Outcome.UPDATED, stored.packVersion(), loadedBy, changes);
-        return new PackLoadResult(pack.packId(), PackLoadResult.Outcome.UPDATED, warnings);
+        return new Plan(PackLoadResult.Outcome.UPDATED, stored, PackItems.diff(stored, pack));
     }
 
     /**

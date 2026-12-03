@@ -41,6 +41,19 @@ final class PackSigner {
         }
     }
 
+    /** 바이트에 서명한다. DER 를 base64 로 적은 한 줄이다. 변동 피드의 목록에 서명하는 데 쓴다 (카드 C-21). */
+    String signature(byte[] bytes) {
+        try {
+            Signature signature = Signature.getInstance("SHA256withECDSA");
+            signature.initSign(this.keys.getPrivate());
+            signature.update(bytes);
+            return Base64.getEncoder().encodeToString(signature.sign());
+        }
+        catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException("서명하지 못했습니다.", e);
+        }
+    }
+
     /** 제품의 설치 설정 tabnit.pack-signature.public-keys 에 적는 값. */
     String publicKeySetting() {
         return Base64.getEncoder().encodeToString(this.keys.getPublic().getEncoded());

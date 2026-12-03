@@ -385,6 +385,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/source-collection-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 소스 하나의 수집의 이력을 새것부터 돌려준다
+         * @description 그 소스에서 읽어 온 수집마다 한 줄이다: 예약이 돌린 것, 지금 돌린 것 (runSourceCollection), 사람이 적용일을 적어 읽어 와 판이 된 것 (collectSource). 때, 결과, 읽은 행의 수, 증분 건수, 생긴 판이 있다. 읽어 오지 못한 수집도 까닭의 코드와 함께 있다 (밖의 시스템의 문구는 싣지 않는다). 보기 권한 (READ)이 있어야 부른다
+         */
+        get: operations["listSourceCollectionRuns"];
+        put?: never;
+        /**
+         * 예약을 기다리지 않고 그 소스의 수집을 지금 한 번 돌린다 (바뀐 것만 넣는다)
+         * @description 예약이 돌리는 수집과 같은 일을 지금 한다. 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 적용일은 받지 않는다: 수집이 돈 날 (설치 설정의 시간대)이다. 데이터베이스의 소스는 표 전체를 읽어, 그 소스에서 마지막으로 읽어 넣은 표와 항목의 키 (그 입력 자료의 매핑의 키 열)로 견줘 더한 행, 바뀐 행, 없어진 행만 담은 변경 묶음 (PARTIAL)으로 넣는다. 증분 건수 (incrementCount)는 그 묶음에 담긴 행의 수다. 그 날 이미 넣은 행이 다시 바뀐 것은 묶음에 담지 않고 다음 날의 수집으로 미룬다 (deferredCount). 넣을 것이 없으면 판을 만들지 않는다 (UNCHANGED, 증분 0건). 마지막으로 읽은 표가 없거나 견줄 수 없으면 (열이 달라졌다, 키가 비었거나 겹친다) 표 전체를 전체 판 (FULL)으로 넣는다. REST API 의 소스는 늘 전체 판으로 넣는다. 수집의 결과는 이 답이고 이력에도 남는다: 읽어 오지 못했거나 (FAILED) 판으로 받아들여지지 않은 것 (REJECTED)도 200 으로 답하고 reasonCode 에 까닭의 코드가 온다. 그 소스의 다른 수집이 돌고 있으면 돌지 않는다 (SKIPPED)
+         */
+        post: operations["runSourceCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/source-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 소스에 예약을 적거나 지운다 (정한 간격마다 서버가 스스로 수집한다)
+         * @description **판 올리기 권한 (EDITION_WRITE)이 있어야 부른다**: 예약은 그 소스에서 읽어 온 것을 사람의 요청 없이 판으로 넣게 하는 것이다. 소스를 등록하고 고치는 것 (시스템 권한)과 나눈다: 소스의 등록과 수정은 예약을 받지 않는다. scheduleMinutes 가 없거나 null 이면 예약을 지운다. 쓰는 소스만 예약한 때에 돈다. 다음 수집의 때는 예약이 돌린 앞의 수집의 때에 간격을 더한 때이고, 예약이 돌린 수집이 아직 없으면 바로 돈다. 누가 예약했는지가 소스에 남고 (scheduledBy), 예약이 돌린 수집의 감사 기록에 함께 남는다. **소스가 읽는 곳이나 넣는 곳 (입력 자료, 호스트, 포트, 데이터베이스, 표, 주소, 차례를 정하는 열, 로그인할 이름, 비밀 값의 이름)을 고치거나 쓰지 않던 소스를 다시 쓰는 것으로 바꾸면 예약은 지워진다**: 다시 예약해야 돈다. 소스의 버전이 하나 오른다. **본 소스의 버전 (version)을 함께 보낸다**: 본 뒤에 소스가 달라졌으면 (읽는 곳을 고쳤다, 껐다, 다른 사람이 예약했다) 409 SOURCE_CHANGED 로 거부하고 예약은 그대로다. 지울 때도 같다
+         */
+        post: operations["scheduleSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/source-collections": {
         parameters: {
             query?: never;
@@ -396,7 +440,7 @@ export interface paths {
         put?: never;
         /**
          * 소스에서 읽어 와 그 입력 자료의 새 판으로 넣고, 바뀐 항목과 그 처리 결과를 돌려준다
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 서버가 그 소스 (데이터베이스의 표, 또는 REST API 의 주소)를 읽어, 파일로 올린 것과 같은 길로 판으로 넣는다: 답도 판 올리기 (submitEdition)의 답과 같다. REST API 의 소스는 주소를 GET 으로 한 번 불러 답한 바이트를 고치지 않고 그대로 판으로 넣는다 (행마다 객체 하나인 표 모양의 JSON 이어야 한다. 행의 차례는 답의 차례다. 그 바이트가 판의 원본이다. 판의 기록의 파일 이름은 소스의 이름에 .json 을 붙인 것이다). 아래는 데이터베이스의 소스다. 행은 소스에 적은 차례를 정하는 열 (orderColumns)의 값의 글자 코드 순으로 놓는다 (밖의 데이터베이스의 정렬 규칙을 따르지 않는다). 읽어 온 표를 CSV 로 적은 것이 그 판의 원본이다: 표의 내용이 같으면 원본도 한 글자까지 같아 판이 생기지 않는다 (UNCHANGED). 판의 기록의 파일 이름은 소스의 이름에 .csv 를 붙인 것이다. 쓰는 소스에서만 읽어 온다. 그 입력 자료의 매핑이 데이터베이스의 소스는 CSV, REST API 의 소스는 JSON 을 받아야 한다. 읽어 오지 못하면 판을 만들지 않고 422 로 까닭을 알린다. 다른 읽어 오기가 돌고 있어 한도에 찼으면 기다리지 않고 409 COLLECTION_BUSY 로 알린다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 서버가 그 소스 (데이터베이스의 표, 또는 REST API 의 주소)를 읽어, 파일로 올린 것과 같은 길로 판으로 넣는다: 답도 판 올리기 (submitEdition)의 답과 같다. REST API 의 소스는 주소를 GET 으로 한 번 불러 답한 바이트를 고치지 않고 그대로 판으로 넣는다 (행마다 객체 하나인 표 모양의 JSON 이어야 한다. 행의 차례는 답의 차례다. 그 바이트가 판의 원본이다. 판의 기록의 파일 이름은 소스의 이름에 .json 을 붙인 것이다). 아래는 데이터베이스의 소스다. 행은 소스에 적은 차례를 정하는 열 (orderColumns)의 값의 글자 코드 순으로 놓는다 (밖의 데이터베이스의 정렬 규칙을 따르지 않는다). 읽어 온 표를 CSV 로 적은 것이 그 판의 원본이다: 표의 내용이 같으면 원본도 한 글자까지 같아 판이 생기지 않는다 (UNCHANGED). 판의 기록의 파일 이름은 소스의 이름에 .csv 를 붙인 것이다. 쓰는 소스에서만 읽어 온다. 그 입력 자료의 매핑이 데이터베이스의 소스는 CSV, REST API 의 소스는 JSON 을 받아야 한다. 읽어 오지 못하면 판을 만들지 않고 422 로 까닭을 알린다. 다른 읽어 오기가 돌고 있어 한도에 찼거나 그 소스의 다른 수집 (예약한 수집)이 돌고 있으면 기다리지 않고 409 COLLECTION_BUSY 로 알린다. 읽어 와 판이 된 것은 수집의 이력 (listSourceCollectionRuns)에 남고, 그 표가 다음 수집이 견줄 "마지막으로 읽어 넣은 표"가 된다
          */
         post: operations["collectSource"];
         delete?: never;
@@ -505,6 +549,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pack-load-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pack 의 적재 요청을 승인하거나 반려한다
+         * @description 승인 (APPROVE)하면 그때 그 Pack 을 적재한다: 요청을 승인으로 바꾸는 것과 적재가 함께 되거나 함께 안 된다. 올린 사람은 자기 요청을 승인하지 못하고, 토큰이 올린 요청은 그 토큰을 만든 사람이 승인하지 못한다 (409, PACK_LOAD_SAME_PERSON). 승인한 것과 적재되는 것이 같아야 한다: Pack 폴더가 요청한 때와 다르면 승인을 받지 않는다 (409, PACK_FOLDER_CHANGED. 요청은 그대로 기다린다). 서버에서 그 폴더가 없어졌으면 404 (PACK_FOLDER_NOT_FOUND), 폴더 안에 바로가기가 생겼으면 422 (PACK_INVALID)다. 승인할 때 Pack 을 다시 읽어 검증한다: 틀리면 422 (PACK_INVALID), 요청한 뒤의 일로 그 변경을 받을 수 없게 됐으면 409 (PACK_CHANGE_REJECTED)이고 요청은 그대로 기다린다. 반려 (REJECT)하면 적재하지 않는다: 올린 사람이 자기 요청을 거두는 것도 반려다. 이미 판정한 요청은 다시 판정하지 못한다 (409, PACK_LOAD_REQUEST_NOT_PENDING). Pack 관리 권한 (PACK_MANAGE)이 있어야 부르고, 로그인한 사용자만 부른다: 토큰으로는 판정하지 못한다 (403, PACK_LOAD_DECISION_NEEDS_LOGIN). 누가 판정했는지는 요청에서 받지 않는다: 로그인한 사람이다
+         */
+        post: operations["decidePackLoad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pack-load-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pack 의 적재 요청의 목록을 돌려준다
+         * @description 승인을 기다리는 요청과 판정한 요청이다. 순서는 Pack 의 식별자의 글자 코드 순, 같은 Pack 안에서는 새것부터다 (seq 가 큰 것부터). Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다
+         */
+        get: operations["listPackLoadRequests"];
+        put?: never;
+        /**
+         * Pack 의 적재를 요청한다 (승인을 요구하는 설치)
+         * @description 승인을 요구하는 설치 (설치 설정 tabnit.pack-load.approval-required 가 true)에서 Pack 을 올리는 길이다. 서버가 그 폴더를 적재할 때와 같이 읽어 검증한다: 틀리면 적재와 같은 답으로 거부한다 (422 PACK_INVALID, 409 PACK_CHANGE_REJECTED). 폴더 안에 바로가기가 있는 Pack 은 받지 않는다 (422). 맞으면 요청을 남긴다. **정의는 저장하지 않는다: 승인 전의 Pack 은 적재되지 않은 것이다.** 요청한 때의 Pack 폴더의 지문 (모든 파일의 이름과 내용의 해시)을 적어 두고, 승인할 때 폴더가 그와 같은지 본다. 이미 적재된 것과 같은 Pack 은 요청을 만들지 않는다 (outcome 이 UNCHANGED). 그 Pack 에 기다리는 요청이 이미 있으면 받지 않는다 (409, PACK_LOAD_REQUEST_PENDING). 승인을 요구하지 않는 설치에서는 받지 않는다 (409, PACK_LOAD_APPROVAL_NOT_REQUIRED: loadPack 으로 적재한다). Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 누가 올렸는지는 요청에서 받지 않는다: 로그인한 사람이나 토큰이다
+         */
+        post: operations["requestPackLoad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pack-loads": {
         parameters: {
             query?: never;
@@ -520,7 +608,7 @@ export interface paths {
         put?: never;
         /**
          * 서버의 Pack 폴더에 있는 Pack 하나를 적재한다
-         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 설치할 때 정한 Pack 폴더(설치 설정 tabnit.packs-dir) 바로 아래의 폴더를 이름으로 고른다. 폴더의 이름이 Pack 의 id 다. 서버가 그 폴더를 읽어 검증하고 정의를 적재한다. 문제가 하나라도 있으면 아무것도 적재하지 않는다. 같은 Pack 을 다시 적재하면 바뀐 것만 고친다. Pack 이 따른 형식의 버전이 이 제품이 읽는 것과 다르면 거부한다 (422). 내용을 고친 Pack 은 버전을 올려야 한다: 버전이 같거나 낮으면 거부한다 (409). 정의가 바뀐 적재는 누가 했는지와 함께 적재 이력에 남는다 (listPackLoads). 서명한 Pack (폴더의 맨 위에 MANIFEST.sha256 과 MANIFEST.sig 가 있다)은 설치 설정의 공개 열쇠로 서명을 검증한 뒤에 읽는다: 서명이 맞지 않거나, 서명을 요구하는 설치인데 서명이 없으면 거부한다 (422, PACK_INVALID. problems 에 맞지 않는 파일이 온다)
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 설치할 때 정한 Pack 폴더(설치 설정 tabnit.packs-dir) 바로 아래의 폴더를 이름으로 고른다. 폴더의 이름이 Pack 의 id 다. 서버가 그 폴더를 읽어 검증하고 정의를 적재한다. 문제가 하나라도 있으면 아무것도 적재하지 않는다. 같은 Pack 을 다시 적재하면 바뀐 것만 고친다. Pack 이 따른 형식의 버전이 이 제품이 읽는 것과 다르면 거부한다 (422). 내용을 고친 Pack 은 버전을 올려야 한다: 버전이 같거나 낮으면 거부한다 (409). 정의가 바뀐 적재는 누가 했는지와 함께 적재 이력에 남는다 (listPackLoads). 서명한 Pack (폴더의 맨 위에 MANIFEST.sha256 과 MANIFEST.sig 가 있다)은 설치 설정의 공개 열쇠로 서명을 검증한 뒤에 읽는다: 서명이 맞지 않거나, 서명을 요구하는 설치인데 서명이 없으면 거부한다 (422, PACK_INVALID. problems 에 맞지 않는 파일이 온다). 승인을 요구하는 설치 (설치 설정 tabnit.pack-load.approval-required 가 true)에서는 받지 않는다 (409, PACK_LOAD_APPROVAL_REQUIRED): requestPackLoad 로 요청하고 다른 사람이 decidePackLoad 로 승인한다
          */
         post: operations["loadPack"];
         delete?: never;
@@ -547,6 +635,26 @@ export interface paths {
          * @description 받아들인 판은 앞 판과 비교해 바뀐 항목(변동)을 찾고, 이어서 변동마다 영향 범위를 계산해 조치를 만들어 저장한다. 응답이 오면 그 판의 조치가 만들어져 있다. 한 Pack 에서는 한 번에 하나만 처리한다. 뒤에 온 요청은 앞의 것이 끝날 때까지 기다린다. 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다.
          */
         post: operations["submitEdition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/change-feeds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 서명이 붙은 변동 피드 하나를 입력 자료의 변경 묶음으로 넣는다
+         * @description 변동 피드는 서명이 붙은 변경 묶음이다 (D7 5절 "변동 피드", D6 7절 "변동 피드"). 파일 (file), 목록 (manifest), 서명 (signature)을 함께 받는다. 목록은 sha256sum 이 내는 모양의 한 줄이다: 파일의 SHA-256, 빈칸 둘, "Pack/입력 자료/적용일". 서명은 그 목록의 바이트에 대한 ECDSA P-256 과 SHA-256 의 서명이고 DER 를 base64 로 적는다. 서명은 반드시 있어야 한다: 서명이 목록과 맞지 않거나, 파일의 내용이 목록과 다르거나, 목록의 넣을 곳이 이 요청의 packId, inputSourceId, effectiveDate 와 다르면 넣지 않는다 (422, reasonCode 가 FEED_ 로 시작한다). 믿는 공개 열쇠는 설치 설정 tabnit.feed-signature.public-keys 에 둔다. 서명이 맞으면 그 파일을 변경 묶음 (PARTIAL)으로 넣는다: 그 뒤는 판 올리기와 같다 (답도 같다). 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다
+         */
+        post: operations["submitChangeFeed"];
         delete?: never;
         options?: never;
         head?: never;
@@ -607,6 +715,46 @@ export interface paths {
         get: operations["compareEditions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quarantined-rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 격리된 행의 목록을 돌려준다
+         * @description 점수가 그 입력 자료의 기준에 못 미쳐 넣지 않은 행 (D7 5절 "품질 게이트와 격리"). 입력 자료의 식별자의 글자 코드 순, 그 안에서 뒤의 판부터, 행 번호 순이다. 보기 권한 (READ)이 있어야 부른다. 관계를 읽지 않으므로 조회 시점을 받지 않는다
+         */
+        get: operations["listQuarantinedRows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quarantine-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 격리된 행을 승인하거나 반려한다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 승인 (APPROVE)하면 그 행이 격리할 때 읽은 값 그대로 변경 묶음 하나로 들어온다: 적용일은 그 행이 담겨 온 판의 적용일이고 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그 마지막 판의 적용일이다), 점수를 다시 매기지 않으며, 판 올리기와 같은 차례로 그 변동을 처리한다 (영향 범위, 규칙, 조치). 넣은 것과 판정의 기록은 함께 되거나 함께 안 된다. 반려 (REJECT)하면 넣지 않는다. 판정을 기다리는 (PENDING) 행만 판정한다: 이미 판정했거나, 그 입력 자료의 뒤의 투입이 다시 판단해 닫힌 행은 409 다. 승인한 행의 값이 다른 값과 부딪혀 들어가지 못하면 (같은 개체의 같은 속성에 겹치는 기간의 값이 이미 있다) 승인하지 않고 409 다: 아무것도 바뀌지 않는다
+         */
+        post: operations["decideQuarantinedRow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1351,12 +1499,65 @@ export interface components {
             inputSourceId: string;
             /** @description 행의 차례를 정하는 열. 적지 않았으면 비어 있다 */
             orderColumns: string[];
+            /** @description 예약의 간격 (분): 몇 분마다 서버가 스스로 수집하는가. 예약하지 않았으면 null. scheduleSource 로 적는다 (소스의 등록과 수정으로는 적지 못한다). 소스가 읽는 곳이나 넣는 곳을 고치면 지워진다 */
+            scheduleMinutes: number | null;
+            /** @description 누가 예약했는가. 예약하지 않았으면 null */
+            scheduledBy: string | null;
             /** @description 쓰는가 */
             enabled: boolean;
             /** @description 고친 횟수. 고칠 때 본 값을 그대로 보낸다 */
             version: number;
             /** Format: date-time */
             createdAt: string;
+        };
+        SourceCollectionRunList: {
+            sourceId: string;
+            /** @description 그 소스의 수집의 전체 수 */
+            total: number;
+            offset: number;
+            limit: number;
+            /** @description 새것부터다 (seq 가 큰 것부터) */
+            runs: components["schemas"]["SourceCollectionRun"][];
+        };
+        /** @description 수집 하나의 기록 */
+        SourceCollectionRun: {
+            sourceId: string;
+            /** @description 그 소스의 수집의 차례 */
+            seq: number;
+            /**
+             * @description SCHEDULED 예약이 돌렸다. MANUAL 사람이 돌렸다
+             * @enum {string}
+             */
+            trigger: "SCHEDULED" | "MANUAL";
+            /**
+             * Format: date-time
+             * @description 수집을 시작한 때. 협정 세계시다
+             */
+            startedAt: string;
+            /**
+             * @description ACCEPTED 판이 생겼다. UNCHANGED 바뀐 것이 없어 판이 생기지 않았다. REJECTED 읽어 온 것을 판으로 받아들이지 않았다. FAILED 읽어 오지 못했다. SKIPPED 그 소스의 다른 수집이 돌고 있어 돌지 않았다
+             * @enum {string}
+             */
+            outcome: "ACCEPTED" | "UNCHANGED" | "REJECTED" | "FAILED" | "SKIPPED";
+            /**
+             * @description FULL 전체 판으로 넣었다. INCREMENT 바뀐 행만 변경 묶음으로 넣었다. 읽기 전에 끝난 수집이면 null
+             * @enum {string|null}
+             */
+            mode: "FULL" | "INCREMENT" | null;
+            /** @description 읽은 행의 수. 표를 읽지 못했거나 REST API 의 소스면 null */
+            rowCount: number | null;
+            /** @description 증분 건수. 변경 묶음에 담은 행 (더한 행, 바뀐 행, 없어진 행)의 수. 전체 판으로 넣었으면 null */
+            incrementCount: number | null;
+            /** @description 그 수집으로 생긴 변동의 수. 판을 넣지 못했으면 null. incrementCount 와 다를 수 있다: 매핑이 읽지 않는 열만 바뀐 행은 묶음에 담기지만 변동이 아니고, 엔진이 건너뛴 행은 변동이 되지 않는다 (그 판의 알림에 남는다) */
+            changeCount: number | null;
+            /** @description 바뀌었으나 그 날 이미 넣은 행이라 다음 날의 수집으로 미룬 행의 수. 묶음에 담기지 않는다 (incrementCount 에 들지 않는다). 같은 날 넣은 값을 같은 날 다시 고치는 묶음은 받아들여지지 않기 때문이다. 변경 묶음으로 넣은 수집에만 있다 */
+            deferredCount: number | null;
+            /** @description 생긴 판. 판이 생기지 않았으면 null */
+            editionId: string | null;
+            /** @description 받아들여지지 않았거나 실패한 까닭의 코드. 읽어 오지 못한 것은 COLLECTION_ 으로 시작한다 (collectSource 의 것과 같다). 판으로 받아들여지지 않은 것은 판 올리기의 reasonCode 다. 판은 들어갔는데 마지막으로 읽어 넣은 표를 바꾸지 못했으면 LAST_TABLE_NOT_KEPT 다 (outcome 은 ACCEPTED 나 UNCHANGED 그대로다: 다음 수집이 같은 행을 다시 담는다). 없으면 null */
+            reasonCode: string | null;
+            /** @description 누가 돌렸는가. 예약이면 system:scheduler */
+            actor: string;
         };
         SourceList: {
             sources: components["schemas"]["Source"][];
@@ -1532,6 +1733,8 @@ export interface components {
         PackFolderList: {
             /** @description 서버에 Pack 폴더(설치 설정 tabnit.packs-dir)가 정해져 있고 그 폴더가 있는가 */
             configured: boolean;
+            /** @description 승인을 요구하는 설치인가 (설치 설정 tabnit.pack-load.approval-required). true 면 loadPack 은 받지 않고 requestPackLoad 로 요청한다 */
+            approvalRequired: boolean;
             /** @description 적재할 수 있는 이름의 폴더. 이름의 글자 코드 순 */
             folders: components["schemas"]["PackFolder"][];
         };
@@ -1545,6 +1748,85 @@ export interface components {
             /** @description 적재할 Pack 의 id. 서버의 Pack 폴더 바로 아래에 있는 폴더의 이름이다 */
             packId: string;
         };
+        PackLoadRequested: {
+            packId: string;
+            /** @description 이 요청을 승인할 수 있는 다른 사람이 있는가. 쓰는 계정 가운데 요청한 사람이 아니고 Pack 관리 권한이 있는 사람이 있으면 true 다. false 여도 요청은 남는다. 그런 사람이 생길 때까지 승인되지 않는다. UNCHANGED 면 늘 true 다 */
+            approverAvailable: boolean;
+            /**
+             * @description REQUESTED 요청을 남겼다. UNCHANGED 이미 적재된 것과 같아 요청을 만들지 않았다
+             * @enum {string}
+             */
+            outcome: "REQUESTED" | "UNCHANGED";
+            /** @description 남긴 요청. UNCHANGED 면 null */
+            request: components["schemas"]["PackLoadRequestRecord"] | null;
+            /** @description 경고. 적재할 때의 것과 같다. 요청을 막지 않는다 */
+            warnings: components["schemas"]["PackWarning"][];
+        };
+        PackLoadRequestList: {
+            /** @description 고른 요청의 전체 수 */
+            total: number;
+            offset: number;
+            limit: number;
+            /** @description Pack 의 식별자의 글자 코드 순, 같은 Pack 안에서는 새것부터다 */
+            requests: components["schemas"]["PackLoadRequestRecord"][];
+        };
+        /** @description Pack 의 적재 요청 하나 */
+        PackLoadRequestRecord: {
+            packId: string;
+            /** @description 그 Pack 의 요청의 차례 */
+            seq: number;
+            /**
+             * @description PENDING 승인을 기다린다. APPROVED 승인해 적재했다. REJECTED 반려했다 (올린 사람이 거둔 것도 이것이다)
+             * @enum {string}
+             */
+            status: "PENDING" | "APPROVED" | "REJECTED";
+            /** @description 요청한 Pack 의 버전 */
+            packVersion: string;
+            /** @description 요청한 때 적재되어 있던 버전. 처음 적재하는 것이면 null */
+            previousVersion: string | null;
+            /** @description 요청한 때 본, 승인하면 바뀔 것의 줄 수. 처음 적재하는 것과 버전만 올린 것은 0 */
+            changeCount: number;
+            /**
+             * Format: date-time
+             * @description 요청한 때. 협정 세계시다
+             */
+            requestedAt: string;
+            /** @description 올린 사람 (사용자의 아이디, 토큰이면 token:이름) */
+            requestedBy: string;
+            /**
+             * Format: date-time
+             * @description 판정한 때. 기다리는 요청이면 null
+             */
+            decidedAt: string | null;
+            /** @description 판정한 사람. 기다리는 요청이면 null */
+            decidedBy: string | null;
+            /** @description 승인해 생긴 적재의 차례 (listPackLoads 의 seq). 반려했거나, 승인했는데 바뀐 것이 없었으면 null */
+            loadSeq: number | null;
+        };
+        PackLoadDecisionRequest: {
+            /** @description 요청의 Pack 의 식별자 */
+            packId: string;
+            /** @description 요청의 차례. listPackLoadRequests 가 준 값 */
+            seq: number;
+            /**
+             * @description APPROVE 승인해 적재한다. REJECT 반려한다
+             * @enum {string}
+             */
+            decision: "APPROVE" | "REJECT";
+        };
+        PackLoadDecision: {
+            packId: string;
+            seq: number;
+            /** @enum {string} */
+            status: "APPROVED" | "REJECTED";
+            /**
+             * @description 승인해 적재한 결과 (loadPack 의 것과 같다). 반려했으면 null
+             * @enum {string|null}
+             */
+            outcome: "LOADED" | "UPDATED" | "UNCHANGED" | null;
+            /** @description 승인해 적재하면서 나온 경고. 반려했으면 빈 목록이다 */
+            warnings: components["schemas"]["PackWarning"][];
+        };
         PackLoadHistory: {
             packId: string;
             /** @description 적재 이력의 전체 수 */
@@ -1556,6 +1838,8 @@ export interface components {
         };
         /** @description 저장된 정의가 바뀐 적재 하나 */
         PackLoadRecord: {
+            /** @description 누가 승인했는가 (사용자의 아이디). 승인을 거치지 않은 적재면 null. 있으면 loadedBy 는 올린 사람이다 */
+            approvedBy: string | null;
             /** @description 그 Pack 의 적재의 차례 */
             seq: number;
             /**
@@ -1746,6 +2030,8 @@ export interface components {
             fileFormat: "CSV" | "XLSX" | "JSON";
             sheetName: string | null;
             defaultDatePattern: string | null;
+            /** @description 격리의 기준. 행의 점수가 이 값에 못 미치면 넣지 않고 격리한다. 없으면 격리하지 않는다 */
+            qualityThreshold: number | null;
             requiredColumns: string[];
             /** @description 항목의 키 열. 판을 비교할 때 이 열로 같은 항목을 찾는다 */
             itemKeyColumns: string[];
@@ -2538,6 +2824,8 @@ export interface components {
             changes: components["schemas"]["EditionChange"][];
             /** @description 투입의 알림 (건너뛴 행 등). 내용이 앞 판과 같아 UNCHANGED 면 비어 있다. 바꾸는 것이 없어 UNCHANGED 인 변경 묶음은 그 묶음을 읽으며 나온 알림이 여기에만 있다 (판이 없어 저장하지 않는다) */
             notices: components["schemas"]["EditionNotice"][];
+            /** @description 점수가 기준에 못 미쳐 넣지 않고 격리한 행. 행 번호 순이다. 기준이 없는 입력 자료에서는 비어 있다. 판정은 격리된 행의 목록 (listQuarantinedRows)에서 한다 */
+            quarantinedRows: components["schemas"]["QuarantinedRowSummary"][];
             /** @description 이 요청이 함께 다시 처리한, 앞선 판의 변동. 전에 처리에 실패해 남아 있던 것이다. 보통 비어 있다 */
             retriedChanges: components["schemas"]["RetriedChange"][];
             /** @description 판은 받아들였지만 변동의 처리를 시작하지 못했는가. true 면 changes 의 처리 상태는 모두 PENDING 이고, 다음에 받아들여진 판을 올릴 때 처리된다 */
@@ -2799,6 +3087,8 @@ export interface components {
             };
             /** @description 알림. 올렸을 때의 notices 와 같다 */
             notices: components["schemas"]["EditionNotice"][];
+            /** @description 올리면 격리될 행과 그 점수. 올렸을 때의 quarantinedRows 와 같다 */
+            quarantinedRows: components["schemas"]["QuarantinedRowSummary"][];
             /** @description 거부하는 까닭. 거부하지 않으면 null */
             rejection: {
                 /** @description 이유의 코드. 올렸을 때의 reasonCode 와 같다 */
@@ -2809,9 +3099,98 @@ export interface components {
                 message: string;
             } | null;
         };
+        /**
+         * @description 격리된 행의 상태. PENDING 판정을 기다린다. APPROVED 승인해 넣었다. REJECTED 반려했다. SUPERSEDED 판정하기 전에 그 입력 자료의 뒤의 투입이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 받아들였거나 다시 격리했거나 지운 행을 다시 판단한다. 바꾸는 것이 없어 판이 되지 않은 변경 묶음도 닫는다. 건너뛴 행의 것은 닫지 않는다)
+         * @enum {string}
+         */
+        QuarantineStatus: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
+        /** @description 제약을 어긴 속성 하나 */
+        FailedAttribute: {
+            name: string;
+            /** @description 속성의 이름표. Pack 에 그 속성이 없어졌으면 이름이다 */
+            label: string;
+        };
+        /** @description 판을 올리거나 돌려 볼 때 격리된 (격리될) 행 하나 */
+        QuarantinedRowSummary: {
+            /** @description 그 파일에서의 행 번호 */
+            rowNo: number;
+            itemKey: string;
+            /** @description 점수. 0 ~ 1, 소수 둘째 자리. 제약을 지킨 속성의 수 ÷ 제약이 걸린 속성의 수 (D6 6절 "행의 점수") */
+            score: number;
+            /** @description 그 입력 자료의 격리의 기준. 점수가 이 값에 못 미쳐 격리했다 */
+            threshold: number;
+            /** @description 제약을 어긴 속성. 이름의 글자 코드 순이다 */
+            failedAttributes: components["schemas"]["FailedAttribute"][];
+        };
+        /** @description 격리된 행 하나 */
+        QuarantinedRow: {
+            id: string;
+            packId: string;
+            inputSourceId: string;
+            inputSourceLabel: string;
+            /** @description 이 행이 담겨 온 판 */
+            editionId: string;
+            editionNo: number;
+            /**
+             * Format: date
+             * @description 그 판의 적용일. 승인하면 이 날짜로 들어간다 (그 뒤에 더 늦은 적용일의 변경 묶음이 들어와 있으면 그 마지막 판의 적용일로 들어간다)
+             */
+            effectiveDate: string;
+            rowNo: number;
+            itemKey: string;
+            score: number;
+            /** @description 격리할 때의 기준 */
+            threshold: number;
+            failedAttributes: components["schemas"]["FailedAttribute"][];
+            /** @description 그 행의 칸 가운데 매핑이 읽는 열의 것. 파일의 열의 차례 그대로다. 승인하면 이 값이 들어간다 */
+            cells: {
+                column: string;
+                /** @description 읽은 값. 빈 칸은 빈 글자 */
+                value: string;
+            }[];
+            status: components["schemas"]["QuarantineStatus"];
+            /** @description 판정한 사람의 아이디. 판정하지 않았으면 null */
+            decidedBy: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            note: string | null;
+            /** @description 승인해 넣은 변경 묶음의 판. 승인했지만 바뀌는 것이 없었거나 승인하지 않았으면 null */
+            releasedEditionId: string | null;
+            /** @description 이 격리를 닫은 판 (SUPERSEDED 일 때). 닫은 투입이 판이 되지 않았으면 그때의 마지막 판이다 */
+            closedByEditionId: string | null;
+            /** @description 지금 내릴 수 있는 판정. 판정을 기다리는 행이면 APPROVE 와 REJECT, 아니면 비어 있다 */
+            allowedDecisions: ("APPROVE" | "REJECT")[];
+        };
+        QuarantinedRowList: {
+            packId: string;
+            /** @description 거른 상태. 거르지 않았으면 null */
+            status: components["schemas"]["QuarantineStatus"] | null;
+            /** @description 거른 것의 전체 수 */
+            total: number;
+            offset: number;
+            limit: number;
+            rows: components["schemas"]["QuarantinedRow"][];
+        };
+        QuarantineDecisionResult: {
+            row: components["schemas"]["QuarantinedRow"];
+            /** @description 승인한 행을 넣은 결과. 반려했으면 null */
+            released: {
+                /**
+                 * @description ACCEPTED 변경 묶음의 판이 됐다. UNCHANGED 넣어도 바뀌는 것이 없어 판을 만들지 않았다
+                 * @enum {string}
+                 */
+                outcome: "ACCEPTED" | "UNCHANGED";
+                /** @description 넣은 판. UNCHANGED 면 null */
+                editionId: string | null;
+                /** @description 그 판의 변동 이벤트 */
+                changeEventIds: string[];
+                /** @description 넣기는 했지만 변동의 처리를 시작하지 못했다. 변동은 대기로 남아 있다 */
+                processingNotStarted: boolean;
+            } | null;
+        };
         /** @description 투입의 알림 하나. 종류와 이유의 코드와 값, 그리고 그것을 풀어 쓴 문구다 */
         EditionNotice: {
-            /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED */
+            /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED, QUARANTINED_ROW (점수가 기준에 못 미쳐 격리한 행. 코드 BELOW_THRESHOLD) */
             kind: string;
             /** @description 걸린 행의 번호 */
             rowNo: number;
@@ -2826,7 +3205,7 @@ export interface components {
         };
         /** @description 공통 오류 형식에 거부한 이유를 더했다 */
         EditionRejectedProblem: components["schemas"]["Problem"] & {
-            /** @description 거부한 이유의 코드. 투입 기록에 남은 것과 같다 */
+            /** @description 거부한 이유의 코드. 투입 기록에 남은 것과 같다. FEED_ 로 시작하는 코드는 변동 피드의 서명 때문의 거부이고, 투입 기록에는 남지 않고 감사 기록에 남는다 */
             reasonCode: string;
             /** @description 거부한 이유의 값 (예. 없는 열의 이름). 없으면 null */
             reasonDetail: string | null;
@@ -2845,7 +3224,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "QUARANTINE_ALREADY_DECIDED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -3630,6 +4009,108 @@ export interface operations {
             500: components["responses"]["Problem"];
         };
     };
+    listSourceCollectionRuns: {
+        parameters: {
+            query: {
+                /** @description 소스의 식별자 */
+                sourceId: string;
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 수집의 이력을 나눠 준다. total 은 전체 수다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceCollectionRunList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    runSourceCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 수집할 소스의 식별자 */
+                    sourceId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 돌린 수집의 기록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceCollectionRun"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    scheduleSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 예약할 소스의 식별자 */
+                    sourceId: string;
+                    /** @description 목록에서 본 그 소스의 버전. 지금의 것과 다르면 예약하지 않는다 (409 SOURCE_CHANGED) */
+                    version: number;
+                    /** @description 몇 분마다 수집하는가 (1분에서 한 해까지). 없거나 null 이면 예약을 지운다 */
+                    scheduleMinutes?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 예약을 적거나 지운 뒤의 소스 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
     collectSource: {
         parameters: {
             query?: never;
@@ -3813,6 +4294,101 @@ export interface operations {
             500: components["responses"]["Problem"];
         };
     };
+    decidePackLoad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackLoadDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description 판정한 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoadDecision"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listPackLoadRequests: {
+        parameters: {
+            query?: {
+                /** @description 이 Pack 의 요청만. 없으면 모든 Pack */
+                packId?: string;
+                /** @description 이 상태의 요청만. 없으면 모든 상태 */
+                status?: "PENDING" | "APPROVED" | "REJECTED";
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요청을 나눠 준다. total 은 전체 수다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoadRequestList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    requestPackLoad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackLoadRequest"];
+            };
+        };
+        responses: {
+            /** @description 요청한 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoadRequested"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
     listPackLoads: {
         parameters: {
             query: {
@@ -3963,6 +4539,62 @@ export interface operations {
             500: components["responses"]["Problem"];
         };
     };
+    submitChangeFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    packId: string;
+                    inputSourceId: string;
+                    /**
+                     * Format: date
+                     * @description 묶음의 적용일. 목록에 적힌 적용일과 같아야 한다
+                     */
+                    effectiveDate: string;
+                    /**
+                     * Format: binary
+                     * @description 변경 묶음의 파일 (D6 7절 "변경 묶음")
+                     */
+                    file: string;
+                    /** @description 목록 한 줄 (1,024 바이트까지). 글자 값으로도 파일 부분으로도 보낼 수 있다. 받은 바이트 그대로에 서명을 견준다 (끝의 줄바꿈까지): 파일 부분으로 보내면 바이트가 그대로 간다 */
+                    manifest: string;
+                    /** @description 목록에 대한 서명. DER 를 base64 로 적은 글 (줄을 나눠 적어도 된다). 글자 값으로도 파일 부분으로도 보낼 수 있다 */
+                    signature: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 묶음을 받아들였거나 (ACCEPTED), 바꾸는 것이 없어 판을 만들지 않았다 (UNCHANGED). 판 올리기의 답과 같다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditionSubmission"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            /** @description 피드를 받아들이지 않았다. 서명 때문이면 reasonCode 가 FEED_NO_TRUSTED_KEY, FEED_SIGNATURE_MISMATCH, FEED_INVALID_MANIFEST, FEED_CONTENT_MISMATCH, FEED_TARGET_MISMATCH 가운데 하나다 (아무것도 넣지 않았고 투입 기록도 남지 않는다: 감사 기록에 남는다). 그 밖은 변경 묶음의 거부와 같다 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["EditionRejectedProblem"];
+                };
+            };
+            500: components["responses"]["Problem"];
+        };
+    };
     testMapping: {
         parameters: {
             query?: never;
@@ -4062,6 +4694,74 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listQuarantinedRows: {
+        parameters: {
+            query: {
+                packId: string;
+                /** @description 이 상태의 것만. 없으면 모두 */
+                status?: components["schemas"]["QuarantineStatus"];
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 격리된 행 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuarantinedRowList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    decideQuarantinedRow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 격리된 행의 id. 서버가 준 값을 그대로 보낸다 */
+                    quarantinedRowId: string;
+                    /** @enum {string} */
+                    decision: "APPROVE" | "REJECT";
+                    /** @description 사유. 적지 않아도 된다 */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 판정한 뒤의 그 행과, 승인했으면 넣은 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuarantineDecisionResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

@@ -276,6 +276,54 @@ class EditionProcessing {
 		});
 	}
 
+	/**
+	 * 격리된 행을 판정한 결과.
+	 *
+	 * @param decision 판정한 뒤의 그 행과, 승인했으면 넣은 결과
+	 * @param result 승인한 행을 넣고 그 변동을 처리한 결과. 반려했으면 null
+	 */
+	record QuarantineOutcome(com.altumlab.tabnit.link.QuarantineDecision decision, EditionProcessingResult result) {
+	}
+
+	/**
+	 * 격리된 행을 승인하거나 반려한다 (카드 C-22, D3 6절 "품질 게이트", D2 AD-496). 승인한 행은 변경 묶음 하나로 들어온다:
+	 * 받아들이면 판 올리기와 같은 차례로 그 변동을 처리한다. 그 Pack 의 판 처리를 하나씩 하게 잡은 뒤에 한다.
+	 *
+	 * @throws ApiProblemException Pack 이 없을 때
+	 * @throws com.altumlab.tabnit.link.QuarantineDecisionRejectedException 판정을 받지 않을 때
+	 * @throws com.altumlab.tabnit.link.IngestFailedException 저장하다가 실패했을 때
+	 */
+	QuarantineOutcome decideQuarantined(String packId, String quarantinedRowId, boolean approve, String decidedBy,
+			String note) {
+		Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+		Objects.requireNonNull(quarantinedRowId, "격리된 행의 식별자는 반드시 있어야 합니다");
+		return oneAtATime(packId, () -> {
+			PackDefinition pack = pack(packId);
+			// 판정한 때는 잠금을 잡은 뒤에 읽는다. 넣는 판의 받은 때가 된다.
+			if (!approve) {
+				return new QuarantineOutcome(this.ingest.reject(quarantinedRowId, decidedBy, note, this.clock.instant()), null);
+			}
+			com.altumlab.tabnit.link.QuarantineDecision decision = this.ingest.approve(pack, quarantinedRowId, decidedBy,
+					note, this.clock.instant());
+			IngestResult result = decision.ingest();
+			if (result.outcome() != IngestOutcome.ACCEPTED) {
+				return new QuarantineOutcome(decision, new EditionProcessingResult(result, List.of(), false, List.of()));
+			}
+			List<ProcessedChange> done;
+			try {
+				done = process(pack);
+			}
+			catch (RuntimeException e) {
+				// 승인한 행은 이미 들어갔다. 그 결과를 잃지 않게 돌려주고, 변동의 처리를 하지 못했다고 알린다.
+				log.error("승인한 격리된 행의 판 {} 은 받아들였지만 변동의 처리를 시작하지 못했습니다.", result.editionId(), e);
+				return new QuarantineOutcome(decision,
+						new EditionProcessingResult(result, List.of(), true, pendingEvents(result.editionId())));
+			}
+			return new QuarantineOutcome(decision,
+					new EditionProcessingResult(result, done, false, pendingEvents(result.editionId())));
+		});
+	}
+
 	/** 판의 변동 이벤트. 읽지 못하면 까닭을 기록에 남기고 빈 목록을 돌려준다: 판은 이미 받아들여졌다. */
 	private List<ChangeEvent> pendingEvents(String editionId) {
 		try {

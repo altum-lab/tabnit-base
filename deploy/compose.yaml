@@ -39,6 +39,13 @@ services:
       # 적지 않으면 서명한 Pack 을 받지 않고 서명이 없는 Pack 은 받는다. REQUIRED 를 true 로 하면 서명이 없는 Pack 을 거부한다.
       TABNIT_PACK_SIGNATURE_PUBLIC_KEYS: ${TABNIT_PACK_SIGNATURE_PUBLIC_KEYS:-}
       TABNIT_PACK_SIGNATURE_REQUIRED: ${TABNIT_PACK_SIGNATURE_REQUIRED:-false}
+      # 변동 피드의 서명 (D7 5절 "변동 피드", D2 AD-497). 피드를 보내는 쪽의 공개 열쇠다. 적는 법은 Pack 의 서명의 열쇠와 같고
+      # 그 열쇠와 따로다. 적지 않으면 변동 피드를 받지 않는다.
+      TABNIT_FEED_SIGNATURE_PUBLIC_KEYS: ${TABNIT_FEED_SIGNATURE_PUBLIC_KEYS:-}
+      # Pack 을 적재할 때의 승인 (D7 10절 "적재의 승인", D2 AD-498). true 면 올린 사람과 다른 사람이 승인해야 적재된다.
+      TABNIT_PACK_LOAD_APPROVAL_REQUIRED: ${TABNIT_PACK_LOAD_APPROVAL_REQUIRED:-false}
+      # 예약한 수집을 보는 주기 (D7 9절 "수집의 예약과 증분", D2 AD-499). 30s, 1m 의 꼴이다. 0 이면 예약이 돌지 않는다.
+      TABNIT_SOURCES_SCHEDULE_TICK: ${TABNIT_SOURCES_SCHEDULE_TICK:-30s}
     ports:
       # 이 PC 에서만 열린다.
       - "127.0.0.1:${TABNIT_PORT:-8088}:8080"

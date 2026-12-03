@@ -61,8 +61,12 @@ class EditionsController {
 
 	private final EditionComparisons comparisons;
 
+	private final com.altumlab.tabnit.link.QuarantinedRows quarantined;
+
 	EditionsController(EditionProcessing processing, EditionRecords editions, PackDefinitions packs,
-			EntityViews entityViews, ActionRecords actions, EditionComparisons comparisons) {
+			EntityViews entityViews, ActionRecords actions, EditionComparisons comparisons,
+			com.altumlab.tabnit.link.QuarantinedRows quarantined) {
+		this.quarantined = quarantined;
 		this.comparisons = comparisons;
 		this.entityViews = entityViews;
 		this.actions = actions;
@@ -136,8 +140,15 @@ class EditionsController {
 					.filter(event -> event.status() == ChangeEventStatus.PROCESSED || event.status() == ChangeEventStatus.WITHDRAWN)
 					.map(ChangeEvent::id)
 					.toList());
+		// 그 판에서 격리한 행. 지금의 상태 (판정했는가)는 격리된 행의 목록에서 본다.
+		List<com.altumlab.tabnit.link.QuarantinedRow> held = this.quarantined.ofEdition(edition.id())
+			.stream()
+			.map(row -> new com.altumlab.tabnit.link.QuarantinedRow(row.rowNo(), row.itemKey(), row.score(), row.threshold(),
+					row.failedAttributes()))
+			.toList();
 		return EditionSubmissionResponse.stored(edition, this.editions.items(edition.id()).size(), events,
-				this.editions.notices(edition.id()), this.packs.find(edition.packId()), entities, failures, actionCounts);
+				this.editions.notices(edition.id()), held, this.packs.find(edition.packId()), entities, failures,
+				actionCounts);
 	}
 
 	/** 규격의 EditionComparison. 순서는 link 가 준 그대로다 (항목의 키의 글자 코드 순). */
@@ -238,8 +249,8 @@ class EditionsController {
 		return submitted(packId, inputSourceId, fileName, content, date, com.altumlab.tabnit.link.EditionKind.FULL);
 	}
 
-	/** 위와 같고, 판의 종류 (전체 판, 변경 묶음)를 받는다 (카드 C-19). */
-	private EditionSubmissionResponse submitted(String packId, String inputSourceId, String fileName, byte[] content,
+	/** 위와 같고, 판의 종류 (전체 판, 변경 묶음)를 받는다 (카드 C-19). 변동 피드 (카드 C-21)도 이 길을 지난다. */
+	EditionSubmissionResponse submitted(String packId, String inputSourceId, String fileName, byte[] content,
 			LocalDate date, com.altumlab.tabnit.link.EditionKind editionKind) {
 		EditionProcessingResult result = this.processing.submit(packId, inputSourceId, fileName, content, date,
 				editionKind);
@@ -301,11 +312,11 @@ class EditionsController {
 			message = FILE_TOO_LARGE.equals(preview.reasonCode()) ? tooLarge()
 					: EditionRejections.message(preview.reasonCode(), preview.reasonDetail());
 		}
-		return MappingTestResponse.of(packId, inputSourceId, date, preview, message);
+		return MappingTestResponse.of(packId, inputSourceId, date, preview, message, this.packs.find(packId));
 	}
 
 	/** 올리기와 돌려 보기가 함께 받는 값을 본다. 적용일을 돌려준다. */
-	private static LocalDate effectiveDate(String packId, String inputSourceId, String effectiveDate) {
+	static LocalDate effectiveDate(String packId, String inputSourceId, String effectiveDate) {
 		require(packId, "MISSING_PACK_ID", "packId", "Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
 		require(inputSourceId, "MISSING_INPUT_SOURCE_ID", "inputSourceId",
 				"입력 자료의 식별자가 없습니다. inputSourceId 에 입력 자료의 식별자를 넣어 다시 보내세요.");
@@ -328,7 +339,7 @@ class EditionsController {
 	}
 
 	/** 올린 파일의 바이트. 파일이 없으면 거부한다. */
-	private static byte[] content(MultipartFile file) {
+	static byte[] content(MultipartFile file) {
 		if (file == null) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_FILE", "file",
 					"파일이 없습니다. file 에 올릴 파일을 넣어 다시 보내세요.");
@@ -355,7 +366,7 @@ class EditionsController {
 	}
 
 	/** 올린 파일의 이름. 브라우저에 따라 폴더까지 붙여 보내므로 마지막 부분만 남긴다. 없으면 null. */
-	private static String fileName(MultipartFile file) {
+	static String fileName(MultipartFile file) {
 		String name = file.getOriginalFilename();
 		if (name == null) {
 			return null;

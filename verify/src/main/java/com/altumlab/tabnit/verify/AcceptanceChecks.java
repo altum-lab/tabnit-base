@@ -185,6 +185,25 @@ final class AcceptanceChecks {
 
     // ── 1-3 매핑 ──────────────────────────────────────────────────
 
+    /**
+     * 격리된 행을 견줄 모양으로 옮긴다: 받은 차례 그대로, 행마다 "행 번호 점수 [어긴 속성의 이름]". 차례를 고치지 않는다:
+     * 행은 행 번호 순, 어긴 속성은 이름의 글자 코드 순이어야 하고 (D7 5절), 겹치거나 차례가 다르면 다른 답이다.
+     *
+     * @param product 제품의 답인가. 제품은 어긴 속성을 이름과 이름표의 객체로 준다. 정답 파일은 이름만 적는다
+     */
+    private static List<String> quarantined(List<?> rows, boolean product) {
+        List<String> shown = new ArrayList<>();
+        for (Object row : rows) {
+            List<String> failed = new ArrayList<>();
+            for (Object attribute : list(field(row, "failedAttributes"))) {
+                failed.add(String.valueOf(product ? field(attribute, "name") : attribute));
+            }
+            shown.add(number(field(row, "rowNo")) + " "
+                    + new java.math.BigDecimal(String.valueOf(field(row, "score"))).stripTrailingZeros().toPlainString() + " " + failed);
+        }
+        return shown;
+    }
+
     private static Outcome mappingTest(AcceptanceFile.Check check, Context context) throws IOException {
         Path file = context.packDir().resolve(text(check, "file")).normalize();
         if (!file.startsWith(context.packDir()) || !Files.isRegularFile(file)) {
@@ -215,6 +234,11 @@ final class AcceptanceChecks {
         for (String key : actual.keySet()) {
             wanted.put(key, key.equals("skippedRows") ? list(expect.get(key)).stream().map(AcceptanceChecks::number).sorted().toList()
                     : number(expect.get(key)));
+        }
+        if (expect.containsKey("quarantinedRows")) {
+            // 격리될 행의 집합과 점수와 어긴 속성 (카드 C-22). 차례까지 견준다. 점수는 수로 견준다 (0.5 와 0.50 은 같다).
+            actual.put("quarantinedRows", quarantined(list(field(reply.body(), "quarantinedRows")), true));
+            wanted.put("quarantinedRows", quarantined(list(expect.get("quarantinedRows")), false));
         }
         return wanted.equals(actual) ? Outcome.pass() : Outcome.fail("정답 " + wanted + " / 제품 " + actual);
     }

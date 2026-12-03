@@ -15,6 +15,7 @@ import { ChangeEventsList } from "./ChangeEventsList";
 import { ConstraintViolations } from "./ConstraintViolations";
 import { PastEditions } from "./PastEditions";
 import { UnprocessedChanges } from "./UnprocessedChanges";
+import { QuarantinedRows, QuarantinedSummary } from "./QuarantinedRows";
 import { Badge } from "../Badge";
 import { useLastPack } from "../lastPack";
 
@@ -369,6 +370,21 @@ export function ChangesPage() {
         />
       )}
 
+      {/* 고른 Pack 의 격리된 행과 판정 (카드 C-22). 판을 올릴 때마다 다시 받는다. 승인하면 판과 변동이 생기므로
+          다른 목록도 다시 받게 한다. */}
+      {pack && (
+        <QuarantinedRows
+          key={`quarantined-${pack.packId}`}
+          packId={pack.packId}
+          refreshKey={uploadCount}
+          onDecided={() => {
+            setUploadCount((count) => count + 1);
+            // 승인하면 판이 생긴다: 입력 자료의 가장 새 판이 바뀌었을 수 있다. 다시 받아 온다.
+            void loadPacks();
+          }}
+        />
+      )}
+
       {/* 고른 Pack 의 자료가 제약을 어긴 곳. 판을 올릴 때마다 다시 받는다. Pack 을 바꾸면 조회 시점도 새로 시작한다. */}
       {pack && <ConstraintViolations key={`violations-${pack.packId}`} packId={pack.packId} refreshKey={uploadCount} />}
 
@@ -440,6 +456,7 @@ function TrialResult({ result }: { result: MappingTest }) {
           </tbody>
         </table>
       )}
+      <QuarantinedSummary rows={result.quarantinedRows} caption="올리면 격리될 행" />
     </section>
   );
 }
@@ -570,6 +587,8 @@ function Result({ result, label }: { result: EditionSubmission; label: "올린 �
           </tbody>
         </table>
       )}
+
+      <QuarantinedSummary rows={result.quarantinedRows} caption="격리한 행" />
 
       {result.retriedChanges.length > 0 && (
         <table>

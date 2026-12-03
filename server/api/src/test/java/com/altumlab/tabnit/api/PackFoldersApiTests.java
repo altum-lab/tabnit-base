@@ -41,6 +41,31 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 class PackFoldersApiTests {
 
+	/** B-33: 승인을 요구하지 않는 설치 (기본)는 그렇다고 알리고, 적재의 요청을 받지 않는다 (D7 10절 "적재의 승인"). */
+	@org.junit.jupiter.api.Test
+	void 승인을_요구하지_않는_설치는_적재의_요청을_받지_않는다() throws Exception {
+		org.springframework.test.web.servlet.MockMvc mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+			.webAppContextSetup(this.context)
+			.apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+			.build();
+		var manager = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+			.user("pf-approval")
+			.roles("RULE_MANAGER");
+		mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/pack-folders").with(manager))
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.approvalRequired").value(false));
+		mvc
+			.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/pack-load-requests")
+				.with(manager)
+				.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+				.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+				.content("{\"packId\":\"pf-any\"}"))
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict())
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code")
+				.value("PACK_LOAD_APPROVAL_NOT_REQUIRED"));
+	}
+
+
 	private static final Path PACKS = createPacksDirectory();
 
 	private static final RequestPostProcessor ADMIN = user("pf-admin").roles(TestRoles.ADMIN_NAMES);

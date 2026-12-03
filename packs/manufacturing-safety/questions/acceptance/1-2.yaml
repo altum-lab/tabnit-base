@@ -16,8 +16,7 @@
       "id": "1-2-a",
       "title": "인원 목록의 첫 판과 둘째 판 사이의 증분 건수가 바뀐 행의 수와 같다",
       "kind": "seam",
-      "status": "not-yet",
-      "reason": "예약해 수집하고 바뀐 것만 넣는 길이 제품에 없다. 범위 대조 문서의 카드 4-7 (질문 8)",
+      "status": "pass",
       "seam": "incremental-ingest",
       "input": {
         "inputSource": "worker",

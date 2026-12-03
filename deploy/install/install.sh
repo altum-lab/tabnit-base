@@ -42,6 +42,14 @@
 #   TABNIT_PACK_SIGNATURE_REQUIRED     true 면 서명이 없는 Pack 을 거부한다. 없으면 받는다. 운영에서는 true 를 권한다
 #   열쇠가 틀렸거나 열쇠 없이 true 로 하면 앱이 뜨지 않는다 (bash install.sh logs 에 까닭이 나온다).
 #
+# 설치한 뒤에 정하는 그 밖의 설정: 위의 둘과 같이 .env 에 직접 더하고 다시 띄운다. 환경 변수로 주어도 쓰지 않는다.
+#   TABNIT_FEED_SIGNATURE_PUBLIC_KEYS  변동 피드를 보내는 쪽의 공개 열쇠 (D2 AD-497). 적는 법은 Pack 의 열쇠와 같고 그 열쇠와
+#                                      따로다. 없으면 변동 피드를 받지 않는다. 열쇠가 틀렸으면 앱이 뜨지 않는다
+#   TABNIT_PACK_LOAD_APPROVAL_REQUIRED true 면 Pack 을 올린 사람과 다른 사람이 승인해야 적재된다 (D2 AD-498). 없으면 바로
+#                                      적재된다. 켜려면 Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다
+#   TABNIT_SOURCES_SCHEDULE_TICK       예약한 수집을 보는 주기 (D2 AD-499). 30s, 1m 의 꼴이다. 없으면 30초. 0 이면 예약이
+#                                      돌지 않는다
+#
 # HTTPS: 앱이 직접 HTTPS 로 연다 (D2 AD-363).
 #   - 인증서가 있으면 이 폴더의 tls/cert.pem (인증서, 사슬 포함)과 tls/key.pem (개인 키, 암호 없음)으로 둔 뒤 설치한다.
 #   - 없으면 이 스크립트가 자체 서명 인증서를 만든다. 브라우저가 경고를 띄운다: 시험과 시연에 쓴다.
@@ -77,6 +85,7 @@ compose() {
   env -u TABNIT_VERSION -u TABNIT_DB_PASSWORD -u TABNIT_TLS_MODE -u TABNIT_TLS_PASSWORD -u TABNIT_APP_ARGS \
     -u TABNIT_HOST -u TABNIT_PORT -u TABNIT_TIME_ZONE \
     -u TABNIT_PACK_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_SIGNATURE_REQUIRED \
+    -u TABNIT_FEED_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_LOAD_APPROVAL_REQUIRED -u TABNIT_SOURCES_SCHEDULE_TICK \
     docker compose --project-directory "$here" -f "$here/compose.yaml" --env-file "$env_file" "$@"
 }
 
@@ -371,6 +380,12 @@ wait_until_up() {
 if [ -n "${TABNIT_PACK_SIGNATURE_PUBLIC_KEYS:-}${TABNIT_PACK_SIGNATURE_REQUIRED:-}" ]; then
   echo "   (주의) Pack 의 서명 설정 (TABNIT_PACK_SIGNATURE_PUBLIC_KEYS, TABNIT_PACK_SIGNATURE_REQUIRED)을 환경 변수로 주셨습니다. 환경 변수의 값은 쓰지 않습니다: 이 폴더의 .env 에 두 줄을 적은 뒤 bash install.sh 로 다시 띄우세요." >&2
 fi
+# 설치한 뒤에 정하는 그 밖의 설정도 같다.
+for later_setting in TABNIT_FEED_SIGNATURE_PUBLIC_KEYS TABNIT_PACK_LOAD_APPROVAL_REQUIRED TABNIT_SOURCES_SCHEDULE_TICK; do
+  if [ -n "${!later_setting:-}" ]; then
+    echo "   (주의) $later_setting 을 환경 변수로 주셨습니다. 환경 변수의 값은 쓰지 않습니다: 이 폴더의 .env 에 그 줄을 적은 뒤 bash install.sh 로 다시 띄우세요." >&2
+  fi
+done
 
 case "${1:-install}" in
   install)

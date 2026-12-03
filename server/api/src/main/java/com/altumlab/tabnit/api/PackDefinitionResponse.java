@@ -60,7 +60,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 
 	/** 입력 자료와 그 매핑. */
 	record InputSource(String inputSourceId, String label, String fileFormat, String sheetName, String defaultDatePattern,
-			List<String> requiredColumns, List<String> itemKeyColumns, EntityRef primaryEntity, List<MappedEntityItem> entities,
+			java.math.BigDecimal qualityThreshold, List<String> requiredColumns, List<String> itemKeyColumns, EntityRef primaryEntity, List<MappedEntityItem> entities,
 			List<MappedRelationItem> relations) {
 	}
 
@@ -101,7 +101,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 
 	private static InputSource inputSource(MappingDefinition mapping) {
 		return new InputSource(mapping.inputSourceId(), mapping.shownLabel(), mapping.fileFormat().name(), mapping.sheetName(),
-				mapping.defaultDatePattern(), mapping.requiredColumns(), mapping.itemKeyColumns(),
+				mapping.defaultDatePattern(), mapping.qualityThreshold(), mapping.requiredColumns(), mapping.itemKeyColumns(),
 				EntityRef.of(mapping.primaryEntity()),
 				mapping.entities().stream().map(PackDefinitionResponse::mappedEntity).toList(),
 				mapping.relations().stream().map(PackDefinitionResponse::mappedRelation).toList());

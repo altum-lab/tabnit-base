@@ -367,7 +367,9 @@ public class TableCollector {
         catch (SQLException e) {
             // 다 읽은 뒤 연결을 닫다가 난 오류는 결과를 바꾸지 않는다.
             if (!read) {
-                if (aborted.get()) {
+                // 마감이 연결을 끊었거나, 답 하나를 기다리는 제한 (같은 제한 시간이다)이 먼저 걸렸다. 둘은 거의 같은 때에
+                // 걸리므로 어느 것이 먼저든 시간 초과다: 뒤의 것으로 두면 "연결이 끊겼다"로 틀리게 알린다.
+                if (aborted.get() || waitedTooLong(e)) {
                     throw new CollectionRejectedException("TIMEOUT", "표 " + definition.table() + " 을(를) 읽는 데 제한 시간을 넘겨"
                             + " 그만뒀습니다. 표나 뷰가 느리거나 큽니다: 더 작은 표나 뷰를 소스로 등록하거나, 서버를 운영하는 사람에게"
                             + " 읽어 오기의 제한 시간 (설치 설정)을 올려 달라고 하세요.");
@@ -398,6 +400,19 @@ public class TableCollector {
             }
         }
         return new CollectedTable(columns, ordered(definition, columns, rows));
+    }
+
+    /** 답을 기다리다 제한 시간에 걸린 오류인가. 드라이버는 이것을 연결이 끊긴 오류 (08 로 시작하는 코드)에 싸서 준다. */
+    private static boolean waitedTooLong(SQLException e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.SocketTimeoutException) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
     }
 
     /** 행을 차례를 정하는 열의 값으로 글자 코드 순으로 놓는다. 그 값이 같은 행이 있으면 거부한다. */

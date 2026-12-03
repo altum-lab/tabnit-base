@@ -14,6 +14,7 @@ const TO = `${PACK}|전담팀|T-01`;
 type Answer = {
   found: boolean;
   length: number | null;
+  shortestPathCount: string;
   steps: { relation: { id: string; relationType: string }; from: { entityId: string }; to: { entityId: string } }[];
 };
 
@@ -41,6 +42,9 @@ test("두 개체의 가장 짧은 경로를 서버가 준 걸음의 차례 그�
   expect(answer.length).toBeGreaterThan(1);
   await expect(finder(page).getByTestId("path-as-of")).toHaveText("2026-02-01");
   await expect(finder(page).getByTestId("path-length")).toHaveText(String(answer.length));
+  // 가장 짧은 경로의 수 (A-22): 서버가 센 수를 글자 그대로 보인다. 화면은 세지 않는다.
+  expect(answer.shortestPathCount).toMatch(/^[1-9][0-9]*$/);
+  await expect(finder(page).getByTestId("path-count")).toHaveText(answer.shortestPathCount);
   const steps = finder(page).getByRole("list", { name: "경로의 걸음" }).locator("li");
   expect(await steps.evaluateAll((items) => items.map((item) => item.getAttribute("data-relation-id")))).toEqual(
     answer.steps.map((step) => step.relation.id),
@@ -84,6 +88,7 @@ test("두 개체가 같으면 같다고 말한다", async ({ page }) => {
   await find(page, FROM, FROM, "2026-02-01");
 
   await expect(finder(page).getByTestId("path-length")).toHaveText("0");
+  await expect(finder(page).getByTestId("path-count")).toHaveText("1");
   await expect(finder(page).getByRole("status")).toContainText("같은 개체");
 });
 

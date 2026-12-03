@@ -386,9 +386,14 @@ final class AcceptanceChecks {
         boolean sameFound = Objects.equals(expect.get("found"), field(reply.body(), "found"));
         Object length = field(reply.body(), "length");
         boolean sameLength = expect.get("length") == null ? length == null : length != null && number(expect.get("length")) == number(length);
-        return sameFound && sameLength ? Outcome.pass()
-                : Outcome.fail("정답 found=" + expect.get("found") + " length=" + expect.get("length") + " / 제품 found="
-                        + field(reply.body(), "found") + " length=" + length);
+        // 가장 짧은 경로의 수 (D2 AD-507)는 정답 파일이 적었을 때만 견준다. 글자 그대로 견준다 (제품이 10진수의 글자로 준다).
+        Object count = field(reply.body(), "shortestPathCount");
+        boolean sameCount = !expect.containsKey("shortestPathCount")
+                || (count instanceof String && count.equals(String.valueOf(expect.get("shortestPathCount"))));
+        return sameFound && sameLength && sameCount ? Outcome.pass()
+                : Outcome.fail("정답 found=" + expect.get("found") + " length=" + expect.get("length")
+                        + (expect.containsKey("shortestPathCount") ? " shortestPathCount=" + expect.get("shortestPathCount") : "")
+                        + " / 제품 found=" + field(reply.body(), "found") + " length=" + length + " shortestPathCount=" + count);
     }
 
     private static Outcome schema(AcceptanceFile.Check check, Context context) {

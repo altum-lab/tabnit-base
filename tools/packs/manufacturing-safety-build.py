@@ -1291,14 +1291,47 @@ def shortest(a, b, day):
         path.append(came[at][1])
         at = came[at][0]
     return path[::-1]
+# 가장 짧은 경로의 수 (D2 AD-507). 경로 하나는 관계의 차례다: 두 개체 사이에 관계가 둘이면 경로도 둘이다.
+# 출발 개체에서의 거리를 너비 우선으로 정한 뒤, 가까운 개체부터 "거리가 하나 느는 관계"마다 길의 수를 더한다.
+def shortest_count(a, b, day):
+    live = [r for r in REL if valid(r[3], r[4], day)]
+    near = {}
+    for r in live:
+        near.setdefault(r[1], []).append(r[2])
+        near.setdefault(r[2], []).append(r[1])
+    dist, frontier = {a: 0}, [a]
+    while frontier:
+        nxt = []
+        for n in frontier:
+            for o in near.get(n, []):
+                if o not in dist:
+                    dist[o] = dist[n] + 1
+                    nxt.append(o)
+        frontier = nxt
+    if b not in dist: return 0
+    ways = {a: 1}
+    for n in sorted(dist, key=lambda x: (dist[x], x)):
+        for o in near.get(n, []):
+            if dist[o] == dist[n] + 1:
+                ways[o] = ways.get(o, 0) + ways[n]
+    return ways[b]
 path_to = eid(T_REQ, "REQ-01")
 path_23 = shortest(MOVED, path_to, D0)
 assert path_23 and 2 <= len(path_23) <= 6, "경로의 예가 알맞지 않다"
+count_23 = shortest_count(MOVED, path_to, D0)
+assert count_23 >= 1, "경로의 수의 예가 알맞지 않다"
 feature("2-3", "경로 추적", "경로, 경로 수 일치 (2-1 과 한 줄)", [
     check("2-3-a", "두 개체 사이의 가장 짧은 경로의 길이가 정답과 같다", "relation-path",
           ["조회 시점 %s 에 유효한 관계를 방향과 무관하게 너비 우선으로 넓혀 처음 닿은 걸음 수: %d" % (D0, len(path_23)), "그 길이의 경로 하나:"]
           + [rel_text(r) for r in path_23], **{"from": kref(MOVED), "to": kref(path_to), "asOf": D0, "expect": {"found": True, "length": len(path_23)}}),
-], [unwritten("경로 수", "무엇의 경로를 세는지 (두 개체 사이의 가장 짧은 경로의 수인지, 출발 노드에서 깊이 2 까지의 경로인지) 정해지지 않았다 (D2 AD-413 의 (다))")])
+    check("2-3-b", "두 개체 사이의 가장 짧은 경로의 수가 정답과 같다", "relation-path",
+          ["경로 수가 무엇인지: D2 AD-507, AD-512 (대표가 정했다, 2026-12-03, 12-04). 같은 길이의 가장 짧은 경로가 몇 개인가. 경로 하나는 관계의 차례이고 관계는 저장된 것마다 하나다 (두 개체 사이에 관계가 둘이면 경로도 둘)",
+           "조회 시점 %s 에 유효한 관계를 방향과 무관하게 넓혀 출발 개체에서의 거리를 정하고, 가까운 개체부터 거리가 하나 느는 관계마다 길의 수를 더했다 (이 도구가 계산했다)" % D0,
+           "2-3-a 와 같은 두 개체다. 가장 짧은 길이 %d, 그 길이의 경로 %d개" % (len(path_23), count_23),
+           "수는 10진수의 글자로 견준다 (제품이 글자로 준다: 아주 클 수 있다)"],
+          **{"from": kref(MOVED), "to": kref(path_to), "asOf": D0,
+             "expect": {"found": True, "length": len(path_23), "shortestPathCount": str(count_23)}}),
+])
 
 # 2-5
 feature("2-5", "관계 API", "출발 개체와 조회 시점으로 영향을 묻는 호출: 응답 스키마 일치 (조회 시점과 근거 포함) (2-6 과 한 줄)", [

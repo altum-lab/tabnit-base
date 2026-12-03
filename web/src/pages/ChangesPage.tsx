@@ -16,6 +16,8 @@ import { ConstraintViolations } from "./ConstraintViolations";
 import { PastEditions } from "./PastEditions";
 import { UnprocessedChanges } from "./UnprocessedChanges";
 import { QuarantinedRows, QuarantinedSummary } from "./QuarantinedRows";
+import { Badge } from "../Badge";
+import { useLastPack } from "../lastPack";
 
 // 변동 감지 화면. 파일 하나를 입력 자료의 새 판으로 올리고, 바뀐 항목과 그 처리 결과를 본다.
 // 서버의 listPacks 와 submitEdition (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -51,6 +53,11 @@ export function ChangesPage() {
   // 고른 Pack 은 주소에도 둔다: 지난 판을 고른 채로 다른 화면에 다녀와도 같은 Pack 이 골라져 있다 (D-16).
   const [params, setParams] = useSearchParams();
   const [packId, setPackId] = useState(params.get("packId") ?? "");
+  // 주소에 Pack 이 없으면 마지막에 본 Pack 으로 연다 (카드 D-33). 주소에도 적는다.
+  useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, (last) => {
+    setPackId(last);
+    setParams({ packId: last }, { replace: true });
+  });
   // 뒤로 가기로 주소의 Pack 이 바뀌면 고른 Pack 도 따라간다: 주소의 판과 고른 Pack 이 어긋나지 않게 한다.
   const packInAddress = params.get("packId");
   useEffect(() => {
@@ -506,7 +513,9 @@ function Result({ result, label }: { result: EditionSubmission; label: "올린 �
               {result.changes.map((change) => (
                 <tr key={change.changeEventId} data-change-event-id={change.changeEventId} data-item-key={change.itemKey}>
                   <td>{change.itemKey}</td>
-                  <td>{KIND_LABEL[change.kind] ?? change.kind}</td>
+                  <td>
+                    <Badge value={change.kind}>{KIND_LABEL[change.kind] ?? change.kind}</Badge>
+                  </td>
                   {/* 개체는 서버가 준 표시 이름, 유형의 이름표, 키로 적는다 (D-15). 차례는 서버가 준 그대로다. */}
                   <td data-testid="primary-entity">
                     <EntityName entity={change.primaryEntity} />

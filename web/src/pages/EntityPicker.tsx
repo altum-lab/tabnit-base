@@ -3,6 +3,7 @@ import { api, type EntityList, type PackSummary } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
 import { Pager } from "./Pager";
+import { useLastPack } from "../lastPack";
 
 // 개체를 글자로 찾아 고르는 칸 (카드 A-17, D7 4절 "개체 찾기", D2 AD-411).
 // 서버의 listPacks 와 searchEntities (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -92,6 +93,9 @@ export function EntityPicker({ asOf, onPick, extras = [], disabled = false, type
   }, [typeFilter]);
 
   // 다른 Pack 을 고르면 유형 거르기를 푼다: 거르는 유형은 그 Pack 의 것이다. 앞의 Pack 의 걸러진 목록도 비운다.
+  // 마지막에 본 Pack 으로 연다 (카드 D-33). Pack 이 하나뿐이면 위에서 이미 그것을 골랐다.
+  useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, (last) => choosePack(last));
+
   function choosePack(next: string) {
     setPackId(next);
     if (typeFilter && next !== typeFilter.packId) {

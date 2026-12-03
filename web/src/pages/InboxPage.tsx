@@ -5,6 +5,7 @@ import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { Pager } from "./Pager";
+import { Badge } from "../Badge";
 
 // 수신함 화면 (카드 B-28, D7 7절 "수신함", D2 AD-455). 로그인한 사람이 받은 알림을 본다.
 // 서버의 listNotifications (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -148,7 +149,9 @@ export function InboxPage() {
                             {formatInstant(item.createdAt, timeZone)}
                           </time>
                         </td>
-                        <td>{KIND_LABEL[item.kind] ?? item.kind}</td>
+                        <td>
+                          <Badge value={item.kind}>{KIND_LABEL[item.kind] ?? item.kind}</Badge>
+                        </td>
                         <td>
                           {item.readAt === null ? <strong>{item.title}</strong> : item.title}
                           <br />

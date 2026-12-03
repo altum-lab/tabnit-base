@@ -1,20 +1,23 @@
-/* 화면의 모양 (D-01, D2 AD-366). 시연 앱의 색과 틀을 옮긴 것이다.
+/* 화면의 모양 (D-01, D2 AD-366. 카드 D-26 에서 시연 앱의 틀과 밀도로 다시 썼다).
  *
+ * - 틀: 위 띠 (이름, 수신함, 로그인한 사람), 왼쪽의 메뉴, 본문. 본문의 묶음은 카드로 보인다.
  * - 색은 시연 앱에 정의된 값이다. 밝은 바탕과 어두운 바탕이 있고, 기기의 설정을 따른다. 화면에 바꾸는 단추는 없다.
  * - 위 띠는 두 바탕 모두에서 어둡다: 마크가 어두운 바탕용으로 그려져 있다.
  * - 화면의 요소에 이름표(class)를 거의 붙이지 않았다. 표, 폼, 단추, 알림 같은 요소 자체에 모양을 준다.
  *   새 화면을 만들 때 같은 요소를 쓰면 같은 모양이 된다.
- * - 글자와 바탕의 명암비는 화면 시험(web/tests/look.spec.ts)이 잰다. 그래서 글자가 놓이는 바탕은 한 가지 색으로 칠한다.
+ * - 글자와 바탕의 명암비는 화면 시험(web/tests/look.spec.ts)이 잰다. 그래서 글자가 놓이는 바탕은 한 가지 색으로 칠한다
+ *   (꾸미는 무늬는 글자의 조상이 아닌 자리에 그린다).
  */
 
 :root {
   color-scheme: light;
   --bg: #f3f5f8;
   --surface: #ffffff;
-  --head: #e9edf2;
+  --surface2: #f7f9fb;
+  --head: #eef1f5;
   --code: #eef1f5;
-  --line: #c5ccd6;
-  --line2: #e1e6ec;
+  --line: #d3d9e2;
+  --line2: #e6eaf0;
   --ink: #111111;
   --ink2: #2c3440;
   --muted: #5a6573;
@@ -24,27 +27,37 @@
   --accent-line: #8cc9c2;
   --red: #b3261e;
   --red-soft: #fbeceb;
-  --amber: #8a5a00;
+  --amber: #7a4f00;
   --amber-soft: #fdf1d8;
+  --amber-line: #e6c98a;
+  --red-line: #e8b4b0;
+  --accent-ink: #075e56;
+  --green: #17693a;
+  --green-soft: #e6f5ec;
+  --green-line: #a5d6b7;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
 
   --f-display: "Outfit", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
-  --f-body: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --f-body: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
   --f-mono: ui-monospace, "SF Mono", Menlo, Consolas, "D2Coding", monospace;
-  --gutter: clamp(16px, 2.6vw, 32px);
+  --gutter: clamp(16px, 2.2vw, 28px);
   --r: 12px;
-  --r-s: 8px;
+  --r-s: 7px;
+  --top: 54px;
+  --side: 232px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --bg: #0a101c;
-    --surface: #131e2f;
-    --head: #172538;
+    --surface: #111a28;
+    --surface2: #0e1622;
+    --head: #152033;
     --code: #0a111b;
-    --line: #34435a;
-    --line2: #223046;
-    --ink: #eaf0f7;
+    --line: #2a384c;
+    --line2: #1f2b3d;
+    --ink: #e6ecf2;
     --ink2: #b4c2d4;
     --muted: #8798ae;
     --accent: #3fd1c5;
@@ -55,6 +68,13 @@
     --red-soft: #33202b;
     --amber: #f0b25a;
     --amber-soft: #33291f;
+    --amber-line: #6b532c;
+    --red-line: #6e3b46;
+    --accent-ink: #3fd1c5;
+    --green: #6fd08f;
+    --green-soft: #15302a;
+    --green-line: #2f6b4b;
+    --shadow: none;
   }
 }
 
@@ -69,26 +89,33 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--f-body);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* 위 띠. 두 바탕 모두에서 어둡다: 안쪽의 색을 어두운 바탕의 값으로 바꿔 둔다. */
+/* ── 위 띠. 두 바탕 모두에서 어둡다: 안쪽의 색을 어두운 바탕의 값으로 바꿔 둔다. ── */
 #root > header {
   color-scheme: dark;
-  --surface: #131e2f;
-  --line: #34435a;
-  --ink: #eaf0f7;
+  --surface: #111a28;
+  --head: #18233a;
+  --line: #2e3b4e;
+  --ink: #e6ecf2;
   --ink2: #b4c2d4;
   --accent: #3fd1c5;
+  --accent-soft: #12303a;
   --red: #ff7a7a;
   --red-soft: #33202b;
 
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 22px;
-  padding: 10px var(--gutter);
+  gap: 6px 18px;
+  min-height: var(--top);
+  padding: 8px var(--gutter) 8px 18px;
   background: #0b1220;
   color: var(--ink);
   border-bottom: 1px solid #243040;
@@ -97,96 +124,218 @@ body {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   margin: 0;
   font-family: var(--f-display);
   font-weight: 700;
-  font-size: 1.08rem;
-  letter-spacing: 0.01em;
+  font-size: 1.14rem;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
 .brand img {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   display: block;
-}
-
-#root > header nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-#root > header nav a {
-  display: block;
-  padding: 6px 12px;
-  border-radius: var(--r-s);
-  border-bottom: 2px solid transparent;
-  color: var(--ink2);
-  text-decoration: none;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-#root > header nav a:hover {
-  color: var(--ink);
-}
-
-#root > header nav a[aria-current="page"] {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
-  border-radius: var(--r-s) var(--r-s) 0 0;
 }
 
 #root > header > p {
   margin: 0;
 }
 
-/* 로그인한 사람과 로그아웃: 오른쪽 끝. */
-#root > header > nav + p {
+/* 수신함, 로그인한 사람, 로그아웃: 오른쪽 끝. */
+#root > header > .session {
   margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
   color: var(--ink2);
-  font-size: 0.9rem;
+  font-size: 0.86rem;
+}
+
+#root > header > .session a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--r-s);
+  color: var(--ink2);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+#root > header > .session a:hover {
+  background: #18233a;
+  color: var(--ink);
+}
+
+#root > header > .session a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+[data-testid="inbox-badge"] {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.user-chip {
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+#root > header button {
+  padding: 5px 12px;
+  font-size: 0.86rem;
+}
+
+#root > header > [role="alert"] {
+  flex-basis: 100%;
+}
+
+.icon {
+  flex: none;
+  display: block;
+}
+
+/* ── 틀: 왼쪽의 메뉴와 본문 ── */
+.shell {
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  align-items: start;
+}
+
+nav.side {
+  position: sticky;
+  top: var(--top);
+  height: calc(100vh - var(--top));
+  overflow-y: auto;
+  padding: 10px 10px 28px;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+
+.nav-group-name {
+  margin: 14px 0 4px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+nav.side ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+nav.side a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-s);
+  border-left: 3px solid transparent;
+  color: var(--ink2);
+  text-decoration: none;
+  font-size: 0.93rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+nav.side a:hover {
+  background: var(--head);
+  color: var(--ink);
+}
+
+nav.side a[aria-current="page"] {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--ink);
+}
+
+nav.side a[aria-current="page"] .icon {
+  color: var(--accent);
 }
 
 main {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 22px var(--gutter) 48px;
+  min-width: 0;
+  max-width: 1480px;
+  padding: 22px var(--gutter) 64px;
 }
 
+/* 로그인하기 전의 화면 (확인하고 있음, 확인하지 못함)은 가운데에 둔다. */
+#root > main {
+  margin: 0 auto;
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  nav.side {
+    position: static;
+    height: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    padding: 6px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-group-name {
+    display: none;
+  }
+  nav.side ul {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+/* ── 글 ── */
 h1,
 h2,
 h3 {
   font-family: var(--f-display);
   line-height: 1.25;
   color: var(--ink);
+  letter-spacing: -0.01em;
 }
 
 h1 {
-  margin: 0 0 16px;
-  font-size: 1.7rem;
+  margin: 0 0 4px;
+  font-size: 1.5rem;
   font-weight: 700;
 }
 
+/* 제목 바로 아래의 한 줄은 그 화면의 설명이다. */
+h1 + p {
+  margin: 0 0 18px;
+  color: var(--ink2);
+  max-width: 62rem;
+}
+
 h2 {
-  margin: 26px 0 10px;
-  font-size: 1.18rem;
+  margin: 22px 0 8px;
+  font-size: 1.06rem;
   font-weight: 600;
 }
 
 h3 {
-  margin: 18px 0 8px;
-  font-size: 1rem;
+  margin: 16px 0 6px;
+  font-size: 0.96rem;
   font-weight: 600;
 }
 
 p {
-  margin: 10px 0;
+  margin: 8px 0;
 }
 
 a {
@@ -196,7 +345,7 @@ a {
 
 small {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
 }
 
 code {
@@ -214,16 +363,39 @@ time {
   white-space: nowrap;
 }
 
-/* 표 */
+/* ── 묶음: 화면 안의 묶음 하나가 카드 하나다 ── */
+main > section > section,
+main > section > div > section {
+  margin: 14px 0;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+}
+
+main > section > section > h2:first-child,
+main > section > div > section > h2:first-child {
+  margin-top: 0;
+}
+
+/* 카드 안의 카드는 선만 긋는다. */
+main > section > section section {
+  margin: 14px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line2);
+}
+
+/* ── 표 ── */
 table {
   width: 100%;
-  margin: 14px 0;
+  margin: 12px 0;
   border-collapse: separate;
   border-spacing: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r);
-  font-size: 0.9rem;
+  font-size: 0.93rem;
   overflow: hidden;
 }
 
@@ -238,7 +410,7 @@ caption {
 
 th,
 td {
-  padding: 8px 12px;
+  padding: 9px 12px;
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--line2);
@@ -256,6 +428,7 @@ thead th {
   color: var(--ink2);
   font-size: 0.8rem;
   font-weight: 700;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   border-bottom: 1px solid var(--line);
 }
@@ -265,22 +438,60 @@ tbody th {
   color: var(--ink);
 }
 
+tbody tr:hover > td,
+tbody tr:hover > th {
+  background: var(--surface2);
+}
+
 td ul,
 td ol {
   margin: 4px 0;
   padding-left: 20px;
 }
 
-/* 폼 */
+/* 표 안의 단추는 작게. */
+td button,
+td a[role="button"] {
+  padding: 3px 10px;
+  font-size: 0.86rem;
+}
+
+/* ── 폼: 거르는 칸과 넣는 칸을 한 줄로 늘어놓는다 ── */
 form {
-  margin: 14px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 12px 0;
   padding: 14px 18px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r);
+  box-shadow: var(--shadow);
+}
+
+form > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+form > [role="alert"],
+form > [role="status"],
+form > fieldset {
+  flex-basis: 100%;
+}
+
+/* 카드 안의 폼은 한 단 낮은 바탕에 둔다. */
+main > section > section form {
+  background: var(--surface2);
+  box-shadow: none;
 }
 
 td form {
+  display: block;
   margin: 0;
   padding: 0;
   background: none;
@@ -299,14 +510,44 @@ legend {
   color: var(--ink2);
   font-size: 0.86rem;
   font-weight: 600;
-  /* 줄 높이를 온 픽셀로 둔다. 글자 크기에 배수를 곱하면 22.016px 이 되어, 이 묶음의 아래에 있는 관계 지도의
+  /* 줄 높이를 온 픽셀로 둔다. 글자 크기에 배수를 곱하면 소수가 되어, 이 묶음의 아래에 있는 관계 지도의
      그림이 반 픽셀에 걸쳐 그려진다 (카드 D-20 에서 쟀다). */
   line-height: 22px;
 }
 
+/* 이름표는 칸의 위에 작게 놓는다. 고르는 네모와 동그라미는 옆에 둔다. */
 label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
   color: var(--ink2);
   font-weight: 600;
+  font-size: 0.84rem;
+  vertical-align: bottom;
+}
+
+/* 이름표와 칸이 나란히 놓일 때 가운데를 맞춘다. */
+label,
+select,
+input,
+button {
+  vertical-align: middle;
+}
+
+fieldset label {
+  margin-right: 14px;
+}
+
+form > h2,
+form > h3 {
+  margin: 0;
+}
+
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
   font-size: 0.9rem;
 }
 
@@ -320,17 +561,38 @@ button {
 input:not([type="radio"], [type="checkbox"], [type="range"], [type="file"]),
 select,
 textarea {
+  min-height: 34px;
   padding: 6px 10px;
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
+  font-size: 0.93rem;
   font-weight: 400;
+}
+
+input:not([type="radio"], [type="checkbox"], [type="range"], [type="file"]):hover,
+select:hover,
+textarea:hover {
+  border-color: var(--accent-line);
 }
 
 input[type="file"] {
   color: var(--ink);
+  font-size: 0.9rem;
   font-weight: 400;
+}
+
+input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 5px 12px;
+  background: var(--head);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 input[type="range"],
@@ -343,16 +605,22 @@ textarea {
   width: min(100%, 40rem);
 }
 
-/* 단추: 보통은 차분하게, 보내는 단추만 강조색으로. */
+/* ── 단추: 보통은 차분하게, 보내는 단추만 강조색으로 ── */
 button {
+  min-height: 34px;
   padding: 6px 14px;
-  background: var(--surface);
+  background: var(--head);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
+  font-size: 0.9rem;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+}
+
+td button {
+  min-height: 0;
 }
 
 button:hover:not(:disabled) {
@@ -375,7 +643,108 @@ button:disabled {
   outline-offset: 2px;
 }
 
-/* 알림과 상태. 글자는 본문 색으로 두고, 띠의 색으로 종류를 알린다. */
+/* ── 대시보드 (D-30): 흐름의 네 칸. 칸마다 큰 수 하나와 그 이름이다. ── */
+.pipeline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 1100px) {
+  .pipeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.stat:hover {
+  border-color: var(--accent);
+}
+
+.stat-step {
+  color: var(--accent-ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.stat strong {
+  font-family: var(--f-display);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat[data-tone="warn"] strong {
+  color: var(--amber);
+}
+
+.stat-name {
+  color: var(--ink2);
+  font-weight: 600;
+}
+
+.stat small {
+  margin-top: 2px;
+}
+
+/* ── 상태의 배지 (D-27). 바탕은 한 가지 색으로 칠한다 (명암비를 잴 수 있게). ── */
+.badge {
+  display: inline-block;
+  padding: 1px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--head);
+  color: var(--ink2);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.badge[data-tone="ok"] {
+  background: var(--green-soft);
+  border-color: var(--green-line);
+  color: var(--green);
+}
+
+.badge[data-tone="warn"] {
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+  color: var(--amber);
+}
+
+.badge[data-tone="hot"] {
+  background: var(--red-soft);
+  border-color: var(--red-line);
+  color: var(--red);
+}
+
+.badge[data-tone="accent"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  /* 옅은 강조색 바탕 위에서는 강조색보다 진한 글자를 쓴다 (밝은 바탕에서 명암비 4.5 를 넘게). */
+  color: var(--accent-ink);
+}
+
+/* ── 알림과 상태. 글자는 본문 색으로 두고, 띠의 색으로 종류를 알린다. ── */
 [role="alert"],
 [role="status"] {
   padding: 10px 14px;
@@ -393,6 +762,149 @@ button:disabled {
 [role="status"] {
   background: var(--accent-soft);
   border-color: var(--accent-line);
+}
+
+details > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ── 로그인 화면: 왼쪽에 제품의 소개, 오른쪽에 로그인 카드 ── */
+main.login-screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+}
+
+.login-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 22px;
+  padding: 56px clamp(24px, 5vw, 72px);
+  background: #0b1220;
+  color: #e6ecf2;
+  border-right: 1px solid #243040;
+}
+
+.login-hero .brand {
+  font-size: 1.7rem;
+}
+
+.login-hero .brand img {
+  width: 44px;
+  height: 44px;
+}
+
+.login-lead {
+  max-width: 34rem;
+  margin: 0;
+  color: #e6ecf2;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+
+.login-lead em {
+  font-style: normal;
+  color: #3fd1c5;
+}
+
+.login-flow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 40rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.login-flow li {
+  counter-increment: step;
+  position: relative;
+  padding: 12px 14px;
+  background: #111a28;
+  border: 1px solid #243040;
+  border-radius: 10px;
+}
+
+.login-flow li::after {
+  content: counter(step);
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  color: #3fd1c5;
+  font-family: var(--f-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.login-flow strong {
+  display: block;
+  color: #e6ecf2;
+  font-size: 0.96rem;
+}
+
+.login-flow span {
+  color: #b4c2d4;
+  font-size: 0.86rem;
+}
+
+.login {
+  align-self: center;
+  justify-self: center;
+  width: min(100% - 48px, 400px);
+}
+
+.login h1 {
+  margin-bottom: 14px;
+}
+
+.login form {
+  display: grid;
+  gap: 12px;
+  padding: 22px;
+}
+
+.login form > p {
+  display: block;
+}
+
+.login label {
+  display: grid;
+  gap: 5px;
+}
+
+.login input {
+  width: 100%;
+}
+
+.login button {
+  width: 100%;
+  min-height: 40px;
+}
+
+@media (max-width: 860px) {
+  main.login-screen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .login-hero {
+    padding: 28px 24px;
+  }
+  .login-flow {
+    display: none;
+  }
+  .login {
+    align-self: start;
+    margin-top: 28px;
+  }
 }
 
 /* 바뀐 값: 긴 글(조문)의 줄바꿈을 그대로 보인다. */
@@ -429,34 +941,6 @@ details > summary {
     outline: 1px solid CanvasText;
     outline-offset: 1px;
   }
-}
-
-/* 로그인 화면: 가운데의 좁은 카드. */
-.login {
-  max-width: 380px;
-  margin: 9vh auto 0;
-}
-
-.login .brand {
-  margin-bottom: 18px;
-  padding: 10px 16px 10px 12px;
-  background: #0b1220;
-  color: #eaf0f7;
-  border-radius: var(--r);
-}
-
-.login label {
-  display: grid;
-  gap: 4px;
-}
-
-.login input {
-  width: 100%;
-}
-
-.login button {
-  width: 100%;
-  padding: 9px 14px;
 }
 
 /* 바로 위의 소제목이 같은 말을 하는 표의 제목. 눈에는 숨기고 화면 낭독기와 표의 이름으로는 남긴다 (D-17). */

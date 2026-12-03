@@ -5,6 +5,7 @@ import { addDays } from "../time";
 import { buildPackGraph, filterPackMap, type PackGraphProps, type PackMapFilter } from "./packMapData";
 import { PackMapGraph, type Spot } from "./PackMapGraph";
 import { TimeBar } from "./TimeBar";
+import { useLastPack } from "../lastPack";
 
 // Pack 의 전체 지도 (카드 A-20, D7 4절 "Pack 의 전체 지도", D2 AD-419).
 // 서버의 getPackRelationMap (docs/api/openapi.yaml) 의 답을 그대로 그린다.
@@ -54,6 +55,8 @@ function toggled(names: string[], name: string, on: boolean) {
 export function PackMapOverview({ asOf, onAsOf, onPick, onPickType }: Props) {
   const [packs, setPacks] = useState<Packs>({ kind: "loading" });
   const [packId, setPackId] = useState("");
+  // 마지막에 본 Pack 으로 연다 (카드 D-33).
+  useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, setPackId);
   const [view, setView] = useState<View>({ kind: "idle" });
   const latest = useRef(0);
   // 그림을 보는 법과 가린 것. 다시 받아도 (시점 막대, 조회 시점) 그대로 둔다.

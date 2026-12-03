@@ -68,17 +68,23 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto(screen.path);
       await expect(page.getByRole("heading", { name: screen.label, level: 1 })).toBeVisible();
 
-      // 같은 틀: 위 띠에 마크와 이름, 메뉴에 지금의 화면이 표시된다.
+      // 같은 틀: 위 띠에 마크와 이름, 왼쪽의 메뉴에 지금의 화면이 표시된다 (카드 D-26: 메뉴를 위 띠에서 왼쪽으로 옮겼다).
       const banner = page.getByRole("banner");
+      const menu = page.getByRole("navigation", { name: "화면" });
       const mark = banner.getByTestId("brand-mark");
       await expect(mark).toBeVisible();
       expect(await mark.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0), "마크 그림이 실제로 그려진다").toBe(true);
       await expect(banner.getByText("Tabnit Base")).toBeVisible();
-      const current = banner.getByRole("link", { name: screen.label });
+      const current = menu.getByRole("link", { name: screen.label });
       await expect(current).toHaveAttribute("aria-current", "page");
-      // 메뉴는 가로로 놓인다 (꾸미지 않은 목록은 세로다).
-      const boxes = await Promise.all(SCREENS.map((one) => banner.getByRole("link", { name: one.label }).boundingBox()));
-      expect(new Set(boxes.map((box) => Math.round(box!.y))).size, "메뉴가 한 줄에 놓인다").toBe(1);
+      // 메뉴는 본문의 왼쪽에 한 줄로 서고, 위 띠의 아래에 놓인다. 꾸미지 않은 목록과 달리 항목마다 그림이 있고 점이 없다.
+      const boxes = await Promise.all(SCREENS.map((one) => menu.getByRole("link", { name: one.label }).boundingBox()));
+      expect(new Set(boxes.map((box) => Math.round(box!.x))).size, "메뉴가 한 줄로 선다").toBe(1);
+      const heading = await page.getByRole("heading", { name: screen.label, level: 1 }).boundingBox();
+      expect(Math.max(...boxes.map((box) => box!.x + box!.width)), "메뉴가 본문의 왼쪽에 있다").toBeLessThanOrEqual(heading!.x);
+      expect(Math.min(...boxes.map((box) => box!.y)), "메뉴가 위 띠의 아래에 있다").toBeGreaterThanOrEqual((await banner.boundingBox())!.height);
+      await expect(current.locator("svg")).toBeVisible();
+      expect(await menu.getByRole("list").first().evaluate((list) => getComputedStyle(list).listStyleType)).toBe("none");
 
       // 시연 앱의 바탕색. 기기의 설정을 따른다.
       expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(PAGE_BACKGROUND[scheme]);
@@ -88,7 +94,7 @@ for (const scheme of ["light", "dark"] as const) {
       // 읽을 수 있다.
       await expectReadable(page.getByRole("heading", { name: screen.label, level: 1 }), `${screen.label} 의 제목`);
       await expectReadable(current, `${screen.label} 의 메뉴`);
-      await expectReadable(banner.getByRole("link", { name: SCREENS.find((one) => one !== screen)!.label }), "다른 화면의 메뉴");
+      await expectReadable(menu.getByRole("link", { name: SCREENS.find((one) => one !== screen)!.label }), "다른 화면의 메뉴");
       await expectReadable(banner.getByTestId("session-user"), "로그인한 사람");
       await expectReadable(banner.getByRole("button", { name: "로그아웃" }), "로그아웃 단추");
     }
@@ -106,10 +112,29 @@ for (const scheme of ["light", "dark"] as const) {
     await expectReadable(page.getByLabel("Pack"), "고르는 칸");
     await expectReadable(page.locator("main small").first(), "작은 글자");
     await expectReadable(page.locator("main code").first(), "식별자");
+    // 상태의 배지 (카드 D-27): 조치의 상태마다 말에 색이 입혀지고, 그 색에서도 읽을 수 있다.
+    const statuses = table.locator('[data-testid="status"] .badge');
+    await expect(statuses.first()).toBeVisible();
+    for (const badge of await statuses.all()) {
+      await expectReadable(badge, `조치의 상태 배지 (${await badge.innerText()})`);
+      expect(await badge.evaluate((element) => getComputedStyle(element).borderRadius), "배지는 둥글다").not.toBe("0px");
+    }
 
     // 변동 감지 화면: 보내는 단추.
     await page.goto("/changes");
     await expectReadable(page.getByRole("button", { name: "올리기" }), "보내는 단추");
+    await page.goto("/changes?packId=e2e-actions");
+    const kinds = page.getByRole("region", { name: "변동 이벤트" }).locator(".badge");
+    await expect(kinds.first()).toBeVisible();
+    // 이 목록에는 종류 (추가, 변경, 삭제)와 상태 (처리됨)가 함께 있다: 뜻이 다르면 색이 다르다.
+    const tones = new Map<string, string>();
+    for (const badge of await kinds.all()) {
+      const text = await badge.innerText();
+      await expectReadable(badge, `변동 이벤트의 배지 (${text})`);
+      tones.set(text, (await badge.getAttribute("data-tone"))!);
+    }
+    expect(tones.get("추가"), "추가와 삭제는 색이 다르다").not.toBe(tones.get("삭제"));
+    expect(new Set(tones.values()).size, "배지의 색이 여럿이다").toBeGreaterThan(2);
 
     // 영향 범위 화면: 안내와 알림.
     await page.goto("/impact");

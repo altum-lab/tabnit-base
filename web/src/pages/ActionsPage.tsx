@@ -18,6 +18,8 @@ import { ExportButtons } from "./ExportButtons";
 import { Pager } from "./Pager";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
+import { Badge } from "../Badge";
+import { useLastPack } from "../lastPack";
 
 // 조치 화면. Pack 의 조치를 근거와 함께 보고, 그 자리에서 확정하거나 보류한다.
 // 서버의 listActions, getAction, getChangeImpactScope, decideAction (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -208,6 +210,9 @@ export function ActionsPage() {
     setOpened([]);
     setParams(updated);
   }
+
+  // 주소에 Pack 이 없으면 마지막에 본 Pack 으로 연다 (카드 D-33).
+  useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, (last) => choose({ packId: last }));
 
   function choose(next: {
     packId?: string;
@@ -457,7 +462,9 @@ export function ActionsPage() {
                         <br />
                         <small>적용일 {action.basis.effectiveDate}</small>
                       </td>
-                      <td data-testid="status">{STATUS_LABEL[action.status] ?? action.status}</td>
+                      <td data-testid="status">
+                        <Badge value={action.status}>{STATUS_LABEL[action.status] ?? action.status}</Badge>
+                      </td>
                       {/* 담당자는 조치가 만들어질 때 Pack 의 배정 표로 정해진다. 서버가 준 값이다. */}
                       <td data-testid="assignee">{action.assignee ?? "미배정"}</td>
                       <td>
@@ -871,7 +878,8 @@ function History({ history }: { history: ActionDecision[] }) {
           <tr key={decision.seq}>
             <td>{decision.seq}</td>
             <td>
-              {STATUS_LABEL[decision.fromStatus] ?? decision.fromStatus} → {STATUS_LABEL[decision.toStatus] ?? decision.toStatus}
+              <Badge value={decision.fromStatus}>{STATUS_LABEL[decision.fromStatus] ?? decision.fromStatus}</Badge> →{" "}
+              <Badge value={decision.toStatus}>{STATUS_LABEL[decision.toStatus] ?? decision.toStatus}</Badge>
               {/* 사람이 이 조치에 한 일이 아니라 변동 이벤트에 한 일 때문에 바뀐 줄이다 (D2 AD-460). */}
               {decision.cause === "CHANGE_WITHDRAWN" && <small data-testid="history-cause"> (변동의 철회로)</small>}
               {decision.cause === "CHANGE_RESTORED" && <small data-testid="history-cause"> (변동의 철회를 되돌려)</small>}

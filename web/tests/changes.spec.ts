@@ -190,7 +190,11 @@ test("Pack 의 목록을 받지 못하면 이유를 알리고 다시 불러올 �
 
 test("화면을 주소로 오가고 없는 주소는 없는 화면이라고 알린다", async ({ page }) => {
   await page.goto("/");
-  // 첫 주소는 변동 감지로 간다.
+  // 첫 주소는 대시보드로 간다 (카드 D-31: 대표가 첫 화면을 변동 감지에서 대시보드로 바꿨다).
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "대시보드", level: 1 })).toBeVisible();
+
+  await page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "변동 감지" }).click();
   await expect(page).toHaveURL(/\/changes$/);
   await expect(page.getByRole("heading", { name: "변동 감지" })).toBeVisible();
 

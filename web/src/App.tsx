@@ -5,6 +5,7 @@ import { CONNECTION_FAILED, messageOf } from "./api/problem";
 import { ActionsPage } from "./pages/ActionsPage";
 import { AuditPage } from "./pages/AuditPage";
 import { ChangesPage } from "./pages/ChangesPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { Brand } from "./Brand";
 import { ImpactPage } from "./pages/ImpactPage";
 import { InboxPage, INBOX_CHANGED } from "./pages/InboxPage";
@@ -16,28 +17,61 @@ import { RelationsPage } from "./pages/RelationsPage";
 import { PasswordChangePage } from "./pages/PasswordChangePage";
 import { SourcesPage } from "./pages/SourcesPage";
 import { UsersPage } from "./pages/UsersPage";
+import { rememberPack } from "./lastPack";
 import { can, type Permission, roleLabels } from "./roles";
 
 // 화면의 뼈대. 주소로 화면을 가른다 (D2 AD-257).
 //
 // 화면마다의 주소는 여기 한 곳에 둔다. 화면을 더하면 SCREENS 에 한 줄을 더한다.
-// 모양은 꾸밈 없이 둔다. 시연 앱의 모양을 입히는 일은 뒤에 한다 (D2 AD-255).
+// 틀은 위 띠 (이름, 수신함, 로그인한 사람)와 왼쪽의 메뉴와 본문이다 (카드 D-26: 시연 앱의 틀을 따른다).
 //
 // 로그인하지 않으면 어느 주소에서도 로그인 화면만 보인다 (E-02, D7 9절). 로그인했는지는 서버에 묻는다:
 // 화면은 세션을 들고 있지 않다. 주소는 바꾸지 않으므로 로그인하면 열려던 화면이 나온다.
 
 // needs: 그 권한이 있는 사람에게만 메뉴에 보인다 (감사 기록, D2 AD-414). 감추는 것은 편의일 뿐이다: 주소로 열면 그 화면이
 // 볼 수 없다고 알리고, 권한은 서버가 확인한다.
-const SCREENS: { path: string; label: string; element: React.ReactElement; needs: Permission | null }[] = [
-  { path: "/changes", label: "변동 감지", element: <ChangesPage />, needs: null },
-  { path: "/impact", label: "영향 범위", element: <ImpactPage />, needs: null },
-  { path: "/actions", label: "조치", element: <ActionsPage />, needs: null },
-  { path: "/relations", label: "관계 지도", element: <RelationsPage />, needs: null },
-  { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, needs: null },
-  { path: "/glossary", label: "용어 사전", element: <GlossaryPage />, needs: null },
-  { path: "/audit", label: "감사 기록", element: <AuditPage />, needs: "AUDIT_READ" },
-  { path: "/users", label: "사용자", element: <UsersPage />, needs: "USER_MANAGE" },
-  { path: "/sources", label: "소스", element: <SourcesPage />, needs: "SYSTEM" },
+// 메뉴의 그림. 선으로만 그린 작은 그림이고 뜻은 옆의 글자가 전한다 (화면 낭독기에는 숨긴다).
+const ICONS = {
+  home: "M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9Z",
+  bolt: "M13 2 4 14h7l-1 8 9-12h-7l1-8Z",
+  scope: "M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z",
+  check: "M4 12.5 9.5 18 20 6.5",
+  map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14",
+  layers: "m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5M3 17l9 5 9-5",
+  book: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4ZM5 17a3 3 0 0 1 3-3h11",
+  shield: "M12 3 4 6v6c0 4.5 3.3 8 8 9 4.7-1 8-4.5 8-9V6l-8-3Z",
+  users: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M17.5 14a6 6 0 0 1 4 6",
+  database: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3ZM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
+  inbox: "M3 13 6 4h12l3 9v6H3v-6ZM3 13h5l1 3h6l1-3h5",
+} as const;
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+// group: 메뉴에서 묶이는 자리. icon: 메뉴의 그림 (ICONS 의 이름).
+const SCREENS: {
+  path: string;
+  label: string;
+  element: React.ReactElement;
+  needs: Permission | null;
+  group: string;
+  icon: keyof typeof ICONS;
+}[] = [
+  { path: "/dashboard", label: "대시보드", element: <DashboardPage />, needs: null, group: "개요", icon: "home" },
+  { path: "/changes", label: "변동 감지", element: <ChangesPage />, needs: null, group: "변동 대응", icon: "bolt" },
+  { path: "/impact", label: "영향 범위", element: <ImpactPage />, needs: null, group: "변동 대응", icon: "scope" },
+  { path: "/actions", label: "조치", element: <ActionsPage />, needs: null, group: "변동 대응", icon: "check" },
+  { path: "/relations", label: "관계 지도", element: <RelationsPage />, needs: null, group: "관계와 정의", icon: "map" },
+  { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, needs: null, group: "관계와 정의", icon: "layers" },
+  { path: "/glossary", label: "용어 사전", element: <GlossaryPage />, needs: null, group: "관계와 정의", icon: "book" },
+  { path: "/audit", label: "감사 기록", element: <AuditPage />, needs: "AUDIT_READ", group: "운영", icon: "shield" },
+  { path: "/users", label: "사용자", element: <UsersPage />, needs: "USER_MANAGE", group: "운영", icon: "users" },
+  { path: "/sources", label: "소스", element: <SourcesPage />, needs: "SYSTEM", group: "운영", icon: "database" },
 ];
 
 // 위 띠의 수신함 링크와 안 읽은 알림의 수 (카드 B-28, D2 AD-455). 수는 서버가 센 것이다 (getNotificationCount).
@@ -67,12 +101,25 @@ function InboxLink() {
   }, [ask]);
 
   return (
-    <NavLink to="/inbox">
+    <NavLink to="/inbox" className="inbox-link">
+      <Icon name="inbox" />
       수신함{unread !== null && unread > 0 && <span data-testid="inbox-badge"> ({unread})</span>}
     </NavLink>
   );
 }
 
+
+// 어느 화면에서든 주소에 Pack 이 있으면 그것을 마지막에 본 Pack 으로 적어 둔다 (카드 D-32).
+function RememberPack({ loginId }: { loginId: string }) {
+  const location = useLocation();
+  useEffect(() => {
+    const packId = new URLSearchParams(location.search).get("packId");
+    if (packId) {
+      rememberPack(loginId, packId);
+    }
+  }, [location.search, loginId]);
+  return null;
+}
 
 const SESSION_ENDED_NOTICE = "로그인이 끝났습니다. 다시 로그인하세요.";
 
@@ -175,22 +222,27 @@ export function App() {
     );
   }
 
+  // 메뉴를 묶음마다 모은다. 묶음과 그 안의 차례는 SCREENS 에 적힌 차례다.
+  const groups: { name: string; screens: typeof SCREENS }[] = [];
+  for (const screen of SCREENS) {
+    if (screen.needs && !can(state.session, screen.needs)) {
+      continue;
+    }
+    const last = groups[groups.length - 1];
+    if (last && last.name === screen.group) {
+      last.screens.push(screen);
+    } else {
+      groups.push({ name: screen.group, screens: [screen] });
+    }
+  }
+
   return (
     <>
       <header>
         <Brand />
-        <nav aria-label="화면">
-          <ul>
-            {SCREENS.filter((screen) => !screen.needs || can(state.session, screen.needs)).map((screen) => (
-              <li key={screen.path}>
-                <NavLink to={screen.path}>{screen.label}</NavLink>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <p>
+        <p className="session">
           <InboxLink />{" "}
-          <span data-testid="session-user">
+          <span data-testid="session-user" className="user-chip">
             {state.session.loginId} ({roleLabels(state.session.roles)})
           </span>{" "}
           <NavLink to="/password">비밀번호 바꾸기</NavLink>{" "}
@@ -200,15 +252,35 @@ export function App() {
         </p>
         {logoutError && <p role="alert">{logoutError}</p>}
       </header>
+      <div className="shell">
+      <nav aria-label="화면" className="side">
+        {groups.map((group) => (
+          <div key={group.name} className="nav-group">
+            <p className="nav-group-name">{group.name}</p>
+            <ul>
+              {group.screens.map((screen) => (
+                <li key={screen.path}>
+                  <NavLink to={screen.path}>
+                    <Icon name={screen.icon} />
+                    {screen.label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
       <main>
         <SessionContext.Provider value={state.session}>
+        <RememberPack loginId={state.session.loginId} />
         <Routes>
           <Route path="/inbox" element={<InboxPage />} />
           <Route
             path="/password"
             element={<PasswordChangePage forced={false} onChanged={(session) => setState({ kind: "signedIn", session })} />}
           />
-          <Route path="/" element={<Navigate to="/changes" replace />} />
+          {/* 첫 화면은 대시보드다 (카드 D-31). */}
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
           {SCREENS.map((screen) => (
             <Route key={screen.path} path={screen.path} element={screen.element} />
           ))}
@@ -216,6 +288,7 @@ export function App() {
         </Routes>
         </SessionContext.Provider>
       </main>
+      </div>
     </>
   );
 }
@@ -224,7 +297,7 @@ function NotFound() {
   return (
     <section aria-labelledby="not-found-title">
       <h1 id="not-found-title">없는 화면입니다</h1>
-      <p>주소를 확인하거나 위의 화면 목록에서 고르세요.</p>
+      <p>주소를 확인하거나 왼쪽의 메뉴에서 고르세요.</p>
     </section>
   );
 }

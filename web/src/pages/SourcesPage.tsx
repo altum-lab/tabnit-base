@@ -6,6 +6,7 @@ import { SessionContext } from "../session";
 import { SourceCollectionRuns } from "./SourceCollectionRuns";
 import { formatInstant } from "../time";
 import { Badge } from "../Badge";
+import { useLastPack } from "../lastPack";
 
 // 소스 (카드 C-23, D7 "소스", D2 AD-485, AD-489). 시스템 권한이 있는 사람이 밖의 시스템 (데이터베이스, REST API)에서 읽을
 // 것을 등록하고, 연결을 시험하고, 쓰지 않음으로 바꾼다. 서버의 listSources, createSource, updateSource,
@@ -102,6 +103,9 @@ export function SourcesPage() {
     setOpened(null);
     void load(pack);
   }
+
+  // 마지막에 본 Pack 으로 연다 (카드 D-34). 여기서 고른 Pack 도 적어 둔다.
+  useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, choose);
 
   async function create(event: FormEvent) {
     event.preventDefault();

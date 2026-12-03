@@ -37,6 +37,8 @@ export function ConstraintViolations({ packId, refreshKey }: Props) {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const latest = useRef(0);
+  // 서버가 마지막으로 답한 조회 시점. 쪽을 넘길 때 쓴다.
+  const answered = useRef("");
 
   useEffect(() => {
     // 가장 나중에 보낸 요청의 답만 쓴다.
@@ -44,10 +46,15 @@ export function ConstraintViolations({ packId, refreshKey }: Props) {
     setView((current) => (current.kind === "loaded" ? current : { kind: "loading" }));
     void (async () => {
       try {
-        const query = asOf ? { packId, asOf, offset } : { packId, offset };
+        // 조회 시점을 비운 채 쪽을 넘기면 첫 답의 조회 시점을 그대로 보낸다 (D7 2절): 자정을 넘겨도 쪽마다 같은 날짜다.
+        const pinned = asOf || (offset > 0 ? answered.current : "");
+        const query = pinned ? { packId, asOf: pinned, offset } : { packId, offset };
         const { data, error, response } = await api.GET("/api/v1/constraint-violations", { params: { query } });
         if (request !== latest.current) {
           return;
+        }
+        if (data) {
+          answered.current = data.asOf;
         }
         setView(data ? { kind: "loaded", list: data } : { kind: "failed", message: messageOf(error, response.status) });
       } catch {

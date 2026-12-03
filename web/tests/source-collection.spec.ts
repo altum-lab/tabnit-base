@@ -93,8 +93,10 @@ test("읽어 오기의 자리에서 소스에 예약을 적고 지운다", async
   const sent: unknown[] = [];
   let scheduleMinutes: number | null = null;
   await page.route("**/api/v1/source-schedules", async (route) => {
-    const body = route.request().postDataJSON() as { sourceId: string; scheduleMinutes: number | null };
+    const body = route.request().postDataJSON() as { sourceId: string; version: number; scheduleMinutes: number | null };
     sent.push(body);
+    // 본 소스의 버전이 함께 온다 (D2 AD-503).
+    expect(Number.isInteger(body.version)).toBe(true);
     if (body.scheduleMinutes === 0) {
       return route.fulfill({
         status: 400,

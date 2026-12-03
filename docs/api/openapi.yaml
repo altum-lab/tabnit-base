@@ -1067,19 +1067,24 @@ paths:
         더한 때이고, 예약이 돌린 수집이 아직 없으면 바로 돈다. 누가 예약했는지가 소스에 남고 (scheduledBy), 예약이 돌린 수집의
         감사 기록에 함께 남는다. **소스가 읽는 곳이나 넣는 곳 (입력 자료, 호스트, 포트, 데이터베이스, 표, 주소, 차례를 정하는
         열, 로그인할 이름, 비밀 값의 이름)을 고치거나 쓰지 않던 소스를 다시 쓰는 것으로 바꾸면 예약은 지워진다**: 다시
-        예약해야 돈다. 소스의 버전이 하나 오른다
+        예약해야 돈다. 소스의 버전이 하나 오른다. **본 소스의 버전 (version)을 함께 보낸다**: 본 뒤에 소스가 달라졌으면
+        (읽는 곳을 고쳤다, 껐다, 다른 사람이 예약했다) 409 SOURCE_CHANGED 로 거부하고 예약은 그대로다. 지울 때도 같다
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [sourceId]
+              required: [sourceId, version]
               properties:
                 sourceId:
                   type: string
                   minLength: 1
                   description: 예약할 소스의 식별자
+                version:
+                  type: integer
+                  minimum: 0
+                  description: 목록에서 본 그 소스의 버전. 지금의 것과 다르면 예약하지 않는다 (409 SOURCE_CHANGED)
                 scheduleMinutes:
                   type: [integer, 'null']
                   minimum: 1
@@ -1099,6 +1104,8 @@ paths:
         '403':
           $ref: '#/components/responses/Problem'
         '404':
+          $ref: '#/components/responses/Problem'
+        '409':
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'

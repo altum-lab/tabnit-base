@@ -44,7 +44,7 @@ class CollectionRunsTest {
         assertThat(plain.scheduleMinutes()).isNull();
         assertThat(plain.scheduledBy()).isNull();
 
-        Source every = this.sources.schedule(plain.id(), 60, "run-data-manager");
+        Source every = this.sources.schedule(plain.id(), 60, "run-data-manager", plain.version());
         assertThat(every.scheduleMinutes()).isEqualTo(60);
         assertThat(every.scheduledBy()).isEqualTo("run-data-manager");
         // 예약하면 버전이 오른다: 낡은 목록을 보고 소스를 고치려는 요청은 거부된다.
@@ -54,34 +54,45 @@ class CollectionRunsTest {
             .isInstanceOfSatisfying(SourceRejectedException.class, e -> assertThat(e.code()).isEqualTo("SOURCE_CHANGED"));
 
         // 고친다 (다른 사람이). 지운다: 누가 예약했는지도 지워진다.
-        Source changed = this.sources.schedule(plain.id(), 1, "run-other");
+        Source changed = this.sources.schedule(plain.id(), 1, "run-other", every.version());
         assertThat(changed.scheduleMinutes()).isEqualTo(1);
         assertThat(changed.scheduledBy()).isEqualTo("run-other");
-        Source cleared = this.sources.schedule(plain.id(), null, "run-other");
+        // 낡은 버전을 보고 한 예약은 받지 않는다 (D2 AD-503): 본 뒤에 소스가 달라졌다. 예약은 그대로다.
+        for (int stale : new int[] { plain.version(), every.version(), changed.version() + 1 }) {
+            assertThatThrownBy(() -> this.sources.schedule(plain.id(), 30, "run-late", stale))
+                .isInstanceOfSatisfying(SourceRejectedException.class, e -> {
+                    assertThat(e.code()).isEqualTo("SOURCE_CHANGED");
+                    assertThat(e.field()).isEqualTo("version");
+                });
+            assertThatThrownBy(() -> this.sources.schedule(plain.id(), null, "run-late", stale))
+                .isInstanceOfSatisfying(SourceRejectedException.class, e -> assertThat(e.code()).isEqualTo("SOURCE_CHANGED"));
+        }
+        assertThat(this.sources.find(plain.id())).contains(changed);
+        Source cleared = this.sources.schedule(plain.id(), null, "run-other", changed.version());
         assertThat(cleared.scheduleMinutes()).isNull();
         assertThat(cleared.scheduledBy()).isNull();
 
         // 경계: 1분과 한 해는 받고, 그 밖은 받지 않는다. 누가 예약했는지가 없으면 받지 않는다. 없는 소스.
-        assertThat(this.sources.schedule(plain.id(), Source.SCHEDULE_MINUTES_MAX, "run-data-manager").scheduleMinutes())
+        assertThat(this.sources.schedule(plain.id(), Source.SCHEDULE_MINUTES_MAX, "run-data-manager", cleared.version()).scheduleMinutes())
             .isEqualTo(525_600);
         for (int bad : new int[] { 0, -1, Source.SCHEDULE_MINUTES_MAX + 1, Integer.MAX_VALUE, Integer.MIN_VALUE }) {
-            assertThatThrownBy(() -> this.sources.schedule(plain.id(), bad, "run-data-manager"))
+            assertThatThrownBy(() -> this.sources.schedule(plain.id(), bad, "run-data-manager", cleared.version() + 1))
                 .isInstanceOfSatisfying(SourceRejectedException.class, e -> {
                     assertThat(e.code()).isEqualTo("INVALID_SOURCE");
                     assertThat(e.field()).isEqualTo("scheduleMinutes");
                 });
         }
         for (String nobody : new String[] { null, "", "  " }) {
-            assertThatThrownBy(() -> this.sources.schedule(plain.id(), 5, nobody)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> this.sources.schedule(plain.id(), 5, nobody, cleared.version() + 1)).isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> this.sources.schedule("999999999", 5, "run-data-manager"))
+        assertThatThrownBy(() -> this.sources.schedule("999999999", 5, "run-data-manager", 0))
             .isInstanceOfSatisfying(SourceRejectedException.class, e -> assertThat(e.code()).isEqualTo("SOURCE_NOT_FOUND"));
         assertThat(this.sources.find(plain.id()).orElseThrow().scheduleMinutes()).isEqualTo(525_600);
     }
 
     @Test
     void 읽는_곳이나_넣는_곳을_고치면_예약이_지워지고_그_밖의_것을_고치면_그대로다() {
-        Source source = this.sources.schedule(this.sources.register(database("run-target", "items"), AT).id(), 60, "run-data-manager");
+        Source source = scheduled(this.sources.register(database("run-target", "items"), AT), 60);
 
         // 소스의 이름을 고친다, 쓰지 않음으로 바꾼다: 예약은 그대로다.
         SourceDefinition renamed = SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db.example.invalid",
@@ -116,7 +127,7 @@ class CollectionRunsTest {
                 renamed.withOrderColumns(List.of("code")));
         Source current = on;
         for (SourceDefinition definition : moved) {
-            Source scheduled = this.sources.schedule(current.id(), 60, "run-data-manager");
+            Source scheduled = scheduled(current, 60);
             assertThat(new Source(scheduled.id(), definition, true, 0, AT).target()).isNotEqualTo(scheduled.target());
             current = this.sources.update(current.id(), definition, true, scheduled.version());
             assertThat(current.scheduleMinutes()).as(definition.toString()).isNull();
@@ -129,10 +140,10 @@ class CollectionRunsTest {
     @Test
     void 예약한_때가_된_쓰는_소스만_돌릴_것이다() {
         String pack = "run-due";
-        Source hourly = this.sources.schedule(this.sources.register(database(pack, "hourly"), AT).id(), 60, "run-data-manager");
-        Source minutely = this.sources.schedule(this.sources.register(database(pack, "minutely"), AT).id(), 1, "run-data-manager");
+        Source hourly = scheduled(this.sources.register(database(pack, "hourly"), AT), 60);
+        Source minutely = scheduled(this.sources.register(database(pack, "minutely"), AT), 1);
         this.sources.register(database(pack, "no-schedule"), AT);
-        Source off = this.sources.schedule(this.sources.register(database(pack, "off"), AT).id(), 1, "run-data-manager");
+        Source off = scheduled(this.sources.register(database(pack, "off"), AT), 1);
         this.sources.disable(off.id(), off.version());
 
         // 예약이 돌린 수집이 아직 없으면 바로 돌릴 것이다. 식별자의 차례다. 두 번 물어도 같다.
@@ -253,4 +264,9 @@ class CollectionRunsTest {
         assertThatThrownBy(() -> this.runs.lastTable(new Source("수가-아니다", elsewhere, true, 0, AT)))
             .isInstanceOf(IllegalArgumentException.class);
     }
+    /** 그 소스에 예약을 적는다. 방금 읽은 소스의 버전으로 한다. */
+    private Source scheduled(Source source, int minutes) {
+        return this.sources.schedule(source.id(), minutes, "run-data-manager", source.version());
+    }
+
 }

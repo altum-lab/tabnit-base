@@ -114,9 +114,10 @@ class SourceCollectionRunsController {
 	@Audited(action = "scheduleSource")
 	SourcesController.SourceView schedule(@RequestBody Map<String, Object> body, Authentication authentication) {
 		for (String field : new TreeSet<>(body.keySet())) {
-			if (!field.equals("sourceId") && !field.equals("scheduleMinutes")) {
+			if (!field.equals("sourceId") && !field.equals("scheduleMinutes") && !field.equals("version")) {
 				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SCHEDULE", null,
-						"받지 않는 항목이 있습니다. sourceId (소스의 식별자)와 scheduleMinutes (몇 분마다)만 넣어 다시 보내세요.");
+						"받지 않는 항목이 있습니다. sourceId (소스의 식별자), version (본 소스의 버전), scheduleMinutes (몇 분마다)만 넣어"
+								+ " 다시 보내세요.");
 			}
 		}
 		if (!(body.get("sourceId") instanceof String sourceId) || sourceId.isEmpty()) {
@@ -125,6 +126,11 @@ class SourceCollectionRunsController {
 		}
 		if (sourceId.matches("[1-9][0-9]{0,17}")) {
 			AuditTrail.target("sourceId", sourceId);
+		}
+		// 본 소스의 버전 (D2 AD-503): 본 뒤에 소스가 달라졌으면 예약하지 않는다. 고칠 때의 것과 같은 코드다.
+		if (!(body.get("version") instanceof Integer version)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_VERSION", "version",
+					"소스의 버전이 없거나 틀렸습니다. version 에 목록에서 본 그 소스의 버전을 넣어 다시 보내세요.");
 		}
 		// 없거나 null 이면 예약을 지운다. 수여야 한다: 글자, 소수, 참·거짓을 수로 바꿔 받지 않는다. 범위는 connect 가 본다.
 		Object given = body.get("scheduleMinutes");
@@ -136,7 +142,7 @@ class SourceCollectionRunsController {
 		Integer minutes = (Integer) given;
 		AuditTrail.detail("scheduleMinutes", minutes == null ? "" : minutes.toString());
 		try {
-			return SourcesController.view(this.sources.schedule(sourceId, minutes, authentication.getName()));
+			return SourcesController.view(this.sources.schedule(sourceId, minutes, authentication.getName(), version));
 		}
 		catch (com.altumlab.tabnit.connect.SourceRejectedException e) {
 			throw SourcesController.problem(e);

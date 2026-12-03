@@ -1671,7 +1671,7 @@ POST /api/v1/source-collections
 
 | 주소 | 하는 일 | 권한 |
 |---|---|---|
-| `POST /api/v1/source-schedules` (`scheduleSource`) | 본문 `{sourceId, scheduleMinutes}`. 소스에 예약을 적는다 (1 ~ 525,600 분). `scheduleMinutes` 가 없거나 null 이면 지운다. 답은 그 소스다 (`scheduleMinutes`, `scheduledBy`) | **판 올리기** |
+| `POST /api/v1/source-schedules` (`scheduleSource`) | 본문 `{sourceId, version, scheduleMinutes}`. 소스에 예약을 적는다 (1 ~ 525,600 분). `scheduleMinutes` 가 없거나 null 이면 지운다. `version` 은 본 소스의 버전이다: 없거나 수가 아니면 400 `MISSING_VERSION`, 지금의 것과 다르면 409 `SOURCE_CHANGED` [AD-503]. 답은 그 소스다 (`scheduleMinutes`, `scheduledBy`) | **판 올리기** |
 | `GET /api/v1/source-collection-runs?sourceId=` (`listSourceCollectionRuns`) | 그 소스의 수집의 이력. 새것부터 (`seq` 가 큰 것부터). `offset`, `limit` 으로 나눠 받는다 | 보기 |
 | `POST /api/v1/source-collection-runs` (`runSourceCollection`) | 본문 `{sourceId}`. 예약이 돌리는 수집과 같은 일을 지금 한 번 한다. 답은 그 수집의 기록이다. 적용일은 받지 않는다 (수집이 돈 날이다) | 판 올리기 |
 
@@ -1699,7 +1699,7 @@ POST /api/v1/source-collections
 
 - **감사 기록**: 예약은 `scheduleSource` (대상 `sourceId`, 세부 `scheduleMinutes=`)로 남는다. 소스를 고쳐 예약이 지워졌으면 `updateSource` 의 세부에 `scheduleCleared=true` 가 남는다. 예약이 돌린 수집은 요청이 아니다: 기능 `runScheduledCollection`, 행위자 `system:scheduler`, 대상 `sourceId=` 로 하기 전과 뒤의 두 줄이 남는다 (세부: `outcome=`, `mode=`, `rows=`, `increment=`, `deferred=`, `editionId=`, `reasonCode=`, 그리고 **누가 예약했는지 `scheduledBy=`**). 하기 전의 줄을 남기지 못하면 돌리지 않는다. 지금 돌린 수집은 `runSourceCollection` 의 줄에 같은 세부가 남는다.
 - **한계 (그 날의 규칙)**: 그 날 넣은 키는 이 소스의 수집이 판을 만든 때에만 적힌다. 그 입력 자료에 사람이 같은 날 파일로 판을 올렸거나, 소스가 읽는 곳을 고친 뒤이거나, 마지막으로 읽어 넣은 표를 바꾸지 못한 뒤 (`LAST_TABLE_NOT_KEPT`)에는 그 날의 키를 모른다: 그 날 다시 바뀐 행이 묶음에 담겨 묶음이 통째로 거부될 수 있다 (`REJECTED`, `CANNOT_END`). 잃는 행은 없다: 다음 날의 수집에 들어간다. 사람이 오늘보다 뒤의 적용일로 올린 판이 있으면 그 날까지 예약 수집은 거부된다 (`EFFECTIVE_DATE_BEFORE_PREVIOUS`).
-- **한계 (예약과 소스의 버전)**: 예약을 적는 요청은 소스의 버전을 받지 않는다. 예약하는 사람이 목록을 본 뒤에 시스템 권한의 사람이 그 소스가 읽는 곳을 고쳤으면, 예약은 고친 뒤의 소스에 걸린다 (답에 지금의 소스가 온다). 반대 차례 (예약한 뒤에 낡은 목록으로 소스를 고치는 것)는 버전이 달라 거부된다.
+- **예약과 소스의 버전** [AD-503]: 예약을 적는 요청은 본 소스의 버전을 받는다. 예약하는 사람이 목록을 본 뒤에 그 소스가 달라졌으면 (시스템 권한의 사람이 읽는 곳을 고쳤다, 껐다, 다른 사람이 예약을 적거나 지웠다) 409 `SOURCE_CHANGED` 로 거부하고 예약은 그대로다: 고친 뒤의 소스에 보지 않은 채 예약이 걸리지 않는다. 지울 때도 같다. 반대 차례 (예약한 뒤에 낡은 목록으로 소스를 고치는 것)도 버전이 달라 거부된다. 보는 차례: 받지 않는 항목 → `sourceId` → `version` 의 모양 → 간격의 모양 → 소스가 있는가 (404) → 간격의 범위 → 버전. 같은 날의 규칙의 한계 (위)는 그대로 두고 설치·운영 매뉴얼에 적는다.
 - **하지 않은 것**: cron 식과 "매일 정한 시각". 원천의 "고친 때"의 열로 읽기 (지운 행을 알 수 없다). REST API 의 소스의 증분. 수집이 실패했을 때의 알림 (이력과 감사 기록에만 남는다). 여러 서버가 함께 도는 설치 (예약을 보는 일꾼과 "한 번에 하나"가 서버마다다: 지금의 설치는 앱의 컨테이너가 하나다). 마지막으로 읽어 넣은 표를 사람이 지우는 길 (손으로 올린 판과 어긋났을 때는 `collectSource` 로 전체 판을 한 번 읽어 오면 다시 맞는다). 엔진이 건너뛴 행을 스스로 다시 넣는 것. 판 올리기가 판을 넣은 바로 뒤에 서버 쪽 오류가 나면 그 수집은 이력에 `FAILED` (`COLLECTION_ERROR`)로 남는다: 판의 기록과 감사 기록에는 그 판이 있다.
 
 규격은 `docs/api/openapi.yaml` 의 `scheduleSource`, `listSourceCollectionRuns`, `runSourceCollection` 이다.

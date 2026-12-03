@@ -420,7 +420,7 @@ export interface paths {
         put?: never;
         /**
          * 소스에 예약을 적거나 지운다 (정한 간격마다 서버가 스스로 수집한다)
-         * @description **판 올리기 권한 (EDITION_WRITE)이 있어야 부른다**: 예약은 그 소스에서 읽어 온 것을 사람의 요청 없이 판으로 넣게 하는 것이다. 소스를 등록하고 고치는 것 (시스템 권한)과 나눈다: 소스의 등록과 수정은 예약을 받지 않는다. scheduleMinutes 가 없거나 null 이면 예약을 지운다. 쓰는 소스만 예약한 때에 돈다. 다음 수집의 때는 예약이 돌린 앞의 수집의 때에 간격을 더한 때이고, 예약이 돌린 수집이 아직 없으면 바로 돈다. 누가 예약했는지가 소스에 남고 (scheduledBy), 예약이 돌린 수집의 감사 기록에 함께 남는다. **소스가 읽는 곳이나 넣는 곳 (입력 자료, 호스트, 포트, 데이터베이스, 표, 주소, 차례를 정하는 열, 로그인할 이름, 비밀 값의 이름)을 고치거나 쓰지 않던 소스를 다시 쓰는 것으로 바꾸면 예약은 지워진다**: 다시 예약해야 돈다. 소스의 버전이 하나 오른다
+         * @description **판 올리기 권한 (EDITION_WRITE)이 있어야 부른다**: 예약은 그 소스에서 읽어 온 것을 사람의 요청 없이 판으로 넣게 하는 것이다. 소스를 등록하고 고치는 것 (시스템 권한)과 나눈다: 소스의 등록과 수정은 예약을 받지 않는다. scheduleMinutes 가 없거나 null 이면 예약을 지운다. 쓰는 소스만 예약한 때에 돈다. 다음 수집의 때는 예약이 돌린 앞의 수집의 때에 간격을 더한 때이고, 예약이 돌린 수집이 아직 없으면 바로 돈다. 누가 예약했는지가 소스에 남고 (scheduledBy), 예약이 돌린 수집의 감사 기록에 함께 남는다. **소스가 읽는 곳이나 넣는 곳 (입력 자료, 호스트, 포트, 데이터베이스, 표, 주소, 차례를 정하는 열, 로그인할 이름, 비밀 값의 이름)을 고치거나 쓰지 않던 소스를 다시 쓰는 것으로 바꾸면 예약은 지워진다**: 다시 예약해야 돈다. 소스의 버전이 하나 오른다. **본 소스의 버전 (version)을 함께 보낸다**: 본 뒤에 소스가 달라졌으면 (읽는 곳을 고쳤다, 껐다, 다른 사람이 예약했다) 409 SOURCE_CHANGED 로 거부하고 예약은 그대로다. 지울 때도 같다
          */
         post: operations["scheduleSource"];
         delete?: never;
@@ -4086,6 +4086,8 @@ export interface operations {
                 "application/json": {
                     /** @description 예약할 소스의 식별자 */
                     sourceId: string;
+                    /** @description 목록에서 본 그 소스의 버전. 지금의 것과 다르면 예약하지 않는다 (409 SOURCE_CHANGED) */
+                    version: number;
                     /** @description 몇 분마다 수집하는가 (1분에서 한 해까지). 없거나 null 이면 예약을 지운다 */
                     scheduleMinutes?: number | null;
                 };
@@ -4105,6 +4107,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

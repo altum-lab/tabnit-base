@@ -89,7 +89,10 @@ export function SourceCollector({
     setScheduling(source.id);
     setScheduled(null);
     try {
-      const { data, error, response } = await api.POST("/api/v1/source-schedules", { body: { sourceId: source.id, scheduleMinutes } });
+      const { data, error, response } = await api.POST("/api/v1/source-schedules", {
+        // 본 소스의 버전을 함께 보낸다: 본 뒤에 소스가 달라졌으면 서버가 거부한다 (D2 AD-503).
+        body: { sourceId: source.id, version: source.version, scheduleMinutes },
+      });
       if (data) {
         // 서버가 준 소스로 바꿔 둔다.
         setView((before) =>

@@ -134,19 +134,28 @@ public class Sources {
      * 소스에 예약을 적거나 지운다 (카드 C-26, D2 AD-499). 소스의 다른 항목은 그대로다. 버전이 하나 오른다: 그 사이 낡은
      * 목록을 보고 소스를 고치려는 요청은 거부된다.
      *
+     * <p>예약하는 사람이 본 소스의 버전을 받는다 (D2 AD-503): 본 뒤에 소스가 달라졌으면 (읽는 곳을 고쳤다, 껐다, 다른 사람이
+     * 예약했다) 적지 않는다. 고친 뒤의 소스에 보지 않은 채 예약이 걸리지 않는다. 지울 때도 같다.
+     *
      * @param scheduleMinutes 몇 분마다 수집하는가. null 이면 예약을 지운다
      * @param scheduledBy 누가 예약했는가. 예약을 지울 때는 보지 않는다
-     * @throws SourceRejectedException SOURCE_NOT_FOUND, INVALID_SOURCE (간격이 틀렸다)
+     * @param expectedVersion 예약하는 사람이 본 소스의 버전
+     * @throws SourceRejectedException SOURCE_NOT_FOUND, INVALID_SOURCE (간격이 틀렸다), SOURCE_CHANGED (본 뒤에 달라졌다)
      */
-    public Source schedule(String id, Integer scheduleMinutes, String scheduledBy) {
+    public Source schedule(String id, Integer scheduleMinutes, String scheduledBy, int expectedVersion) {
         Source stored = find(id).orElseThrow(() -> new SourceRejectedException("SOURCE_NOT_FOUND", "sourceId",
                 "그런 소스가 없습니다. 소스의 목록을 다시 읽어 확인하세요."));
         requireSchedule(scheduleMinutes);
         if (scheduleMinutes != null && (scheduledBy == null || scheduledBy.isBlank() || scheduledBy.indexOf('\u0000') >= 0)) {
             throw new IllegalArgumentException("누가 예약했는지는 반드시 있어야 합니다");
         }
-        this.jdbc.update("update connect_source set schedule_minutes = ?, scheduled_by = ?, version = version + 1 where id = ?",
-                scheduleMinutes, scheduleMinutes == null ? null : scheduledBy, Long.valueOf(stored.id()));
+        int updated = this.jdbc.update(
+                "update connect_source set schedule_minutes = ?, scheduled_by = ?, version = version + 1 where id = ? and version = ?",
+                scheduleMinutes, scheduleMinutes == null ? null : scheduledBy, Long.valueOf(stored.id()), expectedVersion);
+        if (updated == 0) {
+            throw new SourceRejectedException("SOURCE_CHANGED", "version",
+                    "그 사이 이 소스가 달라졌습니다. 소스의 목록을 다시 읽어 확인한 뒤 예약하세요.");
+        }
         return find(stored.id()).orElseThrow(() -> new IllegalStateException("방금 예약한 소스를 읽지 못했습니다"));
     }
 

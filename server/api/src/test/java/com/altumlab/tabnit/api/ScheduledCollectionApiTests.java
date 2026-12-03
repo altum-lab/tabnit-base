@@ -364,8 +364,29 @@ class ScheduledCollectionApiTests {
 		schedule(sourceId, "5", DATA_MANAGER).andExpect(status().isOk());
 		schedule(sourceId, "null", DATA_MANAGER).andExpect(status().isOk()).andExpect(jsonPath("$.scheduleMinutes").doesNotExist());
 		schedule(sourceId, "5", DATA_MANAGER).andExpect(status().isOk());
-		raw("/api/v1/source-schedules", "{ \"sourceId\": \"" + sourceId + "\" }", DATA_MANAGER).andExpect(status().isOk())
+		raw("/api/v1/source-schedules", "{ \"sourceId\": \"" + sourceId + "\", \"version\": " + versionOf(sourceId) + " }",
+				DATA_MANAGER)
+			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.scheduleMinutes").doesNotExist());
+
+		// 본 소스의 버전을 함께 보낸다 (D2 AD-503). 없거나 수가 아니면 400 이다.
+		for (String missing : new String[] { "", ", \"version\": \"3\"", ", \"version\": 1.5", ", \"version\": null" }) {
+			raw("/api/v1/source-schedules", "{ \"sourceId\": \"" + sourceId + "\"" + missing + ", \"scheduleMinutes\": 5 }", DATA_MANAGER)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("MISSING_VERSION"))
+				.andExpect(jsonPath("$.field").value("version"));
+		}
+		// 목록을 본 뒤에 시스템 운영자가 소스를 고쳤다: 낡은 버전의 예약은 받지 않고, 예약은 그대로 없다.
+		int seen = versionOf(sourceId);
+		update(sourceId, seen, sourceBody(packId, "edit-renamed", "program_third", "SCH_DB")).andExpect(status().isOk());
+		schedule(sourceId, seen, "5", DATA_MANAGER).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("SOURCE_CHANGED"))
+			.andExpect(jsonPath("$.field").value("version"));
+		schedule(sourceId, seen, "null", DATA_MANAGER).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("SOURCE_CHANGED"));
+		assertThat(versionOf(sourceId)).isEqualTo(seen + 1);
+		// 다시 읽은 버전으로는 된다.
+		schedule(sourceId, seen + 1, "5", DATA_MANAGER).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(seen + 2));
 	}
 
 	@Test
@@ -464,7 +485,22 @@ class ScheduledCollectionApiTests {
 
 	/** 예약을 적는다. minutes 는 JSON 의 값 그대로다 (수, null, 틀린 값). */
 	private ResultActions schedule(String sourceId, String minutes, RequestPostProcessor who) throws Exception {
-		return raw("/api/v1/source-schedules", "{ \"sourceId\": \"" + sourceId + "\", \"scheduleMinutes\": " + minutes + " }", who);
+		return schedule(sourceId, versionOf(sourceId), minutes, who);
+	}
+
+	/** 그 버전을 보고 예약을 적는다. */
+	private ResultActions schedule(String sourceId, int version, String minutes, RequestPostProcessor who) throws Exception {
+		return raw("/api/v1/source-schedules",
+				"{ \"sourceId\": \"" + sourceId + "\", \"version\": " + version + ", \"scheduleMinutes\": " + minutes + " }", who);
+	}
+
+	/** 그 소스의 지금의 버전. 없는 소스면 0 이다. */
+	private int versionOf(String sourceId) {
+		return new org.springframework.jdbc.core.JdbcTemplate(this.dataSource)
+			.queryForList("select version from connect_source where id = ?", Integer.class, Long.valueOf(sourceId))
+			.stream()
+			.findFirst()
+			.orElse(0);
 	}
 
 	private ResultActions raw(String path, String json, RequestPostProcessor who) throws Exception {

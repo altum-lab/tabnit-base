@@ -377,6 +377,8 @@ final class ProductSeams {
             System.setProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET + "_TARGET",
                     "postgresql://" + database.getHost() + ":" + database.getMappedPort(5432));
             String sourceId = null;
+            // 예약을 적고 지울 때 보내는 소스의 버전 (D2 AD-503). 제품이 준 답에서 읽는다.
+            int version = 0;
             try {
                 StringBuilder order = new StringBuilder();
                 for (String column : made.keyColumns()) {
@@ -393,6 +395,7 @@ final class ProductSeams {
                     throw new IllegalStateException("모의 데이터베이스를 소스로 등록하지 못했습니다: HTTP " + registered.status() + " " + registered.body());
                 }
                 sourceId = id;
+                version = AcceptanceChecks.number(AcceptanceChecks.field(registered.body(), "version"));
                 // 첫 판: 표 전체. 적용일은 이 실행의 시계의 날보다 앞이다 (변경 묶음이 같은 날의 것을 고치지 않게).
                 Product.Reply base = admin.postJson("/api/v1/source-collections",
                         "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"effectiveDate\":\"2026-01-01\"}");
@@ -403,10 +406,11 @@ final class ProductSeams {
                 fillTable(database, after);
                 // 예약을 적는다. 그 뒤로는 제품이 스스로 돈다.
                 Product.Reply scheduled = admin.postJson("/api/v1/source-schedules",
-                        "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"scheduleMinutes\":1}");
+                        "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"version\":" + version + ",\"scheduleMinutes\":1}");
                 if (scheduled.status() != 200) {
                     throw new IllegalStateException("소스에 예약을 적지 못했습니다: HTTP " + scheduled.status() + " " + scheduled.body());
                 }
+                version = AcceptanceChecks.number(AcceptanceChecks.field(scheduled.body(), "version"));
                 Object run = waitForScheduledRun(admin, sourceId);
                 if (!"ACCEPTED".equals(AcceptanceChecks.field(run, "outcome")) || !"INCREMENT".equals(AcceptanceChecks.field(run, "mode"))
                         || !(AcceptanceChecks.field(run, "incrementCount") instanceof Number)) {
@@ -424,7 +428,8 @@ final class ProductSeams {
             finally {
                 // 예약을 지운다: 모의 데이터베이스가 내려간 뒤에 예약이 다시 돌지 않게 한다.
                 if (sourceId != null) {
-                    admin.postJson("/api/v1/source-schedules", "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"scheduleMinutes\":null}");
+                    admin.postJson("/api/v1/source-schedules",
+                            "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"version\":" + version + ",\"scheduleMinutes\":null}");
                 }
                 System.clearProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET);
                 System.clearProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET + "_TARGET");

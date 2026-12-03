@@ -54,8 +54,11 @@ bash install.sh
 | `TABNIT_PACK_SIGNATURE_REQUIRED` | `true` 면 서명이 없는 Pack 을 거부한다 | 받는다 |
 | `TABNIT_FEED_SIGNATURE_PUBLIC_KEYS` | 변동 피드를 보내는 쪽의 공개 열쇠. 적는 법은 위의 열쇠와 같고, 그 열쇠와 따로다 | 변동 피드를 받지 않는다 (거부의 코드 `FEED_NO_TRUSTED_KEY`) |
 | `TABNIT_PACK_LOAD_APPROVAL_REQUIRED` | `true` 면 Pack 을 올린 사람과 다른 사람이 승인해야 적재된다. 요청과 승인은 로그인한 사용자만 한다: 토큰으로는 Pack 을 적재하지 못한다. 켜려면 Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다 (한 명뿐이면 요청할 때 화면이 알린다) | 바로 적재된다 |
+| `TABNIT_SOURCES_SCHEDULE_TICK` | 예약한 수집을 보는 주기 (`30s`, `1m` 의 꼴). 소스에 적은 간격이 찼는지를 이 주기마다 본다. `0` 이면 예약이 돌지 않는다 | 30초 |
 
 열쇠가 틀렸으면 앱이 뜨지 않는다: `bash install.sh logs` 에 까닭이 나온다. 서명 때문에 거부한 변동 피드는 감사 기록에 거부의 코드와 사유의 문구가 남는다.
+
+**예약한 수집의 한계 (같은 날 다시 바뀐 행).** 예약한 수집은 바뀐 행만 그 날의 날짜로 넣는다. 그 날 이미 넣은 행이 같은 날 다시 바뀌면 그 행은 다음 날의 수집으로 미룬다 (수집 이력의 "미룬 행"). 다만 제품이 그 날 넣은 행을 모르는 때가 있다: 같은 날 그 입력 자료에 사람이 파일로 판을 올렸을 때, 소스가 읽는 곳을 고친 뒤, 마지막으로 읽어 넣은 표를 보관하지 못한 뒤다. 이때 그 날 다시 바뀐 행이 하나라도 있으면 **그 수집의 묶음이 통째로 거부된다** (수집 이력의 결과 `REJECTED`, 까닭 `CANNOT_END`). 잃는 행은 없다: 다음 날의 수집에 모두 들어간다. 그 날 안에 넣어야 하면 다음 날을 기다리거나, 판 올리기 권한이 있는 사람이 "읽어 오기"로 뒤의 날짜를 적용일로 적어 전체 판을 읽어 온다.
 
 **HTTPS 의 인증서**
 
@@ -197,7 +200,7 @@ bash install.sh restore backups/tabnit-날짜-시각.dump
 |---|---|---|
 | `tabnit.time-zone` | "오늘"과 화면의 시각을 정하는 시간대 | Asia/Seoul |
 | `tabnit.packs-dir` | Pack 을 둔 폴더 | 컨테이너 안의 `/app/packs` |
-| `tabnit.sources.schedule-tick` | 예약한 수집을 보는 주기. 소스에 적은 간격이 찼는지를 이 주기마다 본다. 0 이면 예약이 돌지 않는다 | 30초 |
+| `tabnit.sources.schedule-tick` | 예약한 수집을 보는 주기. 소스에 적은 간격이 찼는지를 이 주기마다 본다. 0 이면 예약이 돌지 않는다. 설치한 서버에서는 `.env` 의 `TABNIT_SOURCES_SCHEDULE_TICK` 으로 준다 (2절) | 30초 |
 | `tabnit.pack-load.approval-required` | Pack 을 적재할 때 승인을 요구하는가. 켜면 올린 사람이 적재를 요청하고, Pack 관리 권한이 있는 다른 사람이 승인해야 적재된다. Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다 | false (요구하지 않는다) |
 | `tabnit.login.max-failures`, `tabnit.login.lock-duration` | 로그인을 몇 번 틀리면 얼마 동안 막는가 | 5번, 15분 |
 | `tabnit.exports.max-rows` | 한 번에 내보내는 행의 한도 | 100,000 |

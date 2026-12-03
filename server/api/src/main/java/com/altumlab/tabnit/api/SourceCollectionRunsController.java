@@ -28,6 +28,8 @@ class SourceCollectionRunsController {
 
 	static final String PATH = "/api/v1/source-collection-runs";
 
+	static final String SCHEDULES_PATH = "/api/v1/source-schedules";
+
 	private final Sources sources;
 
 	private final CollectionRuns history;
@@ -45,12 +47,12 @@ class SourceCollectionRunsController {
 
 	/** 규격의 SourceCollectionRun. */
 	record Run(String sourceId, int seq, String trigger, String startedAt, String outcome, String mode, Integer rowCount,
-			Integer incrementCount, Integer changeCount, String editionId, String reasonCode, String actor) {
+			Integer incrementCount, Integer changeCount, Integer deferredCount, String editionId, String reasonCode, String actor) {
 
 		static Run of(CollectionRun run) {
 			return new Run(run.sourceId(), run.seq(), run.trigger().name(), run.startedAt().toString(), run.outcome().name(),
 					run.mode() == null ? null : run.mode().name(), run.rowCount(), run.incrementCount(), run.changeCount(),
-					run.editionId(), run.reasonCode(), run.actor());
+					run.deferredCount(), run.editionId(), run.reasonCode(), run.actor());
 		}
 	}
 
@@ -98,11 +100,47 @@ class SourceCollectionRunsController {
 		// 판 올리기가 남기는 세부 (outcome, editionId)는 이 요청의 것으로 두지 않는다: 수집의 결과를 한 번에 적는다.
 		CollectionRun run = AuditTrail
 			.keeping(() -> this.runs.run(source, CollectionRun.Trigger.MANUAL, authentication.getName(), this.clock.instant()));
-		for (String pair : SourceCollectionRuns.detail(run).split("; ")) {
-			int at = pair.indexOf('=');
-			AuditTrail.detail(pair.substring(0, at), pair.substring(at + 1));
+		for (String[] pair : SourceCollectionRuns.details(run)) {
+			AuditTrail.detail(pair[0], pair[1]);
 		}
 		return Run.of(run);
+	}
+
+	/**
+	 * 소스에 예약을 적거나 지운다 (규격의 scheduleSource). **판 올리기 권한의 일이다**: 예약은 그 소스에서 읽어 온 것을 사람의
+	 * 요청 없이 판으로 넣게 하는 것이다. 소스를 등록하고 고치는 것 (시스템 권한)과 나눈다 (D2 AD-499).
+	 */
+	@PostMapping(SCHEDULES_PATH)
+	@Audited(action = "scheduleSource")
+	SourcesController.SourceView schedule(@RequestBody Map<String, Object> body, Authentication authentication) {
+		for (String field : new TreeSet<>(body.keySet())) {
+			if (!field.equals("sourceId") && !field.equals("scheduleMinutes")) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SCHEDULE", null,
+						"받지 않는 항목이 있습니다. sourceId (소스의 식별자)와 scheduleMinutes (몇 분마다)만 넣어 다시 보내세요.");
+			}
+		}
+		if (!(body.get("sourceId") instanceof String sourceId) || sourceId.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_SOURCE_ID", "sourceId",
+					"소스의 식별자가 없습니다. sourceId 에 목록에서 본 그 소스의 식별자를 넣어 다시 보내세요.");
+		}
+		if (sourceId.matches("[1-9][0-9]{0,17}")) {
+			AuditTrail.target("sourceId", sourceId);
+		}
+		// 없거나 null 이면 예약을 지운다. 수여야 한다: 글자, 소수, 참·거짓을 수로 바꿔 받지 않는다. 범위는 connect 가 본다.
+		Object given = body.get("scheduleMinutes");
+		if (given != null && !(given instanceof Integer)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SOURCE", "scheduleMinutes",
+					"예약의 간격(scheduleMinutes)이 틀렸습니다. 몇 분마다 수집할지를 1 에서 " + Source.SCHEDULE_MINUTES_MAX
+							+ " 사이의 수로 따옴표 없이 넣거나, 예약을 지우려면 빼고 다시 보내세요.");
+		}
+		Integer minutes = (Integer) given;
+		AuditTrail.detail("scheduleMinutes", minutes == null ? "" : minutes.toString());
+		try {
+			return SourcesController.view(this.sources.schedule(sourceId, minutes, authentication.getName()));
+		}
+		catch (com.altumlab.tabnit.connect.SourceRejectedException e) {
+			throw SourcesController.problem(e);
+		}
 	}
 
 	private static ApiProblemException notFound() {

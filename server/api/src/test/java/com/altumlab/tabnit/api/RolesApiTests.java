@@ -127,6 +127,7 @@ class RolesApiTests {
 				new Guarded("변동 피드", multipart("/api/v1/change-feeds"), data),
 				new Guarded("소스에서 읽어 오기", json("/api/v1/source-collections"), data),
 				new Guarded("소스의 수집을 지금 돌리기", json("/api/v1/source-collection-runs"), data),
+				new Guarded("소스에 예약 적기", json("/api/v1/source-schedules"), data),
 				// 조치 결정: 현업 담당자.
 				new Guarded("조치의 결정", json("/api/v1/action-decisions"), field),
 				new Guarded("조치를 한 번에 바꾸기", json("/api/v1/action-bulk-decisions"), field),

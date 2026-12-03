@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.RowMapper;
 public class Sources {
 
     private static final String COLUMNS = "id, pack_id, name, kind, database_kind, host, port, database_name, table_name, username,"
-            + " url, secret_name, input_source_id, order_columns, enabled, version, created_at, schedule_minutes";
+            + " url, secret_name, input_source_id, order_columns, enabled, version, created_at, schedule_minutes, scheduled_by";
 
     private static final RowMapper<Source> ROW = Sources::read;
 
@@ -36,28 +36,17 @@ public class Sources {
      * @throws SourceRejectedException 항목이 틀렸거나 (INVALID_SOURCE) 그 Pack 에 같은 이름의 소스가 있다 (SOURCE_NAME_TAKEN)
      */
     public Source register(SourceDefinition definition, Instant createdAt) {
-        return register(definition, null, createdAt);
-    }
-
-    /**
-     * 위와 같고, 예약의 간격을 함께 적는다 (카드 C-26).
-     *
-     * @param scheduleMinutes 몇 분마다 수집하는가. 예약하지 않으면 null
-     */
-    public Source register(SourceDefinition definition, Integer scheduleMinutes, Instant createdAt) {
         definition.validate();
-        requireSchedule(scheduleMinutes);
         try {
             Long id = this.jdbc.queryForObject("""
                     insert into connect_source (pack_id, name, kind, database_kind, host, port, database_name, table_name,
-                                                username, url, secret_name, input_source_id, order_columns, created_at,
-                                                schedule_minutes)
-                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                username, url, secret_name, input_source_id, order_columns, created_at)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     returning id
                     """, Long.class, definition.packId(), definition.name(), definition.kind().name(),
                     definition.databaseKind() == null ? null : definition.databaseKind().name(), definition.host(), definition.port(),
                     definition.database(), definition.table(), definition.username(), definition.url(), definition.secretName(),
-                    definition.inputSourceId(), joined(definition.orderColumns()), Timestamp.from(createdAt), scheduleMinutes);
+                    definition.inputSourceId(), joined(definition.orderColumns()), Timestamp.from(createdAt));
             return find(String.valueOf(id)).orElseThrow(() -> new IllegalStateException("방금 등록한 소스를 읽지 못했습니다"));
         }
         catch (DuplicateKeyException e) {
@@ -73,18 +62,7 @@ public class Sources {
      *         SOURCE_NAME_TAKEN
      */
     public Source update(String id, SourceDefinition definition, boolean enabled, int expectedVersion) {
-        Integer kept = find(id).map(Source::scheduleMinutes).orElse(null);
-        return update(id, definition, enabled, kept, expectedVersion);
-    }
-
-    /**
-     * 위와 같고, 예약의 간격도 고친다 (카드 C-26).
-     *
-     * @param scheduleMinutes 몇 분마다 수집하는가. 예약하지 않으면 null
-     */
-    public Source update(String id, SourceDefinition definition, boolean enabled, Integer scheduleMinutes, int expectedVersion) {
         definition.validate();
-        requireSchedule(scheduleMinutes);
         Source stored = find(id).orElseThrow(() -> new SourceRejectedException("SOURCE_NOT_FOUND", "id",
                 "그런 소스가 없습니다. 소스의 목록을 다시 읽어 확인하세요."));
         if (stored.definition().kind() != definition.kind()) {
@@ -95,18 +73,24 @@ public class Sources {
             throw new SourceRejectedException("SOURCE_PACK_FIXED", "packId",
                     "소스의 Pack 은 바꿀 수 없습니다. 이 소스를 쓰지 않음으로 바꾸고 그 Pack 에 새 소스를 등록하세요.");
         }
+        // 어디에서 읽어 어디에 넣는지가 달라지면 예약을 지운다 (카드 C-26, D2 AD-499): 예약은 판 올리기 권한이 있는 사람이
+        // 그 표를 그 입력 자료에 넣기로 한 것이다. 다른 표나 다른 입력 자료가 되면 다시 예약해야 돈다. 이름, 로그인할 이름,
+        // 비밀 값의 이름, 쓰는지를 고치는 것은 예약을 그대로 둔다.
+        Source after = new Source(stored.id(), definition, enabled, stored.version(), stored.createdAt());
+        boolean keepSchedule = stored.target().equals(after.target());
         int updated;
         try {
             updated = this.jdbc.update("""
                     update connect_source
                        set name = ?, database_kind = ?, host = ?, port = ?, database_name = ?, table_name = ?, username = ?,
                            url = ?, secret_name = ?, input_source_id = ?, order_columns = ?, enabled = ?,
-                           schedule_minutes = ?, version = version + 1
+                           schedule_minutes = case when ? then schedule_minutes end,
+                           scheduled_by = case when ? then scheduled_by end, version = version + 1
                      where id = ? and version = ?
                     """, definition.name(), definition.databaseKind() == null ? null : definition.databaseKind().name(),
                     definition.host(), definition.port(), definition.database(), definition.table(), definition.username(),
                     definition.url(), definition.secretName(), definition.inputSourceId(), joined(definition.orderColumns()), enabled,
-                    scheduleMinutes, Long.valueOf(stored.id()),
+                    keepSchedule, keepSchedule, Long.valueOf(stored.id()),
                     expectedVersion);
         }
         catch (DuplicateKeyException e) {
@@ -146,6 +130,26 @@ public class Sources {
     }
 
     /**
+     * 소스에 예약을 적거나 지운다 (카드 C-26, D2 AD-499). 소스의 다른 항목은 그대로다. 버전이 하나 오른다: 그 사이 낡은
+     * 목록을 보고 소스를 고치려는 요청은 거부된다.
+     *
+     * @param scheduleMinutes 몇 분마다 수집하는가. null 이면 예약을 지운다
+     * @param scheduledBy 누가 예약했는가. 예약을 지울 때는 보지 않는다
+     * @throws SourceRejectedException SOURCE_NOT_FOUND, INVALID_SOURCE (간격이 틀렸다)
+     */
+    public Source schedule(String id, Integer scheduleMinutes, String scheduledBy) {
+        Source stored = find(id).orElseThrow(() -> new SourceRejectedException("SOURCE_NOT_FOUND", "sourceId",
+                "그런 소스가 없습니다. 소스의 목록을 다시 읽어 확인하세요."));
+        requireSchedule(scheduleMinutes);
+        if (scheduleMinutes != null && (scheduledBy == null || scheduledBy.isBlank() || scheduledBy.indexOf('\u0000') >= 0)) {
+            throw new IllegalArgumentException("누가 예약했는지는 반드시 있어야 합니다");
+        }
+        this.jdbc.update("update connect_source set schedule_minutes = ?, scheduled_by = ?, version = version + 1 where id = ?",
+                scheduleMinutes, scheduleMinutes == null ? null : scheduledBy, Long.valueOf(stored.id()));
+        return find(stored.id()).orElseThrow(() -> new IllegalStateException("방금 예약한 소스를 읽지 못했습니다"));
+    }
+
+    /**
      * 그 때에 예약한 수집을 돌릴 소스 (카드 C-26, D2 AD-499). 식별자의 차례다.
      *
      * <p>쓰는 소스이고 예약이 있으며, 예약이 돌린 마지막 수집의 때에 간격을 더한 때가 지났거나 예약이 돌린 수집이 아직
@@ -160,7 +164,7 @@ public class Sources {
                  where s.enabled and s.schedule_minutes is not null
                    and not exists (select 1 from connect_collection_run r
                                     where r.source_id = s.id and r.trigger_kind = 'SCHEDULED'
-                                      and r.started_at + make_interval(mins => s.schedule_minutes) > ?)
+                                      and r.started_at > ?::timestamptz - make_interval(mins => s.schedule_minutes))
                  order by s.id
                 """, ROW, Timestamp.from(now));
     }
@@ -207,6 +211,6 @@ public class Sources {
         int minutes = row.getInt("schedule_minutes");
         Integer schedule = row.wasNull() ? null : minutes;
         return new Source(String.valueOf(row.getLong("id")), definition, row.getBoolean("enabled"), row.getInt("version"),
-                row.getTimestamp("created_at").toInstant(), schedule);
+                row.getTimestamp("created_at").toInstant(), schedule, row.getString("scheduled_by"));
     }
 }

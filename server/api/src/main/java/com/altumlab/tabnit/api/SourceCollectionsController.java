@@ -109,21 +109,30 @@ class SourceCollectionsController {
 		try {
 			// 읽은 것을 판으로 넣는 일까지를 읽어 오기의 자리를 쥔 채로 한다 (connect 가 동시에 도는 수를 묶는다): 읽은 것이
 			// 메모리에 있는 동안에는 다른 읽어 오기가 그 수를 넘겨 들어오지 못한다.
-			if (database) {
-				return this.collector.collect(source.definition(), table -> {
-					AuditTrail.detail("rows", String.valueOf(table.rows().size()));
-					EditionSubmissionResponse answer = submit(source, packId, inputSourceId, fileName, table.toCsv(), date);
-					this.runs.collected(source, table, answer, actor, this.clock.instant());
+			// 같은 소스의 수집은 한 번에 하나만 돈다 (카드 C-26): 예약 수집과 겹쳐 돌면 마지막으로 읽어 넣은 표가 어긋난다.
+			java.util.Optional<EditionSubmissionResponse> done = this.runs.exclusively(source.id(), () -> {
+				if (database) {
+					return this.collector.collect(source.definition(), table -> {
+						AuditTrail.detail("rows", String.valueOf(table.rows().size()));
+						EditionSubmissionResponse answer = submit(source, packId, inputSourceId, fileName, table.toCsv(), date);
+						this.runs.collected(source, table, mapping.itemKeyColumns(), answer, date, actor, this.clock.instant());
+						return answer;
+					});
+				}
+				// 주소가 답한 바이트를 고치지 않는다: 그것이 판의 원본이다. 행의 수는 link 가 읽어야 안다 (답에 있다).
+				return this.collector.collectDocument(source.definition(), document -> {
+					AuditTrail.detail("bytes", String.valueOf(document.length));
+					EditionSubmissionResponse answer = submit(source, packId, inputSourceId, fileName, document, date);
+					this.runs.collected(source, null, mapping.itemKeyColumns(), answer, date, actor, this.clock.instant());
 					return answer;
 				});
-			}
-			// 주소가 답한 바이트를 고치지 않는다: 그것이 판의 원본이다. 행의 수는 link 가 읽어야 안다 (답에 있다).
-			return this.collector.collectDocument(source.definition(), document -> {
-				AuditTrail.detail("bytes", String.valueOf(document.length));
-				EditionSubmissionResponse answer = submit(source, packId, inputSourceId, fileName, document, date);
-				this.runs.collected(source, null, answer, actor, this.clock.instant());
-				return answer;
 			});
+			if (done.isEmpty()) {
+				AuditTrail.detail("collection", "BUSY");
+				throw new ApiProblemException(HttpStatus.CONFLICT, "COLLECTION_BUSY", null,
+						"이 소스의 다른 수집 (예약한 수집이나 다른 사람의 읽어 오기)이 돌고 있습니다. 잠시 뒤에 다시 읽어 오세요.");
+			}
+			return done.get();
 		}
 		catch (CollectionRejectedException e) {
 			// 밖의 시스템에서 읽지 못했다. 판은 만들어지지 않았다. 까닭의 코드를 감사 기록에 남긴다.

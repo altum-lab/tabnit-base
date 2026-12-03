@@ -377,14 +377,12 @@ final class ProductSeams {
             System.setProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET + "_TARGET",
                     "postgresql://" + database.getHost() + ":" + database.getMappedPort(5432));
             String sourceId = null;
-            String definition = null;
-            int version = 0;
             try {
                 StringBuilder order = new StringBuilder();
                 for (String column : made.keyColumns()) {
                     order.append(order.isEmpty() ? "" : ",").append(HttpProduct.quoted(column));
                 }
-                definition = "\"packId\":" + HttpProduct.quoted(made.packId()) + ",\"name\":\"acceptance-increment\",\"kind\":\"DATABASE\","
+                String definition = "\"packId\":" + HttpProduct.quoted(made.packId()) + ",\"name\":\"acceptance-increment\",\"kind\":\"DATABASE\","
                         + "\"databaseKind\":\"POSTGRESQL\",\"host\":" + HttpProduct.quoted(database.getHost()) + ",\"port\":"
                         + database.getMappedPort(5432) + ",\"database\":" + HttpProduct.quoted(database.getDatabaseName())
                         + ",\"table\":\"acceptance_rows\",\"username\":" + HttpProduct.quoted(database.getUsername())
@@ -404,12 +402,11 @@ final class ProductSeams {
                 // 원천을 고친다.
                 fillTable(database, after);
                 // 예약을 적는다. 그 뒤로는 제품이 스스로 돈다.
-                Product.Reply scheduled = admin.postJson("/api/v1/source-updates", "{" + definition + ",\"id\":" + HttpProduct.quoted(sourceId)
-                        + ",\"version\":" + version + ",\"enabled\":true,\"scheduleMinutes\":1}");
+                Product.Reply scheduled = admin.postJson("/api/v1/source-schedules",
+                        "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"scheduleMinutes\":1}");
                 if (scheduled.status() != 200) {
                     throw new IllegalStateException("소스에 예약을 적지 못했습니다: HTTP " + scheduled.status() + " " + scheduled.body());
                 }
-                version = AcceptanceChecks.number(AcceptanceChecks.field(scheduled.body(), "version"));
                 Object run = waitForScheduledRun(admin, sourceId);
                 if (!"ACCEPTED".equals(AcceptanceChecks.field(run, "outcome")) || !"INCREMENT".equals(AcceptanceChecks.field(run, "mode"))
                         || !(AcceptanceChecks.field(run, "incrementCount") instanceof Number)) {
@@ -426,15 +423,8 @@ final class ProductSeams {
             }
             finally {
                 // 예약을 지운다: 모의 데이터베이스가 내려간 뒤에 예약이 다시 돌지 않게 한다.
-                if (sourceId != null && definition != null) {
-                    Product.Reply now = admin.get("/api/v1/sources?packId=" + HttpProduct.encoded(made.packId()));
-                    for (Object source : AcceptanceChecks.list(AcceptanceChecks.field(now.body(), "sources"))) {
-                        if (sourceId.equals(AcceptanceChecks.field(source, "id"))) {
-                            version = AcceptanceChecks.number(AcceptanceChecks.field(source, "version"));
-                        }
-                    }
-                    admin.postJson("/api/v1/source-updates", "{" + definition + ",\"id\":" + HttpProduct.quoted(sourceId) + ",\"version\":"
-                            + version + ",\"enabled\":false}");
+                if (sourceId != null) {
+                    admin.postJson("/api/v1/source-schedules", "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"scheduleMinutes\":null}");
                 }
                 System.clearProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET);
                 System.clearProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET + "_TARGET");

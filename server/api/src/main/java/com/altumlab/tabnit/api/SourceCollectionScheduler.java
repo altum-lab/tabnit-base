@@ -35,6 +35,9 @@ class SourceCollectionScheduler implements SmartLifecycle {
 	/** 예약을 보는 주기. 0 이면 일꾼을 띄우지 않는다 (예약이 돌지 않는다). */
 	private final Duration tick;
 
+	/** 내려갈 때 돌고 있는 수집을 기다리는 한도. */
+	private static final Duration STOP_WAIT = Duration.ofSeconds(30);
+
 	private ScheduledExecutorService worker;
 
 	SourceCollectionScheduler(Sources sources, SourceCollectionRuns runs, Clock clock, Duration tick) {
@@ -86,8 +89,9 @@ class SourceCollectionScheduler implements SmartLifecycle {
 		try {
 			runDue(this.clock.instant());
 		}
-		catch (RuntimeException e) {
-			// 예약한 소스를 읽지 못했다 (저장소에 닿지 못했다). 일꾼을 멈추지 않는다: 다음 주기에 다시 본다.
+		catch (Throwable e) {
+			// 예약한 소스를 읽지 못했거나 (저장소에 닿지 못했다) 수집이 오류로 끝났다 (메모리가 모자란 것도 여기로 온다).
+			// 일꾼을 멈추지 않는다: 여기서 나가면 뒤의 주기가 모두 끊긴다. 기록에 남기고 다음 주기에 다시 본다.
 			log.error("예약한 수집을 보지 못했습니다", e);
 		}
 	}
@@ -95,7 +99,18 @@ class SourceCollectionScheduler implements SmartLifecycle {
 	@Override
 	public synchronized void stop() {
 		if (this.worker != null) {
-			this.worker.shutdownNow();
+			// 새 주기를 받지 않고, 돌고 있는 수집이 판과 이력을 다 남기기를 기다린다. 한도를 넘으면 끊는다.
+			this.worker.shutdown();
+			try {
+				if (!this.worker.awaitTermination(STOP_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+					log.warn("돌고 있는 예약 수집이 {}초 안에 끝나지 않아 끊습니다", STOP_WAIT.toSeconds());
+					this.worker.shutdownNow();
+				}
+			}
+			catch (InterruptedException e) {
+				this.worker.shutdownNow();
+				Thread.currentThread().interrupt();
+			}
 			this.worker = null;
 		}
 	}

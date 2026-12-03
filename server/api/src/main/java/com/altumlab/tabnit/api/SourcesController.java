@@ -40,7 +40,7 @@ class SourcesController {
 	static final String CONNECTION_TESTS_PATH = "/api/v1/source-connection-tests";
 
 	private static final Set<String> DEFINITION_FIELDS = Set.of("packId", "name", "kind", "databaseKind", "host", "port", "database",
-			"table", "username", "url", "secretName", "inputSourceId", "orderColumns", "scheduleMinutes");
+			"table", "username", "url", "secretName", "inputSourceId", "orderColumns");
 
 	private static final Set<String> UPDATE_FIELDS = Set.of("id", "version", "enabled");
 
@@ -62,7 +62,7 @@ class SourcesController {
 	/** 규격의 Source. 비밀 값은 없다: 이름뿐이다. */
 	record SourceView(String id, String packId, String name, String kind, String databaseKind, String host, Integer port,
 			String database, String table, String username, String url, String secretName, String inputSourceId,
-			List<String> orderColumns, boolean enabled, int version, String createdAt, Integer scheduleMinutes) {
+			List<String> orderColumns, boolean enabled, int version, String createdAt, Integer scheduleMinutes, String scheduledBy) {
 	}
 
 	/** 규격의 SourceList. 이름의 글자 코드 순이다 (connect 가 준 순서 그대로). */
@@ -89,13 +89,11 @@ class SourcesController {
 	SourceView create(@RequestBody Map<String, Object> body) {
 		rejectUnknown(body, DEFINITION_FIELDS);
 		SourceDefinition definition = definition(body);
-		Integer scheduleMinutes = scheduleMinutes(body);
 		try {
 			definition.validate();
 			audit(definition);
-			auditSchedule(scheduleMinutes);
 			checkPack(definition);
-			return view(this.sources.register(definition, scheduleMinutes, this.clock.instant()));
+			return view(this.sources.register(definition, this.clock.instant()));
 		}
 		catch (SourceRejectedException e) {
 			throw problem(e);
@@ -119,7 +117,6 @@ class SourcesController {
 					"쓰는지(enabled)가 없거나 틀렸습니다. true (쓴다) 나 false (쓰지 않는다) 를 넣어 다시 보내세요.");
 		}
 		SourceDefinition definition = definition(body);
-		Integer scheduleMinutes = scheduleMinutes(body);
 		AuditTrail.detail("enabled", String.valueOf(enabled));
 		try {
 			Source stored = this.sources.find(id).orElseThrow(SourcesController::notFound);
@@ -131,9 +128,7 @@ class SourcesController {
 			// 항목은 그대로 두고 쓰지 않음으로만 바꾸는 요청은 항목의 규칙도, Pack 과 입력 자료도 확인하지 않는다: Pack 을 다시
 			// 적재해 입력 자료가 없어졌거나 규칙이 뒤에 좁아진 소스도 끌 수 있어야 한다 (소스는 지우지 못한다).
 			// 켜거나 항목을 고치는 요청은 확인한다.
-			// 예약도 그대로여야 "쓰지 않음으로만 바꾸는" 요청이다 (카드 C-26).
-			boolean onlyDisabling = !enabled && stored.definition().equals(definition)
-					&& java.util.Objects.equals(stored.scheduleMinutes(), scheduleMinutes);
+			boolean onlyDisabling = !enabled && stored.definition().equals(definition);
 			if (onlyDisabling) {
 				AuditTrail.target("packId", plain(stored.definition().packId()));
 				AuditTrail.target("name", plain(stored.definition().name()));
@@ -141,13 +136,17 @@ class SourcesController {
 			}
 			definition.validate();
 			audit(definition);
-			auditSchedule(scheduleMinutes);
 			// 바꾸지 못하는 것 (종류, Pack)을 Pack 이 있는지보다 먼저 본다: 다른 Pack 으로 바꾸려는 요청에 "그 Pack 이 없다"고
 			// 답하지 않는다. connect 가 거부한다.
 			if (stored.definition().kind() == definition.kind() && stored.definition().packId().equals(definition.packId())) {
 				checkPack(definition);
 			}
-			return view(this.sources.update(id, definition, enabled, scheduleMinutes, version));
+			Source updated = this.sources.update(id, definition, enabled, version);
+			// 읽는 곳이나 넣는 곳을 고치면 connect 가 예약을 지운다 (카드 C-26, D2 AD-499). 지워졌으면 남긴다.
+			if (stored.scheduleMinutes() != null && updated.scheduleMinutes() == null) {
+				AuditTrail.detail("scheduleCleared", "true");
+			}
+			return view(updated);
 		}
 		catch (SourceRejectedException e) {
 			throw problem(e);
@@ -241,27 +240,6 @@ class SourcesController {
 		AuditTrail.detail("secretName", definition.secretName() == null ? "" : definition.secretName());
 	}
 
-	/**
-	 * 예약의 간격 (카드 C-26). 없거나 null 이면 예약하지 않는 것이다. 수여야 한다: 글자, 소수, 참·거짓을 수로 바꿔 받지 않는다.
-	 * 범위는 connect 가 본다.
-	 */
-	private static Integer scheduleMinutes(Map<String, Object> body) {
-		Object value = body.get("scheduleMinutes");
-		if (value == null) {
-			return null;
-		}
-		if (!(value instanceof Integer minutes)) {
-			throw invalid("scheduleMinutes", "예약의 간격(scheduleMinutes)이 틀렸습니다. 몇 분마다 수집할지를 1 에서 "
-					+ Source.SCHEDULE_MINUTES_MAX + " 사이의 수로 따옴표 없이 넣거나, 예약하지 않으려면 빼고 다시 보내세요.");
-		}
-		return minutes;
-	}
-
-	/** 예약을 어떻게 뒀는지를 감사 기록에 남긴다: 예약이 돌리는 수집은 사람의 요청이 아니므로 누가 예약했는지가 여기에 남는다. */
-	private static void auditSchedule(Integer scheduleMinutes) {
-		AuditTrail.detail("scheduleMinutes", scheduleMinutes == null ? "" : String.valueOf(scheduleMinutes));
-	}
-
 	/** 감사 기록의 칸에 적을 값. 칸 안에서 쌍을 가르는 글자 (쌍반점, 등호)와 제어 글자를 빈칸으로 바꾼다: 다른 쌍처럼 보이지 않게 한다. */
 	private static String plain(String value) {
 		StringBuilder plain = new StringBuilder();
@@ -344,7 +322,7 @@ class SourcesController {
 	}
 
 	/** connect 가 거부한 까닭을 공통 오류 형식으로 옮긴다. 문구는 connect 가 쓴 사용자 문구다: 비밀 값은 담기지 않는다. */
-	private static ApiProblemException problem(SourceRejectedException e) {
+	static ApiProblemException problem(SourceRejectedException e) {
 		HttpStatus status = switch (e.code()) {
 			case "INVALID_SOURCE" -> HttpStatus.BAD_REQUEST;
 			case "SOURCE_NOT_FOUND" -> HttpStatus.NOT_FOUND;
@@ -353,12 +331,12 @@ class SourcesController {
 		return new ApiProblemException(status, e.code(), e.field(), e.getMessage());
 	}
 
-	private static SourceView view(Source source) {
+	static SourceView view(Source source) {
 		SourceDefinition definition = source.definition();
 		return new SourceView(source.id(), definition.packId(), definition.name(), definition.kind().name(),
 				definition.databaseKind() == null ? null : definition.databaseKind().name(), definition.host(), definition.port(),
 				definition.database(), definition.table(), definition.username(), definition.url(), definition.secretName(),
 				definition.inputSourceId(), definition.orderColumns(), source.enabled(), source.version(), source.createdAt().toString(),
-				source.scheduleMinutes());
+				source.scheduleMinutes(), source.scheduledBy());
 	}
 }

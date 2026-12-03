@@ -400,9 +400,29 @@ export interface paths {
         put?: never;
         /**
          * 예약을 기다리지 않고 그 소스의 수집을 지금 한 번 돌린다 (바뀐 것만 넣는다)
-         * @description 예약이 돌리는 수집과 같은 일을 지금 한다. 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 적용일은 받지 않는다: 수집이 돈 날 (설치 설정의 시간대)이다. 데이터베이스의 소스는 표 전체를 읽어, 그 소스에서 마지막으로 읽어 넣은 표와 항목의 키 (그 입력 자료의 매핑의 키 열)로 견줘 더한 행, 바뀐 행, 없어진 행만 담은 변경 묶음 (PARTIAL)으로 넣는다. 증분 건수 (incrementCount)는 그 묶음에 담긴 행의 수다. 바뀐 것이 없으면 판을 만들지 않는다 (UNCHANGED, 증분 0건). 마지막으로 읽은 표가 없거나 견줄 수 없으면 (열이 달라졌다, 키가 비었거나 겹친다) 표 전체를 전체 판 (FULL)으로 넣는다. REST API 의 소스는 늘 전체 판으로 넣는다. 수집의 결과는 이 답이고 이력에도 남는다: 읽어 오지 못했거나 (FAILED) 판으로 받아들여지지 않은 것 (REJECTED)도 200 으로 답하고 reasonCode 에 까닭의 코드가 온다. 그 소스의 다른 수집이 돌고 있으면 돌지 않는다 (SKIPPED)
+         * @description 예약이 돌리는 수집과 같은 일을 지금 한다. 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 적용일은 받지 않는다: 수집이 돈 날 (설치 설정의 시간대)이다. 데이터베이스의 소스는 표 전체를 읽어, 그 소스에서 마지막으로 읽어 넣은 표와 항목의 키 (그 입력 자료의 매핑의 키 열)로 견줘 더한 행, 바뀐 행, 없어진 행만 담은 변경 묶음 (PARTIAL)으로 넣는다. 증분 건수 (incrementCount)는 그 묶음에 담긴 행의 수다. 그 날 이미 넣은 행이 다시 바뀐 것은 묶음에 담지 않고 다음 날의 수집으로 미룬다 (deferredCount). 넣을 것이 없으면 판을 만들지 않는다 (UNCHANGED, 증분 0건). 마지막으로 읽은 표가 없거나 견줄 수 없으면 (열이 달라졌다, 키가 비었거나 겹친다) 표 전체를 전체 판 (FULL)으로 넣는다. REST API 의 소스는 늘 전체 판으로 넣는다. 수집의 결과는 이 답이고 이력에도 남는다: 읽어 오지 못했거나 (FAILED) 판으로 받아들여지지 않은 것 (REJECTED)도 200 으로 답하고 reasonCode 에 까닭의 코드가 온다. 그 소스의 다른 수집이 돌고 있으면 돌지 않는다 (SKIPPED)
          */
         post: operations["runSourceCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/source-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 소스에 예약을 적거나 지운다 (정한 간격마다 서버가 스스로 수집한다)
+         * @description **판 올리기 권한 (EDITION_WRITE)이 있어야 부른다**: 예약은 그 소스에서 읽어 온 것을 사람의 요청 없이 판으로 넣게 하는 것이다. 소스를 등록하고 고치는 것 (시스템 권한)과 나눈다: 소스의 등록과 수정은 예약을 받지 않는다. scheduleMinutes 가 없거나 null 이면 예약을 지운다. 쓰는 소스만 예약한 때에 돈다. 다음 수집의 때는 예약이 돌린 앞의 수집의 때에 간격을 더한 때이고, 예약이 돌린 수집이 아직 없으면 바로 돈다. 누가 예약했는지가 소스에 남고 (scheduledBy), 예약이 돌린 수집의 감사 기록에 함께 남는다. **소스가 읽는 곳이나 넣는 곳 (입력 자료, 호스트, 포트, 데이터베이스, 표, 주소, 차례를 정하는 열)을 고치면 예약은 지워진다**: 다시 예약해야 돈다. 소스의 버전이 하나 오른다
+         */
+        post: operations["scheduleSource"];
         delete?: never;
         options?: never;
         head?: never;
@@ -420,7 +440,7 @@ export interface paths {
         put?: never;
         /**
          * 소스에서 읽어 와 그 입력 자료의 새 판으로 넣고, 바뀐 항목과 그 처리 결과를 돌려준다
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 서버가 그 소스 (데이터베이스의 표, 또는 REST API 의 주소)를 읽어, 파일로 올린 것과 같은 길로 판으로 넣는다: 답도 판 올리기 (submitEdition)의 답과 같다. REST API 의 소스는 주소를 GET 으로 한 번 불러 답한 바이트를 고치지 않고 그대로 판으로 넣는다 (행마다 객체 하나인 표 모양의 JSON 이어야 한다. 행의 차례는 답의 차례다. 그 바이트가 판의 원본이다. 판의 기록의 파일 이름은 소스의 이름에 .json 을 붙인 것이다). 아래는 데이터베이스의 소스다. 행은 소스에 적은 차례를 정하는 열 (orderColumns)의 값의 글자 코드 순으로 놓는다 (밖의 데이터베이스의 정렬 규칙을 따르지 않는다). 읽어 온 표를 CSV 로 적은 것이 그 판의 원본이다: 표의 내용이 같으면 원본도 한 글자까지 같아 판이 생기지 않는다 (UNCHANGED). 판의 기록의 파일 이름은 소스의 이름에 .csv 를 붙인 것이다. 쓰는 소스에서만 읽어 온다. 그 입력 자료의 매핑이 데이터베이스의 소스는 CSV, REST API 의 소스는 JSON 을 받아야 한다. 읽어 오지 못하면 판을 만들지 않고 422 로 까닭을 알린다. 다른 읽어 오기가 돌고 있어 한도에 찼으면 기다리지 않고 409 COLLECTION_BUSY 로 알린다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 서버가 그 소스 (데이터베이스의 표, 또는 REST API 의 주소)를 읽어, 파일로 올린 것과 같은 길로 판으로 넣는다: 답도 판 올리기 (submitEdition)의 답과 같다. REST API 의 소스는 주소를 GET 으로 한 번 불러 답한 바이트를 고치지 않고 그대로 판으로 넣는다 (행마다 객체 하나인 표 모양의 JSON 이어야 한다. 행의 차례는 답의 차례다. 그 바이트가 판의 원본이다. 판의 기록의 파일 이름은 소스의 이름에 .json 을 붙인 것이다). 아래는 데이터베이스의 소스다. 행은 소스에 적은 차례를 정하는 열 (orderColumns)의 값의 글자 코드 순으로 놓는다 (밖의 데이터베이스의 정렬 규칙을 따르지 않는다). 읽어 온 표를 CSV 로 적은 것이 그 판의 원본이다: 표의 내용이 같으면 원본도 한 글자까지 같아 판이 생기지 않는다 (UNCHANGED). 판의 기록의 파일 이름은 소스의 이름에 .csv 를 붙인 것이다. 쓰는 소스에서만 읽어 온다. 그 입력 자료의 매핑이 데이터베이스의 소스는 CSV, REST API 의 소스는 JSON 을 받아야 한다. 읽어 오지 못하면 판을 만들지 않고 422 로 까닭을 알린다. 다른 읽어 오기가 돌고 있어 한도에 찼거나 그 소스의 다른 수집 (예약한 수집)이 돌고 있으면 기다리지 않고 409 COLLECTION_BUSY 로 알린다. 읽어 와 판이 된 것은 수집의 이력 (listSourceCollectionRuns)에 남고, 그 표가 다음 수집이 견줄 "마지막으로 읽어 넣은 표"가 된다
          */
         post: operations["collectSource"];
         delete?: never;
@@ -1460,8 +1480,6 @@ export interface components {
             inputSourceId: string;
             /** @description kind 가 DATABASE 일 때. 행의 차례를 정하는 열의 이름 (표의 열의 이름 그대로). 읽어 올 때 이 열들의 값의 글자 코드 순으로 행을 놓는다. 행마다 값이 달라야 한다 (보통 기본 키의 열). 없어도 등록은 되지만 읽어 오지는 못한다 */
             orderColumns?: string[];
-            /** @description 예약의 간격: 몇 분마다 수집하는가 (1분에서 한 해까지). 없거나 null 이면 예약하지 않는다. 쓰는 소스만 예약한 때에 돈다. 다음 수집의 때는 예약이 돌린 앞의 수집의 때에 이 간격을 더한 때다 (D7 "수집의 예약과 증분") */
-            scheduleMinutes?: number | null;
         };
         Source: {
             id: string;
@@ -1481,8 +1499,10 @@ export interface components {
             inputSourceId: string;
             /** @description 행의 차례를 정하는 열. 적지 않았으면 비어 있다 */
             orderColumns: string[];
-            /** @description 예약의 간격 (분). 예약하지 않았으면 null */
+            /** @description 예약의 간격 (분): 몇 분마다 서버가 스스로 수집하는가. 예약하지 않았으면 null. scheduleSource 로 적는다 (소스의 등록과 수정으로는 적지 못한다). 소스가 읽는 곳이나 넣는 곳을 고치면 지워진다 */
             scheduleMinutes: number | null;
+            /** @description 누가 예약했는가. 예약하지 않았으면 null */
+            scheduledBy: string | null;
             /** @description 쓰는가 */
             enabled: boolean;
             /** @description 고친 횟수. 고칠 때 본 값을 그대로 보낸다 */
@@ -1528,11 +1548,13 @@ export interface components {
             rowCount: number | null;
             /** @description 증분 건수. 변경 묶음에 담은 행 (더한 행, 바뀐 행, 없어진 행)의 수. 전체 판으로 넣었으면 null */
             incrementCount: number | null;
-            /** @description 그 수집으로 생긴 변동의 수. 판을 넣지 못했으면 null */
+            /** @description 그 수집으로 생긴 변동의 수. 판을 넣지 못했으면 null. incrementCount 와 다를 수 있다: 매핑이 읽지 않는 열만 바뀐 행은 묶음에 담기지만 변동이 아니고, 엔진이 건너뛴 행은 변동이 되지 않는다 (그 판의 알림에 남는다) */
             changeCount: number | null;
+            /** @description 바뀌었으나 그 날 이미 넣은 행이라 다음 날의 수집으로 미룬 행의 수. 묶음에 담기지 않는다 (incrementCount 에 들지 않는다). 같은 날 넣은 값을 같은 날 다시 고치는 묶음은 받아들여지지 않기 때문이다. 변경 묶음으로 넣은 수집에만 있다 */
+            deferredCount: number | null;
             /** @description 생긴 판. 판이 생기지 않았으면 null */
             editionId: string | null;
-            /** @description 받아들여지지 않았거나 실패한 까닭의 코드. 읽어 오지 못한 것은 COLLECTION_ 으로 시작한다 (collectSource 의 것과 같다). 판으로 받아들여지지 않은 것은 판 올리기의 reasonCode 다. 없으면 null */
+            /** @description 받아들여지지 않았거나 실패한 까닭의 코드. 읽어 오지 못한 것은 COLLECTION_ 으로 시작한다 (collectSource 의 것과 같다). 판으로 받아들여지지 않은 것은 판 올리기의 reasonCode 다. 판은 들어갔는데 마지막으로 읽어 넣은 표를 바꾸지 못했으면 LAST_TABLE_NOT_KEPT 다 (outcome 은 ACCEPTED 나 UNCHANGED 그대로다: 다음 수집이 같은 행을 다시 담는다). 없으면 null */
             reasonCode: string | null;
             /** @description 누가 돌렸는가. 예약이면 system:scheduler */
             actor: string;
@@ -4047,6 +4069,40 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    scheduleSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 예약할 소스의 식별자 */
+                    sourceId: string;
+                    /** @description 몇 분마다 수집하는가 (1분에서 한 해까지). 없거나 null 이면 예약을 지운다 */
+                    scheduleMinutes?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 예약을 적거나 지운 뒤의 소스 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

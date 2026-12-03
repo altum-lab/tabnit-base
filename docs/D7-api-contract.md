@@ -1667,36 +1667,40 @@ POST /api/v1/source-collections
 
 ### 수집의 예약과 증분
 
-소스에 예약의 간격을 적으면 서버가 그 간격마다 스스로 수집하고, 데이터베이스의 소스는 바뀐 행만 변경 묶음으로 넣는다. [AD-499] 두 표를 견주는 것, 이력의 저장, 돌 때가 된 소스를 찾는 것은 connect 가 한다. api 는 순서를 잡고 (읽고, 견주게 하고, 판 올리기로 넘기고, 남긴다) 예약을 보는 일꾼을 돌린다.
-
-- **예약**: 소스의 등록과 수정 (`createSource`, `updateSource`)의 `scheduleMinutes` (1 ~ 525,600. 없거나 null 이면 예약하지 않는다). 시스템 권한의 일이다 (소스의 다른 항목과 같다). 고치는 요청은 소스의 항목 전부를 싣는다: `scheduleMinutes` 를 빼면 예약이 지워진다. 쓰지 않는 소스는 예약이 있어도 돌지 않는다.
-- **언제 도는가**: 다음 수집의 때 = 예약이 돌린 앞의 수집의 때 + 간격. 예약이 돌린 수집이 아직 없으면 바로 돈다. 서버가 꺼져 있어 놓친 때가 여럿이어도 다시 뜬 뒤 한 번만 돈다. 사람이 돌린 수집은 예약의 때를 바꾸지 않는다. 예약을 보는 주기는 설치 설정 `tabnit.sources.schedule-tick` (기본 30초. 0 이면 예약이 돌지 않는다)이다: 수집은 정한 때보다 그 주기만큼 늦을 수 있다. 지금 시각은 서버의 시계에서 읽는다. 소스는 식별자의 차례로 하나씩 돈다.
-- **무엇을 넣는가** (데이터베이스의 소스): 표 전체를 읽어 (`collectSource` 와 같은 규칙: 차례를 정하는 열, 한도), 그 소스에서 마지막으로 읽어 넣은 표와 항목의 키 (그 입력 자료의 매핑의 키 열)로 견준다. 더한 행과 바뀐 행은 그 행 그대로, 없어진 행은 키 열만 담고 `tabnit_change` 에 `REMOVE` 를 적은 변경 묶음 (5절, AD-494)을 만들어 판 올리기와 같은 길로 넣는다. **증분 건수 (`incrementCount`)는 그 묶음에 담긴 행의 수다.** 바뀐 것이 없으면 판을 만들지 않는다 (`UNCHANGED`, 증분 0건). 마지막으로 읽은 표가 없거나 (첫 수집) 견줄 수 없으면 (열이 달라졌다, 키 열이 표에 없다, 키가 비었거나 겹치는 행이 있다) 표 전체를 전체 판으로 넣는다. **REST API 의 소스는 늘 전체 판이다** (전체 판은 앞 판보다 하루 이상 뒤여야 하므로 하루에 한 번까지다).
-- **적용일**은 수집이 돈 날이다 (설치 설정의 시간대). 변경 묶음은 앞 판과 같은 날이어도 된다. 같은 날 넣은 것을 같은 날 다시 고치거나 지우는 행은 지금의 규칙대로 건너뛰어진다 (5절): 그때는 마지막으로 읽은 표를 바꾸지 않아, 그 행이 다음 수집의 묶음에 다시 담긴다.
-- **마지막으로 읽은 표**는 읽어 온 것이 받아들여진 뒤에만 바꾼다. 전체 판은 늘, 변경 묶음은 담은 행이 모두 들어갔을 때만 (알림과 격리된 행이 없을 때). 사람이 적용일을 적어 읽어 와 판이 된 것 (`collectSource`)도 그 표가 마지막으로 읽은 표가 된다.
-- 같은 소스의 수집은 한 번에 하나만 돈다. 돌고 있으면 그 차례는 돌지 않고 이력에 `SKIPPED` 로 남는다.
+소스에 예약을 적으면 서버가 그 간격마다 스스로 수집하고, 데이터베이스의 소스는 바뀐 행만 변경 묶음으로 넣는다. [AD-499] 두 표를 견주고 미룰 행을 가리는 것, 이력과 "마지막으로 읽어 넣은 표"의 저장, 돌 때가 된 소스를 찾는 것은 connect 가 한다. api 는 순서를 잡고 (읽고, 견주게 하고, 판 올리기로 넘기고, 남긴다) 예약을 보는 일꾼을 돌린다.
 
 | 주소 | 하는 일 | 권한 |
 |---|---|---|
+| `POST /api/v1/source-schedules` (`scheduleSource`) | 본문 `{sourceId, scheduleMinutes}`. 소스에 예약을 적는다 (1 ~ 525,600 분). `scheduleMinutes` 가 없거나 null 이면 지운다. 답은 그 소스다 (`scheduleMinutes`, `scheduledBy`) | **판 올리기** |
 | `GET /api/v1/source-collection-runs?sourceId=` (`listSourceCollectionRuns`) | 그 소스의 수집의 이력. 새것부터 (`seq` 가 큰 것부터). `offset`, `limit` 으로 나눠 받는다 | 보기 |
 | `POST /api/v1/source-collection-runs` (`runSourceCollection`) | 본문 `{sourceId}`. 예약이 돌리는 수집과 같은 일을 지금 한 번 한다. 답은 그 수집의 기록이다. 적용일은 받지 않는다 (수집이 돈 날이다) | 판 올리기 |
 
-- 수집 하나: `sourceId`, `seq`, `trigger` (`SCHEDULED`, `MANUAL`), `startedAt`, `outcome` (`ACCEPTED`, `UNCHANGED`, `REJECTED`, `FAILED`, `SKIPPED`), `mode` (`FULL`, `INCREMENT`, 읽기 전에 끝났으면 null), `rowCount` (읽은 행), `incrementCount` (변경 묶음에 담은 행. 전체 판이면 null), `changeCount` (생긴 변동), `editionId`, `reasonCode`, `actor`.
+- **예약은 판 올리기 권한의 일이다** (대표가 정했다): 예약은 그 소스에서 읽어 온 것을 사람의 요청 없이 판으로 넣게 하는 것이다. 소스를 등록하고 고치는 것 (시스템 권한)과 나눈다: `createSource`, `updateSource` 는 `scheduleMinutes` 를 받지 않는다 (400 `INVALID_SOURCE`). 그래서 시스템 권한만으로는 판이 올라가지 않는다. **소스가 읽는 곳이나 넣는 곳 (입력 자료, 종류, 호스트, 포트, 데이터베이스, 표, 주소, 차례를 정하는 열)을 고치면 예약이 지워진다**: 판 올리기 권한이 있는 사람이 다시 예약해야 돈다. 이름, 로그인할 이름, 비밀 값의 이름, 쓰는지를 고치는 것은 예약을 그대로 둔다. 예약하면 소스의 버전이 하나 오른다. 쓰지 않는 소스는 예약이 있어도 돌지 않는다.
+- **언제 도는가**: 다음 수집의 때 = 예약이 돌린 앞의 수집의 때 + 간격. 예약이 돌린 수집이 아직 없으면 바로 돈다. 서버가 꺼져 있어 놓친 때가 여럿이어도 다시 뜬 뒤 한 번만 돈다. 사람이 돌린 수집은 예약의 때를 바꾸지 않는다. 예약을 보는 주기는 설치 설정 `tabnit.sources.schedule-tick` (기본 30초. 0 이면 예약이 돌지 않는다)이다: 수집은 정한 때보다 그 주기만큼 늦을 수 있다. 지금 시각은 서버의 시계에서 읽는다. 소스는 식별자의 차례로 하나씩 돈다.
+- **무엇을 넣는가** (데이터베이스의 소스): 표 전체를 읽어 (`collectSource` 와 같은 규칙: 차례를 정하는 열, 한도), 그 소스에서 마지막으로 읽어 넣은 표와 항목의 키 (그 입력 자료의 매핑의 키 열)로 견준다. 더한 행과 바뀐 행은 그 행 그대로, 없어진 행은 키 열만 담고 `tabnit_change` 에 `REMOVE` 를 적은 변경 묶음 (5절, AD-494)을 만들어 판 올리기와 같은 길로 넣는다. **증분 건수 (`incrementCount`)는 그 묶음에 담긴 행의 수다.** 넣을 것이 없으면 판을 만들지 않는다 (`UNCHANGED`, 증분 0건). 마지막으로 읽어 넣은 표가 없거나 (첫 수집) 견줄 수 없으면 (열이 달라졌다, 키 열이 표에 없다, 키가 비었거나 겹치는 행이 있다, 소스가 읽는 곳이나 넣는 곳이 달라졌다) 표 전체를 전체 판으로 넣는다. **REST API 의 소스는 늘 전체 판이다** (전체 판은 앞 판보다 하루 이상 뒤여야 하므로 하루에 한 번까지다).
+- **적용일**은 수집이 돈 날이다 (설치 설정의 시간대). 변경 묶음은 앞 판과 같은 날이어도 된다.
+- **그 날 이미 넣은 행이 다시 바뀌면 다음 날로 미룬다.** 같은 날 넣은 값을 같은 날 다시 고치거나 지우는 행이 하나라도 있으면 엔진은 그 묶음을 통째로 받지 않는다 (5절 `CANNOT_END`, D3). 그래서 그 날의 수집이 이미 넣은 키 (그 날 전체 판으로 넣었으면 그 표의 모든 키)의 행은 묶음에 담지 않는다: 미룬 수가 `deferredCount` 로 남고, 다음 날의 수집에 들어간다. 다른 행 (그 날 넣은 적이 없는 키)은 같은 날에도 들어간다. 날 단위의 유효기간에서는 한 행이 하루에 두 번 바뀌는 것을 담을 수 없다: 그 날의 마지막 값이 다음 날의 값으로 들어간다.
+- **마지막으로 읽어 넣은 표**는 읽어 온 것이 받아들여지면 늘 바꾼다 (미룬 행만 앞의 값으로 둔다). 엔진이 묶음의 행 가운데 건너뛴 것이 있어도 (그 판의 알림에 남는다) 바꾼다: 그것이 그 행에 대한 엔진의 판정이다. 건너뛴 행은 원천에서 다시 바뀌거나 `collectSource` 로 전체 판을 읽어 오면 다시 온다. 묶음이 통째로 거부되면 바꾸지 않는다 (다음 수집이 같은 것을 다시 담는다). 사람이 적용일을 적어 읽어 와 판이 된 것 (`collectSource`)도 그 표가 마지막으로 읽어 넣은 표가 된다.
+- **같은 소스의 수집은 한 번에 하나만 돈다** (예약, 지금 돌리기, `collectSource` 모두). 돌고 있으면 예약과 지금 돌리기는 돌지 않고 이력에 `SKIPPED` 로 남고, `collectSource` 는 409 `COLLECTION_BUSY` 다.
+- 수집 하나: `sourceId`, `seq`, `trigger` (`SCHEDULED`, `MANUAL`), `startedAt`, `outcome` (`ACCEPTED`, `UNCHANGED`, `REJECTED`, `FAILED`, `SKIPPED`), `mode` (`FULL`, `INCREMENT`, 읽기 전에 끝났으면 null), `rowCount` (읽은 행), `incrementCount` (변경 묶음에 담은 행. 전체 판이면 null), `changeCount` (생긴 변동), `deferredCount` (다음 날로 미룬 행. 변경 묶음일 때만), `editionId`, `reasonCode`, `actor`.
 - **읽어 오지 못했거나 받아들여지지 않은 것도 수집의 결과다**: `runSourceCollection` 은 200 으로 답하고 `outcome` 과 `reasonCode` 에 싣는다 (`FAILED` 는 `COLLECTION_…` 이나 `PACK_NOT_FOUND`, `INPUT_SOURCE_NOT_FOUND`, `SOURCE_FORMAT_MISMATCH`. `REJECTED` 는 판 올리기의 `reasonCode`). 이력에 남고, 예약은 다음 때에 다시 돈다 (곧바로 되풀이하지 않는다). 밖의 시스템의 문구와 읽어 온 값은 이력에 싣지 않는다.
-- `incrementCount` 와 `changeCount` 가 다르면 묶음에 담은 행 가운데 들어가지 못한 것이 있는 것이다 (건너뛴 행, 격리된 행): 그 판의 알림에서 본다.
+- `incrementCount` 와 `changeCount` 는 다를 수 있다: 매핑이 읽지 않는 열만 바뀐 행은 묶음에 담기지만 변동이 아니고, 엔진이 건너뛴 행은 변동이 되지 않는다. 건너뛴 행과 격리된 행은 그 판의 알림에서 본다.
+- 판은 들어갔는데 마지막으로 읽어 넣은 표를 바꾸지 못하면 `outcome` 은 그대로 (`ACCEPTED`, `UNCHANGED`)이고 `reasonCode` 가 `LAST_TABLE_NOT_KEPT` 다. 다음 수집이 같은 행을 다시 담고 그때 맞춰진다.
 
 | 상황 | HTTP 상태 | `code` |
 |---|---|---|
 | `sourceId` 가 없다 | 400 | `MISSING_SOURCE_ID` |
+| 예약: 간격이 틀렸다 (0, 음수, 한 해를 넘는 수, 수가 아닌 것) | 400 | `INVALID_SOURCE` (`field` 는 `scheduleMinutes`) |
+| 예약: 받지 않는 항목이 있다 | 400 | `INVALID_SCHEDULE` |
 | 지금 돌리기: 받지 않는 항목이 있다 (`effectiveDate` 따위) | 400 | `INVALID_COLLECTION` |
 | 그런 소스가 없다 | 404 | `SOURCE_NOT_FOUND` |
 | 지금 돌리기: 쓰지 않는 소스다 | 409 | `SOURCE_DISABLED` |
-| 예약의 간격이 틀렸다 (소스의 등록과 수정) | 400 | `INVALID_SOURCE` (`field` 는 `scheduleMinutes`) |
+| 소스의 등록과 수정에 `scheduleMinutes` 를 넣었다 | 400 | `INVALID_SOURCE` |
 
-- **감사 기록**: 예약이 돌린 수집은 요청이 아니다. 기능 `runScheduledCollection`, 행위자 `system:scheduler`, 대상 `sourceId=` 로 하기 전과 뒤의 두 줄이 남는다 (세부: `outcome=`, `mode=`, `rows=`, `increment=`, `editionId=`, `reasonCode=`). 하기 전의 줄을 남기지 못하면 돌리지 않는다. 누가 예약했는지는 소스를 등록하고 고친 줄의 세부 `scheduleMinutes=` 에 남는다. 지금 돌린 수집은 `runSourceCollection` 의 줄에 같은 세부가 남는다.
-- **하지 않은 것**: cron 식과 "매일 정한 시각". 원천의 "고친 때"의 열로 읽기 (지운 행을 알 수 없다). REST API 의 소스의 증분. 수집이 실패했을 때의 알림 (이력과 감사 기록에만 남는다). 여러 서버가 함께 도는 설치 (예약을 보는 일꾼이 서버마다 돈다: 지금의 설치는 앱의 컨테이너가 하나다). 마지막으로 읽은 표를 사람이 지우는 길 (손으로 올린 판과 어긋났을 때는 `collectSource` 로 전체 판을 한 번 읽어 오면 다시 맞는다).
+- **감사 기록**: 예약은 `scheduleSource` (대상 `sourceId`, 세부 `scheduleMinutes=`)로 남는다. 소스를 고쳐 예약이 지워졌으면 `updateSource` 의 세부에 `scheduleCleared=true` 가 남는다. 예약이 돌린 수집은 요청이 아니다: 기능 `runScheduledCollection`, 행위자 `system:scheduler`, 대상 `sourceId=` 로 하기 전과 뒤의 두 줄이 남는다 (세부: `outcome=`, `mode=`, `rows=`, `increment=`, `deferred=`, `editionId=`, `reasonCode=`, 그리고 **누가 예약했는지 `scheduledBy=`**). 하기 전의 줄을 남기지 못하면 돌리지 않는다. 지금 돌린 수집은 `runSourceCollection` 의 줄에 같은 세부가 남는다.
+- **하지 않은 것**: cron 식과 "매일 정한 시각". 원천의 "고친 때"의 열로 읽기 (지운 행을 알 수 없다). REST API 의 소스의 증분. 수집이 실패했을 때의 알림 (이력과 감사 기록에만 남는다). 여러 서버가 함께 도는 설치 (예약을 보는 일꾼과 "한 번에 하나"가 서버마다다: 지금의 설치는 앱의 컨테이너가 하나다). 마지막으로 읽어 넣은 표를 사람이 지우는 길 (손으로 올린 판과 어긋났을 때는 `collectSource` 로 전체 판을 한 번 읽어 오면 다시 맞는다). 엔진이 건너뛴 행을 스스로 다시 넣는 것. 판 올리기가 판을 넣은 바로 뒤에 서버 쪽 오류가 나면 그 수집은 이력에 `FAILED` (`COLLECTION_ERROR`)로 남는다: 판의 기록과 감사 기록에는 그 판이 있다.
 
-규격은 `docs/api/openapi.yaml` 의 `listSourceCollectionRuns`, `runSourceCollection` 이다.
+규격은 `docs/api/openapi.yaml` 의 `scheduleSource`, `listSourceCollectionRuns`, `runSourceCollection` 이다.
 
 ### 규격
 

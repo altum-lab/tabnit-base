@@ -110,6 +110,68 @@ class TableChangesTest {
     }
 
     @Test
+    void 미루는_키의_행은_담지_않고_넣은_것으로_치지_않는다() {
+        List<String> columns = List.of("code", "name");
+        CollectedTable before = table(columns, "a|가", "b|나", "c|다", "d|라");
+        // a 는 바뀌었고 (미룬다), b 는 바뀌었고 (넣는다), c 는 없어졌고 (미룬다), d 는 없어졌고 (넣는다), e 는 더했고 (미룬다),
+        // f 는 더했다 (넣는다).
+        CollectedTable now = table(columns, "a|가가", "b|나나", "e|마", "f|바");
+        CollectedTable held = new CollectedTable(List.of("code"), new ArrayList<>(List.of(List.of("a"), List.of("c"), List.of("e"),
+                List.of("z"))));
+
+        TableChanges.Increment increment = TableChanges.between(before, now, List.of("code"), MARK, "GONE", held).orElseThrow();
+
+        assertThat(increment.bundle().rows()).containsExactly(List.of("b", "나나", ""), List.of("f", "바", ""), List.of("d", "", "GONE"));
+        assertThat(increment.count()).isEqualTo(3);
+        assertThat(List.of(increment.added(), increment.changed(), increment.removed(), increment.deferred())).containsExactly(1, 1, 1, 3);
+        // 넣은 뒤에 둘 표: 미룬 a 는 앞의 값, 미룬 c 는 남아 있고, 미룬 e 는 없다. 넣은 b, f 는 지금의 값이고 d 는 없다.
+        assertThat(increment.delivered().columns()).isEqualTo(columns);
+        assertThat(increment.delivered().rows()).containsExactly(List.of("a", "가"), List.of("b", "나나"), List.of("f", "바"),
+                List.of("c", "다"));
+        assertThat(increment.deliveredKeys().columns()).containsExactly("code");
+        assertThat(increment.deliveredKeys().rows()).containsExactly(List.of("b"), List.of("f"), List.of("d"));
+        // 그 표와 지금의 표를 미루는 키 없이 다시 견주면 미룬 것만 나온다: 미룬 행은 다음에 다시 고른다.
+        TableChanges.Increment later = between(increment.delivered(), now, "code").orElseThrow();
+        assertThat(later.bundle().rows()).containsExactly(List.of("a", "가가", ""), List.of("e", "마", ""), List.of("c", "", "GONE"));
+        assertThat(later.deferred()).isZero();
+        assertThat(later.delivered().rows()).containsExactlyInAnyOrderElementsOf(now.rows());
+        // 미루는 키가 없거나 그 열이 키 열과 다르면 미루지 않는다. 바뀐 것이 모두 미룬 행이면 묶음이 비고 표는 앞의 것이다.
+        assertThat(between(before, now, "code").orElseThrow().deferred()).isZero();
+        CollectedTable otherColumns = new CollectedTable(List.of("name"), new ArrayList<>(List.of(List.of("a"))));
+        assertThat(TableChanges.between(before, now, List.of("code"), MARK, "GONE", otherColumns).orElseThrow().deferred()).isZero();
+        CollectedTable all = new CollectedTable(List.of("code"), new ArrayList<>(List.of(List.of("a"), List.of("b"), List.of("c"),
+                List.of("d"), List.of("e"), List.of("f"))));
+        TableChanges.Increment nothing = TableChanges.between(before, now, List.of("code"), MARK, "GONE", all).orElseThrow();
+        assertThat(nothing.count()).isZero();
+        assertThat(nothing.deferred()).isEqualTo(6);
+        assertThat(nothing.delivered().rows()).containsExactlyInAnyOrderElementsOf(before.rows());
+    }
+
+    @Test
+    void 표의_키를_모으고_합친다() {
+        List<String> columns = List.of("site", "no", "note");
+        CollectedTable table = table(columns, "s1|1|가", "s1|2|나", "s2|1|다");
+
+        CollectedTable keys = TableChanges.keysOf(table, List.of("site", "no")).orElseThrow();
+        assertThat(keys.columns()).containsExactly("site", "no");
+        assertThat(keys.rows()).containsExactly(List.of("s1", "1"), List.of("s1", "2"), List.of("s2", "1"));
+        assertThat(TableChanges.keysOf(table(columns), List.of("site")).orElseThrow().rows()).isEmpty();
+        // 키 열이 없다, 주지 않았다, 키가 겹친다, 키가 비었다.
+        assertThat(TableChanges.keysOf(table, List.of("id"))).isEmpty();
+        assertThat(TableChanges.keysOf(table, List.of())).isEmpty();
+        assertThat(TableChanges.keysOf(table, List.of("site"))).isEmpty();
+        assertThat(TableChanges.keysOf(table(columns, "|1|가"), List.of("site", "no"))).isEmpty();
+
+        CollectedTable more = new CollectedTable(List.of("site", "no"), new ArrayList<>(List.of(List.of("s2", "1"), List.of("s3", "1"))));
+        assertThat(TableChanges.unionKeys(keys, more).rows()).containsExactly(List.of("s1", "1"), List.of("s1", "2"), List.of("s2", "1"),
+                List.of("s3", "1"));
+        // 앞의 것이 없거나 열이 다르면 뒤의 것만 남는다.
+        assertThat(TableChanges.unionKeys(null, more)).isEqualTo(more);
+        assertThat(TableChanges.unionKeys(new CollectedTable(List.of("site"), new ArrayList<>(List.of(List.of("s9")))), more))
+            .isEqualTo(more);
+    }
+
+    @Test
     void 적은_표를_다시_읽으면_같은_표다() {
         CollectedTable table = new CollectedTable(List.of("code", "이름, 쉼표", "따\"옴표"),
                 new ArrayList<>(List.of(List.of("a", "줄\n바꿈", "\"\""), List.of("", "", ""), List.of("한글", ",", "끝\r"))));

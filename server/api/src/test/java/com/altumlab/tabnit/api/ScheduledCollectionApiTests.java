@@ -100,7 +100,7 @@ class ScheduledCollectionApiTests {
 		System.setProperty(SECRET + "SCH_DB_WRONG", "wrong-made-up-secret-26");
 		System.setProperty(SECRET + "SCH_DB_WRONG_TARGET", target);
 		// 다른 시험이 남긴 소스의 예약이 이 시험에서 돌지 않게, 예약을 모두 지운다 (이 시험의 것은 시험마다 다시 적는다).
-		this.jdbc.update("update connect_source set schedule_minutes = null where schedule_minutes is not null");
+		this.jdbc.update("update connect_source set schedule_minutes = null, scheduled_by = null where schedule_minutes is not null");
 	}
 
 	@AfterEach
@@ -119,10 +119,14 @@ class ScheduledCollectionApiTests {
 		Path pack = PackCopies.load(this.dataSource, this.temp.resolve("a"), byFile, text -> text);
 		PackCopies.load(this.dataSource, this.temp.resolve("b"), bySource, text -> text);
 		tableFrom("program_inc", pack.resolve("data/program-v1.csv"));
-		String sourceId = register(sourceBody(bySource, "program-table", "program_inc", "SCH_DB", 60));
+		String sourceId = register(sourceBody(bySource, "program-table", "program_inc", "SCH_DB"));
+		schedule(sourceId, "60", DATA_MANAGER).andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleMinutes").value(60))
+			.andExpect(jsonPath("$.scheduledBy").value("sch-data"));
 		this.mvc.perform(get("/api/v1/sources").param("packId", bySource).with(OFFICER))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.sources[0].scheduleMinutes").value(60));
+			.andExpect(jsonPath("$.sources[0].scheduleMinutes").value(60))
+			.andExpect(jsonPath("$.sources[0].scheduledBy").value("sch-data"));
 
 		// 첫 판: 사람이 읽어 온다 (전체 판). 이것이 그 소스에서 마지막으로 읽은 표가 된다.
 		upload(byFile, "2026-01-01", pack.resolve("data/program-v1.csv"));
@@ -205,8 +209,9 @@ class ScheduledCollectionApiTests {
 			assertThat(row.actor()).isEqualTo("system:scheduler");
 			assertThat(row.target()).isEqualTo("sourceId=" + sourceId);
 		});
-		assertThat(rows.get(3).detail())
-			.isEqualTo("outcome=ACCEPTED; mode=INCREMENT; rows=" + run.rowCount() + "; increment=" + changed + "; editionId=" + run.editionId());
+		// 누가 예약했는지가 그 수집의 줄에 함께 남는다.
+		assertThat(rows.get(3).detail()).isEqualTo("outcome=ACCEPTED; mode=INCREMENT; rows=" + run.rowCount() + "; increment=" + changed
+				+ "; editionId=" + run.editionId() + "; scheduledBy=sch-data");
 	}
 
 	@Test
@@ -214,7 +219,7 @@ class ScheduledCollectionApiTests {
 		String packId = "sch-now";
 		Path pack = PackCopies.load(this.dataSource, this.temp.resolve("a"), packId, text -> text);
 		tableFrom("program_now", pack.resolve("data/program-v1.csv"));
-		String sourceId = register(sourceBody(packId, "program-table", "program_now", "SCH_DB", null));
+		String sourceId = register(sourceBody(packId, "program-table", "program_now", "SCH_DB"));
 
 		// 앞에 읽은 표가 없다: 전체 판으로 넣는다.
 		runNow(sourceId, DATA_MANAGER).andExpect(status().isOk())
@@ -260,11 +265,14 @@ class ScheduledCollectionApiTests {
 		String packId = "sch-fail";
 		Path pack = PackCopies.load(this.dataSource, this.temp.resolve("a"), packId, text -> text);
 		tableFrom("program_fail", pack.resolve("data/program-v1.csv"));
-		String wrong = register(sourceBody(packId, "wrong-secret", "program_fail", "SCH_DB_WRONG", 5));
-		String missing = register(sourceBody(packId, "no-table", "no_such_table", "SCH_DB", 5));
-		String unscheduled = register(sourceBody(packId, "unscheduled", "program_fail", "SCH_DB", null));
-		String off = register(sourceBody(packId, "off", "program_fail", "SCH_DB", 5));
-		disable(off, 0);
+		String wrong = register(sourceBody(packId, "wrong-secret", "program_fail", "SCH_DB_WRONG"));
+		String missing = register(sourceBody(packId, "no-table", "no_such_table", "SCH_DB"));
+		String unscheduled = register(sourceBody(packId, "unscheduled", "program_fail", "SCH_DB"));
+		String off = register(sourceBody(packId, "off", "program_fail", "SCH_DB"));
+		for (String scheduled : new String[] { wrong, missing, off }) {
+			schedule(scheduled, "5", DATA_MANAGER).andExpect(status().isOk());
+		}
+		disable(off, 1);
 
 		List<CollectionRun> first = this.scheduler.runDue(MARCH);
 
@@ -296,47 +304,127 @@ class ScheduledCollectionApiTests {
 	}
 
 	@Test
-	void 예약의_간격은_소스를_등록하고_고칠_때_적고_틀린_값은_받지_않는다() throws Exception {
+	void 예약은_판_올리기_권한이_적고_소스가_읽는_곳을_고치면_지워진다() throws Exception {
 		String packId = "sch-edit";
 		PackCopies.load(this.dataSource, this.temp.resolve("a"), packId, text -> text);
+		// 소스의 등록과 수정은 예약을 받지 않는다: 시스템 권한만으로 판이 올라가게 하지 않는다.
+		this.mvc
+			.perform(post("/api/v1/sources").contentType(MediaType.APPLICATION_JSON)
+				.content(sourceBody(packId, "bad", "program_edit", "SCH_DB").replace(" }", ", \"scheduleMinutes\": 60 }"))
+				.with(OPERATOR)
+				.with(csrf()))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_SOURCE"));
+		String sourceId = register(sourceBody(packId, "edit", "program_edit", "SCH_DB"));
+		this.mvc.perform(get("/api/v1/sources").param("packId", packId).with(OFFICER))
+			.andExpect(jsonPath("$.sources[0].scheduleMinutes").doesNotExist())
+			.andExpect(jsonPath("$.sources[0].scheduledBy").doesNotExist());
+
+		// 시스템 운영자와 현업 담당자는 예약하지 못한다. 데이터 관리자가 예약한다.
+		schedule(sourceId, "60", OPERATOR).andExpect(status().isForbidden());
+		schedule(sourceId, "60", OFFICER).andExpect(status().isForbidden());
 		for (String bad : new String[] { "0", "-1", "525601", "\"60\"", "1.5", "true", "[60]" }) {
-			this.mvc
-				.perform(post("/api/v1/sources").contentType(MediaType.APPLICATION_JSON)
-					.content(sourceBody(packId, "bad", "program_edit", "SCH_DB", null).replace(" }", ", \"scheduleMinutes\": " + bad + " }"))
-					.with(OPERATOR)
-					.with(csrf()))
-				.andExpect(status().isBadRequest())
+			schedule(sourceId, bad, DATA_MANAGER).andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_SOURCE"))
 				.andExpect(jsonPath("$.field").value("scheduleMinutes"));
 		}
-		String sourceId = register(sourceBody(packId, "edit", "program_edit", "SCH_DB", null));
-		this.mvc.perform(get("/api/v1/sources").param("packId", packId).with(OFFICER))
-			.andExpect(jsonPath("$.sources[0].scheduleMinutes").doesNotExist());
-
-		// 고쳐서 예약한다. 다시 고쳐 예약을 지운다 (항목을 빼거나 null 로 보낸다).
-		update(sourceId, 0, sourceBody(packId, "edit", "program_edit", "SCH_DB", 1440)).andExpect(status().isOk())
+		long mark = this.audit.lastId();
+		schedule(sourceId, "1440", DATA_MANAGER).andExpect(status().isOk())
 			.andExpect(jsonPath("$.scheduleMinutes").value(1440))
+			.andExpect(jsonPath("$.scheduledBy").value("sch-data"))
 			.andExpect(jsonPath("$.version").value(1));
-		// 예약만 다른 것은 "쓰지 않음으로만 바꾸는" 요청이 아니다: 쓰지 않음으로 바꾸면서 예약도 고친다.
-		update(sourceId, 1, sourceBody(packId, "edit", "program_edit", "SCH_DB", null)).andExpect(status().isOk())
+		// 누가 무엇을 예약했는지가 감사 기록에 남는다.
+		assertThat(this.audit.after(mark).stream().map(row -> row.actor() + " " + row.action() + " " + row.target() + " " + row.detail())
+			.toList()).contains("sch-data scheduleSource sourceId=" + sourceId + " scheduleMinutes=1440");
+		// 입력이 틀렸다, 없는 소스다.
+		raw("/api/v1/source-schedules", "{}", DATA_MANAGER).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("MISSING_SOURCE_ID"));
+		raw("/api/v1/source-schedules", "{ \"sourceId\": \"" + sourceId + "\", \"scheduleMinutes\": 5, \"enabled\": true }", DATA_MANAGER)
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_SCHEDULE"));
+		schedule("999999999", "5", DATA_MANAGER).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("SOURCE_NOT_FOUND"));
+
+		// 시스템 운영자가 이름만 고친다: 예약은 그대로다.
+		update(sourceId, 1, sourceBody(packId, "edit-renamed", "program_edit", "SCH_DB")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleMinutes").value(1440))
+			.andExpect(jsonPath("$.scheduledBy").value("sch-data"));
+		// 읽는 표를 고친다: 예약이 지워진다. 판 올리기 권한이 있는 사람이 다시 예약해야 돈다.
+		mark = this.audit.lastId();
+		update(sourceId, 2, sourceBody(packId, "edit-renamed", "program_other", "SCH_DB")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleMinutes").doesNotExist())
+			.andExpect(jsonPath("$.scheduledBy").doesNotExist());
+		assertThat(this.audit.after(mark).stream().filter(row -> "updateSource".equals(row.action())).toList().get(1).detail())
+			.contains("scheduleCleared=true");
+		assertThat(this.scheduler.runDue(MARCH)).isEmpty();
+		// 예약을 지운다 (항목을 빼거나 null 로 보낸다).
+		schedule(sourceId, "5", DATA_MANAGER).andExpect(status().isOk());
+		schedule(sourceId, "null", DATA_MANAGER).andExpect(status().isOk()).andExpect(jsonPath("$.scheduleMinutes").doesNotExist());
+		schedule(sourceId, "5", DATA_MANAGER).andExpect(status().isOk());
+		raw("/api/v1/source-schedules", "{ \"sourceId\": \"" + sourceId + "\" }", DATA_MANAGER).andExpect(status().isOk())
 			.andExpect(jsonPath("$.scheduleMinutes").doesNotExist());
-		// 예약을 고치는 것도 시스템 권한의 일이다.
-		this.mvc
-			.perform(post("/api/v1/source-updates").contentType(MediaType.APPLICATION_JSON)
-				.content("{}")
-				.with(DATA_MANAGER)
-				.with(csrf()))
-			.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void 그_날_이미_넣은_행이_다시_바뀌면_다음_날로_미루고_다른_행은_그_날에도_들어간다() throws Exception {
+		String byFile = "sch-day-file";
+		String bySource = "sch-day-source";
+		Path pack = PackCopies.load(this.dataSource, this.temp.resolve("a"), byFile, text -> text);
+		PackCopies.load(this.dataSource, this.temp.resolve("b"), bySource, text -> text);
+		tableFrom("program_day", pack.resolve("data/program-v1.csv"));
+		String sourceId = register(sourceBody(bySource, "program-table", "program_day", "SCH_DB"));
+		schedule(sourceId, "60", DATA_MANAGER).andExpect(status().isOk());
+
+		// 첫 수집이 그 날 (2026-03-01)의 전체 판으로 들어간다: 그 날 넣은 값이다.
+		List<CollectionRun> first = this.scheduler.runDue(MARCH);
+		assertThat(first).hasSize(1);
+		assertThat(first.get(0).outcome()).isEqualTo(CollectionRun.Outcome.ACCEPTED);
+		assertThat(first.get(0).mode()).isEqualTo(CollectionRun.Mode.FULL);
+		upload(byFile, "2026-03-01", pack.resolve("data/program-v1.csv"));
+
+		// 같은 날 원천이 바뀐다. 같은 날 넣은 값을 같은 날 다시 고치는 묶음은 받아들여지지 않으므로, 이미 넣은 행은 미룬다.
+		// 새로 더한 행이 있으면 그 날에도 들어간다 (그 날 넣은 적이 없는 키다).
+		tableFrom("program_day", pack.resolve("data/program-v2.csv"));
+		this.jdbc.update("insert into c26api.program_day (\"사업코드\") values ('P-NEW-26')");
+		List<CollectionRun> sameDay = this.scheduler.runDue(MARCH.plusSeconds(60 * 60));
+		assertThat(sameDay).hasSize(1);
+		CollectionRun held = sameDay.get(0);
+		assertThat(held.mode()).isEqualTo(CollectionRun.Mode.INCREMENT);
+		assertThat(held.deferredCount()).isPositive();
+		// 거부되지 않았다: 묶음 전체가 같은 날의 규칙에 걸려 버려지지 않는다.
+		assertThat(held.outcome()).isNotEqualTo(CollectionRun.Outcome.REJECTED).isNotEqualTo(CollectionRun.Outcome.FAILED);
+		assertThat(held.incrementCount()).isEqualTo(1);
+		this.jdbc.update("delete from c26api.program_day where \"사업코드\" = 'P-NEW-26'");
+		// 다시 돌려도 미룬 행은 그 날에는 들어가지 않는다 (없어진 새 행도 그 날 넣은 키라 미룬다).
+		List<CollectionRun> again = this.scheduler.runDue(MARCH.plusSeconds(120 * 60));
+		assertThat(again.get(0).incrementCount()).isZero();
+		assertThat(again.get(0).deferredCount()).isEqualTo(held.deferredCount() + 1);
+		assertThat(again.get(0).outcome()).isEqualTo(CollectionRun.Outcome.UNCHANGED);
+
+		// 다음 날의 수집에 미룬 행이 모두 들어간다. 저장된 것이 같은 파일을 그 날의 전체 판으로 올린 것과 같다.
+		String uploaded = upload(byFile, "2026-03-02", pack.resolve("data/program-v2.csv"));
+		List<CollectionRun> nextDay = this.scheduler.runDue(MARCH.plusSeconds(24 * 60 * 60));
+		assertThat(nextDay).hasSize(1);
+		assertThat(nextDay.get(0).outcome()).isEqualTo(CollectionRun.Outcome.ACCEPTED);
+		assertThat(nextDay.get(0).deferredCount()).isZero();
+		assertThat(nextDay.get(0).incrementCount()).isEqualTo(held.deferredCount() + 1);
+		this.mvc.perform(get("/api/v1/editions").param("packId", bySource).with(DATA_MANAGER))
+			.andExpect(jsonPath("$.editions[0].effectiveDate").value("2026-03-02"));
+		assertThat(JsonPath.<List<?>>read(uploaded, "$.changes")).isNotEmpty();
+		// 그 날 더했다가 다음 날 지운 행 (P-NEW-26)은 파일로 올린 쪽에는 없던 것이다: 그 개체와 그것의 값을 빼고 견준다.
+		assertThat(stored(bySource).stream().filter(line -> !line.contains("P-NEW-26")).toList()).isEqualTo(stored(byFile));
+		// 이력의 답에 미룬 수가 온다.
+		this.mvc.perform(get("/api/v1/source-collection-runs").param("sourceId", sourceId).with(OFFICER))
+			.andExpect(jsonPath("$.runs[2].deferredCount").value(held.deferredCount()))
+			.andExpect(jsonPath("$.runs[3].deferredCount").doesNotExist());
 	}
 
 	// ── 도우미 ──────────────────────────────────────────────────
 
-	private String sourceBody(String packId, String name, String table, String secretName, Integer scheduleMinutes) {
+	private String sourceBody(String packId, String name, String table, String secretName) {
 		return "{ \"packId\": \"" + packId + "\", \"name\": \"" + name + "\", \"kind\": \"DATABASE\", \"databaseKind\": \"POSTGRESQL\","
 				+ " \"host\": \"" + this.postgres.getHost() + "\", \"port\": " + this.postgres.getMappedPort(5432) + ", \"database\": \""
 				+ this.postgres.getDatabaseName() + "\", \"table\": \"c26api." + table + "\", \"username\": \"" + this.postgres.getUsername()
-				+ "\", \"secretName\": \"" + secretName + "\", \"inputSourceId\": \"program\", \"orderColumns\": [\"사업코드\"]"
-				+ (scheduleMinutes == null ? "" : ", \"scheduleMinutes\": " + scheduleMinutes) + " }";
+				+ "\", \"secretName\": \"" + secretName + "\", \"inputSourceId\": \"program\", \"orderColumns\": [\"사업코드\"] }";
 	}
 
 	private String register(String json) throws Exception {
@@ -368,6 +456,15 @@ class ScheduledCollectionApiTests {
 			.content("{ \"sourceId\": \"" + sourceId + "\", \"effectiveDate\": \"" + effectiveDate + "\" }")
 			.with(DATA_MANAGER)
 			.with(csrf()));
+	}
+
+	/** 예약을 적는다. minutes 는 JSON 의 값 그대로다 (수, null, 틀린 값). */
+	private ResultActions schedule(String sourceId, String minutes, RequestPostProcessor who) throws Exception {
+		return raw("/api/v1/source-schedules", "{ \"sourceId\": \"" + sourceId + "\", \"scheduleMinutes\": " + minutes + " }", who);
+	}
+
+	private ResultActions raw(String path, String json, RequestPostProcessor who) throws Exception {
+		return this.mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(json).with(who).with(csrf()));
 	}
 
 	private ResultActions runNow(String sourceId, RequestPostProcessor who) throws Exception {

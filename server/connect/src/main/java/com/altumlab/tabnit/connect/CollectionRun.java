@@ -13,12 +13,14 @@ import java.time.Instant;
  * @param rowCount 읽은 행의 수. 표를 읽지 못했거나 REST API 의 소스면 null
  * @param incrementCount 변경 묶음에 담은 행의 수 (증분 건수). 전체 판으로 넣었으면 null
  * @param changeCount 그 수집으로 생긴 변동의 수. 판을 넣지 못했으면 null
+ * @param deferredCount 바뀌었으나 그 날 이미 넣은 행이라 다음 날로 미룬 행의 수. 변경 묶음으로 넣은 수집에만 있다
  * @param editionId 생긴 판. 판이 생기지 않았으면 null
  * @param reasonCode 받아들여지지 않았거나 실패한 까닭의 코드. 없으면 null
  * @param actor 누가 돌렸는가
  */
 public record CollectionRun(String sourceId, int seq, Trigger trigger, Instant startedAt, Outcome outcome, Mode mode,
-        Integer rowCount, Integer incrementCount, Integer changeCount, String editionId, String reasonCode, String actor) {
+        Integer rowCount, Integer incrementCount, Integer changeCount, Integer deferredCount, String editionId, String reasonCode,
+        String actor) {
 
     /** 누가 돌렸는가. */
     public enum Trigger {

@@ -161,7 +161,7 @@ class SecurityConfiguration {
 			// 하나다, D2 AD-495), 격리된 행을 판정한다 (승인은 행을 넣는 일이다, D2 AD-496),
 			// 서명이 붙은 변동 피드를 넣는다 (변경 묶음이다, D2 AD-497).
 			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH, SourceCollectionsController.PATH,
-					SourceCollectionRunsController.PATH,
+					SourceCollectionRunsController.PATH, SourceCollectionRunsController.SCHEDULES_PATH,
 					EntityRegistrationController.PATH, QuarantinedRowsController.DECISIONS_PATH, ChangeFeedsController.PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.

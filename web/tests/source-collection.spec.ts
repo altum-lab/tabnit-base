@@ -85,3 +85,52 @@ test("등록된 소스가 없는 입력 자료에는 읽어 오기가 보이지 
   await expect(page.getByRole("button", { name: "올리기" })).toBeVisible();
   await expect(page.getByTestId("source-collector")).toHaveCount(0);
 });
+
+// C-26: 예약은 판 올리기 권한의 일이다. 읽어 오기의 자리에서 적는다 (D7 "수집의 예약과 증분", D2 AD-499).
+// 서버의 답을 지어낸다: 실제로 예약하면 이 서버의 일꾼이 그 소스를 수집해 다른 시험의 판이 달라진다. 예약의 규칙 (권한,
+// 간격의 범위, 예약한 때에 도는 것)은 서버의 시험 (ScheduledCollectionApiTests)이 본다.
+test("읽어 오기의 자리에서 소스에 예약을 적고 지운다", async ({ context, page }) => {
+  const sent: unknown[] = [];
+  let scheduleMinutes: number | null = null;
+  await page.route("**/api/v1/source-schedules", async (route) => {
+    const body = route.request().postDataJSON() as { sourceId: string; scheduleMinutes: number | null };
+    sent.push(body);
+    if (body.scheduleMinutes === 0) {
+      return route.fulfill({
+        status: 400,
+        contentType: "application/problem+json",
+        json: { code: "INVALID_SOURCE", field: "scheduleMinutes", detail: "예약의 간격이 틀렸습니다. 1 에서 525600 사이의 수로 넣으세요." },
+      });
+    }
+    scheduleMinutes = body.scheduleMinutes;
+    const listed = await (await page.request.get(`/api/v1/sources?packId=${PACK}`)).json();
+    const source = listed.sources.find((one: { id: string }) => one.id === body.sourceId);
+    return route.fulfill({ json: { ...source, scheduleMinutes, scheduledBy: scheduleMinutes === null ? null : E2E_OTHER_USER.loginId } });
+  });
+  await login(context, E2E_OTHER_USER);
+  await choose(page);
+  const row = page.getByTestId("source-collector").locator(`li[data-source-name="${SOURCE}"]`);
+  await expect(row.getByTestId("collector-schedule")).toContainText("없음");
+  const input = row.getByLabel(`${SOURCE} 의 예약 간격 (분)`);
+  // 적기 전에는 저장하지 못한다.
+  await expect(row.getByRole("button", { name: "예약 저장" })).toBeDisabled();
+
+  // 틀린 값은 서버의 문구로 거부한다.
+  await input.fill("없음");
+  await row.getByRole("button", { name: "예약 저장" }).click();
+  await expect(row.getByTestId("collector-schedule-result")).toHaveRole("alert");
+  await expect(row.getByTestId("collector-schedule-result")).toContainText("예약의 간격이 틀렸습니다");
+  await expect(row.getByTestId("collector-schedule")).toHaveAttribute("data-minutes", "");
+
+  await input.fill("60");
+  await row.getByRole("button", { name: "예약 저장" }).click();
+  await expect(row.getByTestId("collector-schedule-result")).toContainText("60분마다 수집하도록 예약했습니다");
+  await expect(row.getByTestId("collector-schedule")).toHaveAttribute("data-minutes", "60");
+  await expect(row.getByTestId("collector-schedule")).toContainText(E2E_OTHER_USER.loginId);
+  // 비우고 저장하면 예약을 지운다.
+  await input.fill("");
+  await row.getByRole("button", { name: "예약 저장" }).click();
+  await expect(row.getByTestId("collector-schedule-result")).toContainText("예약을 지웠습니다");
+  await expect(row.getByTestId("collector-schedule")).toContainText("없음");
+  expect(sent.map((body) => (body as { scheduleMinutes: number | null }).scheduleMinutes)).toEqual([0, 60, null]);
+});

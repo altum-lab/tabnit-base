@@ -265,7 +265,8 @@ export function App() {
             path="/password"
             element={<PasswordChangePage forced={false} onChanged={(session) => setState({ kind: "signedIn", session })} />}
           />
-          <Route path="/" element={<Navigate to="/changes" replace />} />
+          {/* 첫 화면은 대시보드다 (카드 D-31). */}
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
           {SCREENS.map((screen) => (
             <Route key={screen.path} path={screen.path} element={screen.element} />
           ))}

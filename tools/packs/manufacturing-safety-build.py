@@ -1029,11 +1029,22 @@ first_steps = list(range(1, len(ORDER) + 1))
 sub_file = SOURCES["substance"][0][0]
 sub_order = open(os.path.join(OUT, "data", sub_file), encoding="utf-8").readline().strip().split(",")[0]
 sub_hash = hashlib.sha256(open(os.path.join(OUT, "data", sub_file), "rb").read()).hexdigest()
+# 소스에서 읽은 판의 원본 (AD-504)을 이 도구가 따로 적어 해시를 낸다.
+def _sub_rows():
+    import csv
+    with open(os.path.join(OUT, "data", sub_file), encoding="utf-8", newline="") as f:
+        return [row for row in csv.reader(f) if any(cell.strip() for cell in row)]
+_rows = _sub_rows()
+_quoted = lambda cells: ",".join('"' + cell.replace('"', '""') + '"' for cell in cells) + "\n"
+_ordered = sorted(_rows[1:], key=lambda row: row[_rows[0].index(sub_order)])
+sub_db_hash = hashlib.sha256((_quoted(_rows[0]) + "".join(_quoted(row) for row in _ordered)).encode("utf-8")).hexdigest()
+_objects = ["\n  {" + ", ".join(json.dumps(name, ensure_ascii=False) + ": " + json.dumps(value, ensure_ascii=False)
+                              for name, value in zip(_rows[0], row)) + "}" for row in _rows[1:]]
+sub_rest_hash = hashlib.sha256(("[" + ",".join(_objects) + "\n]\n").encode("utf-8")).hexdigest()
 feature("1-1", "소스 연결 (DB·파일·API)", "모의 DB, CSV·JSON 파일, 모의 REST API 의 3종 모두 등록 성공, 원본 해시 일치", [
     check("1-1-a", "CSV 파일의 첫 판 스무 개를 올리면 모두 받아들인다", "edition-accepted",
           ["시나리오 1 ~ %d단계의 파일 (data/ 의 첫 판 스무 개): 파일이 있고 형식이 매핑과 맞으므로 받아들여야 한다" % len(ORDER)], steps=first_steps),
     check("1-1-b", "올린 원본의 해시가 파일의 해시와 같다", "seam", ["data/%s 의 바이트 전체의 SHA-256 (이 도구가 계산했다)" % sub_file],
-          status="not-yet", reason="올린 원본의 해시를 읽는 길이 제품에 없다 (원본과 해시를 저장은 한다). 범위 대조 문서의 카드 4-5",
           seam="original-hash", input={"step": ORDER.index("substance") + 1, "file": "data/" + sub_file}, expect={"sha256": sub_hash}),
     check("1-1-c", "데이터베이스의 표를 소스로 등록한다", "seam",
           ["data/%s 의 행을 표로 옮긴 모의 데이터베이스: 등록이 되어야 한다" % sub_file,
@@ -1049,7 +1060,22 @@ feature("1-1", "소스 연결 (DB·파일·API)", "모의 DB, CSV·JSON 파일, 
           expect={"registered": True}),
     check("1-1-e", "JSON 파일의 첫 판을 올리면 받아들인다", "editions-registered", JSON_SOURCES[:3],
           variant=JSON_VARIANT, steps=JSON_STEPS[:1], expect={"editionNos": [1]}),
-], [unwritten("데이터베이스와 API 소스의 원본 해시", "파일이 아닌 소스에서 무엇의 해시를 원본 해시라 할지 정해지지 않았다")])
+    check("1-1-f", "데이터베이스의 소스에서 읽은 판의 원본의 해시가 읽어 온 표를 적은 CSV 의 해시와 같다", "seam",
+          ["원본이 무엇인지: D2 AD-504 (대표가 정했다, 2026-12-03). 데이터베이스의 소스에서 읽은 판의 원본은 읽어 온 표를 적은 CSV 다",
+           "CSV 를 적는 법: D7 \"소스에서 읽어 오기\". UTF-8, 맨 앞의 표시 (BOM) 없음, 첫 줄은 열의 이름, 칸마다 큰따옴표로 감싸고 값 안의 큰따옴표는 둘로, 줄의 끝은 \\n",
+           "행의 차례: 차례를 정하는 열 (%s)의 값의 글자 코드 순" % sub_order,
+           "data/%s 의 행을 그 법으로 적은 글의 SHA-256 (이 도구가 계산했다. 제품의 답을 옮겨 적지 않았다)" % sub_file,
+           "이 실행의 Pack 의 판을 바꾸지 않도록 Pack 의 사본에 읽어 넣는다"],
+          seam="source-original-hash", input={"kind": "database", "rowsFrom": "data/" + sub_file, "inputSource": "substance", "orderColumns": [sub_order]},
+          expect={"sha256": sub_db_hash}),
+    check("1-1-g", "REST API 의 소스에서 읽은 판의 원본의 해시가 주소가 답한 바이트의 해시와 같다", "seam",
+          ["원본이 무엇인지: D2 AD-504. REST API 의 소스에서 읽은 판의 원본은 주소가 답한 바이트 그대로다",
+           "모의 REST API 가 답하는 것: data/%s 의 행을 행마다 객체 하나로 적은 JSON. 꼴은 '[' 뒤에 행마다 줄을 바꿔 두 칸 들여 '{\"열\": \"값\", …}' 를 쉼표로 잇고, 끝은 줄을 바꿔 ']' 와 줄바꿈이다" % sub_file,
+           "그 글의 UTF-8 바이트의 SHA-256 (이 도구가 계산했다)",
+           "사본에서 그 입력 자료의 매핑의 형식을 JSON 으로 바꿔 읽어 넣는다 (REST API 의 소스는 JSON 을 받는 매핑이어야 한다)"],
+          seam="source-original-hash", input={"kind": "rest-api", "rowsFrom": "data/" + sub_file, "inputSource": "substance"},
+          expect={"sha256": sub_rest_hash}),
+])
 
 # 1-2
 wrk_events = EVENTS[STEP_B]

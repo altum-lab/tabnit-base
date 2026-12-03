@@ -2791,6 +2791,8 @@ export interface components {
             receivedAt: string;
             /** @description 받은 파일의 이름. 없으면 null */
             fileName: string | null;
+            /** @description 그 판의 원본의 해시 (SHA-256, 소문자 16진수 64자). 원본은 저장해 둔 그대로의 바이트다: 파일로 올린 판은 올린 파일, 데이터베이스의 소스에서 읽은 판은 읽어 온 표를 적은 CSV, REST API 의 소스에서 읽은 판은 주소가 답한 바이트 (D2 AD-504). 변경 묶음으로 올린 판은 올린 묶음의 파일, 변동 피드로 생긴 판은 피드에 담긴 파일, 수집 (예약, 지금 돌리기)이 바뀐 것만 넣은 판은 그 변경 묶음을 적은 CSV 다 (표 전체가 아니다). 엔진이 스스로 만든 판 (격리된 행의 승인, 개체의 등록)은 엔진이 적은 글의 바이트라 밖에서 견줄 파일이 없다. 같은 내용이면 같은 값이다 */
+            contentHash: string;
             /** @description 받아들인 항목의 수 */
             itemCount: number;
             /** @description 바뀐 항목(변동 이벤트)의 수. 첫 판이면 0 이다 */
@@ -2818,6 +2820,8 @@ export interface components {
              * @description 그 판의 적용일. UNCHANGED 면 앞 판의 것이다
              */
             effectiveDate: string;
+            /** @description 그 판 (editionId 의 판)의 원본의 해시 (SHA-256, 소문자 16진수 64자). 원본은 저장해 둔 그대로의 바이트다: 파일로 올린 판은 올린 파일, 데이터베이스의 소스에서 읽은 판은 읽어 온 표를 적은 CSV, REST API 의 소스에서 읽은 판은 주소가 답한 바이트 (D2 AD-504). 변경 묶음으로 올린 판은 올린 묶음의 파일, 변동 피드로 생긴 판은 피드에 담긴 파일, 수집 (예약, 지금 돌리기)이 바뀐 것만 넣은 판은 그 변경 묶음을 적은 CSV 다 (표 전체가 아니다). 엔진이 스스로 만든 판 (격리된 행의 승인, 개체의 등록)은 엔진이 적은 글의 바이트라 밖에서 견줄 파일이 없다. 같은 내용이면 같은 값이다. UNCHANGED 면 앞 판의 것이다 (바꾸는 것이 없는 변경 묶음이면 지금 올린 파일의 해시가 아니다) */
+            contentHash: string;
             /** @description 받아들인 항목(행)의 수. UNCHANGED 면 0. 변경 묶음을 받아들였으면 그 판의 항목 전체의 수다 (담긴 행에 더해 앞 판에서 이어 둔 항목을 센다) */
             itemCount: number;
             /** @description 앞 판과 비교해 바뀐 항목. 전체 판의 첫 판이거나 UNCHANGED 면 비어 있다. 변경 묶음은 앞 판이 없어도 담긴 행이 모두 추가로 나온다 */

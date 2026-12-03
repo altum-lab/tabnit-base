@@ -63,12 +63,82 @@ final class ProductSeams {
             return incrementalIngest(input, context);
         }
         if ("register-source".equals(seam) && "database".equals(input.get("kind")) && context != null && context.admin() != null) {
-            return registerDatabaseSource(input, context.admin(), context.packId(), context.packDir());
+            return registerDatabaseSource(input, context.admin(), context.packId(), context.packDir(), null);
         }
         if ("register-source".equals(seam) && "rest-api".equals(input.get("kind")) && context != null && context.admin() != null) {
-            return registerRestSource(input, context.admin(), context.packId(), context.packDir());
+            return registerRestSource(input, context.admin(), context.packId(), context.packDir(), null);
+        }
+        if ("original-hash".equals(seam) && context != null && context.steps() != null) {
+            return originalHash(input, context);
+        }
+        if ("source-original-hash".equals(seam) && context != null && context.admin() != null) {
+            return sourceOriginalHash(input, context);
         }
         throw new NoProductPath(seam);
+    }
+
+    /**
+     * 파일로 올린 판의 원본의 해시를 읽는다 (카드 C-30, D2 AD-504). 그 단계에서 올린 판의 답에 제품이 실어 준 값이다.
+     *
+     * @param input step (시나리오의 단계)
+     * @return sha256: 제품이 답한 그 판의 원본의 해시
+     */
+    private static Map<String, Object> originalHash(Map<String, Object> input, AcceptanceChecks.Context context) {
+        Product.Reply reply = context.steps().get(AcceptanceChecks.number(input.get("step")));
+        if (reply == null || reply.status() != 200) {
+            throw new IllegalStateException("그 단계의 판을 올린 답이 없습니다: " + input.get("step"));
+        }
+        return Map.of("sha256", String.valueOf(AcceptanceChecks.field(reply.body(), "contentHash")));
+    }
+
+    /**
+     * 소스에서 읽어 넣은 판의 원본의 해시를 읽는다 (카드 C-30, D2 AD-504).
+     *
+     * <p>모의 데이터베이스나 모의 REST API 를 소스로 등록하고 읽어 와 판으로 넣은 뒤, 그 답의 해시를 돌려준다. 이 실행의
+     * Pack 의 판을 바꾸지 않도록 Pack 의 사본에 넣는다. REST API 의 소스는 JSON 을 받는 매핑이어야 하므로 그 사본에서
+     * 입력 자료의 매핑의 형식을 JSON 으로 바꾼다.
+     *
+     * @param input register-source 의 것과 같다 (kind, rowsFrom, inputSource, orderColumns)
+     * @return sha256: 제품이 답한 그 판의 원본의 해시
+     */
+    private static Map<String, Object> sourceOriginalHash(Map<String, Object> input, AcceptanceChecks.Context context) throws IOException {
+        String inputSource = String.valueOf(input.get("inputSource"));
+        boolean rest = "rest-api".equals(input.get("kind"));
+        if (!rest && !"database".equals(input.get("kind"))) {
+            throw new IllegalStateException("source-original-hash 가 모르는 kind 입니다: " + input.get("kind"));
+        }
+        // 사본에서 그 입력 자료의 매핑이 JSON 을 받게 고친다. 고친 곳이 없으면 (형식을 다른 꼴로 적은 Pack 이다) 읽어 오기가
+        // 형식이 맞지 않는다고 거부할 것이므로, 무엇 때문인지 여기서 바로 알린다.
+        boolean[] changed = { false };
+        PackCopy copy = packCopy(context, rest ? "-hash-rest" : "-hash-db", inputSource, text -> {
+            String from = "tabnit:fileFormat tabnit:Csv ;";
+            if (!rest || !text.contains("tabnit:inputSourceId \"" + inputSource + "\"") || !text.contains(from)) {
+                return text;
+            }
+            changed[0] = true;
+            return text.replace(from, "tabnit:fileFormat tabnit:Json ;");
+        });
+        if (rest && !changed[0]) {
+            throw new IllegalStateException("입력 자료 " + inputSource + " 의 매핑의 형식을 JSON 으로 바꾸지 못했습니다:"
+                    + " 매핑 파일에 'tabnit:fileFormat tabnit:Csv ;' 가 없습니다.");
+        }
+        // 사본에는 판이 없다: 어느 날짜든 첫 판이다.
+        String collectOn = "2026-01-01";
+        return rest ? registerRestSource(input, context.admin(), copy.packId(), context.packDir(), collectOn)
+                : registerDatabaseSource(input, context.admin(), copy.packId(), context.packDir(), collectOn);
+    }
+
+    /** 등록한 소스에서 읽어 와 판으로 넣고 그 답의 원본의 해시를 돌려준다. */
+    private static Map<String, Object> collectedHash(HttpProduct admin, String sourceId, String effectiveDate) {
+        Product.Reply collected = admin.postJson("/api/v1/source-collections",
+                "{\"sourceId\":" + HttpProduct.quoted(sourceId) + ",\"effectiveDate\":" + HttpProduct.quoted(effectiveDate) + "}");
+        // 판이 생겼거나 (ACCEPTED), 같은 저장소에서 다시 돌아 내용이 앞 판과 같다 (UNCHANGED: 답의 해시는 그 앞 판의 것이고
+        // 내용이 같으므로 값도 같다). 둘 다 그 원본의 해시다.
+        Object outcome = collected.status() == 200 ? AcceptanceChecks.field(collected.body(), "outcome") : null;
+        if (!"ACCEPTED".equals(outcome) && !"UNCHANGED".equals(outcome)) {
+            throw new IllegalStateException("소스에서 읽어 와 판으로 넣지 못했습니다: HTTP " + collected.status() + " " + collected.body());
+        }
+        return Map.of("sha256", String.valueOf(AcceptanceChecks.field(collected.body(), "contentHash")));
     }
 
     /**
@@ -235,7 +305,8 @@ final class ProductSeams {
      * @param input rowsFrom (Pack 폴더 안의 CSV 파일), inputSource (그 답이 들어갈 입력 자료)
      * @return registered: 등록되고 연결 테스트가 성공했는가
      */
-    private static Map<String, Object> registerRestSource(Map<String, Object> input, HttpProduct admin, String packId, Path packDir) {
+    private static Map<String, Object> registerRestSource(Map<String, Object> input, HttpProduct admin, String packId, Path packDir,
+            String collectOn) {
         List<List<String>> lines = rows(input, packDir);
         List<String> columns = lines.get(0);
         StringBuilder json = new StringBuilder("[");
@@ -271,6 +342,9 @@ final class ProductSeams {
             }
             Product.Reply tested = admin.postJson("/api/v1/source-connection-tests", "{\"id\":" + HttpProduct.quoted(id) + "}");
             boolean reachable = tested.status() == 200 && tested.body() instanceof Map<?, ?> result && Boolean.TRUE.equals(result.get("ok"));
+            if (collectOn != null && reachable) {
+                return collectedHash(admin, id, collectOn);
+            }
             return Map.of("registered", reachable);
         }
         finally {
@@ -309,6 +383,12 @@ final class ProductSeams {
      * 폴더의 이름과 정의 파일 안의 식별자를 바꾼다. 서명 파일은 옮기지 않는다.
      */
     private static PackCopy packCopy(AcceptanceChecks.Context context, String suffix, String inputSource) throws IOException {
+        return packCopy(context, suffix, inputSource, text -> text);
+    }
+
+    /** @param change 사본의 정의 파일 (.ttl)마다 한 번 더 고치는 것. 고칠 것이 없으면 받은 글자를 그대로 돌려준다 */
+    private static PackCopy packCopy(AcceptanceChecks.Context context, String suffix, String inputSource,
+            java.util.function.UnaryOperator<String> change) throws IOException {
         HttpProduct admin = context.admin();
         String copyId = context.packId() + suffix;
         Path copy = context.packDir().resolveSibling(copyId);
@@ -323,9 +403,9 @@ final class ProductSeams {
                 }
                 else if (source.toString().endsWith(".ttl")) {
                     // 식별자가 적힌 두 자리만 바꾼다: 주소의 앞머리와 Pack 의 식별자의 값. 다른 낱말의 일부는 바꾸지 않는다.
-                    Files.writeString(target, Files.readString(source, StandardCharsets.UTF_8)
+                    Files.writeString(target, change.apply(Files.readString(source, StandardCharsets.UTF_8)
                         .replace("urn:tabnit:pack:" + context.packId() + ":", "urn:tabnit:pack:" + copyId + ":")
-                        .replace("tabnit:packId \"" + context.packId() + "\"", "tabnit:packId \"" + copyId + "\""),
+                        .replace("tabnit:packId \"" + context.packId() + "\"", "tabnit:packId \"" + copyId + "\"")),
                             StandardCharsets.UTF_8);
                 }
                 else {
@@ -521,7 +601,8 @@ final class ProductSeams {
      * @param input rowsFrom (Pack 폴더 안의 CSV 파일), inputSource (그 표가 들어갈 입력 자료), orderColumns (차례를 정하는 열)
      * @return registered: 등록되고 연결 테스트가 성공했는가
      */
-    private static Map<String, Object> registerDatabaseSource(Map<String, Object> input, HttpProduct admin, String packId, Path packDir) {
+    private static Map<String, Object> registerDatabaseSource(Map<String, Object> input, HttpProduct admin, String packId, Path packDir,
+            String collectOn) {
         Path file = packDir.resolve(String.valueOf(input.get("rowsFrom"))).normalize();
         if (!file.startsWith(packDir) || !Files.isRegularFile(file)) {
             throw new IllegalStateException("모의 데이터베이스에 옮길 입력 파일이 Pack 폴더 안에 없습니다: " + input.get("rowsFrom"));
@@ -584,6 +665,10 @@ final class ProductSeams {
                 }
                 Product.Reply tested = admin.postJson("/api/v1/source-connection-tests", "{\"id\":" + HttpProduct.quoted(id) + "}");
                 boolean reachable = tested.status() == 200 && tested.body() instanceof Map<?, ?> result && Boolean.TRUE.equals(result.get("ok"));
+                // 읽어 올 날을 받았으면 (source-original-hash) 읽어 와 판으로 넣고 그 원본의 해시를 답한다.
+                if (collectOn != null && reachable) {
+                    return collectedHash(admin, id, collectOn);
+                }
                 return Map.of("registered", reachable);
             }
             finally {

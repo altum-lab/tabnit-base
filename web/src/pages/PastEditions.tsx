@@ -159,6 +159,7 @@ export function PastEditions({ packId, refreshKey, renderResult }: Props) {
                 <th scope="col">판</th>
                 <th scope="col">적용일</th>
                 <th scope="col">파일</th>
+                <th scope="col">원본의 해시</th>
                 <th scope="col">항목</th>
                 <th scope="col">바뀐 항목</th>
                 <th scope="col">알림</th>
@@ -185,6 +186,18 @@ export function PastEditions({ packId, refreshKey, renderResult }: Props) {
                     <time dateTime={edition.effectiveDate}>{edition.effectiveDate}</time>
                   </td>
                   <td>{edition.fileName ?? <small>(이름 없음)</small>}</td>
+                  {/* 원본의 해시 (SHA-256)는 서버가 저장해 둔 값이다 (카드 C-30). 앞의 열두 자만 보이고 전체는 칸에 담아 둔다:
+                      마우스를 올리면 보이고, 견줄 때는 그 값을 쓴다. */}
+                  <td>
+                    <code
+                      data-testid="content-hash"
+                      data-hash={edition.contentHash}
+                      title={edition.contentHash}
+                      aria-label={`원본의 해시 ${edition.contentHash}`}
+                    >
+                      {edition.contentHash.slice(0, 12)}…
+                    </code>
+                  </td>
                   <td data-testid="item-count">{edition.itemCount}</td>
                   <td data-testid="change-count">{edition.changeCount}</td>
                   <td data-testid="notice-count">{edition.noticeCount}</td>

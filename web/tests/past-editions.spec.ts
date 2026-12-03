@@ -109,9 +109,12 @@ test("판이 한 쪽을 넘으면 나눠 받고, 서버가 준 전체 수와 자
     inputSourceId: "s",
     inputSourceLabel: "지어낸 자료",
     editionNo: index,
+    kind: "FULL",
     effectiveDate: "2026-01-01",
     receivedAt: "2026-01-01T00:00:00Z",
     fileName: null,
+    // 규격이 반드시 준다고 적은 항목이다 (카드 C-30). 지어낸 값이다.
+    contentHash: "0".repeat(64),
     itemCount: index,
     changeCount: 0,
     noticeCount: 0,
@@ -145,4 +148,19 @@ test("판이 한 쪽을 넘으면 나눠 받고, 서버가 준 전체 수와 자
   await expect(section.getByRole("button", { name: "다음" })).toBeDisabled();
   // 건너뛸 수를 차례로 바꿔 물었다. 개발용 실행은 처음 한 번을 두 번 물을 수 있어 잇달아 같은 것은 하나로 본다.
   expect(asked.filter((offset, index) => index === 0 || asked[index - 1] !== offset)).toEqual(["0", "50", "100"]);
+});
+
+// C-30: 지난 판의 목록에 원본의 해시가 있다. 서버가 준 값 그대로다 (화면에는 앞의 열두 자, 칸에는 전체).
+test("지난 판마다 원본의 해시가 서버가 준 값으로 보인다", async ({ page, request }) => {
+  const answer = (await (await request.get("/api/v1/editions", { params: { packId: "e2e-actions" } })).json()) as {
+    editions: { editionId: string; contentHash: string }[];
+  };
+  expect(answer.editions.length).toBeGreaterThan(0);
+  await page.goto("/changes?packId=e2e-actions");
+  for (const edition of answer.editions.slice(0, 3)) {
+    expect(edition.contentHash).toMatch(/^[0-9a-f]{64}$/);
+    const cell = page.locator(`tr[data-edition-id="${edition.editionId}"]`).getByTestId("content-hash");
+    await expect(cell).toHaveAttribute("data-hash", edition.contentHash);
+    await expect(cell).toHaveText(`${edition.contentHash.slice(0, 12)}…`);
+  }
 });

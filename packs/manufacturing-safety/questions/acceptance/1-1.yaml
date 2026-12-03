@@ -48,8 +48,7 @@
       "id": "1-1-b",
       "title": "올린 원본의 해시가 파일의 해시와 같다",
       "kind": "seam",
-      "status": "not-yet",
-      "reason": "올린 원본의 해시를 읽는 길이 제품에 없다 (원본과 해시를 저장은 한다). 범위 대조 문서의 카드 4-5",
+      "status": "pass",
       "seam": "original-hash",
       "input": {
         "step": 4,
@@ -139,13 +138,53 @@
         "JSON 파일은 이 도구가 CSV 와 같은 행에서 만든다: questions/acceptance/data/safety-sheet-v1.json ← data/safety-sheet-v1.csv, questions/acceptance/data/safety-sheet-v2.json ← data/safety-sheet-v2.csv, questions/acceptance/data/safety-sheet-v3.json ← data/safety-sheet-v3.csv, questions/acceptance/data/safety-sheet-v4.json ← data/safety-sheet-v4.csv",
         "행마다 객체 하나다. 판번호와 노출기준값은 수로, 특별관리는 true 와 false 로 적었다 (CSV 의 예, 아니오)"
       ]
+    },
+    {
+      "id": "1-1-f",
+      "title": "데이터베이스의 소스에서 읽은 판의 원본의 해시가 읽어 온 표를 적은 CSV 의 해시와 같다",
+      "kind": "seam",
+      "status": "pass",
+      "seam": "source-original-hash",
+      "input": {
+        "kind": "database",
+        "rowsFrom": "data/substance-v1.csv",
+        "inputSource": "substance",
+        "orderColumns": [
+          "물질번호"
+        ]
+      },
+      "expect": {
+        "sha256": "f722059ce095b7b7b08b6bb5d5f11c67a9f97409e9b65c863f76d4203a6bfbd8"
+      },
+      "sources": [
+        "원본이 무엇인지: D2 AD-504 (대표가 정했다, 2026-12-03). 데이터베이스의 소스에서 읽은 판의 원본은 읽어 온 표를 적은 CSV 다",
+        "CSV 를 적는 법: D7 \"소스에서 읽어 오기\". UTF-8, 맨 앞의 표시 (BOM) 없음, 첫 줄은 열의 이름, 칸마다 큰따옴표로 감싸고 값 안의 큰따옴표는 둘로, 줄의 끝은 \\n",
+        "행의 차례: 차례를 정하는 열 (물질번호)의 값의 글자 코드 순",
+        "data/substance-v1.csv 의 행을 그 법으로 적은 글의 SHA-256 (이 도구가 계산했다. 제품의 답을 옮겨 적지 않았다)",
+        "이 실행의 Pack 의 판을 바꾸지 않도록 Pack 의 사본에 읽어 넣는다"
+      ]
+    },
+    {
+      "id": "1-1-g",
+      "title": "REST API 의 소스에서 읽은 판의 원본의 해시가 주소가 답한 바이트의 해시와 같다",
+      "kind": "seam",
+      "status": "pass",
+      "seam": "source-original-hash",
+      "input": {
+        "kind": "rest-api",
+        "rowsFrom": "data/substance-v1.csv",
+        "inputSource": "substance"
+      },
+      "expect": {
+        "sha256": "c7710cf6be9d08d612c58e88bda245a7a46cf8c1cb22934412c88c74dd2ae36d"
+      },
+      "sources": [
+        "원본이 무엇인지: D2 AD-504. REST API 의 소스에서 읽은 판의 원본은 주소가 답한 바이트 그대로다",
+        "모의 REST API 가 답하는 것: data/substance-v1.csv 의 행을 행마다 객체 하나로 적은 JSON. 꼴은 '[' 뒤에 행마다 줄을 바꿔 두 칸 들여 '{\"열\": \"값\", …}' 를 쉼표로 잇고, 끝은 줄을 바꿔 ']' 와 줄바꿈이다",
+        "그 글의 UTF-8 바이트의 SHA-256 (이 도구가 계산했다)",
+        "사본에서 그 입력 자료의 매핑의 형식을 JSON 으로 바꿔 읽어 넣는다 (REST API 의 소스는 JSON 을 받는 매핑이어야 한다)"
+      ]
     }
   ],
-  "unwritten": [
-    {
-      "part": "데이터베이스와 API 소스의 원본 해시",
-      "reason": "파일이 아닌 소스에서 무엇의 해시를 원본 해시라 할지 정해지지 않았다",
-      "questions": []
-    }
-  ]
+  "unwritten": []
 }

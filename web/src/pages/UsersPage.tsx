@@ -213,11 +213,15 @@ export function UsersPage() {
                     <Badge tone={user.active ? "ok" : "neutral"}>{user.active ? "씀" : "쓰지 않음"}</Badge>
                   </td>
                   <td data-testid="user-locked">
-                    {user.locked && user.lockedUntil
-                      ? `막힘 (${formatInstant(user.lockedUntil, session?.timeZone)} 까지)`
-                      : "아님"}
+                    {user.locked && user.lockedUntil ? (
+                      <Badge tone="hot">{`막힘 (${formatInstant(user.lockedUntil, session?.timeZone)} 까지)`}</Badge>
+                    ) : (
+                      "아님"
+                    )}
                   </td>
-                  <td data-testid="user-password">{user.mustChangePassword ? "임시 (바꿔야 함)" : "스스로 정함"}</td>
+                  <td data-testid="user-password">
+                    <Badge tone={user.mustChangePassword ? "warn" : "neutral"}>{user.mustChangePassword ? "임시 (바꿔야 함)" : "스스로 정함"}</Badge>
+                  </td>
                   <td>
                     <time dateTime={user.createdAt}>{formatInstant(user.createdAt, session?.timeZone)}</time>
                   </td>

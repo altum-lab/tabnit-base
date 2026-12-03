@@ -344,7 +344,7 @@ class ScheduledCollectionApiTests {
 			.andExpect(jsonPath("$.code").value("INVALID_SCHEDULE"));
 		schedule("999999999", "5", DATA_MANAGER).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("SOURCE_NOT_FOUND"));
 
-		// 시스템 운영자가 이름만 고친다: 예약은 그대로다.
+		// 시스템 운영자가 소스의 이름만 고친다: 예약은 그대로다.
 		update(sourceId, 1, sourceBody(packId, "edit-renamed", "program_edit", "SCH_DB")).andExpect(status().isOk())
 			.andExpect(jsonPath("$.scheduleMinutes").value(1440))
 			.andExpect(jsonPath("$.scheduledBy").value("sch-data"));
@@ -356,6 +356,10 @@ class ScheduledCollectionApiTests {
 		assertThat(this.audit.after(mark).stream().filter(row -> "updateSource".equals(row.action())).toList().get(1).detail())
 			.contains("scheduleCleared=true");
 		assertThat(this.scheduler.runDue(MARCH)).isEmpty();
+		// 비밀 값의 이름만 고쳐도 지워진다: 다른 접속 키로는 같은 표에서 다른 자료가 읽힐 수 있다.
+		schedule(sourceId, "5", DATA_MANAGER).andExpect(status().isOk());
+		update(sourceId, 4, sourceBody(packId, "edit-renamed", "program_other", "SCH_DB_WRONG")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleMinutes").doesNotExist());
 		// 예약을 지운다 (항목을 빼거나 null 로 보낸다).
 		schedule(sourceId, "5", DATA_MANAGER).andExpect(status().isOk());
 		schedule(sourceId, "null", DATA_MANAGER).andExpect(status().isOk()).andExpect(jsonPath("$.scheduleMinutes").doesNotExist());

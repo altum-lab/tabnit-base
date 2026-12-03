@@ -83,26 +83,36 @@ class CollectionRunsTest {
     void 읽는_곳이나_넣는_곳을_고치면_예약이_지워지고_그_밖의_것을_고치면_그대로다() {
         Source source = this.sources.schedule(this.sources.register(database("run-target", "items"), AT).id(), 60, "run-data-manager");
 
-        // 이름, 로그인할 이름, 비밀 값의 이름, 쓰는지를 고친다: 예약은 그대로다.
+        // 소스의 이름을 고친다, 쓰지 않음으로 바꾼다: 예약은 그대로다.
         SourceDefinition renamed = SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db.example.invalid",
-                5432, "erp", "public.items", "other-reader", "OTHER_DB", "items");
+                5432, "erp", "public.items", "reader", "ERP_DB", "items");
         Source kept = this.sources.update(source.id(), renamed, true, source.version());
         assertThat(kept.scheduleMinutes()).isEqualTo(60);
         assertThat(kept.scheduledBy()).isEqualTo("run-data-manager");
         assertThat(kept.target()).isEqualTo(source.target());
         Source off = this.sources.disable(source.id(), kept.version());
         assertThat(off.scheduleMinutes()).isEqualTo(60);
-        Source on = this.sources.update(source.id(), renamed, true, off.version());
-        assertThat(on.scheduleMinutes()).isEqualTo(60);
+        assertThat(this.sources.update(source.id(), renamed, false, off.version()).scheduleMinutes()).isEqualTo(60);
+        // 쓰지 않던 소스를 다시 쓰는 것으로 바꾼다: 예약이 지워진다 (멈춰 있던 예약을 다시 돌리려면 다시 예약한다).
+        Source on = this.sources.update(source.id(), renamed, true, off.version() + 1);
+        assertThat(on.scheduleMinutes()).isNull();
+        assertThat(on.scheduledBy()).isNull();
 
-        // 표, 호스트, 입력 자료, 차례를 정하는 열을 고친다: 하나만 달라도 예약이 지워진다.
+        // 표, 호스트, 입력 자료, 차례를 정하는 열, 로그인할 이름, 비밀 값의 이름을 고친다: 하나만 달라도 예약이 지워진다
+        // (로그인할 이름과 접속 키가 다르면 같은 표에서 다른 자료가 읽힐 수 있다).
         List<SourceDefinition> moved = List.of(
                 SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db.example.invalid", 5432, "erp",
-                        "public.other", "other-reader", "OTHER_DB", "items"),
-                SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db2.example.invalid", 5432, "erp",
-                        "public.items", "other-reader", "OTHER_DB", "items"),
+                        "public.items", "other-reader", "ERP_DB", "items"),
                 SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db.example.invalid", 5432, "erp",
-                        "public.items", "other-reader", "OTHER_DB", "other-items"),
+                        "public.items", "reader", "OTHER_DB", "items"),
+                SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db.example.invalid", 5432, "erp",
+                        "public.items", null, null, "items"),
+                SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db.example.invalid", 5432, "erp",
+                        "public.other", "reader", "ERP_DB", "items"),
+                SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db2.example.invalid", 5432, "erp",
+                        "public.items", "reader", "ERP_DB", "items"),
+                SourceDefinition.database("run-target", "items-2", DatabaseKind.POSTGRESQL, "db.example.invalid", 5432, "erp",
+                        "public.items", "reader", "ERP_DB", "other-items"),
                 renamed.withOrderColumns(List.of("code")));
         Source current = on;
         for (SourceDefinition definition : moved) {
@@ -137,6 +147,10 @@ class CollectionRunsTest {
         assertThat(due(pack, AT.plusSeconds(3599))).containsExactly("minutely");
         assertThat(due(pack, AT.plusSeconds(3600))).containsExactly("hourly", "minutely");
 
+        // 다른 수집이 돌고 있어 건너뛴 것은 돈 것이 아니다: 간격을 쓰지 않는다.
+        this.runs.record(run(hourly, CollectionRun.Trigger.SCHEDULED, AT.plusSeconds(3600), CollectionRun.Outcome.SKIPPED));
+        assertThat(due(pack, AT.plusSeconds(3601))).contains("hourly");
+        assertThat(this.sources.anyScheduled()).isTrue();
         // 사람이 돌린 수집은 예약의 때를 바꾸지 않는다.
         this.runs.record(run(hourly, CollectionRun.Trigger.MANUAL, AT.plusSeconds(3000), CollectionRun.Outcome.ACCEPTED));
         assertThat(due(pack, AT.plusSeconds(3600))).contains("hourly");

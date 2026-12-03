@@ -152,6 +152,8 @@ public final class VerifyMain {
             settings.put("spring.datasource.password", database.getPassword());
             settings.put("server.port", "0");
             settings.put("tabnit.packs-dir", packs.toString());
+            // 예약한 수집을 보는 일꾼을 띄우지 않는다: 이 실행은 예약을 쓰지 않는다.
+            settings.put("tabnit.sources.schedule-tick", "0s");
             settings.put("spring.main.banner-mode", "off");
             settings.put("logging.level.root", "WARN");
             AtomicLong seconds = new AtomicLong();

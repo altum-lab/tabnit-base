@@ -104,7 +104,16 @@ class SourceCollectionRuns {
 		String target = "sourceId=" + source.id();
 		long started = this.audit.record(
 				new AuditEntry(now, SCHEDULER, SCHEDULED_ACTION, target, null, AuditOutcome.STARTED, null, null, null));
-		CollectionRun run = run(source, CollectionRun.Trigger.SCHEDULED, SCHEDULER, now);
+		CollectionRun run;
+		try {
+			run = run(source, CollectionRun.Trigger.SCHEDULED, SCHEDULER, now);
+		}
+		catch (RuntimeException e) {
+			// 이력을 남기지 못했다 (판은 들어갔을 수 있다). 하기 전의 줄만 남지 않게 닫는 줄을 남기고 다시 던진다.
+			this.audit.record(new AuditEntry(now, SCHEDULER, SCHEDULED_ACTION, target, null, AuditOutcome.FAILED, null,
+					"reasonCode=RUN_NOT_RECORDED; scheduledBy=" + source.scheduledBy(), started));
+			throw e;
+		}
 		boolean done = run.outcome() == CollectionRun.Outcome.ACCEPTED || run.outcome() == CollectionRun.Outcome.UNCHANGED;
 		// 예약이 돌린 수집은 누가 시킨 요청이 아니다: 누가 예약했는지를 함께 남긴다.
 		this.audit.record(new AuditEntry(now, SCHEDULER, SCHEDULED_ACTION, target, null,
@@ -157,8 +166,9 @@ class SourceCollectionRuns {
 			try {
 				return collect(source, now);
 			}
-			catch (RuntimeException e) {
-				// 예상하지 못한 오류. 삼키지 않는다: 기록에 남기고 이력에 실패로 적는다. 문구는 이력에 싣지 않는다.
+			catch (RuntimeException | Error e) {
+				// 예상하지 못한 오류 (메모리가 모자란 것도 여기로 온다). 삼키지 않는다: 기록에 남기고 이력에 실패로 적는다.
+				// 문구는 이력에 싣지 않는다. 이력에 남겨야 이 소스가 간격을 지켜 다시 돌고, 뒤의 소스가 막히지 않는다.
 				// 판 올리기가 판을 넣은 뒤에 난 오류일 수 있다: 그때는 판의 기록과 감사 기록에 그 판이 있다.
 				log.error("소스 {} 의 수집이 오류로 끝났습니다", source.id(), e);
 				return Result.failed("COLLECTION_ERROR");

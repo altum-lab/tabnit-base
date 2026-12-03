@@ -41,9 +41,9 @@ class SourceCollectionScheduler implements SmartLifecycle {
 	private ScheduledExecutorService worker;
 
 	SourceCollectionScheduler(Sources sources, SourceCollectionRuns runs, Clock clock, Duration tick) {
-		if (tick.isNegative()) {
-			throw new IllegalStateException("설치 설정 tabnit.sources.schedule-tick 이 틀렸습니다. 0 (예약을 돌리지 않는다)이나 양의"
-					+ " 시간 (예: 30s)을 적으세요.");
+		if (tick.isNegative() || (!tick.isZero() && tick.toMillis() < 1)) {
+			throw new IllegalStateException("설치 설정 tabnit.sources.schedule-tick 이 틀렸습니다. 0 (예약을 돌리지 않는다)이나"
+					+ " 1밀리초 이상의 시간 (예: 30s)을 적으세요.");
 		}
 		this.sources = sources;
 		this.runs = runs;
@@ -87,7 +87,10 @@ class SourceCollectionScheduler implements SmartLifecycle {
 
 	private void tick() {
 		try {
-			runDue(this.clock.instant());
+			// 예약이 하나도 없으면 시계를 읽지 않는다: 예약을 쓰지 않는 설치에서 이 일꾼은 아무것에도 닿지 않는다.
+			if (this.sources.anyScheduled()) {
+				runDue(this.clock.instant());
+			}
 		}
 		catch (Throwable e) {
 			// 예약한 소스를 읽지 못했거나 (저장소에 닿지 못했다) 수집이 오류로 끝났다 (메모리가 모자란 것도 여기로 온다).

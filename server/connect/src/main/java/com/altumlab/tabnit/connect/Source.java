@@ -24,9 +24,10 @@ public record Source(String id, SourceDefinition definition, boolean enabled, in
     }
 
     /**
-     * 어디에서 읽어 어디에 넣는 소스인가를 한 줄로 적은 것: Pack, 입력 자료, 종류, 붙는 곳, 표나 주소, 차례를 정하는 열.
-     * 이름, 로그인할 이름, 비밀 값의 이름, 쓰는지, 예약은 들지 않는다. 마지막으로 읽은 표가 지금의 소스의 것인지 견주는 데
-     * 쓴다: 이것이 달라지면 앞의 표와 견줄 수 없다.
+     * 어디에서 무엇으로 읽어 어디에 넣는 소스인가를 한 줄로 적은 것: Pack, 입력 자료, 종류, 붙는 곳, 표나 주소, 차례를
+     * 정하는 열, 로그인할 이름, 비밀 값의 이름. 로그인할 이름과 접속 키가 다르면 같은 표나 주소에서 다른 자료가 읽힐 수
+     * 있다 (사용자마다 다른 스키마, 행 수준의 권한, 키마다 다른 답): 그것도 "읽는 곳"이다. 소스의 이름, 쓰는지, 예약은
+     * 들지 않는다. 마지막으로 읽어 넣은 표가 지금의 소스의 것인지 견주고, 예약을 그대로 둘지 정하는 데 쓴다.
      */
     public String target() {
         SourceDefinition d = this.definition;
@@ -34,7 +35,7 @@ public record Source(String id, SourceDefinition definition, boolean enabled, in
         StringBuilder target = new StringBuilder();
         for (String part : new String[] { d.packId(), d.inputSourceId(), d.kind() == null ? null : d.kind().name(),
                 d.databaseKind() == null ? null : d.databaseKind().name(), d.host(), d.port() == null ? null : d.port().toString(),
-                d.database(), d.table(), d.url(), String.join(",", d.orderColumns()) }) {
+                d.database(), d.table(), d.url(), String.join(",", d.orderColumns()), d.username(), d.secretName() }) {
             target.append(part == null ? "-" : part.length() + ":" + part).append('|');
         }
         return target.toString();

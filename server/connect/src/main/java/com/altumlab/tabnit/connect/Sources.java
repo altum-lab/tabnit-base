@@ -73,11 +73,12 @@ public class Sources {
             throw new SourceRejectedException("SOURCE_PACK_FIXED", "packId",
                     "소스의 Pack 은 바꿀 수 없습니다. 이 소스를 쓰지 않음으로 바꾸고 그 Pack 에 새 소스를 등록하세요.");
         }
-        // 어디에서 읽어 어디에 넣는지가 달라지면 예약을 지운다 (카드 C-26, D2 AD-499): 예약은 판 올리기 권한이 있는 사람이
-        // 그 표를 그 입력 자료에 넣기로 한 것이다. 다른 표나 다른 입력 자료가 되면 다시 예약해야 돈다. 이름, 로그인할 이름,
-        // 비밀 값의 이름, 쓰는지를 고치는 것은 예약을 그대로 둔다.
+        // 어디에서 무엇으로 읽어 어디에 넣는지가 달라지면 예약을 지운다 (카드 C-26, D2 AD-499): 예약은 판 올리기 권한이
+        // 있는 사람이 그 표를 그 입력 자료에 넣기로 한 것이다. 다른 표, 다른 입력 자료, 다른 로그인이 되면 다시 예약해야 돈다.
+        // 쓰지 않던 소스를 다시 쓰는 것으로 바꿀 때도 지운다: 멈춰 있던 예약을 시스템 권한만으로 다시 돌리지 않는다.
+        // 소스의 이름을 고치는 것과 쓰지 않음으로 바꾸는 것은 예약을 그대로 둔다.
         Source after = new Source(stored.id(), definition, enabled, stored.version(), stored.createdAt());
-        boolean keepSchedule = stored.target().equals(after.target());
+        boolean keepSchedule = stored.target().equals(after.target()) && !(enabled && !stored.enabled());
         int updated;
         try {
             updated = this.jdbc.update("""
@@ -153,7 +154,8 @@ public class Sources {
      * 그 때에 예약한 수집을 돌릴 소스 (카드 C-26, D2 AD-499). 식별자의 차례다.
      *
      * <p>쓰는 소스이고 예약이 있으며, 예약이 돌린 마지막 수집의 때에 간격을 더한 때가 지났거나 예약이 돌린 수집이 아직
-     * 없는 것이다. 사람이 돌린 수집은 예약의 때를 바꾸지 않는다. 놓친 때가 여럿이어도 한 번만 돈다: 돌고 나면 다음 때는
+     * 없는 것이다. 사람이 돌린 수집은 예약의 때를 바꾸지 않는다. 다른 수집이 돌고 있어 건너뛴 것 (SKIPPED)은 돈 것이
+     * 아니다: 간격을 쓰지 않고 다음에 볼 때 다시 돌릴 것이다. 놓친 때가 여럿이어도 한 번만 돈다: 돌고 나면 다음 때는
      * 그 수집의 때에 간격을 더한 때다.
      *
      * @param now 지금. 부르는 쪽이 준다
@@ -163,10 +165,16 @@ public class Sources {
                   from connect_source s
                  where s.enabled and s.schedule_minutes is not null
                    and not exists (select 1 from connect_collection_run r
-                                    where r.source_id = s.id and r.trigger_kind = 'SCHEDULED'
+                                    where r.source_id = s.id and r.trigger_kind = 'SCHEDULED' and r.outcome <> 'SKIPPED'
                                       and r.started_at > ?::timestamptz - make_interval(mins => s.schedule_minutes))
                  order by s.id
                 """, ROW, Timestamp.from(now));
+    }
+
+    /** 예약이 있는 쓰는 소스가 하나라도 있는가. 예약을 보는 쪽이 지금 시각을 읽기 전에 묻는다. */
+    public boolean anyScheduled() {
+        return Boolean.TRUE.equals(this.jdbc.queryForObject(
+                "select exists (select 1 from connect_source where enabled and schedule_minutes is not null)", Boolean.class));
     }
 
     private static void requireSchedule(Integer scheduleMinutes) {

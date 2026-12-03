@@ -20,6 +20,7 @@ import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { Badge } from "../Badge";
 import { useLastPack } from "../lastPack";
+import { can } from "../roles";
 
 // 조치 화면. Pack 의 조치를 근거와 함께 보고, 그 자리에서 확정하거나 보류한다.
 // 서버의 listActions, getAction, getChangeImpactScope, decideAction (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -569,6 +570,9 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
     }
   }, [action.appliesTo, loadScope]);
 
+  // 상태를 바꾸는 칸은 조치 결정 권한이 있는 사람에게만 보인다 (카드 D-25). 가리는 것은 편의다: 서버가 확인한다.
+  const mayDecide = can(useContext(SessionContext), "ACTION_DECIDE");
+
   async function decide(decision: DecisionKind) {
     setDeciding(true);
     setRefused(null);
@@ -642,6 +646,8 @@ function Detail({ action, onAction }: { action: Action; onAction: (changed: Acti
           <p data-testid="action-final">
             {STATUS_LABEL[action.status] ?? action.status} 상태의 조치는 바꿀 수 없습니다.
           </p>
+        ) :  !mayDecide ? (
+          <p data-testid="decide-not-allowed">조치의 상태를 바꾸는 것은 현업 담당자의 역할이 있는 사용자가 합니다.</p>
         ) : (
           <form onSubmit={(event) => event.preventDefault()}>
             <p>
@@ -720,6 +726,8 @@ function AssigneeSection({
   onRefused: () => void;
 }) {
   const timeZone = useContext(SessionContext)?.timeZone;
+  // 담당자를 바꾸는 칸은 조치 결정 권한이 있는 사람에게만 보인다 (카드 D-25).
+  const mayDecide = can(useContext(SessionContext), "ACTION_DECIDE");
   const [users, setUsers] = useState<Loaded<string[]>>({ kind: "loading" });
   const [chosen, setChosen] = useState("");
   const [note, setNote] = useState("");
@@ -817,6 +825,8 @@ function AssigneeSection({
       {refused && <p role="alert">{refused}</p>}
       {finished ? (
         <p data-testid="assignee-final">끝난 조치의 담당자는 바꿀 수 없습니다.</p>
+      ) :  !mayDecide ? (
+        <p data-testid="assign-not-allowed">담당자를 바꾸는 것은 현업 담당자의 역할이 있는 사용자가 합니다.</p>
       ) : (
         <form onSubmit={(event) => event.preventDefault()}>
           {users.kind === "loading" && <p role="status">사용자의 목록을 불러오는 중입니다…</p>}

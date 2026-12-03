@@ -1,10 +1,12 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useContext } from "react";
 import { Link } from "react-router";
 import { type Action, type ActionGroupList, api } from "../api/client";
 import { CONNECTION_FAILED, isProblem, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
 import { Pager } from "./Pager";
 import { Badge } from "../Badge";
+import { can } from "../roles";
+import { SessionContext } from "../session";
 
 // 조치를 묶어 보기 (카드 B-29, D2 AD-457). 같은 변동과 같은 규칙에서 나온 조치를 한 줄로 보이고, 묶음의 대기인 조치를
 // 한 번에 확정하거나 확정인 조치를 한 번에 완료한다. 서버의 listActionGroups, listActions, decideActions 를 쓴다.
@@ -60,6 +62,7 @@ function countOf(group: Group, status: string) {
 }
 
 export function ActionGroups({ filters, onMove }: { filters: Filters; onMove: (offset: number) => void }) {
+  const mayDecide = can(useContext(SessionContext), "ACTION_DECIDE");
   const { packId, status, changeEventId, assignee, offset } = filters;
   const [view, setView] = useState<View>({ kind: "loading" });
   const [opened, setOpened] = useState<string[]>([]);
@@ -288,7 +291,8 @@ export function ActionGroups({ filters, onMove }: { filters: Filters; onMove: (o
                     ))}
                   </td>
                   <td>
-                    {(Object.keys(BULK) as BulkKind[]).map((kind) => {
+                    {/* 묶음을 한 번에 바꾸는 단추는 조치 결정 권한이 있는 사람에게만 보인다 (카드 D-25). */}
+                    {mayDecide && (Object.keys(BULK) as BulkKind[]).map((kind) => {
                       const count = countOf(group, BULK[kind].from);
                       if (count === 0) {
                         return null;

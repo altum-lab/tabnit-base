@@ -83,7 +83,10 @@ public final class ChangeFeedSignature {
         String target = packId + "/" + inputSourceId + "/" + effectiveDate;
         if (packId.indexOf('/') >= 0 || inputSourceId.indexOf('/') >= 0 || !line.group(2).equals(target)) {
             throw new ChangeFeedRejectedException("TARGET_MISMATCH", "이 변동 피드는 다른 곳에 넣도록 서명한 것입니다. 서명한 목록에 적힌"
-                    + " Pack, 입력 자료, 적용일이 이 요청의 것 (" + shown(target) + ")과 같아야 합니다. 넣을 곳과 적용일을 확인하세요.");
+                    + " Pack, 입력 자료, 적용일이 이 요청의 것 (" + shown(target) + ")과 같아야 합니다. 넣을 곳과 적용일을 확인하세요.",
+                    // 기록에는 요청의 값을 뺀 글을 남긴다 (넣을 곳은 감사 기록의 대상에 따로 남는다).
+                    "이 변동 피드는 다른 곳에 넣도록 서명한 것입니다. 서명한 목록에 적힌 Pack, 입력 자료, 적용일이 이 요청의 것과"
+                            + " 같아야 합니다. 넣을 곳과 적용일을 확인하세요.");
         }
     }
 

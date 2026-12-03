@@ -70,6 +70,7 @@
           }
         ]
       },
+      "confirmed": "2026-12-03",
       "sources": [
         "questions/acceptance/data/safety-sheet-defects.csv: data/safety-sheet-v4.csv (마지막 판, 항목 14개)에서 만들었다",
         "mappings/safety-sheet.ttl 에 격리의 기준 0.85 를 적은 사본으로 시나리오를 처음부터 넣고 돌려 본다 (예시 Pack 의 매핑에는 기준이 없다)",

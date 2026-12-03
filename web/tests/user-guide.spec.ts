@@ -77,6 +77,14 @@ const refused: { loginId: string; target: string }[] = [];
  * 18절 "사용자를 관리한다"의 만들기: 아이디와 임시 비밀번호를 적고 역할을 골라 만들기를 누른다.
  * 0절 "비밀번호": 임시 비밀번호로 처음 로그인하면 비밀번호를 바꾸는 화면만 보이고, 바꾸면 다른 화면이 열린다.
  */
+// 화면에 칸이 없는 일을 주소로 직접 부르면 서버가 거부한다 (0절: 가리는 것은 편의이고 권한은 서버가 확인한다).
+async function refusedByServer(page: Page, path: string) {
+  const token = (await page.context().cookies()).find((cookie) => cookie.name === "XSRF-TOKEN");
+  const response = await page.request.post(path, { data: {}, headers: { "X-XSRF-TOKEN": token!.value } });
+  expect(response.status(), `${path} 를 직접 부르면 거부한다`).toBe(403);
+  expect(((await response.json()) as { detail: string }).detail).toContain(REFUSAL);
+}
+
 async function signInAs(browser: Browser, baseURL: string | undefined, role: string) {
   const loginId = `guide-${ROLES.indexOf(role)}-${Date.now().toString(36)}`;
   const adminContext = await browser.newContext({ baseURL });
@@ -190,7 +198,8 @@ baseTest("2부 데이터 관리자: 판을 올리고 영향 범위를 본다 (7�
   await baseExpect(asker.getByTestId("entity-impact")).toBeVisible();
   await expect(asker.getByTestId("entity-impact")).toContainText("저장하지 않습니다");
 
-  // 0절과 10절의 끝. 조치는 보지만 결정하지 못한다: 단추는 보이는데 누르면 서버가 거부하고 아무것도 바뀌지 않는다.
+  // 0절과 10절의 끝. 조치는 보지만 결정하지 못한다: 상태를 바꾸는 칸이 없고 까닭이 적혀 있다 (카드 D-25).
+  // 주소로 직접 불러도 서버가 거부하고 아무것도 바뀌지 않는다.
   await go(page, "조치");
   await page.getByLabel("Pack").selectOption("e2e-changes");
   await page.getByLabel("상태").selectOption({ label: "대기" });
@@ -199,8 +208,10 @@ baseTest("2부 데이터 관리자: 판을 올리고 영향 범위를 본다 (7�
   await row.getByRole("button", { name: "근거와 이력 보기" }).click();
   const panel = page.locator("[data-detail-of]").filter({ has: page.getByRole("region", { name: "이력" }) }).first();
   const actionId = await row.getAttribute("data-action-id");
-  await panel.getByRole("button", { name: "확정" }).click();
-  await expect(panel.getByRole("alert")).toContainText(REFUSAL);
+  await expect(panel.getByTestId("decide-not-allowed")).toContainText("현업 담당자의 역할이 있는 사용자가 합니다");
+  await expect(panel.getByRole("button", { name: "확정" })).toHaveCount(0);
+  await expect(panel.getByTestId("assign-not-allowed")).toBeVisible();
+  await refusedByServer(page, "/api/v1/action-decisions");
   refused.push({ loginId, target: "POST /api/v1/action-decisions" });
   // 아무것도 바뀌지 않았다: 화면의 줄도, 서버에 다시 물은 대기인 조치의 목록에도 그 조치가 그대로 있다.
   await expect(row.getByTestId("status")).toHaveText("대기");
@@ -296,7 +307,7 @@ baseTest("3부 현업 담당자: 조치를 보류하고 확정하고 완료한�
   expect(await values.locator("tbody").innerText()).not.toBe(onDay);
   await expect(page.getByRole("group", { name: "관계 목록 내보내기" }).or(page.getByText("이 조회 시점에 유효한 관계가 없습니다")).first()).toBeVisible();
 
-  // 0절과 8절의 끝. 판은 올리지 못한다: 단추는 보이는데 누르면 서버가 거부한다.
+  // 0절과 8절의 끝. 판은 올리지 못한다: 올리는 칸이 없고 까닭이 적혀 있다 (카드 D-25). 주소로 직접 불러도 서버가 거부한다.
   await go(page, "변동 감지");
   const latestEdition = async () => {
     const packs = (await (await page.request.get("/api/v1/packs")).json()) as {
@@ -306,9 +317,11 @@ baseTest("3부 현업 담당자: 조치를 보류하고 확정하고 완료한�
     return JSON.stringify(source.latestEdition);
   };
   const editionBefore = await latestEdition();
-  await fillUpload(page, "현업 담당자가 올려 본다", 7);
-  await page.getByRole("button", { name: "올리기", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: REFUSAL })).toBeVisible();
+  await page.getByLabel("Pack", { exact: true }).selectOption("e2e-changes");
+  await expect(page.getByTestId("upload-not-allowed")).toContainText("데이터 관리자의 역할이 있는 사용자가 합니다");
+  await expect(page.getByRole("button", { name: "올리기", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "올리지 않고 돌려 보기" })).toHaveCount(0);
+  await refusedByServer(page, "/api/v1/editions");
   await expect(page.getByTestId("outcome")).toHaveCount(0);
   refused.push({ loginId, target: "POST /api/v1/editions" });
   // 아무것도 올라가지 않았다: 서버에 다시 물어도 그 입력 자료의 가장 새 판이 그대로다.
@@ -475,7 +488,7 @@ baseTest("5부 시스템 운영자: 다시 처리하고, 사용자와 감사 기
   await baseExpect(rows.first()).toContainText(loginId);
   expect(await rows.count()).toBeGreaterThanOrEqual(2);
   // 0절과 19절: 권한이 없어 서버가 거부한 시도가 그 사람의 아이디와 accessDenied 로 남고, 어느 주소였는지가 대상에 있다.
-  // 앞의 두 시험 (데이터 관리자의 조치 확정, 현업 담당자의 판 올리기)이 누른 것이다.
+  // 앞의 두 시험 (데이터 관리자의 조치 확정, 현업 담당자의 판 올리기)이 주소로 직접 부른 것이다.
   expect(refused.length, "앞의 시험이 거부된 시도를 남겼다").toBe(2);
   for (const attempt of refused) {
     await page.getByLabel("누가", { exact: true }).fill(attempt.loginId);

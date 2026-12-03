@@ -1,6 +1,6 @@
 import { SourceCollector } from "./SourceCollector";
 import { EntityName } from "./EntityName";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   api,
@@ -18,6 +18,8 @@ import { UnprocessedChanges } from "./UnprocessedChanges";
 import { QuarantinedRows, QuarantinedSummary } from "./QuarantinedRows";
 import { Badge } from "../Badge";
 import { useLastPack } from "../lastPack";
+import { can } from "../roles";
+import { SessionContext } from "../session";
 
 // 변동 감지 화면. 파일 하나를 입력 자료의 새 판으로 올리고, 바뀐 항목과 그 처리 결과를 본다.
 // 서버의 listPacks 와 submitEdition (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -49,6 +51,7 @@ type Trial =
 const KIND_LABEL: Record<string, string> = { ADDED: "추가", CHANGED: "변경", REMOVED: "삭제" };
 
 export function ChangesPage() {
+  const mayUpload = can(useContext(SessionContext), "EDITION_WRITE");
   const [packs, setPacks] = useState<Packs>({ kind: "loading" });
   // 고른 Pack 은 주소에도 둔다: 지난 판을 고른 채로 다른 화면에 다녀와도 같은 Pack 이 골라져 있다 (D-16).
   const [params, setParams] = useSearchParams();
@@ -236,90 +239,99 @@ export function ChangesPage() {
               ))}
             </select>
           </p>
-          <p>
-            <label htmlFor="input-source">입력 자료</label>{" "}
-            <select
-              id="input-source"
-              value={inputSourceId}
-              onChange={(e) => {
-                setInputSourceId(e.target.value);
-                setUpload({ kind: "idle" });
-                clearTrial();
-              }}
-              disabled={!pack || upload.kind === "uploading"}
-              required
-            >
-              <option value="">고르세요</option>
-              {pack?.inputSources.map((candidate) => (
-                <option key={candidate.inputSourceId} value={candidate.inputSourceId}>
-                  {/* 이름표와 식별자를 함께 적는다. 이름표가 없으면 서버가 식별자를 이름표로 준다. */}
-                  {candidate.inputSourceLabel === candidate.inputSourceId
-                    ? `${candidate.inputSourceId} (${candidate.fileFormat})`
-                    : `${candidate.inputSourceLabel} (${candidate.inputSourceId}, ${candidate.fileFormat})`}
-                </option>
-              ))}
-            </select>
-          </p>
-          {inputSource && (
-            <p data-testid="latest-edition">
-              {inputSource.latestEdition ? (
-                <>
-                  지금의 판: {inputSource.latestEdition.editionNo}판, 적용일{" "}
-                  <time data-testid="latest-effective-date">{inputSource.latestEdition.effectiveDate}</time>. 새 판의
-                  적용일은 이 날짜보다 늦어야 합니다.
-                </>
-              ) : (
-                <>아직 판이 없습니다. 올리는 파일이 첫 판이 됩니다.</>
+          {/* 판을 올리는 칸은 판 올리기 권한이 있는 사람에게만 보인다 (카드 D-25). 가리는 것은 편의다: 권한은 서버가 확인한다. */}
+          {mayUpload ? (
+            <>
+              <p>
+                <label htmlFor="input-source">입력 자료</label>{" "}
+                <select
+                  id="input-source"
+                  value={inputSourceId}
+                  onChange={(e) => {
+                    setInputSourceId(e.target.value);
+                    setUpload({ kind: "idle" });
+                    clearTrial();
+                  }}
+                  disabled={!pack || upload.kind === "uploading"}
+                  required
+                >
+                  <option value="">고르세요</option>
+                  {pack?.inputSources.map((candidate) => (
+                    <option key={candidate.inputSourceId} value={candidate.inputSourceId}>
+                      {/* 이름표와 식별자를 함께 적는다. 이름표가 없으면 서버가 식별자를 이름표로 준다. */}
+                      {candidate.inputSourceLabel === candidate.inputSourceId
+                        ? `${candidate.inputSourceId} (${candidate.fileFormat})`
+                        : `${candidate.inputSourceLabel} (${candidate.inputSourceId}, ${candidate.fileFormat})`}
+                    </option>
+                  ))}
+                </select>
+              </p>
+              {inputSource && (
+                <p data-testid="latest-edition">
+                  {inputSource.latestEdition ? (
+                    <>
+                      지금의 판: {inputSource.latestEdition.editionNo}판, 적용일{" "}
+                      <time data-testid="latest-effective-date">{inputSource.latestEdition.effectiveDate}</time>. 새 판의
+                      적용일은 이 날짜보다 늦어야 합니다.
+                    </>
+                  ) : (
+                    <>아직 판이 없습니다. 올리는 파일이 첫 판이 됩니다.</>
+                  )}
+                </p>
               )}
+              <p>
+                <label htmlFor="effective-date">적용일</label>{" "}
+                <input
+                  id="effective-date"
+                  type="date"
+                  // 서버가 받는 날짜의 범위다 (D7 2절). 범위를 주지 않으면 브라우저가 연도를 여섯 자리까지 받는다.
+                  min="0001-01-01"
+                  max="9999-12-31"
+                  value={effectiveDate}
+                  onChange={(e) => {
+                    setEffectiveDate(e.target.value);
+                    clearTrial();
+                  }}
+                  required
+                />{" "}
+                <small>이 날부터 새 판의 내용이 유효합니다.</small>
+              </p>
+              <p>
+                <label htmlFor="file">파일</label>{" "}
+                <input
+                  id="file"
+                  type="file"
+                  onChange={(e) => {
+                    setFile(e.target.files?.[0] ?? null);
+                    clearTrial();
+                  }}
+                  required
+                />
+              </p>
+              <button type="submit" disabled={upload.kind === "uploading"}>
+                올리기
+              </button>{" "}
+              {/* 올리기 전에 같은 파일을 돌려 본다. 아무것도 저장하지 않는다. */}
+              <button
+                type="button"
+                onClick={() => void tryOut()}
+                disabled={
+                  !file || !packId || !inputSourceId || !effectiveDate || trial.kind === "running" || upload.kind === "uploading"
+                }
+              >
+                올리지 않고 돌려 보기
+              </button>
+            </>
+          ) : (
+            <p data-testid="upload-not-allowed">
+              판을 올리는 것은 데이터 관리자의 역할이 있는 사용자가 합니다. 아래의 목록은 그대로 볼 수 있습니다.
             </p>
           )}
-          <p>
-            <label htmlFor="effective-date">적용일</label>{" "}
-            <input
-              id="effective-date"
-              type="date"
-              // 서버가 받는 날짜의 범위다 (D7 2절). 범위를 주지 않으면 브라우저가 연도를 여섯 자리까지 받는다.
-              min="0001-01-01"
-              max="9999-12-31"
-              value={effectiveDate}
-              onChange={(e) => {
-                setEffectiveDate(e.target.value);
-                clearTrial();
-              }}
-              required
-            />{" "}
-            <small>이 날부터 새 판의 내용이 유효합니다.</small>
-          </p>
-          <p>
-            <label htmlFor="file">파일</label>{" "}
-            <input
-              id="file"
-              type="file"
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null);
-                clearTrial();
-              }}
-              required
-            />
-          </p>
-          <button type="submit" disabled={upload.kind === "uploading"}>
-            올리기
-          </button>{" "}
-          {/* 올리기 전에 같은 파일을 돌려 본다. 아무것도 저장하지 않는다. */}
-          <button
-            type="button"
-            onClick={() => void tryOut()}
-            disabled={
-              !file || !packId || !inputSourceId || !effectiveDate || trial.kind === "running" || upload.kind === "uploading"
-            }
-          >
-            올리지 않고 돌려 보기
-          </button>
         </form>
       )}
 
       {/* 고른 입력 자료에 등록된 소스가 있으면 그 표를 읽어 판으로 넣는다 (카드 C-24). 결과는 올린 결과와 같은 자리에 보인다. */}
-      {packs.kind === "loaded" && packId && inputSourceId && (
+      {mayUpload && packs.kind === "loaded" && packId && inputSourceId && (
         <SourceCollector
           packId={packId}
           inputSourceId={inputSourceId}

@@ -31,6 +31,8 @@ export function EntityImpactAsker() {
   const [view, setView] = useState<View>({ kind: "idle" });
   // 마지막으로 물은 조건. 쪽을 넘길 때는 칸에 적고 있는 것이 아니라 물은 조건으로 넘긴다.
   const asked = useRef<Asked | null>(null);
+  // 서버가 마지막으로 답한 조회 시점. 쪽을 넘길 때 쓴다.
+  const answered = useRef("");
   // 늦게 온 답이 새 답을 덮지 않게 한다.
   const latest = useRef(0);
 
@@ -43,8 +45,9 @@ export function EntityImpactAsker() {
         params: {
           query: {
             entityId: wanted.entityId,
-            // 비운 것은 보내지 않는다: 서버가 정한다.
-            ...(wanted.asOf ? { asOf: wanted.asOf } : {}),
+            // 비운 것은 보내지 않는다: 서버가 정한다. 다만 쪽을 넘길 때는 첫 답의 조회 시점을 그대로 보낸다 (D7 2절):
+            // 자정을 넘겨도 쪽마다 같은 날짜다.
+            ...(wanted.asOf ? { asOf: wanted.asOf } : offset > 0 && answered.current ? { asOf: answered.current } : {}),
             ...(wanted.includePreviousDay ? { includePreviousDay: true } : {}),
             // 최대 깊이는 적은 글자를 그대로 보낸다. 틀린 값은 서버가 알린다.
             ...(wanted.maxDepth ? { maxDepth: wanted.maxDepth as unknown as number } : {}),
@@ -54,6 +57,9 @@ export function EntityImpactAsker() {
       });
       if (turn !== latest.current) {
         return;
+      }
+      if (data) {
+        answered.current = data.asOf;
       }
       setView(data ? { kind: "loaded", impact: data } : { kind: "failed", message: messageOf(error, response.status) });
     } catch {

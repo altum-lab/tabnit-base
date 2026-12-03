@@ -109,6 +109,8 @@ export function EntityPicker({ asOf, onPick, extras = [], disabled = false, type
   // 마지막으로 찾은 조건 (Pack, 검색어, 거르는 유형). 화면의 목록은 이 조건의 것이다: 다른 쪽을 받을 때와 조회 시점이
   // 바뀌어 다시 받을 때 이것을 쓴다. 칸에 적어 두기만 한 값으로 묻지 않는다.
   const submitted = useRef<Submitted | null>(null);
+  // 서버가 마지막으로 답한 조회 시점. 쪽을 넘길 때 쓴다.
+  const answered = useRef("");
 
   // 칸에 적힌 값으로 새로 찾는다 (찾기 단추, 유형 거르기).
   async function search(offset: number, given?: { packId: string; text: string }) {
@@ -137,10 +139,15 @@ export function EntityPicker({ asOf, onPick, extras = [], disabled = false, type
     const turn = ++latest.current;
     setFound({ kind: "loading" });
     try {
-      const query = { ...wanted, offset, ...(asOf ? { asOf } : {}) };
+      // 조회 시점을 비운 채 쪽을 넘기면 첫 답의 조회 시점을 그대로 보낸다 (D7 2절): 자정을 넘겨도 쪽마다 같은 날짜다.
+      const pinned = asOf || (offset > 0 ? answered.current : "");
+      const query = { ...wanted, offset, ...(pinned ? { asOf: pinned } : {}) };
       const { data, error, response } = await api.GET("/api/v1/entities", { params: { query } });
       if (turn !== latest.current) {
         return;
+      }
+      if (data) {
+        answered.current = data.asOf;
       }
       setFound(data ? { kind: "loaded", list: data } : { kind: "failed", message: messageOf(error, response.status) });
     } catch {

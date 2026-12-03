@@ -490,7 +490,7 @@ GET /api/v1/entities?packId={Pack 의 식별자}&q={검색어}&entityType={유�
 - **유형으로 거르기.** 상위 유형을 적으면 그 하위 유형의 개체도 나온다 (Pack 의 온톨로지로 푼다). 여러 유형을 적으면 그 가운데 하나에 드는 개체다.
 - **순서.** 개체의 `id` 의 글자 코드 순이다. 어디에 맞았는지, 얼마나 잘 맞았는지로 차례를 바꾸지 않는다.
 - 한 개체가 키와 값에 함께 맞거나 값 여럿에 맞아도 한 번만 나온다. 어디에 맞았는지는 답에 없다.
-- 찾는 것도 감사 기록에 남는다 (기능 이름 `searchEntities`, 대상은 `packId` 와 `q` 와 `attribute`. 견준 값 `attributeValue` 는 남기지 않는다).
+- 찾는 것도 감사 기록에 남는다 (기능 이름 `searchEntities`, 대상은 `packId` 와 `q` 와 `attribute` 와 `attributeValue`. 견준 값도 검색어와 같이 남긴다 [AD-517]).
 
 응답 (200): `packId`, `asOf` (답에 쓴 날짜), `q` (답에 쓴 검색어. 없었으면 빈 글자), `attribute` 와 `attributeValue` (거른 속성과 견준 값. 거르지 않았으면 둘 다 `null`), `total`, `offset`, `limit`, `entities` (2절 "개체"의 모양).
 

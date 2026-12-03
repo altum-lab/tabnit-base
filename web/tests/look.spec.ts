@@ -68,17 +68,23 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto(screen.path);
       await expect(page.getByRole("heading", { name: screen.label, level: 1 })).toBeVisible();
 
-      // 같은 틀: 위 띠에 마크와 이름, 메뉴에 지금의 화면이 표시된다.
+      // 같은 틀: 위 띠에 마크와 이름, 왼쪽의 메뉴에 지금의 화면이 표시된다 (카드 D-26: 메뉴를 위 띠에서 왼쪽으로 옮겼다).
       const banner = page.getByRole("banner");
+      const menu = page.getByRole("navigation", { name: "화면" });
       const mark = banner.getByTestId("brand-mark");
       await expect(mark).toBeVisible();
       expect(await mark.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0), "마크 그림이 실제로 그려진다").toBe(true);
       await expect(banner.getByText("Tabnit Base")).toBeVisible();
-      const current = banner.getByRole("link", { name: screen.label });
+      const current = menu.getByRole("link", { name: screen.label });
       await expect(current).toHaveAttribute("aria-current", "page");
-      // 메뉴는 가로로 놓인다 (꾸미지 않은 목록은 세로다).
-      const boxes = await Promise.all(SCREENS.map((one) => banner.getByRole("link", { name: one.label }).boundingBox()));
-      expect(new Set(boxes.map((box) => Math.round(box!.y))).size, "메뉴가 한 줄에 놓인다").toBe(1);
+      // 메뉴는 본문의 왼쪽에 한 줄로 서고, 위 띠의 아래에 놓인다. 꾸미지 않은 목록과 달리 항목마다 그림이 있고 점이 없다.
+      const boxes = await Promise.all(SCREENS.map((one) => menu.getByRole("link", { name: one.label }).boundingBox()));
+      expect(new Set(boxes.map((box) => Math.round(box!.x))).size, "메뉴가 한 줄로 선다").toBe(1);
+      const heading = await page.getByRole("heading", { name: screen.label, level: 1 }).boundingBox();
+      expect(Math.max(...boxes.map((box) => box!.x + box!.width)), "메뉴가 본문의 왼쪽에 있다").toBeLessThanOrEqual(heading!.x);
+      expect(Math.min(...boxes.map((box) => box!.y)), "메뉴가 위 띠의 아래에 있다").toBeGreaterThanOrEqual((await banner.boundingBox())!.height);
+      await expect(current.locator("svg")).toBeVisible();
+      expect(await menu.getByRole("list").first().evaluate((list) => getComputedStyle(list).listStyleType)).toBe("none");
 
       // 시연 앱의 바탕색. 기기의 설정을 따른다.
       expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(PAGE_BACKGROUND[scheme]);
@@ -88,7 +94,7 @@ for (const scheme of ["light", "dark"] as const) {
       // 읽을 수 있다.
       await expectReadable(page.getByRole("heading", { name: screen.label, level: 1 }), `${screen.label} 의 제목`);
       await expectReadable(current, `${screen.label} 의 메뉴`);
-      await expectReadable(banner.getByRole("link", { name: SCREENS.find((one) => one !== screen)!.label }), "다른 화면의 메뉴");
+      await expectReadable(menu.getByRole("link", { name: SCREENS.find((one) => one !== screen)!.label }), "다른 화면의 메뉴");
       await expectReadable(banner.getByTestId("session-user"), "로그인한 사람");
       await expectReadable(banner.getByRole("button", { name: "로그아웃" }), "로그아웃 단추");
     }

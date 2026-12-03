@@ -5,6 +5,7 @@ import { CONNECTION_FAILED, messageOf } from "./api/problem";
 import { ActionsPage } from "./pages/ActionsPage";
 import { AuditPage } from "./pages/AuditPage";
 import { ChangesPage } from "./pages/ChangesPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { Brand } from "./Brand";
 import { ImpactPage } from "./pages/ImpactPage";
 import { InboxPage, INBOX_CHANGED } from "./pages/InboxPage";
@@ -30,6 +31,7 @@ import { can, type Permission, roleLabels } from "./roles";
 // 볼 수 없다고 알리고, 권한은 서버가 확인한다.
 // 메뉴의 그림. 선으로만 그린 작은 그림이고 뜻은 옆의 글자가 전한다 (화면 낭독기에는 숨긴다).
 const ICONS = {
+  home: "M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9Z",
   bolt: "M13 2 4 14h7l-1 8 9-12h-7l1-8Z",
   scope: "M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z",
   check: "M4 12.5 9.5 18 20 6.5",
@@ -59,6 +61,7 @@ const SCREENS: {
   group: string;
   icon: keyof typeof ICONS;
 }[] = [
+  { path: "/dashboard", label: "대시보드", element: <DashboardPage />, needs: null, group: "개요", icon: "home" },
   { path: "/changes", label: "변동 감지", element: <ChangesPage />, needs: null, group: "변동 대응", icon: "bolt" },
   { path: "/impact", label: "영향 범위", element: <ImpactPage />, needs: null, group: "변동 대응", icon: "scope" },
   { path: "/actions", label: "조치", element: <ActionsPage />, needs: null, group: "변동 대응", icon: "check" },

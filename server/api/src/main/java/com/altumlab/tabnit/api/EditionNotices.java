@@ -28,6 +28,10 @@ final class EditionNotices {
 			case "BLANK_KEY" -> row + "을 건너뛰었습니다. 키가 되는" + column + "이(가) 비어 있습니다." + FIX_ROW;
 			case "KEY_TOO_LONG" -> row + "을 건너뛰었습니다. 키가 되는" + column + "의 값이 너무 깁니다" + value
 					+ ". 키를 줄여" + FIX_ROW;
+			case "REMOVE_UNKNOWN_KEY" -> row + "을 건너뛰었습니다. 지운다고 적은 키가 바로 앞 판에 없습니다" + value
+					+ ". 이미 지워졌거나 키가 틀렸습니다. 키를 확인하세요.";
+			case "INVALID_CHANGE_MARK" -> row + "을 건너뛰었습니다." + column + "의 값을 알 수 없습니다" + value
+					+ ". 넣거나 고치려면 비우거나 UPSERT, 지우려면 REMOVE 를 적어" + FIX_ROW;
 			case "DUPLICATE_ITEM_KEY" -> row + "을 건너뛰었습니다. 같은 키의 행이 파일에 둘 이상 있습니다" + value
 					+ ". 어느 것이 맞는지 정해 하나만 남기고" + FIX_ROW;
 			case "VALUE_WITHOUT_KEY" -> row + "을 건너뛰었습니다." + column + "이(가) 비어 있는데 그 개체의 값은 적혀 있습니다."

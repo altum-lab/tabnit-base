@@ -60,7 +60,8 @@ public class EditionComparisons {
 
     private Edition edition(String editionId) {
         return jdbc.query("""
-                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at
+                select id, pack_id, input_source_id, edition_no, effective_date, content_hash, file_name, received_at,
+                       kind
                   from edition
                  where id = ?
                 """, EditionRecords.EDITION, editionId)

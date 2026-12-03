@@ -1397,6 +1397,11 @@ export interface components {
             /** @description 무엇이 바뀌었는가. 이미 그 상태였으면 (같은 역할, 이미 쓰지 않음) 거짓이고 그 사람의 로그인도 끝나지 않는다 */
             changed: boolean;
         };
+        /**
+         * @description 판의 종류 (D2 AD-467, AD-494). FULL 전체 판: 입력 자료의 모든 행을 담는다 (없는 행은 삭제다). PARTIAL 변경 묶음: 바뀐 행만 담는다. 담긴 행만 넣거나 고치고, 예약 열 tabnit_change 에 REMOVE 라고 적은 행만 지운다. 담기지 않은 행은 그대로다. 판을 올릴 때 주지 않으면 FULL 이다
+         * @enum {string}
+         */
+        EditionKind: "FULL" | "PARTIAL";
         ApiTokenList: {
             /** @description 이름의 글자 코드 순 */
             tokens: components["schemas"]["ApiToken"][];
@@ -2436,6 +2441,7 @@ export interface components {
             inputSourceLabel: string;
             /** @description 그 입력 자료 안에서의 판 번호. 1 부터 */
             editionNo: number;
+            kind: components["schemas"]["EditionKind"];
             /**
              * Format: date
              * @description 판의 적용일
@@ -2457,7 +2463,7 @@ export interface components {
         };
         EditionSubmission: {
             /**
-             * @description ACCEPTED 는 새 판을 만들었다. UNCHANGED 는 내용이 바로 앞 판과 같아 판을 만들지 않았다
+             * @description ACCEPTED 는 새 판을 만들었다. UNCHANGED 는 판을 만들지 않았다: 내용이 바로 앞 판과 같거나 (같은 종류의 같은 파일), 변경 묶음이 바꾸는 것이 하나도 없다
              * @enum {string}
              */
             outcome: "ACCEPTED" | "UNCHANGED";
@@ -2469,16 +2475,17 @@ export interface components {
             inputSourceLabel: string;
             /** @description 그 입력 자료 안에서의 판 번호 */
             editionNo: number;
+            kind: components["schemas"]["EditionKind"];
             /**
              * Format: date
              * @description 그 판의 적용일. UNCHANGED 면 앞 판의 것이다
              */
             effectiveDate: string;
-            /** @description 받아들인 항목(행)의 수. UNCHANGED 면 0 */
+            /** @description 받아들인 항목(행)의 수. UNCHANGED 면 0. 변경 묶음을 받아들였으면 그 판의 항목 전체의 수다 (담긴 행에 더해 앞 판에서 이어 둔 항목을 센다) */
             itemCount: number;
-            /** @description 앞 판과 비교해 바뀐 항목. 첫 판이거나 UNCHANGED 면 비어 있다 */
+            /** @description 앞 판과 비교해 바뀐 항목. 전체 판의 첫 판이거나 UNCHANGED 면 비어 있다. 변경 묶음은 앞 판이 없어도 담긴 행이 모두 추가로 나온다 */
             changes: components["schemas"]["EditionChange"][];
-            /** @description 투입의 알림 (건너뛴 행 등). UNCHANGED 면 비어 있다 */
+            /** @description 투입의 알림 (건너뛴 행 등). 내용이 앞 판과 같아 UNCHANGED 면 비어 있다. 바꾸는 것이 없어 UNCHANGED 인 변경 묶음은 그 묶음을 읽으며 나온 알림이 여기에만 있다 (판이 없어 저장하지 않는다) */
             notices: components["schemas"]["EditionNotice"][];
             /** @description 이 요청이 함께 다시 처리한, 앞선 판의 변동. 전에 처리에 실패해 남아 있던 것이다. 보통 비어 있다 */
             retriedChanges: components["schemas"]["RetriedChange"][];
@@ -3826,11 +3833,12 @@ export interface operations {
                      * @description 올리는 파일. 파일의 이름은 기록에 남긴다
                      */
                     file: string;
+                    kind?: components["schemas"]["EditionKind"];
                 };
             };
         };
         responses: {
-            /** @description 판을 받아들였거나(ACCEPTED), 내용이 바로 앞 판과 같아 판을 만들지 않았다(UNCHANGED). changes 의 순서는 항목의 키의 글자 코드 순이다. notices 의 순서는 행 번호, 종류, 코드, 내용 순이다. retriedChanges 의 순서는 처리한 차례다 (판을 받은 차례, 받은 때가 같으면 입력 자료의 id 순과 판 번호 순, 그 안에서 항목의 키의 글자 코드 순) */
+            /** @description 판을 받아들였거나(ACCEPTED), 내용이 바로 앞 판과 같아 (변경 묶음이면 바꾸는 것이 없어) 판을 만들지 않았다(UNCHANGED). changes 의 순서는 항목의 키의 글자 코드 순이다. notices 의 순서는 행 번호, 종류, 코드, 내용 순이다. retriedChanges 의 순서는 처리한 차례다 (판을 받은 차례, 받은 때가 같으면 입력 자료의 id 순과 판 번호 순, 그 안에서 항목의 키의 글자 코드 순) */
             200: {
                 headers: {
                     [name: string]: unknown;

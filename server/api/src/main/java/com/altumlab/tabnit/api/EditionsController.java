@@ -76,8 +76,8 @@ class EditionsController {
 	}
 
 	/** 규격의 EditionListItem. 수는 link 가 저장된 것을 센 값이다. */
-	record ListItem(String editionId, String inputSourceId, String inputSourceLabel, int editionNo, LocalDate effectiveDate, Instant receivedAt,
-			String fileName, int itemCount, int changeCount, int noticeCount) {
+	record ListItem(String editionId, String inputSourceId, String inputSourceLabel, int editionNo, String kind,
+			LocalDate effectiveDate, Instant receivedAt, String fileName, int itemCount, int changeCount, int noticeCount) {
 	}
 
 	/** 지난 판의 목록 (규격의 listEditions, D7 5절 "지난 판", D2 AD-383). 나누는 일과 순서는 link 가 정한다. */
@@ -99,7 +99,8 @@ class EditionsController {
 			.stream()
 			.map(entry -> new ListItem(entry.edition().id(), entry.edition().inputSourceId(),
 					labels.label(packId, entry.edition().inputSourceId()), entry.edition().editionNo(),
-					entry.edition().effectiveDate(), entry.edition().receivedAt(), entry.edition().fileName(),
+					entry.edition().kind().name(), entry.edition().effectiveDate(), entry.edition().receivedAt(),
+					entry.edition().fileName(),
 					entry.itemCount(), entry.changeCount(), entry.noticeCount()))
 			.toList();
 		return new ListResponse(packId, found.total(), page.offset(), page.limit(), items);
@@ -218,18 +219,30 @@ class EditionsController {
 	@Audited(action = "submitEdition", params = { "packId", "inputSourceId", "effectiveDate" })
 	EditionSubmissionResponse submit(@RequestParam(required = false) String packId,
 			@RequestParam(required = false) String inputSourceId, @RequestParam(required = false) String effectiveDate,
-			@RequestParam(required = false) MultipartFile file) {
+			@RequestParam(required = false) String kind, @RequestParam(required = false) MultipartFile file) {
 		LocalDate date = effectiveDate(packId, inputSourceId, effectiveDate);
+		com.altumlab.tabnit.link.EditionKind editionKind = editionKind(kind);
 		byte[] content = content(file);
-		return submitted(packId, inputSourceId, fileName(file), content, date);
+		// 변경 묶음이면 그렇다고 감사 기록에 남긴다 (D2 AD-494). 전체 판의 감사 기록은 앞과 같다.
+		if (editionKind == com.altumlab.tabnit.link.EditionKind.PARTIAL) {
+			AuditTrail.detail("kind", editionKind.name());
+		}
+		return submitted(packId, inputSourceId, fileName(file), content, date, editionKind);
 	}
 
 	/**
 	 * 내용 하나를 새 판으로 투입하고 답을 만든다. 파일로 올린 것과 소스에서 읽어 온 것 (카드 C-24)이 같은 길을 지난다:
-	 * 그래서 결과가 같다. 감사 기록에 받아들였는지와 어느 판이 됐는지를 남긴다.
+	 * 그래서 결과가 같다. 감사 기록에 받아들였는지와 어느 판이 됐는지를 남긴다. 소스에서 읽어 온 것은 전체 판이다.
 	 */
 	EditionSubmissionResponse submitted(String packId, String inputSourceId, String fileName, byte[] content, LocalDate date) {
-		EditionProcessingResult result = this.processing.submit(packId, inputSourceId, fileName, content, date);
+		return submitted(packId, inputSourceId, fileName, content, date, com.altumlab.tabnit.link.EditionKind.FULL);
+	}
+
+	/** 위와 같고, 판의 종류 (전체 판, 변경 묶음)를 받는다 (카드 C-19). */
+	private EditionSubmissionResponse submitted(String packId, String inputSourceId, String fileName, byte[] content,
+			LocalDate date, com.altumlab.tabnit.link.EditionKind editionKind) {
+		EditionProcessingResult result = this.processing.submit(packId, inputSourceId, fileName, content, date,
+				editionKind);
 		IngestResult ingest = result.ingest();
 		// 받아들였는지와 어느 판이 됐는지를 감사 기록에 남긴다. 파일의 이름과 내용은 남기지 않는다.
 		AuditTrail.detail("outcome", ingest.outcome().name());
@@ -248,6 +261,21 @@ class EditionsController {
 		Map<String, EntityViews.Item> entities = this.entityViews
 			.items(EditionSubmissionResponse.entityIdsOf(result.editionChanges()), edition.effectiveDate());
 		return EditionSubmissionResponse.of(result, edition, result.editionChanges(), this.packs.find(packId), entities);
+	}
+
+	/** 요청의 판의 종류. 없으면 전체 판이다. 모르는 값은 짐작하지 않고 거부한다 (큰 글자와 작은 글자를 가린다). */
+	private static com.altumlab.tabnit.link.EditionKind editionKind(String kind) {
+		if (kind == null) {
+			return com.altumlab.tabnit.link.EditionKind.FULL;
+		}
+		for (com.altumlab.tabnit.link.EditionKind known : com.altumlab.tabnit.link.EditionKind.values()) {
+			if (known.name().equals(kind)) {
+				return known;
+			}
+		}
+		throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_EDITION", "kind",
+				"판의 종류(kind)가 틀렸습니다. 입력 자료의 모든 행을 담은 전체 판이면 FULL (또는 kind 없이), 바뀐 행만 담은 변경 묶음이면"
+						+ " PARTIAL 을 넣어 다시 보내세요.");
 	}
 
 	/**

@@ -77,7 +77,7 @@ public class MappingExecutor {
         Objects.requireNonNull(recordedAt, "기록한 때는 반드시 있어야 합니다");
         EditionPlan plan;
         try {
-            plan = plan(pack, inputSourceId, content, editionNo, effectiveDate, null);
+            plan = plan(pack, inputSourceId, content, editionNo, effectiveDate, null, EditionKind.FULL);
         }
         catch (CoreStorageException e) {
             // 계획을 세우며 저장소에 이미 있는 값을 읽지 못했다.
@@ -99,10 +99,12 @@ public class MappingExecutor {
      * 가리려고 그 개체들의 값을 한 번 읽는다 (D2 AD-344).
      *
      * @param previousItems 바로 앞 판의 항목. 앞 판이 없으면 null
+     * @param kind 전체 판인가 변경 묶음인가. 변경 묶음이면 예약 열 ({@link EditionKind#CHANGE_COLUMN})을 읽는다
      * @throws TableFileRejectedException 파일 수준의 문제이거나, 앞 판의 것을 끝낼 수 없어 판을 거부할 때
      */
     EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
-            List<PreviousItem> previousItems) {
+            List<PreviousItem> previousItems, EditionKind kind) {
+        Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
         Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
         Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(content, "파일의 내용은 반드시 있어야 합니다");
@@ -114,12 +116,23 @@ public class MappingExecutor {
             .orElseThrow(() -> new IllegalArgumentException("Pack " + pack.packId() + " 에 입력 자료 " + inputSourceId
                     + " 의 매핑이 없습니다. 입력 자료의 식별자를 확인하세요."));
         TreeSet<String> used = usedColumns(mapping);
+        if (kind == EditionKind.PARTIAL && used.contains(EditionKind.CHANGE_COLUMN)) {
+            // Pack 을 읽을 때 거부하는 매핑이다 (D6 7절). 그 검사가 생기기 전에 적재해 저장된 Pack 에는 남아 있을 수 있다:
+            // 그 열의 값을 넣는지 지우는지의 표시로 읽으면 안 된다.
+            throw new TableFileRejectedException("RESERVED_COLUMN_IN_MAPPING", EditionKind.CHANGE_COLUMN, "입력 자료 "
+                    + inputSourceId + " 의 매핑이 변경 묶음의 예약 열 " + EditionKind.CHANGE_COLUMN
+                    + " 을(를) 읽습니다. 이 입력 자료에는 변경 묶음을 넣을 수 없습니다. 매핑의 그 열 이름을 바꾸고 Pack 을 다시"
+                    + " 적재하세요.");
+        }
         TableFile file;
         if (mapping.fileFormat() == MappingFileFormat.XLSX) {
             if (mapping.sheetName() == null) {
                 throw new IllegalArgumentException("Pack " + pack.packId() + " 의 입력 자료 " + inputSourceId
                         + " 은(는) 엑셀로 받는데 매핑에 읽을 시트의 이름이 없습니다. 매핑에 tabnit:sheetName 을 적고 Pack 을 다시 적재하세요.");
             }
+            // 읽개는 이 열들이 모두 있는 줄을 열 이름의 줄로 찾는다. 변경 묶음의 예약 열은 넘기지 않는다: 없어도 되는
+            // 열이다 (넘기면 그 열이 없는 묶음에서 열 이름의 줄을 찾지 못한다). 읽개는 열 이름의 줄의 열을 모두 남기므로
+            // 예약 열이 있으면 읽힌다.
             file = XlsxTableReader.read(content, mapping.sheetName(), used);
         }
         else if (mapping.fileFormat() == MappingFileFormat.JSON) {
@@ -136,9 +149,16 @@ public class MappingExecutor {
             }
             file = CsvTableReader.read(content);
         }
-        requireColumns(used, file);
+        // 넣거나 고치는 행이 없는 변경 묶음은 키 열만 읽는다: 매핑의 다른 열이 파일에 없어도 된다 (D6 7절 "변경 묶음").
+        // 넣거나 고치는 행이 하나라도 있으면 전체 판과 같이 모든 열이 있어야 한다.
+        TreeSet<String> needed = used;
+        if (kind == EditionKind.PARTIAL && onlyRemoves(file)) {
+            needed = new TreeSet<>(LinkOrder.STRINGS);
+            needed.addAll(mapping.itemKeyColumns());
+        }
+        requireColumns(needed, file);
         return new EditionPlanner(pack, mapping, file, new Provenance(inputSourceId, editionNo), effectiveDate,
-                previousItems, attributeValueQuery::valuesInEffectFrom).plan();
+                previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL).plan();
     }
 
     /**
@@ -201,6 +221,27 @@ public class MappingExecutor {
     }
 
     /** 매핑이 쓰는 열과 반드시 있어야 하는 열이 모두 파일에 있는지 본다 (D2 AD-174). */
+    /**
+     * 넣거나 고치는 행이 하나도 없는 묶음인가: 행이 하나 이상이고, 예약 열이 있고, 어느 행도 그 열이 비었거나
+     * UPSERT 가 아니다. 지우는 행은 키 열만 읽고, 모르는 표시를 적은 행과 그 칸을 읽지 못한 행은 건너뛰므로
+     * (그 행만. 알림으로 남는다) 매핑의 다른 열을 읽을 행이 없다.
+     */
+    private static boolean onlyRemoves(TableFile file) {
+        if (!file.hasColumn(EditionKind.CHANGE_COLUMN) || file.rows().isEmpty()) {
+            return false;
+        }
+        for (TableRow row : file.rows()) {
+            if (file.unreadable(row, EditionKind.CHANGE_COLUMN) != null) {
+                continue;
+            }
+            String mark = file.value(row, EditionKind.CHANGE_COLUMN);
+            if (mark.isEmpty() || mark.equals(EditionKind.UPSERT)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static void requireColumns(TreeSet<String> needed, TableFile file) {
         List<String> missing = needed.stream().filter(column -> !file.hasColumn(column)).toList();
         if (!missing.isEmpty()) {

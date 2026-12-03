@@ -337,11 +337,42 @@ final class MappingReader {
             problem(item, "rdfs:label 은(는) 빈칸만으로 적을 수 없습니다. 화면에 보일 이름을 적거나 이 줄을 빼세요.");
         }
         top.rejectOthers(item);
+        // 변경 묶음이 행마다 넣는지 지우는지를 적는 예약 열의 이름은 매핑의 열로 쓰지 못한다 (D6 7절 "변경 묶음").
+        if (usesColumn(MappingDefinition.CHANGE_COLUMN, required, itemKey, primary, entities.values(), relations)) {
+            problem(item, "열 이름 " + MappingDefinition.CHANGE_COLUMN + " 은(는) 변경 묶음에서 행마다 넣는지 지우는지를 적는 예약 열입니다."
+                    + " 매핑의 열로 쓸 수 없습니다. 입력 파일의 그 열 이름을 바꾸고 매핑도 그 이름으로 고치세요.");
+        }
         if (problems.size() > before) {
             return null;
         }
         return new MappingDefinition(source, format, sheet, defaultDatePattern, required, itemKey, primary, List.copyOf(entities.values()),
                 List.copyOf(relations), label);
+    }
+
+    /** 이 매핑이 그 이름의 열을 읽는가: 있어야 하는 열, 키 열, 속성의 열, 유효기간의 열, 관계의 끝과 유효기간의 열. */
+    private static boolean usesColumn(String column, List<String> required, List<String> itemKey, MappedEntityRef primary,
+            java.util.Collection<MappedEntity> entities, java.util.Collection<MappedRelation> relations) {
+        List<String> used = new ArrayList<>();
+        used.addAll(required);
+        used.addAll(itemKey);
+        if (primary != null) {
+            used.add(primary.keyColumn());
+        }
+        for (MappedEntity entity : entities) {
+            used.add(entity.keyColumn());
+            for (MappedAttribute attribute : entity.attributes()) {
+                used.add(attribute.column());
+                used.add(attribute.validFromColumn());
+                used.add(attribute.validToColumn());
+            }
+        }
+        for (MappedRelation relation : relations) {
+            used.add(relation.source().keyColumn());
+            used.add(relation.target().keyColumn());
+            used.add(relation.validFromColumn());
+            used.add(relation.validToColumn());
+        }
+        return used.contains(column);
     }
 
     private MappedEntity entity(Node node, String item) {

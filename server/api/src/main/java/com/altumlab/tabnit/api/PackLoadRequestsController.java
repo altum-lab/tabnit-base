@@ -2,6 +2,9 @@ package com.altumlab.tabnit.api;
 
 import com.altumlab.tabnit.common.ApiToken;
 import com.altumlab.tabnit.common.ApiTokens;
+import com.altumlab.tabnit.common.Permission;
+import com.altumlab.tabnit.common.UserAccountDetail;
+import com.altumlab.tabnit.common.UserAccounts;
 import com.altumlab.tabnit.pack.PackLoadCheck;
 import com.altumlab.tabnit.pack.PackLoadRequestRejectedException;
 import com.altumlab.tabnit.pack.PackLoadRequest;
@@ -26,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>Pack 관리 권한이 있는 사람만 부른다 (보안 설정이 본다). 받고, 넘기고, 돌려준다: Pack 을 읽어 검증하는 것, 요청을
  * 남기는 것, 올린 사람과 승인한 사람이 다른지와 폴더가 그대로인지 보는 것, 적재는 pack 이 한다. 여기서 정하는 것은 둘이다:
- * 승인을 요구하는 설치인가 (설치 설정), 판정은 로그인한 사용자만 한다는 것.
+ * 승인을 요구하는 설치인가 (설치 설정), 요청과 판정은 로그인한 사용자만 한다는 것 (D2 AD-502).
  */
 @RestController
 class PackLoadRequestsController {
@@ -44,11 +47,16 @@ class PackLoadRequestsController {
 	/** 토큰의 기록. 토큰이 올린 요청을 그 토큰을 만든 사람이 승인하지 못하게 하는 데 쓴다. */
 	private final ApiTokens tokens;
 
-	PackLoadRequestsController(PackLoading loading, PackLoadRequests requests, Clock clock, ApiTokens tokens) {
+	/** 계정. 승인할 다른 사람이 있는지를 요청할 때 알리는 데 쓴다. */
+	private final UserAccounts accounts;
+
+	PackLoadRequestsController(PackLoading loading, PackLoadRequests requests, Clock clock, ApiTokens tokens,
+			UserAccounts accounts) {
 		this.loading = loading;
 		this.requests = requests;
 		this.clock = clock;
 		this.tokens = tokens;
+		this.accounts = accounts;
 	}
 
 	/** 규격의 PackLoadRequestRecord. */
@@ -63,7 +71,18 @@ class PackLoadRequestsController {
 	}
 
 	/** 규격의 PackLoadRequested. */
-	record Requested(String packId, String outcome, Request request, List<PackLoadResponse.Warning> warnings) {
+	record Requested(String packId, String outcome, Request request, List<PackLoadResponse.Warning> warnings,
+			boolean approverAvailable) {
+	}
+
+	/**
+	 * 이 요청을 승인할 수 있는 다른 사람이 있는가: 쓰는 계정 가운데 요청한 사람이 아니고 Pack 관리 권한이 있는 사람
+	 * (D2 AD-502). 없으면 요청은 남기되 답으로 알린다. 로그인이 막힌 계정과 비밀번호를 바꿔야 하는 계정은 가리지 않는다.
+	 */
+	static boolean approverAvailable(List<UserAccountDetail> accounts, String requester) {
+		return accounts.stream()
+			.anyMatch(account -> account.active() && !account.loginId().equals(requester)
+					&& account.roles().stream().anyMatch(role -> role.permissions().contains(Permission.PACK_MANAGE)));
 	}
 
 	/** 규격의 PackLoadRequestList. */
@@ -83,6 +102,13 @@ class PackLoadRequestsController {
 			throw new ApiProblemException(HttpStatus.CONFLICT, "PACK_LOAD_APPROVAL_NOT_REQUIRED", null,
 					"이 설치는 Pack 을 적재할 때 승인을 요구하지 않습니다. 요청하지 않고 바로 적재하세요 (pack-loads).");
 		}
+		// 요청도 로그인한 사용자만 한다 (D2 AD-502): 토큰의 값은 여러 사람이 가질 수 있어, 토큰으로 요청하고 자기
+		// 로그인으로 승인하면 올린 사람과 승인한 사람이 한 사람일 수 있다.
+		if (authentication instanceof ApiTokenFilter.TokenAuthentication) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "PACK_LOAD_REQUEST_NEEDS_LOGIN", null,
+					"승인을 요구하는 설치에서는 Pack 의 적재를 로그인한 사용자만 요청할 수 있습니다. 토큰으로는 할 수 없습니다."
+							+ " Pack 관리 권한이 있는 사용자가 로그인해 요청하세요.");
+		}
 		PackLoadCheck check = this.loading.check(packId);
 		List<PackLoadResponse.Warning> warnings = warnings(check.warnings());
 		if (check.signatureVerified()) {
@@ -90,13 +116,15 @@ class PackLoadRequestsController {
 		}
 		if (check.outcome() == PackLoadResult.Outcome.UNCHANGED) {
 			AuditTrail.detail("outcome", "UNCHANGED");
-			return new Requested(check.packId(), "UNCHANGED", null, warnings);
+			return new Requested(check.packId(), "UNCHANGED", null, warnings, true);
 		}
-		// 누가 올렸는지는 요청에서 받지 않는다: 로그인한 사람이나 토큰이다.
+		// 누가 올렸는지는 요청에서 받지 않는다: 로그인한 사람이다.
 		PackLoadRequest made = this.requests.request(check, authentication.getName(), this.clock.instant());
+		boolean approverAvailable = approverAvailable(this.accounts.list(), authentication.getName());
 		AuditTrail.detail("outcome", "REQUESTED");
 		AuditTrail.detail("seq", Integer.toString(made.seq()));
-		return new Requested(made.packId(), "REQUESTED", Request.of(made), warnings);
+		AuditTrail.detail("approverAvailable", Boolean.toString(approverAvailable));
+		return new Requested(made.packId(), "REQUESTED", Request.of(made), warnings, approverAvailable);
 	}
 
 	@GetMapping(PATH)
@@ -124,7 +152,7 @@ class PackLoadRequestsController {
 	@PostMapping(DECISIONS_PATH)
 	@Audited(action = "decidePackLoad")
 	Decision decide(@RequestBody Map<String, Object> request, Authentication authentication) {
-		// 판정은 로그인한 사용자만 한다: 올린 사람과 승인한 사람이 사람 둘이게 한다. 토큰으로는 요청만 한다.
+		// 판정은 로그인한 사용자만 한다: 올린 사람과 승인한 사람이 사람 둘이게 한다. 요청도 그렇다.
 		if (authentication instanceof ApiTokenFilter.TokenAuthentication) {
 			throw new ApiProblemException(HttpStatus.FORBIDDEN, "PACK_LOAD_DECISION_NEEDS_LOGIN", null,
 					"적재 요청의 승인과 반려는 로그인한 사용자만 할 수 있습니다. 토큰으로는 할 수 없습니다. Pack 관리 권한이 있는"
@@ -170,7 +198,8 @@ class PackLoadRequestsController {
 	/**
 	 * 토큰이 올린 요청은 그 토큰을 만든 사람이 승인하지 못한다 (D7 10절 "적재의 승인", D2 AD-498): 토큰을 만들어 요청하고
 	 * 자기 로그인으로 승인하면 혼자 적재하는 것이다. 이름이 다른지는 pack 이 본다. 여기서는 토큰의 뒤에 있는 사람을 본다.
-	 * 명령으로 만든 토큰 (만든 사람이 없다)과 기록이 없는 토큰의 요청은 여기서 막지 않는다.
+	 * 명령으로 만든 토큰 (만든 사람이 없다)과 기록이 없는 토큰의 요청은 여기서 막지 않는다. 토큰의 요청은 더 받지 않는다
+	 * (D2 AD-502): 이 규칙은 그 앞에 남은 요청에 걸린다.
 	 */
 	private void requireNotOwnToken(PackLoadRequest request, String actor) {
 		if (request.status() != PackLoadRequest.Status.PENDING || !request.requestedBy().startsWith(ApiToken.ACTOR_PREFIX)) {

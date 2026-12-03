@@ -15,6 +15,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.altumlab.tabnit.common.ApiTokens;
 import com.altumlab.tabnit.common.AuditLog;
 import com.altumlab.tabnit.common.Permission;
+import com.altumlab.tabnit.common.Role;
+import com.altumlab.tabnit.common.UserAccountDetail;
+import com.altumlab.tabnit.common.UserAccounts;
+import com.altumlab.tabnit.pack.PackLoadRequests;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +65,15 @@ class PackLoadApprovalApiTests {
 
 	@Autowired
 	ApiTokens tokens;
+
+	@Autowired
+	UserAccounts accounts;
+
+	@Autowired
+	PackLoading loading;
+
+	@Autowired
+	PackLoadRequests requests;
 
 	MockMvc mvc;
 
@@ -139,7 +152,10 @@ class PackLoadApprovalApiTests {
 			.filter(row -> row.detail() != null && !row.detail().isEmpty())
 			.map(row -> row.actor() + " " + row.action() + " " + row.target() + " " + row.detail())
 			.toList();
-		assertThat(rows).contains(UPLOADER + " requestPackLoad packId=pla-first outcome=REQUESTED; seq=1",
+		// 승인할 다른 사람이 있는지도 남는다. 그 값은 저장소의 계정에 달렸다 (이 시험의 사람들은 계정이 아니다).
+		assertThat(rows).anyMatch(row -> row
+			.matches(UPLOADER + " requestPackLoad packId=pla-first outcome=REQUESTED; seq=1; approverAvailable=(true|false)"));
+		assertThat(rows).contains(
 				APPROVER + " decidePackLoad packId=pla-first; seq=1 decision=APPROVE; outcome=LOADED; requestedBy=" + UPLOADER);
 
 		// 이미 판정한 요청은 다시 판정하지 못한다.
@@ -246,7 +262,7 @@ class PackLoadApprovalApiTests {
 	}
 
 	@Test
-	void 토큰은_요청만_하고_판정은_로그인한_사람만_한다() throws Exception {
+	void 승인을_켠_설치는_토큰의_요청도_판정도_받지_않는다() throws Exception {
 		PackCopies.copyInto(PACKS, "pla-token", text -> text);
 		// 이 제품의 토큰의 값은 정해진 앞 글자로 시작한다. 지어낸 값이다.
 		String secret = ApiTokenSecrets.PREFIX + "pla-token-secret-0123456789-abcdefghij";
@@ -255,12 +271,18 @@ class PackLoadApprovalApiTests {
 				Instant.parse("2026-07-01T00:00:00Z"), null);
 		long mark = this.audit.lastId();
 
+		// 토큰의 요청은 받지 않는다 (D2 AD-502): 남이 만들어 준 토큰으로 요청하고 자기 로그인으로 승인하는 길을 닫는다.
 		this.mvc
 			.perform(post("/api/v1/pack-load-requests").header("Authorization", "Bearer " + secret)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"packId\":\"pla-token\"}"))
-			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.request.requestedBy", is("token:pla-robot")));
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code", is("PACK_LOAD_REQUEST_NEEDS_LOGIN")));
+		this.mvc
+			.perform(get("/api/v1/pack-load-requests").param("packId", "pla-token").with(user(APPROVER).roles("RULE_MANAGER")))
+			.andExpect(jsonPath("$.total", is(0)));
+		// 앞서 남은 토큰의 요청 (이 규칙의 앞에 남은 것)은 pack 의 길로 만든다: 그 요청의 규칙은 그대로다.
+		this.requests.request(this.loading.check("pla-token"), "token:pla-robot", Instant.parse("2026-07-01T00:00:00Z"));
 		for (String decision : new String[] { "APPROVE", "REJECT" }) {
 			this.mvc
 				.perform(post("/api/v1/pack-load-decisions").header("Authorization", "Bearer " + secret)
@@ -278,6 +300,27 @@ class PackLoadApprovalApiTests {
 			.contains("pla-admin decidePackLoad decision=APPROVE; rejected=SAME_PERSON");
 		// 다른 사람은 승인한다.
 		decide(APPROVER, "pla-token", 1, "APPROVE").andExpect(status().isOk());
+	}
+
+	@Test
+	void 승인할_다른_사람이_있는지를_요청할_때_알려_준다() throws Exception {
+		PackCopies.copyInto(PACKS, "pla-alone", text -> text);
+		Instant at = Instant.parse("2026-07-01T00:00:00Z");
+		// 판단: 쓰는 계정 가운데 요청한 사람이 아니고 Pack 관리 권한이 있는 사람이 있는가.
+		UserAccountDetail me = new UserAccountDetail("pla-me", Set.of(Role.RULE_MANAGER), true, false, null, at);
+		UserAccountDetail officer = new UserAccountDetail("pla-field", Set.of(Role.FIELD_OFFICER), true, false, null, at);
+		UserAccountDetail resting = new UserAccountDetail("pla-resting", Set.of(Role.RULE_MANAGER), false, false, null, at);
+		UserAccountDetail other = new UserAccountDetail("pla-other", Set.of(Role.FIELD_OFFICER, Role.RULE_MANAGER), true, false, null, at);
+		assertThat(PackLoadRequestsController.approverAvailable(List.of(), "pla-me")).isFalse();
+		assertThat(PackLoadRequestsController.approverAvailable(List.of(me, officer, resting), "pla-me")).isFalse();
+		assertThat(PackLoadRequestsController.approverAvailable(List.of(me, officer, resting, other), "pla-me")).isTrue();
+		assertThat(PackLoadRequestsController.approverAvailable(List.of(me), "pla-somebody")).isTrue();
+
+		// 답에 담긴다. Pack 관리 권한이 있는 다른 계정을 하나 만든 뒤다.
+		this.accounts.create("pla-second-manager", "pla-password-0123456789", Set.of(Role.RULE_MANAGER), at);
+		request(UPLOADER, "pla-alone").andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome", is("REQUESTED")))
+			.andExpect(jsonPath("$.approverAvailable", is(true)));
 	}
 
 	@Test

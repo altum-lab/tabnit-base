@@ -25,7 +25,7 @@ type Result =
   | { kind: "loading" }
   | { kind: "loaded"; packId: string; outcome: string; warnings: Warning[] }
   // 승인을 요구하는 설치: 적재하지 않고 요청을 남겼다 (D7 10절 "적재의 승인").
-  | { kind: "requested"; packId: string; outcome: string; warnings: Warning[] }
+  | { kind: "requested"; packId: string; outcome: string; warnings: Warning[]; approverAvailable: boolean }
   | { kind: "invalid"; packId: string; message: string; problems: PackProblem[] }
   | { kind: "rejected"; packId: string; message: string; reasons: string[] }
   | { kind: "failed"; message: string };
@@ -124,7 +124,13 @@ export function PackLoader({ onLoaded }: Props) {
       const { data, error, response } = await api.POST("/api/v1/pack-load-requests", { body: { packId } });
       setResult(
         data
-          ? { kind: "requested", packId: data.packId, outcome: data.outcome, warnings: data.warnings }
+          ? {
+              kind: "requested",
+              packId: data.packId,
+              outcome: data.outcome,
+              warnings: data.warnings,
+              approverAvailable: data.approverAvailable,
+            }
           : refused(packId, error, response.status),
       );
     } catch {
@@ -230,6 +236,12 @@ export function PackLoader({ onLoaded }: Props) {
               : "적재를 요청했습니다. 아직 적재되지 않았습니다: 다른 사람이 승인하면 적재됩니다"}
             .{result.warnings.length > 0 && <> 경고 {result.warnings.length}건이 있습니다.</>}
           </p>
+          {result.outcome !== "UNCHANGED" && !result.approverAvailable && (
+            <p role="alert" data-testid="no-approver">
+              승인할 수 있는 다른 사람이 없습니다. Pack 관리 권한이 있는 사용자가 나뿐입니다: 시스템 운영자에게 그 권한이
+              있는 사용자를 한 명 더 두어 달라고 하세요. 요청은 남아 있습니다.
+            </p>
+          )}
           {result.warnings.length > 0 && (
             <ul aria-label="Pack 의 경고">
               {result.warnings.map((warning, index) => (

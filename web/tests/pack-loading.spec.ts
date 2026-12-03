@@ -283,7 +283,10 @@ test("승인을 요구하는 설치에서는 적재를 요청하고, 남이 올�
       loadSeq: null,
     };
     pending.push(made);
-    return route.fulfill({ json: { packId: "e2e-mine", outcome: "REQUESTED", request: made, warnings: [] } });
+    return route.fulfill({ 
+      // 승인할 수 있는 다른 사람이 없다고 서버가 알린다 (D2 AD-502).
+      json: { packId: "e2e-mine", outcome: "REQUESTED", request: made, warnings: [], approverAvailable: false },
+    });
   });
   await page.route("**/api/v1/pack-load-decisions", (route) => {
     const body = route.request().postDataJSON() as { packId: string; seq: number; decision: string };
@@ -311,6 +314,7 @@ test("승인을 요구하는 설치에서는 적재를 요청하고, 남이 올�
   await loader(page).getByLabel("서버에 둔 Pack").selectOption("e2e-mine");
   await loader(page).getByRole("button", { name: "적재 요청", exact: true }).click();
   await baseExpect(loader(page).getByTestId("request-result")).toContainText("아직 적재되지 않았습니다");
+  await baseExpect(loader(page).getByTestId("no-approver")).toContainText("승인할 수 있는 다른 사람이 없습니다");
   baseExpect(sent[0]?.url).toContain("/api/v1/pack-load-requests");
   baseExpect(sent[0]?.body).toEqual({ packId: "e2e-mine" });
   await baseExpect(requests.getByTestId("pack-load-requests-total")).toHaveText("2");

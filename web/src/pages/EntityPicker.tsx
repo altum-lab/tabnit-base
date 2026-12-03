@@ -23,7 +23,14 @@ type Found =
   | { kind: "loaded"; list: EntityList }
   | { kind: "failed"; message: string };
 
-type Submitted = { packId: string; q: string; entityType?: string[] };
+type Submitted = { packId: string; q: string; entityType?: string[]; attribute?: string; attributeValue?: string };
+
+// 속성으로 거를 때 고를 속성들 (그 Pack 의 정의에서 받는다). 펴 볼 때에만 받는다: 찾을 때마다 정의를 묻지 않는다.
+type Attributes =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "loaded"; packId: string; attributes: { name: string; label: string; entityTypeLabels: string[] }[] }
+  | { kind: "failed"; message: string };
 
 type Props = {
   // 화면의 조회 시점. 비어 있으면 보내지 않는다.
@@ -44,6 +51,12 @@ export function EntityPicker({ asOf, onPick, extras = [], disabled = false, type
   const [packId, setPackId] = useState("");
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found>({ kind: "idle" });
+  // 속성으로 거르기 (카드 A-23, D2 AD-506): 속성 하나와 값. 서버가 거른다 (조회 시점에 그 속성의 값이 같은 개체만).
+  const [attribute, setAttribute] = useState("");
+  const [attributeValue, setAttributeValue] = useState("");
+  const [attributes, setAttributes] = useState<Attributes>({ kind: "idle" });
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterProblem, setFilterProblem] = useState<string | null>(null);
   // 늦게 온 답이 새 답을 덮지 않게 한다.
   const latest = useRef(0);
 
@@ -96,8 +109,49 @@ export function EntityPicker({ asOf, onPick, extras = [], disabled = false, type
   // 마지막에 본 Pack 으로 연다 (카드 D-33). Pack 이 하나뿐이면 위에서 이미 그것을 골랐다.
   useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, (last) => choosePack(last));
 
+  // 고른 Pack 의 속성을 받는다. 거르는 칸을 폈을 때와, 펴 둔 채로 Pack 을 바꿨을 때 부른다.
+  async function loadAttributes(pack: string) {
+    if (!pack) {
+      setAttributes({ kind: "idle" });
+      return;
+    }
+    setAttributes({ kind: "loading" });
+    try {
+      const { data, error, response } = await api.GET("/api/v1/pack-definition", { params: { query: { packId: pack } } });
+      if (data) {
+        const labels = new Map(data.entityTypes.map((type) => [type.name, type.label]));
+        // 이름으로 거르므로 이름마다 한 줄만 둔다: 같은 이름의 속성이 유형마다 있으면 그 유형들을 한 줄에 함께 적는다.
+        // 차례는 서버가 준 그대로다 (이름이 처음 나온 자리).
+        const byName = new Map<string, { name: string; label: string; entityTypeLabels: string[] }>();
+        for (const one of data.attributes) {
+          const typeLabel = labels.get(one.entityType) ?? one.entityType;
+          const seen = byName.get(one.name);
+          if (seen) {
+            seen.entityTypeLabels.push(typeLabel);
+          } else {
+            byName.set(one.name, { name: one.name, label: one.label, entityTypeLabels: [typeLabel] });
+          }
+        }
+        setAttributes({ kind: "loaded", packId: pack, attributes: [...byName.values()] });
+      } else {
+        setAttributes({ kind: "failed", message: messageOf(error, response.status) });
+      }
+    } catch {
+      setAttributes({ kind: "failed", message: CONNECTION_FAILED });
+    }
+  }
+
   function choosePack(next: string) {
     setPackId(next);
+    // 속성은 그 Pack 의 것이다: 앞의 Pack 에서 고른 속성과 값을 지운다.
+    setAttribute("");
+    setAttributeValue("");
+    setFilterProblem(null);
+    if (filterOpen) {
+      void loadAttributes(next);
+    } else {
+      setAttributes({ kind: "idle" });
+    }
     if (typeFilter && next !== typeFilter.packId) {
       latest.current++;
       submitted.current = null;
@@ -115,9 +169,17 @@ export function EntityPicker({ asOf, onPick, extras = [], disabled = false, type
   // 칸에 적힌 값으로 새로 찾는다 (찾기 단추, 유형 거르기).
   async function search(offset: number, given?: { packId: string; text: string }) {
     const wantedPack = given?.packId ?? packId;
+    // 속성을 골랐으면 값이 있어야 한다. 서버도 거부하지만 (MISSING_ATTRIBUTE_VALUE) 보내기 전에 알린다.
+    if (!given && attribute && attributeValue === "") {
+      setFilterProblem("고른 속성과 견줄 값이 없습니다. 속성의 값을 적거나 거를 속성을 비우고 다시 찾으세요.");
+      return;
+    }
+    setFilterProblem(null);
     submitted.current = {
       packId: wantedPack,
       q: given?.text ?? text,
+      // 유형의 묶음에서 온 찾기 (given)는 속성으로 거르지 않는다.
+      ...(!given && attribute ? { attribute, attributeValue } : {}),
       // 거르는 유형은 그 Pack 을 볼 때만 보낸다.
       ...(typeFilter && typeFilter.packId === wantedPack ? { entityType: [typeFilter.entityType] } : {}),
     };
@@ -212,7 +274,62 @@ export function EntityPicker({ asOf, onPick, extras = [], disabled = false, type
             </button>{" "}
             <small>검색어를 비우면 그 Pack 의 개체를 모두 봅니다.</small>
           </p>
+          <details
+            open={filterOpen}
+            onToggle={(event) => {
+              const open = event.currentTarget.open;
+              setFilterOpen(open);
+              if (open && packId && (attributes.kind === "idle" || (attributes.kind === "loaded" && attributes.packId !== packId))) {
+                void loadAttributes(packId);
+              }
+            }}
+          >
+            <summary>속성으로 거르기</summary>
+            {!packId && <p>Pack 을 먼저 고르세요.</p>}
+            {attributes.kind === "loading" && <p>속성의 목록을 불러오는 중입니다…</p>}
+            {attributes.kind === "failed" && (
+              <p role="alert">
+                {attributes.message}{" "}
+                <button type="button" onClick={() => void loadAttributes(packId)}>
+                  다시 불러오기
+                </button>
+              </p>
+            )}
+            {attributes.kind === "loaded" && (
+              <p>
+                <label htmlFor="picker-attribute">거를 속성</label>{" "}
+                <select id="picker-attribute" value={attribute} onChange={(e) => setAttribute(e.target.value)}>
+                  <option value="">거르지 않음</option>
+                  {attributes.attributes.map((one) => (
+                    <option key={one.name} value={one.name}>
+                      {one.label === one.name ? one.name : `${one.label} (${one.name})`} · {one.entityTypeLabels.join(", ")}
+                    </option>
+                  ))}
+                </select>{" "}
+                <label htmlFor="picker-attribute-value">속성의 값</label>{" "}
+                <input
+                  id="picker-attribute-value"
+                  value={attributeValue}
+                  maxLength={200}
+                  onChange={(e) => setAttributeValue(e.target.value)}
+                  size={24}
+                />{" "}
+                <small>
+                  조회 시점에 그 속성의 값이 적은 값과 같은 개체만 찾습니다. 값 전체가 같아야 하고, 영어 대소문자만 가리지
+                  않습니다. 값의 일부로 찾으려면 위의 검색어를 쓰세요.
+                </small>
+              </p>
+            )}
+          </details>
+          {filterProblem && <p role="alert">{filterProblem}</p>}
         </form>
+      )}
+
+      {/* 지금 보이는 목록이 속성으로 걸러진 것임을 알린다 (서버가 답에 실어 준 값이다). */}
+      {found.kind === "loaded" && found.list.attribute !== null && (
+        <p data-testid="picker-attribute-filter">
+          속성 <strong>{found.list.attribute}</strong> 의 값이 <strong>{found.list.attributeValue}</strong> 인 개체만 찾았습니다.
+        </p>
       )}
 
       {typeFilter && (

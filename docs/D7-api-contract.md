@@ -461,7 +461,7 @@ GET /api/v1/attribute-values?entityId={개체의 id}&asOf={조회 시점}
 Pack 하나의 개체를 글자로 찾는다. 화면에서 개체의 id 를 적지 않고 고르는 데 쓴다. core 의 `EntitySearchQuery.search` 를 연다. [AD-411]
 
 ```
-GET /api/v1/entities?packId={Pack 의 식별자}&q={검색어}&entityType={유형}&asOf={조회 시점}&offset=&limit=
+GET /api/v1/entities?packId={Pack 의 식별자}&q={검색어}&entityType={유형}&attribute={속성}&attributeValue={값}&asOf={조회 시점}&offset=&limit=
 ```
 
 | 항목 | 필수 | 뜻 | 근거 |
@@ -469,8 +469,19 @@ GET /api/v1/entities?packId={Pack 의 식별자}&q={검색어}&entityType={유�
 | `packId` | 예 | Pack 의 식별자. 적재된 Pack 이어야 한다 | [AD-411] |
 | `q` | 아니오 | 검색어. 없거나 비어 있으면 그 Pack 의 개체 전부다. 200자까지 (UTF-16 단위로 센다: 이모지 따위는 둘로 센다). 빈칸도 글자로 본다 (앞뒤를 다듬지 않는다) | [AD-411] |
 | `entityType` | 아니오 | 걸러 낼 개체 유형의 이름. 여러 번 적을 수 있다. 없으면 모든 유형 | [AD-411] |
+| `attribute`, `attributeValue` | 아니오 | 속성 하나로 거르기. 둘은 함께 준다. 그 Pack 의 속성의 이름과 견줄 값 (200자까지) | [AD-506] [AD-514] |
 | `asOf` | 아니오 | 조회 시점. 없으면 서버가 오늘로 정하고 답에 적는다 (2절) | [AD-23] |
 | `offset`, `limit` | 아니오 | 나눠 주기 (2절). 없으면 0 과 50 | [AD-347] |
+
+- **속성으로 거르기** [AD-506] [AD-514]: `attribute` 와 `attributeValue` 를 주면 **조회 시점에 그 속성의 값이 그 값과 같은 개체만** 남긴다 (시작일 포함, 종료일 제외). 값 전체가 같아야 한다 (값의 일부로 찾는 것은 `q` 다). 영어 글자 (A ~ Z)의 대소문자만 가리지 않고 그 밖의 글자는 적힌 그대로 견준다 (검색어와 같은 규칙). 속성의 이름은 글자 그대로 같아야 하고 그 Pack 의 속성이어야 한다 (Pack 정의의 속성의 `name`). **저장된 값의 글자와 견준다**: 수와 날짜를 읽어서 견주지 않고 (`1.0` 과 `1` 은 다르다), 참·거짓의 속성은 저장된 글자 (`true`, `false`)로 견준다 (입력 파일에 적힌 "예" 같은 글자가 아니다). 한 번에 속성 하나다. `q`, `entityType` 과 함께 주면 모두에 맞는 개체만이다. 순서와 나눠 주기는 그대로다. 거르는 일은 core 가 한다 (`AttributeMatch`).
+
+  | 상황 | HTTP 상태 | `code` |
+  |---|---|---|
+  | `attributeValue` 만 왔거나 `attribute` 가 비었다 | 400 | `MISSING_ATTRIBUTE` |
+  | `attribute` 만 왔거나 `attributeValue` 가 비었다 | 400 | `MISSING_ATTRIBUTE_VALUE` |
+  | 그 Pack 에 그런 속성이 없다 | 400 | `UNKNOWN_ATTRIBUTE` |
+  | `attribute` 를 둘 이상 적었다 | 400 | `INVALID_ATTRIBUTE` |
+  | 값이 200자를 넘거나, 쓸 수 없는 글자가 들었거나, 둘 이상 적었다 | 400 | `INVALID_ATTRIBUTE_VALUE` |
 
 - **무엇에 맞으면 찾는가.** 셋 가운데 하나다: 키(`entityKey`)에 검색어가 들어 있다, `id` 전체가 검색어와 같다, 조회 시점에 유효한 속성 값에 검색어가 들어 있다 (시작일 포함, 종료일 제외). 표시 이름은 속성 값이므로 표시 이름으로도 찾는다. `id` 의 일부로는 찾지 않는다.
 - **글자를 견주는 법.** 키와 속성 값은 영어 글자(A ~ Z)의 대소문자만 가리지 않는다. `id` 는 대소문자까지 같아야 한다. 그 밖의 글자는 적힌 그대로 견준다 (한글의 자모를 풀거나 전각과 반각을 같게 보지 않는다: 자모로 풀려 저장된 값은 완성형으로 적은 검색어로 찾지 못한다). `%` 와 `_` 는 글자 그대로다.
@@ -479,9 +490,9 @@ GET /api/v1/entities?packId={Pack 의 식별자}&q={검색어}&entityType={유�
 - **유형으로 거르기.** 상위 유형을 적으면 그 하위 유형의 개체도 나온다 (Pack 의 온톨로지로 푼다). 여러 유형을 적으면 그 가운데 하나에 드는 개체다.
 - **순서.** 개체의 `id` 의 글자 코드 순이다. 어디에 맞았는지, 얼마나 잘 맞았는지로 차례를 바꾸지 않는다.
 - 한 개체가 키와 값에 함께 맞거나 값 여럿에 맞아도 한 번만 나온다. 어디에 맞았는지는 답에 없다.
-- 찾는 것도 감사 기록에 남는다 (기능 이름 `searchEntities`, 대상은 `packId` 와 `q`).
+- 찾는 것도 감사 기록에 남는다 (기능 이름 `searchEntities`, 대상은 `packId` 와 `q` 와 `attribute`. 견준 값 `attributeValue` 는 남기지 않는다).
 
-응답 (200): `packId`, `asOf` (답에 쓴 날짜), `q` (답에 쓴 검색어. 없었으면 빈 글자), `total`, `offset`, `limit`, `entities` (2절 "개체"의 모양).
+응답 (200): `packId`, `asOf` (답에 쓴 날짜), `q` (답에 쓴 검색어. 없었으면 빈 글자), `attribute` 와 `attributeValue` (거른 속성과 견준 값. 거르지 않았으면 둘 다 `null`), `total`, `offset`, `limit`, `entities` (2절 "개체"의 모양).
 
 | 상황 | HTTP 상태 | `code` |
 |---|---|---|

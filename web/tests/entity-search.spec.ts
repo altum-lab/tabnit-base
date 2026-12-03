@@ -126,3 +126,54 @@ test("조회 시점을 바꾸면 찾아 둔 후보를 그 날짜로 다시 받�
 
   await expect(picker.getByTestId("searched-as-of")).toHaveText("2026-06-01");
 });
+
+// A-23 수용 기준: 속성 하나를 골라 그 값이 같은 개체로 거른다 (D7 4절 "개체 찾기", D2 AD-506, AD-514).
+// 화면은 속성을 그 Pack 의 정의에서 고르게 하고, 서버가 거른 것을 그대로 보인다. 화면이 거르지 않는다.
+test("속성을 골라 값을 적으면 그 값인 개체만 서버가 준 대로 나오고, 지우면 다시 모두 나온다", async ({ page, request }) => {
+  const ATTRIBUTE = "사업명";
+  const VALUE = "방문 건강 관리";
+  const answer = (await (
+    await request.get("/api/v1/entities", { params: { packId: PACK, attribute: ATTRIBUTE, attributeValue: VALUE } })
+  ).json()) as { total: number; entities: { entityId: string }[] };
+  expect(answer.total).toBeGreaterThan(0);
+  const all = (await (await request.get("/api/v1/entities", { params: { packId: PACK } })).json()) as { total: number };
+  expect(all.total).toBeGreaterThan(answer.total);
+
+  await page.goto("/relations");
+  const picker = page.getByRole("region", { name: "개체 찾기" });
+  await picker.getByLabel("Pack").selectOption(PACK);
+  // 속성으로 거르는 칸은 접혀 있다. 펴면 그 Pack 의 속성을 고를 수 있다.
+  await picker.getByText("속성으로 거르기").click();
+  await picker.getByLabel("거를 속성").selectOption(ATTRIBUTE);
+  await picker.getByLabel("속성의 값").fill(VALUE);
+  await picker.getByRole("button", { name: "찾기" }).click();
+
+  const rows = picker.getByRole("table", { name: "찾은 개체" }).locator("tbody tr");
+  await expect(rows).toHaveCount(answer.entities.length);
+  expect(await rows.evaluateAll((list) => list.map((row) => row.getAttribute("data-entity-id")))).toEqual(
+    answer.entities.map((entity) => entity.entityId),
+  );
+  await expect(picker.getByTestId("picker-attribute-filter")).toContainText(ATTRIBUTE);
+  await expect(picker.getByTestId("picker-attribute-filter")).toContainText(VALUE);
+
+  // 값의 일부만 적으면 없다 (일부로 찾는 것은 검색어다).
+  await picker.getByLabel("속성의 값").fill(VALUE.slice(0, 2));
+  await picker.getByRole("button", { name: "찾기" }).click();
+  await expect(picker.getByRole("table", { name: "찾은 개체" })).toHaveCount(0);
+
+  // 속성을 비우면 거르지 않는다.
+  await picker.getByLabel("거를 속성").selectOption("");
+  await picker.getByRole("button", { name: "찾기" }).click();
+  await expect(picker.getByTestId("pager-position")).toContainText(`전체 ${all.total}건`);
+  await expect(picker.getByTestId("picker-attribute-filter")).toHaveCount(0);
+});
+
+test("속성만 고르고 값을 비우면 찾지 않고 무엇을 하면 되는지 알린다", async ({ page }) => {
+  await page.goto("/relations");
+  const picker = page.getByRole("region", { name: "개체 찾기" });
+  await picker.getByLabel("Pack").selectOption(PACK);
+  await picker.getByText("속성으로 거르기").click();
+  await picker.getByLabel("거를 속성").selectOption("사업명");
+  await picker.getByRole("button", { name: "찾기" }).click();
+  await expect(picker.getByRole("alert")).toContainText("값");
+});

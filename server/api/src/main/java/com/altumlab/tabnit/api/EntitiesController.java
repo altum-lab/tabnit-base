@@ -1,5 +1,6 @@
 package com.altumlab.tabnit.api;
 
+import com.altumlab.tabnit.core.AttributeMatch;
 import com.altumlab.tabnit.core.EntityPage;
 import com.altumlab.tabnit.core.EntityRef;
 import com.altumlab.tabnit.core.EntitySearchQuery;
@@ -53,13 +54,18 @@ class EntitiesController {
 		this.installationZone = installationZone;
 	}
 
-	/** 규격의 EntityList. */
-	record ListResponse(String packId, String asOf, String q, int total, int offset, int limit,
-			List<EntityViews.Item> entities) {
+	/**
+	 * 규격의 EntityList.
+	 *
+	 * @param attribute 거른 속성의 이름. 속성으로 거르지 않았으면 null 이다
+	 * @param attributeValue 견준 값. 속성으로 거르지 않았으면 null 이다
+	 */
+	record ListResponse(String packId, String asOf, String q, String attribute, String attributeValue, int total, int offset,
+			int limit, List<EntityViews.Item> entities) {
 	}
 
 	@GetMapping("/api/v1/entities")
-	@Audited(action = "searchEntities", params = { "packId", "q" })
+	@Audited(action = "searchEntities", params = { "packId", "q", "attribute" })
 	ListResponse search(@RequestParam(required = false) String packId, @RequestParam(required = false) String q,
 			@RequestParam(required = false) String asOf, @RequestParam(required = false) String offset,
 			@RequestParam(required = false) String limit, HttpServletRequest request) {
@@ -88,15 +94,63 @@ class EntitiesController {
 		String[] entityType = request.getParameterValues("entityType");
 		TreeSet<String> types = expand(pack, entityType == null ? List.of() : Arrays.asList(entityType));
 
+		AttributeMatch attribute = attributeOf(pack, request);
+
 		// 찾고 나누는 일은 core 가 한다. 여기서는 값을 확인해 넘긴다.
-		EntityPage found1 = this.search.search(packId, text, types, date, page.offset(), page.limit());
+		EntityPage found1 = this.search.search(packId, text, types, attribute, date, page.offset(), page.limit());
 		List<String> ids = found1.entities().stream().map(EntityRef::id).toList();
 		Map<String, EntityViews.Item> views = this.entityViews.items(ids, date);
 		List<EntityViews.Item> items = new ArrayList<>();
 		for (String id : ids) {
 			items.add(EntityViews.require(views, id, "찾은 개체"));
 		}
-		return new ListResponse(packId, date.toString(), text, found1.total(), page.offset(), page.limit(), items);
+		return new ListResponse(packId, date.toString(), text, attribute == null ? null : attribute.attributeName(),
+				attribute == null ? null : attribute.value(), found1.total(), page.offset(), page.limit(), items);
+	}
+
+	/**
+	 * 요청의 속성 거르기 (attribute, attributeValue)를 읽는다 (카드 A-23, D2 AD-506, AD-514). 둘은 함께 온다. 둘 다
+	 * 없으면 거르지 않는다 (null). 값을 견주는 일은 core 가 한다: 여기서는 그 Pack 에 그런 속성이 있는지와 값의 모양만 본다.
+	 *
+	 * @throws ApiProblemException 하나만 왔거나, 속성이 그 Pack 에 없거나, 속성을 둘 이상 적었거나, 값이 너무 길거나 쓸 수
+	 *         없는 글자가 들었을 때 (400)
+	 */
+	private static AttributeMatch attributeOf(PackDefinition pack, HttpServletRequest request) {
+		// 요청의 글자 그대로 읽는다: 빈 값 (attribute=)을 없는 항목으로 바꿔 읽지 않는다.
+		String[] names = request.getParameterValues("attribute");
+		String[] values = request.getParameterValues("attributeValue");
+		if (names == null && values == null) {
+			return null;
+		}
+		if ((names != null && names.length > 1) || (values != null && values.length > 1)) {
+			boolean manyNames = names != null && names.length > 1;
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, manyNames ? "INVALID_ATTRIBUTE" : "INVALID_ATTRIBUTE_VALUE",
+					manyNames ? "attribute" : "attributeValue",
+					"속성으로 거르는 것은 한 번에 속성 하나와 값 하나입니다. attribute 와 attributeValue 를 하나씩만 넣어 다시 보내세요.");
+		}
+		String name = names == null ? "" : names[0];
+		String value = values == null ? "" : values[0];
+		if (name.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_ATTRIBUTE", "attribute",
+					"거를 속성의 이름이 없습니다. attribute 에 속성의 이름을 넣거나 attributeValue 를 빼고 다시 보내세요.");
+		}
+		if (value.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_ATTRIBUTE_VALUE", "attributeValue",
+					"견줄 값이 없습니다. attributeValue 에 값을 넣거나 attribute 를 빼고 다시 보내세요.");
+		}
+		if (value.length() > MAX_QUERY_LENGTH) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_ATTRIBUTE_VALUE", "attributeValue",
+					"견줄 값이 너무 깁니다. " + MAX_QUERY_LENGTH + "자까지 적어 다시 보내세요.");
+		}
+		if (!readable(value)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_ATTRIBUTE_VALUE", "attributeValue",
+					"견줄 값에 쓸 수 없는 글자가 있습니다. 그 글자를 빼고 다시 보내세요.");
+		}
+		if (pack.attributes().stream().noneMatch(attribute -> attribute.name().equals(name))) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "UNKNOWN_ATTRIBUTE", "attribute",
+					"Pack " + pack.packId() + " 에 그런 속성이 없습니다. 속성의 이름을 Pack 정의에서 확인해 다시 보내세요.");
+		}
+		return new AttributeMatch(name, value);
 	}
 
 	/**

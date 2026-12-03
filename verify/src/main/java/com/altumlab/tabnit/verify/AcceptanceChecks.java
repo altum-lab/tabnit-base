@@ -362,6 +362,11 @@ final class AcceptanceChecks {
     private static Outcome entitySearch(AcceptanceFile.Check check, Context context) {
         String path = "/api/v1/entities?packId=" + HttpProduct.encoded(context.packId()) + "&entityType="
                 + HttpProduct.encoded(text(check, "entityType")) + "&asOf=" + text(check, "asOf");
+        // 속성으로 거르기 (D2 AD-506)는 정답 파일이 적었을 때만 보낸다. 둘은 함께 적는다.
+        if (check.body().containsKey("attribute") || check.body().containsKey("attributeValue")) {
+            path += "&attribute=" + HttpProduct.encoded(text(check, "attribute")) + "&attributeValue="
+                    + HttpProduct.encoded(text(check, "attributeValue"));
+        }
         List<Object> found = whole(context.admin(), path, "entities");
         Set<String> actual = new TreeSet<>();
         for (Object entity : found) {

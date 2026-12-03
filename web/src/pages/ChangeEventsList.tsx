@@ -6,6 +6,7 @@ import { EntityName } from "./EntityName";
 import { Pager } from "./Pager";
 import { ChangeWithdrawal } from "./ChangeWithdrawal";
 import { RuleSimulation } from "./RuleSimulation";
+import { Badge } from "../Badge";
 
 // Pack 의 변동 이벤트의 목록 (카드 C-15, D7 5절 "변동 이벤트의 목록", D2 AD-417). 변동 감지 화면에 들어간다.
 // 서버의 listChangeEvents (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -150,12 +151,14 @@ export function ChangeEventsList({ packId, refreshKey }: Props) {
                       {change.inputSourceLabel} {change.editionNo}번째 판 <small>(적용일 {change.effectiveDate})</small>
                     </td>
                     <td>{change.itemKey}</td>
-                    <td>{KINDS[change.kind] ?? change.kind}</td>
+                    <td>
+                      <Badge value={change.kind}>{KINDS[change.kind] ?? change.kind}</Badge>
+                    </td>
                     <td>
                       <EntityName entity={change.primaryEntity} />
                     </td>
                     <td>
-                      {STATUSES.find((candidate) => candidate.value === change.status)?.label ?? change.status}
+                      <Badge value={change.status}>{STATUSES.find((candidate) => candidate.value === change.status)?.label ?? change.status}</Badge>
                       {change.failedStage !== null && (
                         <small>
                           {" "}

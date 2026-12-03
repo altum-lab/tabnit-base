@@ -4,6 +4,7 @@ import { api, type ChangeProcessing, type ChangeReprocessing, type UnprocessedCh
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { can } from "../roles";
+import { Badge } from "../Badge";
 
 // 처리되지 않은 변동(실패, 대기)의 목록과 다시 처리 (D7 5절 "처리되지 않은 변동과 다시 처리", D2 AD-321, AD-345).
 // 서버의 listUnprocessedChanges 와 reprocessChanges (docs/api/openapi.yaml) 의 값을 보여 준다.
@@ -159,7 +160,9 @@ export function UnprocessedChanges({
                     {change.inputSourceLabel} {change.editionNo}판, 적용일 {change.effectiveDate}
                   </td>
                   <td>{change.itemKey}</td>
-                  <td>{KIND_LABEL[change.kind] ?? change.kind}</td>
+                  <td>
+                    <Badge value={change.kind}>{KIND_LABEL[change.kind] ?? change.kind}</Badge>
+                  </td>
                   <td>
                     <EntityName entity={change.primaryEntity} />
                   </td>

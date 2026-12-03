@@ -3,6 +3,7 @@ import { api, type ConstraintViolationList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
 import { Pager } from "./Pager";
+import { Badge } from "../Badge";
 
 // 고른 Pack 의 자료가 조회 시점에 Pack 의 제약을 어긴 곳 (D-18, D7 4절 "제약의 위반", D2 AD-390, AD-395).
 // 서버의 listConstraintViolations (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -169,7 +170,9 @@ export function ConstraintViolations({ packId, refreshKey }: Props) {
                     {view.list.violations.map((violation, index) => (
                       // 같은 글자의 위반이 둘일 수 있다 (한 제약에 같은 종류를 값 여럿으로 적은 경우). 자리로 가린다.
                       <tr key={`${view.list.offset}-${index}`} data-severity={violation.severity}>
-                        <td data-testid="violation-severity">{SEVERITY_LABEL[violation.severity] ?? violation.severity}</td>
+                        <td data-testid="violation-severity">
+                          <Badge value={violation.severity}>{SEVERITY_LABEL[violation.severity] ?? violation.severity}</Badge>
+                        </td>
                         <td data-testid="violation-entity">
                           {violation.entity ? <EntityName entity={violation.entity} /> : <small>(개체 없음)</small>}
                         </td>

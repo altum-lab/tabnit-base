@@ -15,6 +15,7 @@ import { ChangeEventsList } from "./ChangeEventsList";
 import { ConstraintViolations } from "./ConstraintViolations";
 import { PastEditions } from "./PastEditions";
 import { UnprocessedChanges } from "./UnprocessedChanges";
+import { Badge } from "../Badge";
 
 // 변동 감지 화면. 파일 하나를 입력 자료의 새 판으로 올리고, 바뀐 항목과 그 처리 결과를 본다.
 // 서버의 listPacks 와 submitEdition (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -489,7 +490,9 @@ function Result({ result, label }: { result: EditionSubmission; label: "올린 �
               {result.changes.map((change) => (
                 <tr key={change.changeEventId} data-change-event-id={change.changeEventId} data-item-key={change.itemKey}>
                   <td>{change.itemKey}</td>
-                  <td>{KIND_LABEL[change.kind] ?? change.kind}</td>
+                  <td>
+                    <Badge value={change.kind}>{KIND_LABEL[change.kind] ?? change.kind}</Badge>
+                  </td>
                   {/* 개체는 서버가 준 표시 이름, 유형의 이름표, 키로 적는다 (D-15). 차례는 서버가 준 그대로다. */}
                   <td data-testid="primary-entity">
                     <EntityName entity={change.primaryEntity} />

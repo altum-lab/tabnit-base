@@ -4,6 +4,7 @@ import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { ROLE_HINT, ROLE_LABEL, ROLES, type Role, roleLabels } from "../roles";
+import { Badge } from "../Badge";
 
 // 사용자 관리 (카드 E-28, E-29, D2 AD-459, AD-486). 사용자를 관리하는 사람이 사용자를 보고, 만들고, 가진 역할을 바꾸고,
 // 로그인 막힘을 풀고, 비밀번호를 다시 정하고, 쓰지 않음으로 바꾼다. 서버의 listUsers, createUser, updateUser 를 부른다.
@@ -208,7 +209,9 @@ export function UsersPage() {
                     {self && <small> (나)</small>}
                   </td>
                   <td data-testid="user-role">{roleLabels(user.roles)}</td>
-                  <td data-testid="user-active">{user.active ? "씀" : "쓰지 않음"}</td>
+                  <td data-testid="user-active">
+                    <Badge tone={user.active ? "ok" : "neutral"}>{user.active ? "씀" : "쓰지 않음"}</Badge>
+                  </td>
                   <td data-testid="user-locked">
                     {user.locked && user.lockedUntil
                       ? `막힘 (${formatInstant(user.lockedUntil, session?.timeZone)} 까지)`

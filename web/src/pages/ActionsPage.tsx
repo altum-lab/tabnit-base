@@ -19,6 +19,7 @@ import { Pager } from "./Pager";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { Badge } from "../Badge";
+import { useLastPack } from "../lastPack";
 
 // 조치 화면. Pack 의 조치를 근거와 함께 보고, 그 자리에서 확정하거나 보류한다.
 // 서버의 listActions, getAction, getChangeImpactScope, decideAction (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -209,6 +210,9 @@ export function ActionsPage() {
     setOpened([]);
     setParams(updated);
   }
+
+  // 주소에 Pack 이 없으면 마지막에 본 Pack 으로 연다 (카드 D-33).
+  useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, (last) => choose({ packId: last }));
 
   function choose(next: {
     packId?: string;

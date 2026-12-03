@@ -8,6 +8,7 @@ import { PackLoadHistory } from "./PackLoadHistory";
 import { VerificationRunner } from "./VerificationRunner";
 import { can } from "../roles";
 import { Badge } from "../Badge";
+import { useLastPack } from "../lastPack";
 
 // Pack 정의 화면 (카드 B-19, D7 8절 "Pack 의 정의", D2 AD-415). 적재된 Pack 의 정의를 본다.
 // 서버의 listPacks 와 getPackDefinition (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -103,6 +104,9 @@ export function PackDefinitionPage() {
       await choose(loadedPackId);
     }
   }
+
+  // 마지막에 본 Pack 으로 연다 (카드 D-33).
+  useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, (last) => void choose(last));
 
   async function choose(next: string) {
     const turn = ++latest.current;

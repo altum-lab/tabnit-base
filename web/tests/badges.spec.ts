@@ -34,3 +34,28 @@ base("감사 기록, 사용자, Pack 정의, 조치의 이력에 상태의 배�
 
   await context.close();
 });
+
+// D-29: 남은 곳. 묶어 본 조치의 상태마다의 수, 용어 사전의 종류.
+base("묶어 본 조치의 수와 용어 사전의 종류에 배지가 있다", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  await login(context, E2E_OTHER_USER);
+  const page = await context.newPage();
+
+  // 묶어 본 조치: 상태마다의 수가 배지 하나씩이다. 칸의 글자는 그대로다 ("대기 5" 처럼 말과 수).
+  await page.goto("/actions?packId=e2e-actions");
+  await expect(page.getByRole("table", { name: "조치 목록" })).toBeVisible();
+  await page.getByLabel("묶어 보기").click();
+  await expect(page.getByLabel("묶어 보기")).toBeChecked();
+  const counts = page.getByTestId("group-statuses").first();
+  await expect(counts).toBeVisible();
+  await expect(counts).toHaveText(/^대기 \d+$/);
+  await expect(counts.locator('.badge[data-tone="warn"]')).toHaveText(/^대기 \d+$/);
+
+  // 용어 사전: 종류.
+  await page.goto("/glossary");
+  await page.getByLabel("Pack", { exact: true }).selectOption("e2e-actions");
+  const kind = page.getByRole("table").first().locator("tbody tr td").first();
+  await expect(kind.locator(".badge")).toBeVisible();
+
+  await context.close();
+});

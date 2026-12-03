@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { type Action, type ActionGroupList, api } from "../api/client";
 import { CONNECTION_FAILED, isProblem, messageOf } from "../api/problem";
@@ -278,7 +278,14 @@ export function ActionGroups({ filters, onMove }: { filters: Filters; onMove: (o
                   </td>
                   <td data-testid="group-count">{group.total}건</td>
                   <td data-testid="group-statuses">
-                    {group.counts.map((count) => `${STATUS_LABEL[count.status] ?? count.status} ${count.count}`).join(", ")}
+                    {group.counts.map((count, index) => (
+                      <Fragment key={count.status}>
+                        {index > 0 && ", "}
+                        <Badge value={count.status}>
+                          {STATUS_LABEL[count.status] ?? count.status} {count.count}
+                        </Badge>
+                      </Fragment>
+                    ))}
                   </td>
                   <td>
                     {(Object.keys(BULK) as BulkKind[]).map((kind) => {

@@ -1,9 +1,10 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { Fragment, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { can } from "../roles";
+import { Badge } from "../Badge";
 
 // 변동 이벤트를 철회하고 그 철회를 되돌린다 (카드 B-31, D2 AD-460). 변동 감지 화면의 변동 이벤트 목록 아래에 나온다.
 // 서버의 listChangeEventWithdrawals, listActionGroups, withdrawChangeEvent 를 부른다.
@@ -143,12 +144,21 @@ export function ChangeWithdrawal({ packId, changeEventId, onChanged }: Props) {
       {view.kind === "loaded" && (
         <>
           <p>
-            지금의 상태: <strong data-testid="withdrawal-status">{EVENT_STATUS[view.history.status] ?? view.history.status}</strong>
+            지금의 상태: <Badge value={view.history.status}>
+              <strong data-testid="withdrawal-status">{EVENT_STATUS[view.history.status] ?? view.history.status}</strong>
+            </Badge>
             {" · "}이 변동의 조치:{" "}
             <span data-testid="withdrawal-counts">
               {view.counts.length === 0
                 ? "없음"
-                : view.counts.map((count) => `${STATUS_LABEL[count.status] ?? count.status} ${count.count}`).join(", ")}
+                : view.counts.map((count, index) => (
+                    <Fragment key={count.status}>
+                      {index > 0 && ", "}
+                      <Badge value={count.status}>
+                        {STATUS_LABEL[count.status] ?? count.status} {count.count}
+                      </Badge>
+                    </Fragment>
+                  ))}
             </span>
           </p>
           {view.history.status === "WITHDRAWN" ? (

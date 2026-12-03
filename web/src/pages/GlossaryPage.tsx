@@ -3,6 +3,7 @@ import { api, type PackDefinition, type PackSummary } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
+import { Badge } from "../Badge";
 
 // 용어 사전 화면 (카드 D-24, 최소판. D2 AD-479, AD-491). 적재된 Pack 의 개체 유형, 속성, 관계 유형의 이름과 이름표와 뜻을
 // 한 표에 모아 보고 글자로 찾는다. 서버의 listPacks 와 getPackDefinition (docs/api/openapi.yaml) 의 값을 쓴다.
@@ -235,7 +236,9 @@ function Glossary({ definition, query }: { definition: PackDefinition; query: st
           <tbody>
             {shown.map((term) => (
               <tr key={`${term.kind} ${term.name}`} data-kind={term.kind} data-name={term.name}>
-                <td>{KINDS[term.kind]}</td>
+                <td>
+                  <Badge>{KINDS[term.kind]}</Badge>
+                </td>
                 <td>{term.label}</td>
                 <td>
                   <code>{term.name}</code>

@@ -201,13 +201,18 @@ export function UnprocessedChanges({
 
 function Reason({ processing }: { processing: ChangeProcessing }) {
   if (processing.status !== "FAILED") {
-    return <>대기 (아직 처리하지 못했습니다)</>;
+    return (
+      <>
+        <Badge tone="warn">대기</Badge> (아직 처리하지 못했습니다)
+      </>
+    );
   }
   const stage = processing.failedStage ? (STAGE_LABEL[processing.failedStage] ?? processing.failedStage) : null;
   return (
     <>
       <p>
-        실패{stage ? ` (${stage})` : ""}. {guide(FAILURE_GUIDE, processing.failureCode)}
+        <Badge tone="hot">실패</Badge>
+        {stage ? ` (${stage})` : ""}. {guide(FAILURE_GUIDE, processing.failureCode)}
       </p>
       {processing.failures.length > 0 && (
         <ul>

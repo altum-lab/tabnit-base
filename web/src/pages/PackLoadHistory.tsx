@@ -4,6 +4,7 @@ import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { Pager } from "./Pager";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
+import { Badge } from "../Badge";
 
 // Pack 의 적재 이력 (카드 B-30, D2 AD-458). 저장된 정의가 바뀐 적재마다 한 줄이고, 펼치면 무엇이 무엇에서 무엇으로
 // 바뀌었는지가 보인다. 서버의 listPackLoads, listPackLoadChanges 의 값을 그 순서 그대로 보여 준다.
@@ -135,7 +136,9 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
                       <time dateTime={entry.loadedAt}>{formatInstant(entry.loadedAt, session?.timeZone)}</time>
                     </td>
                     <td data-testid="load-by">{entry.loadedBy ?? "명령으로 적재 (누구인지 남지 않음)"}</td>
-                    <td data-testid="load-outcome">{entry.outcome === "LOADED" ? "처음 적재" : "고쳐 적재"}</td>
+                    <td data-testid="load-outcome">
+                      <Badge value={entry.outcome}>{entry.outcome === "LOADED" ? "처음 적재" : "고쳐 적재"}</Badge>
+                    </td>
                     <td data-testid="load-version">
                       {entry.previousVersion === null ? entry.packVersion : `${entry.previousVersion} → ${entry.packVersion}`}
                       <br />
@@ -237,7 +240,9 @@ function Changes({ packId, seq }: { packId: string; seq: number }) {
               <td>
                 <code>{change.name}</code>
               </td>
-              <td data-testid="change-kind">{CHANGE_LABEL[change.change] ?? change.change}</td>
+              <td data-testid="change-kind">
+                <Badge value={change.change}>{CHANGE_LABEL[change.change] ?? change.change}</Badge>
+              </td>
               <td data-testid="change-field">
                 {change.field === null ? (
                   "항목 전체"

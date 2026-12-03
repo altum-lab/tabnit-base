@@ -4,6 +4,7 @@ import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { can } from "../roles";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
+import { Badge } from "../Badge";
 
 // 소스 (카드 C-23, D7 "소스", D2 AD-485, AD-489). 시스템 권한이 있는 사람이 밖의 시스템 (데이터베이스, REST API)에서 읽을
 // 것을 등록하고, 연결을 시험하고, 쓰지 않음으로 바꾼다. 서버의 listSources, createSource, updateSource,
@@ -362,13 +363,17 @@ export function SourcesPage() {
               return (
                 <tr key={source.id} data-source-id={source.id} data-source-name={source.name}>
                   <td>{source.name}</td>
-                  <td data-testid="source-kind">{KIND_LABEL[source.kind]}</td>
+                  <td data-testid="source-kind">
+                    <Badge>{KIND_LABEL[source.kind]}</Badge>
+                  </td>
                   <td data-testid="source-location">{location(source)}</td>
                   <td data-testid="source-order">{source.orderColumns.length > 0 ? source.orderColumns.join(", ") : "없음"}</td>
                   <td>{source.username ?? "없음"}</td>
                   <td data-testid="source-secret">{source.secretName ?? "없음"}</td>
                   <td>{source.inputSourceId}</td>
-                  <td data-testid="source-enabled">{source.enabled ? "씀" : "쓰지 않음"}</td>
+                  <td data-testid="source-enabled">
+                    <Badge tone={source.enabled ? "ok" : "neutral"}>{source.enabled ? "씀" : "쓰지 않음"}</Badge>
+                  </td>
                   <td>
                     <time dateTime={source.createdAt}>{formatInstant(source.createdAt, session?.timeZone)}</time>
                   </td>

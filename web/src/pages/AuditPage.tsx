@@ -5,6 +5,7 @@ import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { Pager } from "./Pager";
 import { can } from "../roles";
+import { Badge } from "../Badge";
 
 // 감사 기록 화면 (카드 E-22, D7 9절 "감사 기록 보기", D2 AD-409, AD-414). 감사 보기 권한이 있는 사람 (시스템 운영자)만 본다.
 // 서버의 listAuditRecords (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -318,7 +319,7 @@ export function AuditPage() {
                         <td>{record.target ?? ""}</td>
                         <td>{record.asOf ?? ""}</td>
                         <td>
-                          {OUTCOMES.find((outcome) => outcome.value === record.outcome)?.label ?? record.outcome}
+                          <Badge value={record.outcome}>{OUTCOMES.find((outcome) => outcome.value === record.outcome)?.label ?? record.outcome}</Badge>
                           {record.httpStatus !== null && <small> ({record.httpStatus})</small>}
                           {record.startedId !== null && <small> 시작의 줄 {record.startedId}</small>}
                         </td>

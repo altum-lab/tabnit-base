@@ -1,0 +1,36 @@
+import { test as base, expect } from "@playwright/test";
+import { E2E_OTHER_USER, login } from "./fixtures";
+
+// D-28 수용 기준: 나머지 화면의 상태의 말에도 배지가 입혀진다. 말은 그대로이고 뜻에 따라 색이 다르다.
+// 색의 값과 명암비는 모양 시험 (look.spec.ts)이 같은 배지에서 잰다. 여기서는 화면마다 배지가 놓였는지와 그 색의 이름을 본다.
+
+base("감사 기록, 사용자, Pack 정의, 조치의 이력에 상태의 배지가 있다", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  await login(context, E2E_OTHER_USER);
+  const page = await context.newPage();
+
+  // 감사 기록: 결과. 성공은 초록, 시작은 색이 없다.
+  await page.goto("/audit");
+  const audit = page.getByRole("table", { name: "감사 기록" });
+  await expect(audit).toBeVisible();
+  await expect(audit.locator('.badge[data-tone="ok"]', { hasText: "성공" }).first()).toBeVisible();
+  await expect(audit.locator('.badge[data-tone="neutral"]', { hasText: "시작" }).first()).toBeVisible();
+
+  // 사용자: 비밀번호를 스스로 정했는지. 로그인이 막히지 않은 사람의 칸은 말만 있다 (배지는 막혔을 때만).
+  await page.goto("/users");
+  const mine = page.locator(`tr[data-user-id="${E2E_OTHER_USER.loginId}"]`);
+  await expect(mine.getByTestId("user-password").locator(".badge")).toHaveText("스스로 정함");
+  await expect(mine.getByTestId("user-locked")).toHaveText("아님");
+  await expect(mine.getByTestId("user-locked").locator(".badge")).toHaveCount(0);
+
+  // Pack 정의: 규칙이 켜져 있는지.
+  await page.goto("/pack-definition");
+  await page.getByLabel("Pack", { exact: true }).selectOption("e2e-actions");
+  const enabled = page.getByTestId("rule-enabled").first();
+  await expect(enabled).toHaveText("켜짐");
+  await expect(enabled.locator('.badge[data-tone="ok"]')).toBeVisible();
+  // 적재 이력: 처음 적재했는지 고쳐 적재했는지.
+  await expect(page.getByTestId("load-outcome").first().locator(".badge")).toBeVisible();
+
+  await context.close();
+});

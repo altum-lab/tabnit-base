@@ -21,6 +21,15 @@ const TONES: Record<string, Tone> = {
   // 변동의 처리 상태
   PROCESSED: "ok",
   FAILED: "hot",
+  // 감사 기록의 결과 (실패는 위와 같다)
+  STARTED: "neutral",
+  SUCCESS: "ok",
+  DENIED: "hot",
+  // 알림의 종류 (조치의 상태와 같은 이름은 위와 같다)
+  ASSIGNED: "accent",
+  UNASSIGNED: "neutral",
+  // Pack 의 적재
+  LOADED: "accent",
   // 제약의 위반의 무게
   VIOLATION: "hot",
   WARNING: "warn",

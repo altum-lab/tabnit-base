@@ -134,6 +134,7 @@ class RelationPathApiTests {
 		for (int i = 0; i < picked.size(); i++) {
 			String from = picked.get(i);
 			Map<String, Integer> distance = distances(neighbors, from);
+			Map<String, java.math.BigInteger> ways = shortestPathCounts(neighbors, from, distance);
 			// 짝마다 다 묻지 않고 이웃한 몇과만 묻는다: 수백 번이면 충분하다.
 			for (int j = i; j < Math.min(picked.size(), i + 4); j++) {
 				String to = picked.get(j);
@@ -146,6 +147,9 @@ class RelationPathApiTests {
 					assertThat(JsonPath.<Boolean>read(body, "$.found")).as(from + " → " + to).isTrue();
 					assertThat(JsonPath.<Integer>read(body, "$.length")).as(from + " → " + to).isEqualTo(expected);
 					assertThat(JsonPath.<List<Object>>read(body, "$.steps")).hasSize(expected);
+					// 가장 짧은 경로의 수 (A-22, D2 AD-507): 따로 센 수와 같다. 수는 글자로 온다 (아주 클 수 있다).
+					assertThat(JsonPath.<String>read(body, "$.shortestPathCount")).as(from + " → " + to + " 의 경로의 수")
+						.isEqualTo(ways.get(to).toString());
 					// 경로는 출발 개체에서 시작해 도착 개체에서 끝나고, 걸음마다 그 관계의 두 끝을 잇는다.
 					List<String> walked = JsonPath.read(body, "$.entities[*].entityId");
 					assertThat(walked).hasSize(expected + 1).startsWith(from).endsWith(to).doesNotHaveDuplicates();
@@ -158,6 +162,8 @@ class RelationPathApiTests {
 				}
 				else {
 					assertThat(JsonPath.<Boolean>read(body, "$.found")).as(from + " → " + to).isFalse();
+					// 찾지 못했으면 센 것이 없다 (한도에서 멈췄을 때도 일부만 센 수를 주지 않는다).
+					assertThat(JsonPath.<String>read(body, "$.shortestPathCount")).as(from + " → " + to).isEqualTo("0");
 					// 이어져 있지만 한도보다 길면 한도에서 멈춘 것이다.
 					if (expected != null) {
 						assertThat(limit).as(from + " → " + to).isTrue();
@@ -185,6 +191,27 @@ class RelationPathApiTests {
 			}
 		}
 		return distance;
+	}
+
+	/**
+	 * 가장 짧은 경로가 몇 개인지를 따로 센다 (엔진의 계산과 따로다). 경로 하나는 관계의 차례다: 이웃의 목록에는 관계마다
+	 * 한 번씩 들어 있으므로 (두 개체 사이에 관계가 둘이면 두 번), 거리가 하나 느는 이웃으로 갈 때마다 수를 더한다.
+	 */
+	private static Map<String, java.math.BigInteger> shortestPathCounts(Map<String, List<String>> neighbors, String from,
+			Map<String, Integer> distance) {
+		Map<String, java.math.BigInteger> ways = new TreeMap<>();
+		ways.put(from, java.math.BigInteger.ONE);
+		// 가까운 개체부터: 거리가 같은 개체끼리는 서로 수를 주고받지 않는다.
+		List<String> near = new ArrayList<>(distance.keySet());
+		near.sort(java.util.Comparator.<String, Integer>comparing(distance::get).thenComparing(java.util.Comparator.naturalOrder()));
+		for (String current : near) {
+			for (String next : neighbors.get(current)) {
+				if (distance.get(next) == distance.get(current) + 1) {
+					ways.merge(next, ways.get(current), java.math.BigInteger::add);
+				}
+			}
+		}
+		return ways;
 	}
 
 	// ── 답의 모양, 경계, 틀린 입력 ───────────────────────────────────────

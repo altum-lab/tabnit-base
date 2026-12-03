@@ -120,6 +120,9 @@ function PathResult({ path }: { path: RelationPath }) {
     <>
       <p>
         조회 시점 {asOf} 기준, 길이 <strong data-testid="path-length">{path.length}</strong> 의 가장 짧은 경로입니다.
+        {/* 가장 짧은 경로의 수는 서버가 센 정확한 수다 (글자로 온다. 아주 클 수 있다: 카드 A-22). 화면은 세지 않는다. */}{" "}
+        이 길이의 경로는 모두 <strong data-testid="path-count">{path.shortestPathCount}</strong>개이고, 아래는 그 가운데
+        하나입니다.
       </p>
       {path.steps.length === 0 ? (
         <p role="status">두 개체가 같은 개체입니다.</p>

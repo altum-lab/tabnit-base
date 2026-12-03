@@ -1,5 +1,6 @@
 package com.altumlab.tabnit.core;
 
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -104,12 +105,12 @@ public class RelationPathQuery {
         String fromPack = requirePackOf(from);
         String toPack = requirePackOf(to);
         if (from.equals(to)) {
-            return new RelationPath(true, false, List.of(), List.of(from));
+            return new RelationPath(true, false, List.of(), List.of(from), BigInteger.ONE);
         }
         if (!fromPack.equals(toPack)) {
             // 관계는 한 Pack 안에만 있다: 다른 Pack 의 개체에는 닿을 수 없다. 넓혀 보지 않고 없다고 답한다.
             // 넓혀 보면 출발 쪽의 Pack 이 깊거나 넓을 때 한도에서 멈춰 "있을 수도 있다"로 답하게 된다.
-            return new RelationPath(false, false, List.of(), List.of());
+            return new RelationPath(false, false, List.of(), List.of(), BigInteger.ZERO);
         }
         // 개체마다 출발 개체에서의 가장 짧은 거리. 단계를 가까운 것부터 밟으므로 처음 찾은 거리가 가장 작다.
         TreeMap<String, Integer> distance = new TreeMap<>(CodePointOrder.STRINGS);
@@ -155,7 +156,7 @@ public class RelationPathQuery {
         if (!reached) {
             // 넓힐 개체가 남았는데 최대 길이에서 멈췄으면 한도 때문이다: 그 너머는 읽지 않았다 (마침 거기가 끝이어도
             // 그렇게 답한다). 넓힐 개체가 없으면 정말 없는 것이다.
-            return new RelationPath(false, limitReached || !frontier.isEmpty(), List.of(), List.of());
+            return new RelationPath(false, limitReached || !frontier.isEmpty(), List.of(), List.of(), BigInteger.ZERO);
         }
         return choose(from, to, hopsByLevel);
     }
@@ -209,7 +210,38 @@ public class RelationPathQuery {
             entityIds.add(best.to());
             current = best.to();
         }
-        return new RelationPath(true, false, relations, entityIds);
+        return new RelationPath(true, false, relations, entityIds, count(from, to, hopsByLevel, leading));
+    }
+
+    /**
+     * 가장 짧은 경로가 몇 개인지 센다 (D2 AD-507). 경로 하나는 관계의 차례다.
+     *
+     * <p>출발 개체에서 단계마다 내려가며, 개체마다 "출발 개체에서 그 개체까지 오는 가장 짧은 길의 수"를 더해 간다:
+     * 걸음 하나가 앞 개체의 수를 뒤 개체에 더한다 (두 개체 사이에 관계가 둘이면 걸음도 둘이라 두 번 더한다). 도착
+     * 개체에 닿지 못하는 걸음은 세지 않는다. 더하기뿐이라 걸음을 읽는 차례에 결과가 달라지지 않는다. 수는 걸음마다
+     * 곱으로 늘 수 있어 크기에 한도가 없는 정수로 센다.
+     *
+     * @param leading 단계마다 도착 개체에 닿을 수 있는 개체 ({@link #choose} 가 구한 것)
+     */
+    private static BigInteger count(String from, String to, List<List<Hop>> hopsByLevel, List<TreeSet<String>> leading) {
+        TreeMap<String, BigInteger> ways = new TreeMap<>(CodePointOrder.STRINGS);
+        ways.put(from, BigInteger.ONE);
+        for (int level = 0; level < hopsByLevel.size(); level++) {
+            TreeMap<String, BigInteger> next = new TreeMap<>(CodePointOrder.STRINGS);
+            for (Hop hop : hopsByLevel.get(level)) {
+                BigInteger before = ways.get(hop.from());
+                if (before != null && leading.get(level + 1).contains(hop.to())) {
+                    next.merge(hop.to(), before, BigInteger::add);
+                }
+            }
+            ways = next;
+        }
+        BigInteger found = ways.get(to);
+        if (found == null) {
+            // 도착 개체를 찾았으면 거기까지 오는 길이 하나는 있다. 없으면 이 계산이 틀린 것이다.
+            throw new IllegalStateException("가장 짧은 경로의 수를 세지 못했습니다. 출발 개체: " + from + ", 도착 개체: " + to + ".");
+        }
+        return found;
     }
 
     /** 개체가 있는지 보고 그 개체의 Pack 을 돌려준다. 식별자는 기본 키라 많아야 한 줄이다. */

@@ -2951,7 +2951,7 @@ components:
             $ref: '#/components/schemas/RelationMapEdge'
     RelationPath:
       type: object
-      required: [asOf, fromEntityId, toEntityId, found, limitReached, maxLength, length, entities, steps]
+      required: [asOf, fromEntityId, toEntityId, found, limitReached, maxLength, length, shortestPathCount, entities, steps]
       properties:
         asOf:
           type: string
@@ -2977,6 +2977,15 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: 경로의 길이 (관계의 수). 찾지 못했으면 null 이다. 두 개체가 같으면 0 이다
+        shortestPathCount:
+          type: string
+          pattern: '^(0|[1-9][0-9]*)$'
+          description: >-
+            같은 길이의 가장 짧은 경로가 몇 개인가 (D2 AD-507). 10진수의 글자다: 걸음마다 갈래가 갈라졌다 합쳐지면 수가
+            곱으로 늘어 JSON 의 수로 적을 수 없는 크기가 될 수 있다. 언제나 정확한 수다 (줄이거나 어림하지 않는다).
+            경로 하나는 관계의 차례다: 지나는 관계가 하나라도 다르면 다른 경로이고, 두 개체 사이에 관계가 둘이면 경로도
+            둘이다. 조회 시점에 유효한 관계만 센다. 두 개체가 같으면 "1" (길이 0 의 경로 하나), 찾지 못했으면 "0" 이다
+            (한도에서 멈췄을 때도 "0" 이다: 일부만 센 수를 주지 않는다). 경로 자체 (steps)는 그 가운데 하나만 준다
         entities:
           type: array
           description: 경로가 지나는 개체. 출발 개체에서 도착 개체까지 차례대로다. 찾지 못했으면 비어 있다

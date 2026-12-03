@@ -72,9 +72,11 @@ class RelationPathController {
 	 * @param length 경로의 길이(관계의 수). 찾지 못했으면 null 이다
 	 * @param entities 경로가 지나는 개체. 출발 개체에서 도착 개체까지 차례대로다. 찾지 못했으면 비어 있다
 	 * @param steps 걸음. 출발 개체 쪽부터 차례대로다
+	 * @param shortestPathCount 같은 길이의 가장 짧은 경로의 수 (D2 AD-507). core 가 센 정확한 수를 10진수의 글자로 싣는다:
+	 *        아주 클 수 있어 JSON 의 수로 적지 않는다
 	 */
 	record Response(String asOf, String fromEntityId, String toEntityId, boolean found, boolean limitReached,
-			int maxLength, Integer length, List<EntityViews.Item> entities, List<Step> steps) {
+			int maxLength, Integer length, String shortestPathCount, List<EntityViews.Item> entities, List<Step> steps) {
 	}
 
 	/**
@@ -117,7 +119,7 @@ class RelationPathController {
 					RelationsAsOfResponse.RelationItem.of(relation, views, labels)));
 		}
 		return new Response(date.toString(), fromEntityId, toEntityId, found.found(), found.limitReached(), this.maxLength,
-				found.found() ? found.relations().size() : null, walked, steps);
+				found.found() ? found.relations().size() : null, found.shortestPathCount().toString(), walked, steps);
 	}
 
 	private static void requireEntityId(String entityId, String missingCode, String field, String what) {

@@ -104,6 +104,44 @@ class PackRollbackApiTests {
 		this.mvc.perform(get("/api/v1/pack-loads").param("packId", packId)).andExpect(jsonPath("$.loads", hasSize(1)));
 	}
 
+	// B-37 (D2 AD-542): 적재 이력의 적재의 정의 파일을 통째로 내려받는다.
+	@Test
+	void 적재의_정의_파일을_묶음으로_내려받고_없는_것과_틀린_요청은_거부한다() throws Exception {
+		String packId = "rb-api-download";
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+
+		byte[] zip = this.mvc.perform(get("/api/v1/pack-load-archives").param("packId", packId).param("seq", "1"))
+			.andExpect(status().isOk())
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().contentType("application/zip"))
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+				.string("Content-Disposition", "attachment; filename=\"rb-api-download-v1-load1.zip\""))
+			.andReturn().getResponse().getContentAsByteArray();
+		java.util.List<String> names = new java.util.ArrayList<>();
+		try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+			for (java.util.zip.ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+				names.add(entry.getName());
+			}
+		}
+		// 적재가 읽은 정의 파일이다: 맨 위의 정의 파일과 매핑과 규칙.
+		org.assertj.core.api.Assertions.assertThat(names).contains("pack.ttl", "ontology.ttl", "constraints.ttl")
+			.anyMatch(name -> name.startsWith("mappings/"))
+			.anyMatch(name -> name.startsWith("rules/"))
+			.allMatch(name -> name.endsWith(".ttl"));
+
+		this.mvc.perform(get("/api/v1/pack-load-archives").param("seq", "1")).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("MISSING_PACK_ID")));
+		this.mvc.perform(get("/api/v1/pack-load-archives").param("packId", packId)).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_SEQ")));
+		this.mvc.perform(get("/api/v1/pack-load-archives").param("packId", packId).param("seq", "하나"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_SEQ")));
+		this.mvc.perform(get("/api/v1/pack-load-archives").param("packId", packId).param("seq", "9"))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code", is("PACK_LOAD_ARCHIVE_NOT_FOUND")));
+		this.mvc.perform(get("/api/v1/pack-load-archives").param("packId", "rb-api-none").param("seq", "1"))
+			.andExpect(status().isNotFound());
+	}
+
 	private ResultActions rollback(String body) throws Exception {
 		return this.mvc.perform(post("/api/v1/pack-rollbacks").contentType(MediaType.APPLICATION_JSON)
 			.content(body)

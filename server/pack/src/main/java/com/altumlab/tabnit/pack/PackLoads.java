@@ -65,6 +65,35 @@ public class PackLoads {
     }
 
     /**
+     * 적재 하나의 보관한 정의 파일의 묶음 (D2 AD-542). 앞의 버전의 정의를 통째로 꺼내 보거나 고쳐 다시 적재할 때 쓴다.
+     *
+     * @param seq 그 Pack 의 적재의 차례. 1 이상
+     * @return 묶음. 그런 적재가 없거나 보관한 것이 없으면 (보관을 시작하기 전의 적재, 보관하지 못한 적재) 비어 있다
+     */
+    public java.util.Optional<PackLoadArchive> archive(String packId, int seq) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        if (seq < 1) {
+            throw new IllegalArgumentException("적재의 차례는 1 이상이어야 합니다. 받은 값: " + seq + ".");
+        }
+        if (packId.indexOf('\u0000') >= 0) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return jdbc.query("""
+                    select l.pack_id, l.seq, l.pack_version, a.content, a.content_hash
+                      from pack_load_archive a
+                      join pack_load l on l.pack_id = a.pack_id and l.seq = a.seq
+                     where a.pack_id = ? and a.seq = ?
+                    """, (rs, row) -> new PackLoadArchive(rs.getString(1), rs.getInt(2), rs.getString(3), rs.getBytes(4),
+                    rs.getString(5)), packId, seq).stream().findFirst();
+        }
+        catch (DataAccessException e) {
+            throw new PackStorageException("Pack " + packId + " 의 보관한 정의를 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시"
+                    + " 시도하세요.", e);
+        }
+    }
+
+    /**
      * 적재 하나에서 바뀐 것. 남긴 차례대로다.
      *
      * @return 그 쪽의 줄과 전체 수. 그런 적재가 없으면 비어 있다

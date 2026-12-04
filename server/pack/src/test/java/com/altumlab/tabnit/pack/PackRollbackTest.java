@@ -220,6 +220,50 @@ class PackRollbackTest {
             .isEqualTo(loads.history("rb-twice-b", 0, 50).loads().stream().map(l -> tuple(l.outcome(), l.changeCount())).toList());
     }
 
+    // B-37 (D2 AD-542): 앞의 적재의 정의 파일을 통째로 꺼낸다.
+    @Test
+    void 보관한_정의_파일을_적재마다_그때의_내용으로_꺼낸다() throws IOException {
+        loader.load(pack("rb-fetch", 2, FIRST, "1.0"), AT);
+        loader.load(pack("rb-fetch", 3, RELABELED, "1.1"), AT.plusSeconds(1));
+
+        PackLoadArchive first = loads.archive("rb-fetch", 1).orElseThrow();
+        PackLoadArchive second = loads.archive("rb-fetch", 2).orElseThrow();
+        assertThat(first.packVersion()).isEqualTo("1.0");
+        assertThat(second.packVersion()).isEqualTo("1.1");
+        assertThat(first.contentHash()).matches("[0-9a-f]{64}").isNotEqualTo(second.contentHash());
+        // 묶음에는 적재가 읽은 정의 파일이 그때의 내용으로 들어 있다. 이름의 글자 코드 순이다.
+        java.util.Map<String, String> files = unzip(first.content());
+        assertThat(files.keySet()).containsExactly("constraints.ttl", "ontology.ttl", "pack.ttl");
+        assertThat(files.get("ontology.ttl")).contains("rdfs:label \"가\"").doesNotContain("고침");
+        assertThat(unzip(second.content()).get("ontology.ttl")).contains("가 (고침)");
+        // 받을 때마다 같은 바이트다. 꺼낸 것을 고쳐도 보관한 것은 그대로다.
+        byte[] taken = first.content();
+        byte[] kept = taken.clone();
+        taken[0] = (byte) (taken[0] + 1);
+        assertThat(first.content()).isEqualTo(kept);
+        assertThat(loads.archive("rb-fetch", 1).orElseThrow().content()).isEqualTo(kept);
+        assertThat(unzip(loads.archive("rb-fetch", 1).orElseThrow().content())).isEqualTo(files);
+        // 적재는 있는데 보관한 것이 없으면 (보관을 시작하기 전의 적재, 보관하지 못한 적재) 비어 있다.
+        new org.springframework.jdbc.core.JdbcTemplate(PackTestDatabase.dataSource())
+            .update("delete from pack_load_archive where pack_id = ? and seq = ?", "rb-fetch", 2);
+        assertThat(loads.archive("rb-fetch", 2)).isEmpty();
+        assertThat(loads.history("rb-fetch", 0, 50).loads()).hasSize(2);
+        // 없는 적재와 없는 Pack 은 비어 있다.
+        assertThat(loads.archive("rb-fetch", 9)).isEmpty();
+        assertThat(loads.archive("rb-fetch-none", 1)).isEmpty();
+        assertThatThrownBy(() -> loads.archive("rb-fetch", 0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static java.util.Map<String, String> unzip(byte[] content) throws IOException {
+        java.util.Map<String, String> files = new java.util.LinkedHashMap<>();
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(content))) {
+            for (java.util.zip.ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                files.put(entry.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return files;
+    }
+
     private static void assertRejected(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String part) {
         assertThatThrownBy(call).isInstanceOfSatisfying(PackChangeRejectedException.class,
                 e -> assertThat(String.join(" ", e.reasons())).contains(part));

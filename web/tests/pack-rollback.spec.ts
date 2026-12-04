@@ -17,8 +17,16 @@ test("적재 이력에서 앞의 적재로 되돌리면 그 버전의 정의가 
   const history = page.getByRole("region", { name: "적재 이력" });
   await expect(history.locator("tr[data-load-seq]").first()).toBeVisible();
   const before = await history.locator("tr[data-load-seq]").count();
-  // 지금 적재된 것 (첫 줄)에는 단추가 없다.
-  await expect(history.locator("tr[data-load-seq]").first().getByTestId("load-rollback")).toHaveText("지금 적재된 것");
+  // 지금 적재된 것 (첫 줄)에는 되돌리는 단추가 없다.
+  await expect(history.locator("tr[data-load-seq]").first().getByTestId("load-rollback")).toContainText("지금 적재된 것");
+  await expect(history.locator("tr[data-load-seq]").first().getByRole("button", { name: "이 적재로 되돌리기" })).toHaveCount(0);
+
+  // B-37: 적재의 정의 파일을 묶음으로 내려받는다. 서버가 준 이름의 zip 이다.
+  const [received] = await Promise.all([
+    page.waitForEvent("download"),
+    history.locator('tr[data-load-seq="1"]').getByRole("button", { name: "정의 파일 받기" }).click(),
+  ]);
+  expect(received.suggestedFilename()).toBe("e2e-rollback-v1-load1.zip");
 
   // 지금의 버전이 1 이면 둘째 적재로, 아니면 첫 적재로 되돌린다.
   const now = (await page.getByTestId("pack-version").textContent()) ?? "";
@@ -50,4 +58,5 @@ test("Pack 관리 권한이 없는 사람에게는 되돌리는 단추가 보이
   await expect(history.locator("tr[data-load-seq]").first()).toBeVisible();
   await expect(history.getByTestId("load-rollback")).toHaveCount(0);
   await expect(history.getByRole("button", { name: "이 적재로 되돌리기" })).toHaveCount(0);
+  await expect(history.getByRole("button", { name: "정의 파일 받기" })).toHaveCount(0);
 });

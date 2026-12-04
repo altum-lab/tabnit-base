@@ -2,6 +2,7 @@ name: nightly
 
 # 밤 통합: 매일 새벽 2시 (한국 시간) 에 전체 빌드와 시험을 돌린다.
 # 서버 시험을 처음부터 두 번, 그리고 화면 흐름 시험(새 판 투입부터 확정까지, E-08)을 돌린다.
+# 배포 폴더를 설치해 백업과 복원을 돌려 보고 (T-12), 그 결과와 함께 합격 기준의 시험을 돌린다 (5-3 은 여기서만 센다).
 on:
   schedule:
     - cron: '0 17 * * *'   # UTC 17:00 = 한국 02:00
@@ -10,7 +11,7 @@ on:
 jobs:
   integrate:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
 
@@ -63,6 +64,35 @@ jobs:
             web/test-results/
           retention-days: 7
 
+      # 배포 폴더를 만들어 설치하고, 조작 → 백업 → 변경 → 복원을 한 뒤 복원한 상태를 백업한 때와 표마다 견준다
+      # (카드 T-12, D2 AD-510, AD-520). 다르면 어느 표가 다른지 알리고 실패한다. PR 마다는 돌지 않는다.
+      - name: 견주는 규칙의 시험
+        if: hashFiles('tools/backup-restore-check.sh') != ''
+        run: python3 -m unittest tools/test_backup_restore_compare.py
+
+      - name: 백업과 복원 (설치한 제품으로)
+        id: backup
+        if: hashFiles('tools/backup-restore-check.sh') != ''
+        run: bash tools/backup-restore-check.sh
+
+      # 합격 기준의 시험을 야간의 결과와 함께 돌린다: 5-3 을 여기서 센다 (D4 3절 "야간의 확인").
+      # 결과가 이 커밋의 것이 아니면 통과로 치지 않는다.
+      - name: 합격 기준의 시험 (야간의 결과와 함께)
+        id: acceptance
+        if: hashFiles('verify/acceptance.sh') != ''
+        env:
+          TABNIT_NIGHTLY_RESULTS: verify/build
+          TABNIT_NIGHTLY_COMMIT: ${{ github.sha }}
+        run: bash verify/acceptance.sh
+
+      - name: 백업과 복원의 결과 올리기
+        if: always() && hashFiles('verify/build/backup-restore-result.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: backup-restore-result
+          path: verify/build/backup-restore-result.json
+          retention-days: 30
+
       - name: 요약
         if: always()
         run: |
@@ -75,6 +105,11 @@ jobs:
             # 그 단계의 결과 그대로: success 통과, failure 실패 (이 실행의 첨부에 화면이 있다),
             # skipped 나 빈 값은 앞 단계가 실패해 돌지 않은 것이다.
             echo "- 화면 흐름 시험: ${{ steps.screen.outcome || '돌지 않았음' }}"
+            echo "- 백업과 복원 (설치한 제품으로): ${{ steps.backup.outcome || '돌지 않았음' }}"
+            echo "- 합격 기준의 시험 (야간의 결과와 함께): ${{ steps.acceptance.outcome || '돌지 않았음' }}"
+            if [ -f verify/build/acceptance-report.txt ]; then
+              echo "- $(grep -m 1 '^기능 .*통과' verify/build/acceptance-report.txt || true)"
+            fi
             echo
             echo "아침 회의 전에 개발 보드의 '검증과 통합 숫자'에 적습니다."
             if [ -f verify/build/verify-report.txt ]; then

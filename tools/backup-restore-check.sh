@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# 백업과 복원을 설치한 제품으로 처음부터 끝까지 돌려 본다 (카드 T-12, D2 AD-510, AD-520. 합격 기준 5-3).
+#
+# 하는 일: 배포 폴더를 설치한다 → 조작한다 (Pack 적재, 판 올리기, 조치 확정) → 백업한다 → 바꾼다 (판을 더 올리고,
+# 조치를 더 확정하고, 사용자를 만든다) → 복원한다 → 복원한 상태가 백업한 때와 같은지 견준다.
+#
+# 견주는 것 (D4 3절 "야간의 확인"):
+#   - 감사 기록을 뺀 모든 표: 행의 수와 내용의 해시가 백업한 때와 같다. 행의 수는 백업 파일의 곁의 .summary 와도 같다.
+#   - 감사 기록: 백업을 시작한 줄까지가 그대로 있고 (행의 수와 내용의 해시), 그 뒤의 줄은 복원의 줄뿐이다.
+#   - 백업한 뒤에 바꾼 것이 실제로 바꾼 것이었다 (바꾼 뒤에는 달랐다): 아무것도 바꾸지 않고 통과하지 않는다.
+# 다르면 어느 표가 다른지 알리고 실패한다. 표의 이름은 이 스크립트에 적지 않는다 (감사 기록의 표만 적는다).
+#
+# 쓰는 법 (저장소의 맨 위에서):
+#   bash tools/backup-restore-check.sh              배포 폴더를 만들어 (bash tools/package.sh) 돌린다
+#   bash tools/backup-restore-check.sh 배포폴더      이미 만든 배포 폴더로 돌린다 (dist/tabnit-base-…-linux-…)
+#
+# 결과: verify/build/backup-restore-result.json (다른 곳에 두려면 환경 변수 TABNIT_CHECK_RESULT).
+#       합격 기준의 실행기가 이 파일을 읽는다: TABNIT_NIGHTLY_RESULTS=verify/build bash verify/acceptance.sh
+# 포트: 18443 (다른 포트는 환경 변수 TABNIT_CHECK_PORT). 끝나면 설치한 것을 지운다 (남기려면 TABNIT_CHECK_KEEP=yes).
+#
+# 이 PC 에 이미 설치한 Tabnit Base (Docker 의 볼륨 tabnit_db-data, tabnit_tls 나 프로젝트 tabnit 의 컨테이너)가 있으면
+# 돌지 않는다: 설치 스크립트가 같은 이름을 쓰므로 그 데이터를 건드리게 된다. 개발 환경 (tabnit-dev)과는 부딪히지 않는다.
+# Docker, curl, python3 가 있어야 한다. 야간에만 돈다 (.github/workflows/nightly.yml). PR 마다는 돌지 않는다.
+set -Eeuo pipefail
+
+# docker compose 가 프로젝트의 이름과 구성 파일을 이 셸의 환경 변수에서 먼저 읽는다. 그대로 두면 이 스크립트가
+# 다른 프로젝트 (예: 개발 환경)에 설치하고 끝날 때 그 데이터를 지울 수 있다: 지우고 시작한다.
+unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
+project="tabnit"
+
+top="$(cd "$(dirname "$0")/.." && pwd)"
+port="${TABNIT_CHECK_PORT:-18443}"
+result="${TABNIT_CHECK_RESULT:-$top/verify/build/backup-restore-result.json}"
+pack="test-mini"
+audit_table="audit_log"
+
+fail() {
+  echo "[실패] $1" >&2
+  exit 1
+}
+
+# 어느 명령에서 멈췄는지 알린다: 말없이 끝나지 않는다.
+trap 'echo "[실패] ${BASH_SOURCE[0]} 의 $LINENO 번째 줄에서 멈췄습니다." >&2' ERR
+
+for tool in docker curl python3; do
+  command -v "$tool" >/dev/null 2>&1 || fail "$tool 이 없습니다. 설치한 뒤 다시 실행하세요."
+done
+docker info >/dev/null 2>&1 || fail "Docker 가 꺼져 있습니다. 켠 뒤 다시 실행하세요."
+
+# 이미 설치한 것이 있으면 건드리지 않는다. Docker 에 묻지 못했으면 (오류) 없다고 보지 않고 멈춘다.
+require_no_installation() {
+  local volumes containers
+  volumes="$(docker volume ls -q)" || fail "Docker 의 볼륨을 읽지 못했습니다. 이 시험은 돌지 않습니다."
+  if printf '%s\n' "$volumes" | grep -Eqx "${project}_(db-data|tls)"; then
+    fail "이 PC 에 설치한 Tabnit Base 의 데이터가 있습니다 (Docker 의 볼륨 ${project}_db-data 나 ${project}_tls). 이 시험은 그 이름으로 새로 설치하므로 돌지 않습니다. 다른 PC 나 CI 에서 돌리세요."
+  fi
+  containers="$(docker ps -aq --filter "label=com.docker.compose.project=$project")" \
+    || fail "Docker 의 컨테이너를 읽지 못했습니다. 이 시험은 돌지 않습니다."
+  [ -z "$containers" ] || fail "이 PC 에 설치한 Tabnit Base 의 컨테이너가 있습니다 (프로젝트 $project). 이 시험은 돌지 않습니다."
+}
+require_no_installation
+
+# 배포 폴더.
+if [ $# -ge 1 ]; then
+  dist="$(cd "$1" && pwd)"
+else
+  case "$(docker info --format '{{.Architecture}}' 2>/dev/null)" in
+    x86_64 | amd64) arch="amd64" ;;
+    aarch64 | arm64) arch="arm64" ;;
+    *) fail "이 PC 의 CPU 를 알아내지 못했습니다. 배포 폴더를 만들어 그 경로를 주세요." ;;
+  esac
+  echo "0) 배포 폴더를 만듭니다 ($arch). 몇 분 걸립니다."
+  mkdir -p "$top/verify/build"
+  bash "$top/tools/package.sh" "$arch" >"$top/verify/build/backup-restore-package.log" 2>&1 || fail "배포 폴더를 만들지 못했습니다. verify/build/backup-restore-package.log 에서 까닭을 확인하세요."
+  dist="$(ls -dt "$top"/dist/tabnit-base-*-linux-"$arch" 2>/dev/null | head -n 1 || true)"
+  [ -n "$dist" ] || fail "만든 배포 폴더를 찾지 못했습니다 (dist/)."
+fi
+[ -f "$dist/install.sh" ] && [ -f "$dist/VERSION" ] || fail "배포 폴더가 아닙니다 (install.sh 나 VERSION 이 없습니다): $dist"
+[ ! -f "$dist/.env" ] || fail "그 배포 폴더는 이미 설치에 쓴 것입니다 (.env 가 있습니다): $dist. 새로 만든 배포 폴더를 주세요."
+[ -d "$dist/packs/$pack" ] || fail "배포 폴더에 시험용 Pack 이 없습니다: $dist/packs/$pack"
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/tabnit-backup-check.XXXXXX")"
+installed="no"
+cleanup() {
+  local code=$?
+  if [ "${TABNIT_CHECK_KEEP:-}" = "yes" ]; then
+    echo "   (설치한 것을 남겼습니다: $work/dist. 지우려면 그 폴더에서 docker compose --env-file .env down -v)"
+  else
+    if [ "$installed" = "yes" ] && [ -f "$work/dist/.env" ]; then
+      # 프로젝트의 이름을 적어 준다: 이 스크립트가 설치한 것만 지운다.
+      docker compose -p "$project" --project-directory "$work/dist" -f "$work/dist/compose.yaml" --env-file "$work/dist/.env" \
+        down -v --remove-orphans >/dev/null 2>&1 || echo "   (주의) 설치한 것을 지우지 못했습니다. docker compose -p $project down -v 로 지우세요." >&2
+    fi
+    rm -rf "$work"
+  fi
+  exit "$code"
+}
+trap cleanup EXIT
+
+cp -R "$dist" "$work/dist"
+here="$work/dist"
+version="$(tr -d ' \n\r' < "$here/VERSION")"
+base="https://localhost:$port"
+
+install() {
+  (cd "$here" && bash install.sh "$@")
+}
+
+# 설치한 데이터베이스에 묻는다. 컨테이너 안에서 붙는다: 비밀번호를 넘기지 않는다.
+sql() {
+  docker compose -p "$project" --project-directory "$here" -f "$here/compose.yaml" --env-file "$here/.env" \
+    exec -T db psql -U tabnit -d tabnit -v ON_ERROR_STOP=1 -q -At -F "$(printf '\t')" "$@"
+}
+
+# 표마다 "이름 탭 행의 수 탭 내용의 해시" 를 한 줄씩 낸다. 있는 표를 모두 본다 (이름을 적지 않는다).
+# 내용의 해시는 행을 글자로 바꿔 정렬해 이은 것의 SHA-256 이다.
+snapshot() {
+  # 표마다의 문장을 먼저 만들고, 그것을 한 번에 넘겨 돌린다 (한 줄씩 돌리면 안쪽의 명령이 남은 줄을 먹는다).
+  sql -c "select format('select %L, count(*), coalesce(encode(sha256(convert_to(string_agg(t::text, E''\n'' order by t::text collate \"C\"), ''UTF8'')), ''hex''), ''-'') from %I.%I t;', c.relname, n.nspname, c.relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' order by c.relname collate \"C\"" \
+    > "$work/snapshot.sql"
+  [ -s "$work/snapshot.sql" ] || fail "표의 목록을 읽지 못했습니다."
+  sql < "$work/snapshot.sql"
+}
+
+# 감사 기록의 앞부분 (번호가 $1 까지인 줄)의 "행의 수 탭 내용의 해시".
+audit_prefix() {
+  sql -c "select count(*), coalesce(encode(sha256(convert_to(string_agg(t::text, E'\n' order by t.id), 'UTF8')), 'hex'), '-') from $audit_table t where t.id <= $1"
+}
+
+# 감사 기록의 뒷부분 (번호가 $1 보다 큰 줄)의 "번호 탭 기능 탭 결과".
+audit_tail() {
+  sql -c "select id, action, outcome from $audit_table where id > $1 order by id"
+}
+
+call() {
+  # call 방식 경로 [curl 의 인자…]: 본문을 내고, 200 이 아니면 실패한다.
+  local method="$1" path="$2" body status
+  shift 2
+  body="$(curl -ksS -X "$method" -H @"$work/auth" -o "$work/reply" -w '%{http_code}' "$@" "$base$path")" \
+    || fail "제품을 부르지 못했습니다: $method $path"
+  status="$body"
+  [ "$status" = "200" ] || fail "$method $path 가 HTTP $status 로 답했습니다: $(head -c 400 "$work/reply")"
+  cat "$work/reply"
+}
+
+upload() {
+  # upload 입력자료 파일 적용일
+  local outcome
+  outcome="$(call POST /api/v1/editions -F "packId=$pack" -F "inputSourceId=$1" -F "effectiveDate=$3" \
+    -F "file=@$here/packs/$pack/data/$2;type=text/csv" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("outcome"))')"
+  [ "$outcome" = "ACCEPTED" ] || fail "판을 받아들이지 않았습니다: $2 ($outcome)"
+}
+
+# 대기인 조치 하나를 확정한다. 차례는 서버가 준 목록의 첫 대기다.
+confirm_one() {
+  local picked
+  picked="$(call GET "/api/v1/actions?packId=$pack&status=PENDING&limit=1" | python3 -c '
+import json, sys
+actions = json.load(sys.stdin)["actions"]
+print(json.dumps({"actionId": actions[0]["id"], "decision": "CONFIRM", "expectedRevision": actions[0]["revision"]}) if actions else "")
+')"
+  [ -n "$picked" ] || fail "확정할 대기 조치가 없습니다."
+  call POST /api/v1/action-decisions -H 'Content-Type: application/json' --data "$picked" >/dev/null
+}
+
+echo "1) 설치합니다 (버전 $version, 포트 $port)."
+# 배포 폴더를 만드는 동안 설치가 생겼을 수 있다: 설치하기 바로 앞에서 한 번 더 본다. 구성의 프로젝트 이름도 본다.
+require_no_installation
+grep -Eq "^name: $project\$" "$here/compose.yaml" \
+  || fail "배포 폴더의 구성 (compose.yaml)의 프로젝트 이름이 $project 가 아닙니다. 이 시험은 돌지 않습니다."
+installed="yes"
+TABNIT_HOST=localhost TABNIT_PORT="$port" install >"$work/install.log" 2>&1 \
+  || { tail -n 20 "$work/install.log" >&2; fail "설치하지 못했습니다."; }
+
+echo "2) 조작합니다: 토큰을 만들고, Pack 을 적재하고, 판을 올리고, 조치를 확정합니다."
+# 토큰의 값은 화면에 내지 않고 파일에도 남기지 않는다.
+# (끝까지 읽는다: 먼저 읽기를 끝내면 앞의 명령이 끊긴 것으로 끝난다. 토큰은 표준 출력에만 나온다: 오류의 글만 파일에 둔다.)
+made="$(install token backup-check READ,EDITION_WRITE,ACTION_DECIDE,PACK_MANAGE 2>"$work/token.log")" \
+  || { tail -n 20 "$work/token.log" >&2; fail "토큰을 만들지 못했습니다."; }
+token="$(printf '%s\n' "$made" | awk 'found && value == "" { value = $0 } /토큰의 값/ { found = 1 } END { print value }')"
+made=""
+[ -n "$token" ] || fail "토큰을 만들지 못했습니다 (만든 명령의 답에서 값을 읽지 못했습니다)."
+# 요청의 머리말은 이 사용자만 읽는 파일로 넘긴다: 명령의 인자에 토큰이 남지 않는다. 끝나면 폴더째 지운다.
+(umask 077 && printf 'Authorization: Bearer %s\n' "$token" > "$work/auth")
+token=""
+call POST /api/v1/pack-loads -H 'Content-Type: application/json' --data "{\"packId\": \"$pack\"}" >/dev/null
+upload program program-v1.csv 2026-01-01
+upload guideline guideline-v1.csv 2026-01-01
+upload guideline-program guideline-program-v1.csv 2026-01-01
+upload partner-health partner-health-v1.csv 2026-01-01
+upload partner-private partner-private-v1.csv 2026-01-01
+upload team team-v1.csv 2026-01-01
+upload guideline guideline-v2.csv 2026-03-01
+confirm_one
+
+echo "3) 백업합니다."
+install backup "$here/backups/check.dump" >"$work/backup.log" 2>&1 \
+  || { tail -n 20 "$work/backup.log" >&2; fail "백업하지 못했습니다."; }
+[ -s "$here/backups/check.dump" ] && [ -s "$here/backups/check.dump.summary" ] || fail "백업 파일이나 .summary 가 없습니다."
+# 백업한 때의 상태. 백업 파일에는 백업을 시작한 줄까지가 들어 있다 (성공의 줄은 뜬 뒤에 남는다).
+started="$(sql -c "select max(id) from $audit_table where action = 'backup' and outcome = 'STARTED'")"
+[ -n "$started" ] || fail "감사 기록에서 백업을 시작한 줄을 찾지 못했습니다."
+snapshot > "$work/at-backup.tsv"
+[ -s "$work/at-backup.tsv" ] || fail "백업한 때의 상태를 뜨지 못했습니다."
+audit_prefix "$started" > "$work/at-backup.audit"
+
+echo "4) 바꿉니다: 판을 더 올리고, 조치를 더 확정하고, 사용자를 만듭니다."
+upload program program-v2.csv 2026-03-01
+upload guideline-program guideline-program-v2.csv 2026-03-01
+confirm_one
+# 비밀번호는 만들어 쓰고 버린다: 화면에도 파일에도 남기지 않는다.
+TABNIT_NEW_USER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(16))')" install user backup-check-later DATA_MANAGER \
+  >"$work/user.log" 2>&1 || { tail -n 20 "$work/user.log" >&2; fail "사용자를 만들지 못했습니다."; }
+snapshot > "$work/changed.tsv"
+
+echo "5) 복원합니다."
+TABNIT_RESTORE_CONFIRM=yes install restore "$here/backups/check.dump" >"$work/restore.log" 2>&1 \
+  || { tail -n 20 "$work/restore.log" >&2; fail "복원하지 못했습니다."; }
+snapshot > "$work/restored.tsv"
+audit_prefix "$started" > "$work/restored.audit"
+audit_tail "$started" > "$work/restored.tail"
+
+echo "6) 복원한 상태를 백업한 때와 견줍니다."
+commit="$(git -C "$top" rev-parse HEAD 2>/dev/null || echo unknown)"
+dirty="no"
+[ -z "$(git -C "$top" status --porcelain 2>/dev/null)" ] || dirty="yes"
+mkdir -p "$(dirname "$result")"
+python3 "$top/tools/backup_restore_compare.py" --at-backup "$work/at-backup.tsv" --changed "$work/changed.tsv" \
+  --restored "$work/restored.tsv" --summary "$here/backups/check.dump.summary" --audit-table "$audit_table" \
+  --audit-at-backup "$work/at-backup.audit" --audit-restored "$work/restored.audit" --audit-tail "$work/restored.tail" \
+  --version "$version" --commit "$commit" --dirty "$dirty" --ran-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --out "$result"

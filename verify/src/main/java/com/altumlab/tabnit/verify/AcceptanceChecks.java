@@ -31,21 +31,27 @@ final class AcceptanceChecks {
      * @param detail 통과하지 못한 까닭. 통과했으면 null
      * @param broken 견주지도 못했는가 (정답 파일이 틀렸다, 제품이 뜻밖의 오류를 답했다, 실행기가 멈췄다). 견줘서 달랐거나
      *        제품에 그 길이 없는 것은 아니다. '아직 통과하지 않음'으로 표시한 확인도 이것은 실패다
+     * @param deferred 이 실행에서는 보지 않았는가 (야간에서만 도는 확인인데 야간의 결과를 주지 않았다). 실패가 아니다
      */
-    record Outcome(boolean passed, String detail, boolean broken) {
+    record Outcome(boolean passed, String detail, boolean broken, boolean deferred) {
 
         static Outcome pass() {
-            return new Outcome(true, null, false);
+            return new Outcome(true, null, false, false);
+        }
+
+        /** 이 실행에서는 보지 않았다: 야간의 결과를 주지 않았다. */
+        static Outcome deferred(String detail) {
+            return new Outcome(false, detail, false, true);
         }
 
         /** 견줬는데 정답과 다르다. 또는 제품에 그 길이 없다. */
         static Outcome fail(String detail) {
-            return new Outcome(false, detail, false);
+            return new Outcome(false, detail, false, false);
         }
 
         /** 견주지 못했다. */
         static Outcome broken(String detail) {
-            return new Outcome(false, detail, true);
+            return new Outcome(false, detail, true, false);
         }
     }
 
@@ -60,11 +66,18 @@ final class AcceptanceChecks {
         /** 아직 통과하지 않는 것으로 표시했는데 통과했다. 표시를 떼어야 한다. 실행이 실패로 끝난다. */
         UNEXPECTED_PASS,
         /** 견주지 못했다. 표시가 무엇이든 실행이 실패로 끝난다. */
-        BROKEN
+        BROKEN,
+        /** 야간에서만 도는 확인이고 이 실행에는 야간의 결과를 주지 않았다. 실행은 통과하고 그 기능은 통과로 세지 않는다. */
+        DEFERRED
     }
 
     static Verdict verdict(String status, Outcome outcome) {
-        boolean expected = AcceptanceFile.PASS.equals(status);
+        if (outcome.deferred()) {
+            // 미룰 수 있는 것은 야간의 확인뿐이다.
+            return AcceptanceFile.NIGHTLY.equals(status) ? Verdict.DEFERRED : Verdict.BROKEN;
+        }
+        // 야간의 확인은 결과를 받았으면 통과해야 한다.
+        boolean expected = AcceptanceFile.PASS.equals(status) || AcceptanceFile.NIGHTLY.equals(status);
         if (outcome.passed()) {
             return expected ? Verdict.OK : Verdict.UNEXPECTED_PASS;
         }
@@ -115,6 +128,7 @@ final class AcceptanceChecks {
                 case "simulation" -> simulation(check, context);
                 case "role-table" -> roleTable(check, context);
                 case "audit-complete" -> auditComplete(check, context);
+                case AcceptanceFile.NIGHTLY_KIND -> nightlyResult(check, nightlyResults(), System.getenv(NIGHTLY_COMMIT));
                 default -> Outcome.broken("모르는 종류의 확인입니다: " + check.kind());
             };
         }
@@ -125,6 +139,71 @@ final class AcceptanceChecks {
             // 견주기 전에 멈췄다. 정답과 다른 것이 아니다: '아직 통과하지 않음'으로 넘기지 않는다.
             return Outcome.broken("확인을 돌리지 못했습니다: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+    }
+
+    // ── 야간에서만 도는 확인: 설치한 제품으로 따로 돌린 결과의 파일을 읽는다 (카드 T-12, D2 AD-520) ─────────
+
+    /** 야간의 결과 파일을 둔 폴더를 주는 환경 변수. 주지 않으면 야간의 확인은 미뤄진다. */
+    static final String NIGHTLY_RESULTS = "TABNIT_NIGHTLY_RESULTS";
+
+    /** 그 결과가 이 커밋의 것이어야 한다고 주는 환경 변수. 주지 않으면 커밋을 견주지 않는다. */
+    static final String NIGHTLY_COMMIT = "TABNIT_NIGHTLY_COMMIT";
+
+    private static Path nightlyResults() {
+        String given = System.getenv(NIGHTLY_RESULTS);
+        return given == null || given.isBlank() ? null : Path.of(given);
+    }
+
+    /**
+     * 야간의 결과 파일 ({@code <result>-result.json})을 읽어 판정한다. 이 실행기는 그 일을 하지 않는다: 스크립트가
+     * 설치한 제품으로 돌려 남긴 것을 읽는다 (tools/backup-restore-check.sh).
+     *
+     * @param resultsDir 결과 파일을 둔 폴더. null 이면 이 실행에서는 보지 않는다 (미룬다)
+     * @param commit 그 결과가 이 커밋의 것이어야 한다. null 이거나 비었으면 견주지 않는다
+     */
+    static Outcome nightlyResult(AcceptanceFile.Check check, Path resultsDir, String commit) {
+        String name = String.valueOf(check.body().get("result"));
+        if (resultsDir == null) {
+            return Outcome.deferred("이 실행에는 야간의 결과를 주지 않았습니다 (" + NIGHTLY_RESULTS
+                    + " 가 없습니다). 야간 실행에서 확인합니다.");
+        }
+        Path file = resultsDir.resolve(name + "-result.json");
+        if (!Files.isRegularFile(file)) {
+            return Outcome.fail("야간의 결과 파일이 없습니다: " + file + ". 그 확인의 스크립트가 끝까지 돌지 못했습니다.");
+        }
+        Object loaded;
+        try {
+            loaded = new org.yaml.snakeyaml.Yaml(new org.yaml.snakeyaml.constructor.SafeConstructor(
+                    new org.yaml.snakeyaml.LoaderOptions())).load(Files.readString(file, StandardCharsets.UTF_8));
+        }
+        catch (IOException | RuntimeException e) {
+            return Outcome.broken("야간의 결과 파일을 읽지 못했습니다: " + file + ": " + e.getMessage());
+        }
+        if (!(loaded instanceof Map<?, ?> result)) {
+            return Outcome.broken("야간의 결과 파일의 맨 위가 이름과 값의 묶음이 아닙니다: " + file);
+        }
+        if (!name.equals(result.get("check"))) {
+            return Outcome.broken("야간의 결과 파일이 다른 확인의 것입니다: " + file + " (check " + result.get("check") + ").");
+        }
+        String ran = "커밋 " + result.get("commit") + (Boolean.TRUE.equals(result.get("dirty")) ? " (올리지 않은 변경이 있었다)" : "")
+                + ", " + result.get("ranAt");
+        if (commit != null && !commit.isBlank() && !commit.equals(result.get("commit"))) {
+            return Outcome.fail("야간의 결과가 이 커밋의 것이 아닙니다: 결과는 " + result.get("commit") + ", 지금은 " + commit + ".");
+        }
+        List<?> differences = list(result.get("differences"));
+        String wanted = String.valueOf(map(check.body().get("expect")).get("result"));
+        if (!wanted.equals(result.get("result"))) {
+            StringBuilder detail = new StringBuilder("야간의 결과가 " + result.get("result") + " 입니다 (" + ran + ").");
+            for (Object difference : differences) {
+                detail.append(' ').append(field(difference, "table")).append(": ").append(field(difference, "what")).append('.');
+            }
+            return Outcome.fail(detail.toString());
+        }
+        // 통과라고 적힌 결과가 스스로 맞는지 본다: 다른 것이 없고, 백업한 뒤에 바꾼 것이 있었다.
+        if (!differences.isEmpty() || list(result.get("changedTables")).isEmpty()) {
+            return Outcome.fail("야간의 결과가 통과라고 적혔지만 다른 것이 적혀 있거나 백업한 뒤에 바꾼 표가 없습니다 (" + ran + ").");
+        }
+        return Outcome.pass();
     }
 
     // ── 이미 있는 검증 질문과 전수 대조를 가리킨다 ─────────────────────────────

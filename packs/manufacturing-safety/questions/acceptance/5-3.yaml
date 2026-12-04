@@ -11,12 +11,23 @@
   "criterion": "조작 → 백업 → 변경 → 복원: 복원 상태 = 백업 시점 (5-2 와 한 줄)",
   "scenario": "S-01",
   "users": [],
-  "checks": [],
-  "unwritten": [
+  "checks": [
     {
-      "part": "백업한 뒤 바꾸고 복원한 상태가 백업한 때와 같다",
-      "reason": "백업과 복원은 설치 스크립트의 명령이고 설치된 컨테이너에서만 돈다. 이 실행기 (제품을 띄워 HTTP 로 묻는다)로는 돌릴 수 없다: 어디서 어떻게 자동으로 돌릴지 정해야 한다",
-      "questions": []
+      "id": "5-3-a",
+      "title": "설치한 제품에서 조작, 백업, 변경, 복원을 한 뒤의 상태가 백업한 때와 같다",
+      "kind": "nightly-result",
+      "status": "nightly",
+      "reason": "백업과 복원은 설치 스크립트의 명령이고 설치한 컨테이너에서만 돈다. 배포 폴더를 만들어 설치하는 데 십여 분이 걸려 PR 마다 돌리지 않는다 (D2 AD-510): 야간 실행에서 확인한다",
+      "result": "backup-restore",
+      "expect": {
+        "result": "pass"
+      },
+      "sources": [
+        "tools/backup-restore-check.sh 가 배포 폴더를 설치해 조작 → 백업 → 변경 → 복원을 하고 표마다 견준 결과 (verify/build/backup-restore-result.json)",
+        "정답: 감사 기록을 뺀 모든 표의 행의 수와 내용의 해시가 백업한 때와 같고 (행의 수는 백업 파일의 곁의 .summary 와도 같다), 감사 기록은 백업을 시작한 줄까지가 그대로이며 그 뒤의 줄은 복원의 줄뿐이다 (docs/D4-verification-questions.md 3절 '야간의 확인')",
+        "백업한 뒤에 바꾼 것 (판 둘, 조치의 확정 하나, 사용자 하나)이 실제로 표를 바꿨어야 한다: 바꾼 것이 없으면 통과가 아니다"
+      ]
     }
-  ]
+  ],
+  "unwritten": []
 }

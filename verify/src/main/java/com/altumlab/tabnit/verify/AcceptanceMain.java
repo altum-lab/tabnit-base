@@ -44,7 +44,7 @@ public final class AcceptanceMain {
     /** 기능 하나의 결과의 갈래. 보고에 이 차례로 센다. */
     enum State {
         PASSED("통과"), NOT_YET("아직 통과하지 않음"), PARTIAL("일부만 시험함"), UNWRITTEN("쓰지 못함"),
-        NO_CRITERION("기준의 줄이 없음"), FAILED("실패");
+        NO_CRITERION("기준의 줄이 없음"), NIGHTLY("야간에서 확인함"), FAILED("실패");
 
         final String label;
 
@@ -182,6 +182,7 @@ public final class AcceptanceMain {
             List<String> lines = new ArrayList<>();
             int ok = 0;
             int notYet = 0;
+            int deferred = 0;
             boolean broken = false;
             for (AcceptanceFile.Check check : file.checks()) {
                 AcceptanceChecks.Outcome outcome = outcomes.getOrDefault(check.id(),
@@ -196,6 +197,11 @@ public final class AcceptanceMain {
                     case NOT_YET -> {
                         notYet++;
                         lines.add("    아직 통과하지 않음  " + check.id() + "  " + check.title() + mark + "\n        까닭: " + check.reason()
+                                + "\n        지금: " + outcome.detail());
+                    }
+                    case DEFERRED -> {
+                        deferred++;
+                        lines.add("    야간에서 확인함     " + check.id() + "  " + check.title() + mark + "\n        까닭: " + check.reason()
                                 + "\n        지금: " + outcome.detail());
                     }
                     case UNEXPECTED_PASS -> {
@@ -214,7 +220,7 @@ public final class AcceptanceMain {
                 lines.add("    쓰지 못함           " + part.part() + ": " + part.reason() + " (" + asked + ")");
                 waiting.add(file.feature() + " " + part.part() + ": " + part.reason() + " (" + asked + ")");
             }
-            State state = state(file.criterion() != null, ok, notYet, file.unwritten().size(), broken);
+            State state = state(file.criterion() != null, ok, notYet, file.unwritten().size(), deferred, broken);
             failed |= broken;
             byState.get(state).add(file.feature());
             report.append("  ").append(file.feature()).append(' ').append(file.title()).append("  →  ").append(state.label).append('\n');
@@ -253,11 +259,22 @@ public final class AcceptanceMain {
      * @param broken 통과해야 하는 확인이 실패했거나, 아직 통과하지 않는 것으로 표시한 확인이 통과했는가
      */
     static State state(boolean hasCriterion, int ok, int notYet, int unwritten, boolean broken) {
+        return state(hasCriterion, ok, notYet, unwritten, 0, broken);
+    }
+
+    /**
+     * @param deferred 야간에서만 도는 확인인데 이 실행에는 야간의 결과를 주지 않아 미뤄진 확인의 수. 하나라도 있으면 그 기능은
+     *        통과로 세지 않는다 (실패도 아니다): 야간 실행에서 확인한다 (D2 AD-520)
+     */
+    static State state(boolean hasCriterion, int ok, int notYet, int unwritten, int deferred, boolean broken) {
         if (broken) {
             return State.FAILED;
         }
         if (!hasCriterion) {
             return State.NO_CRITERION;
+        }
+        if (deferred > 0) {
+            return State.NIGHTLY;
         }
         if (ok + notYet == 0) {
             return State.UNWRITTEN;

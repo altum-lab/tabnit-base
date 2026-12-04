@@ -582,7 +582,7 @@ POST /api/v1/relations
 | 키가 틀렸다 (개체 등록의 키와 같은 규칙. 두 키를 이은 글자가 200자를 넘는다) | 400 | `INVALID_KEY` |
 | 출발과 도착이 같은 개체다 | 400 | `SELF_RELATION` |
 | 끝의 개체가 없다 | 404 | `RELATION_END_NOT_FOUND` |
-| 끝낼 수 없는 관계와 겹친다 (그 날 시작한 관계, 종료일이 이미 적힌 같은 관계) | 409 | `RELATION_NOT_ENDABLE` |
+| 끝낼 수 없는 관계와 겹친다 (적용일 뒤에 시작하게 이미 들어 있는 같은 관계 [AD-536], 그 날 시작한 관계, 종료일이 이미 적힌 같은 관계) | 409 | `RELATION_NOT_ENDABLE` |
 | 같은 관계 유형과 양 끝의 유형의 앞 등록보다 앞선 적용일 | 422 | `EDITION_REJECTED` (`reasonCode` `EFFECTIVE_DATE_BEFORE_PREVIOUS`) |
 
 - 개체 등록에 함께 줄 때의 것: `relations` 가 목록이 아니거나 50개를 넘거나, 서로 겹친다 (같은 관계를 두 번 적었다, 같은 출발의 같은 유형의 관계를 여럿 적으면서 `replaceExisting` 을 적었다. 400 `INVALID_RELATIONS`, `field` 는 `relations[1]` 처럼 뒤의 것의 자리), 목록의 것이 객체가 아니다 (400 `INVALID_RELATION`), 한쪽 끝이 등록하는 개체가 아니다 (400 `RELATION_NOT_OF_ENTITY`).

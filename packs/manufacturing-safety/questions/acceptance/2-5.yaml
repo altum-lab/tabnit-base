@@ -37,6 +37,7 @@
         "path.steps"
       ],
       "atLeast": 1,
+      "confirmed": "2026-12-04",
       "sources": [
         "docs/api/openapi.yaml 의 getImpactFromEntity 의 200 응답 (application/json)",
         "출발 개체: data/safety-sheet-v1.csv 2행 (항목 SDS-01). 조회 시점 2026-09-02",

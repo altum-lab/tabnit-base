@@ -143,7 +143,7 @@ class SecurityConfiguration {
 			.requestMatchers(HttpMethod.POST, ChangeEventWithdrawalsController.PATH)
 			.hasAnyAuthority(holding(Permission.CHANGE_MANAGE))
 			// 감사 보기: 감사 기록 (D2 AD-414), 해시 체인의 검증 (D2 AD-445). 방식을 가리지 않고 묶는다.
-			.requestMatchers(AuditRecordsController.PATH)
+			.requestMatchers(AuditRecordsController.PATH, AuditRecordsController.EXPORTS_PATH)
 			.hasAnyAuthority(holding(Permission.AUDIT_READ))
 			.requestMatchers(AuditChainController.PATH)
 			.hasAnyAuthority(holding(Permission.AUDIT_READ))

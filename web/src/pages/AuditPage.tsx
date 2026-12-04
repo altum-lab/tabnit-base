@@ -3,6 +3,7 @@ import { api, type AuditChainCheck, type AuditRecordList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
+import { ExportButtons } from "./ExportButtons";
 import { Pager } from "./Pager";
 import { can } from "../roles";
 import { Badge } from "../Badge";
@@ -283,6 +284,27 @@ export function AuditPage() {
                 limit={view.list.limit}
                 shown={view.list.records.length}
                 onMove={(offset) => void load(searched.current, offset, "keep")}
+              />
+              {/* 지금 찾은 조건과, 찾은 때의 맨 위 줄의 번호까지로 받는다 (쪽을 넘길 때 쓰는 것과 같은 번호다): 위의 전체 건수와
+                  파일의 줄의 수가 같다. 그 뒤에 남은 줄 (이 내보내기의 줄도)은 담기지 않는다 (카드 E-34). */}
+              <ExportButtons
+                label="감사 기록 내보내기"
+                request={(format) =>
+                  api.GET("/api/v1/audit-record-exports", {
+                    params: {
+                      query: {
+                        ...(view.list.actor ? { actor: view.list.actor } : {}),
+                        ...(view.list.action ? { action: view.list.action } : {}),
+                        ...(view.list.outcome ? { outcome: view.list.outcome } : {}),
+                        ...(view.list.from ? { from: view.list.from } : {}),
+                        ...(view.list.to ? { to: view.list.to } : {}),
+                        ...(pinned.current !== null ? { maxId: pinned.current } : {}),
+                        format,
+                      },
+                    },
+                    parseAs: "blob",
+                  })
+                }
               />
               {view.list.maxId !== null && (
                 <p data-testid="audit-pinned">

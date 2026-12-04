@@ -165,6 +165,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit-record-exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 감사 기록을 파일로 내보낸다 (감사 보기 권한)
+         * @description 거르는 인자와 순서는 listAuditRecords 와 같고 offset, limit 이 없다 (주면 400). 감사 보기 권한 (AUDIT_READ)이 있어야 부른다. 내보낸 것도 감사 기록에 남는다: maxId 를 주지 않으면 이 요청의 시작의 줄이 파일에 들어갈 수 있다 (화면은 찾은 때의 맨 위 줄의 id 를 maxId 로 보낸다: 화면의 전체 건수와 파일의 줄의 수가 같다)
+         */
+        get: operations["exportAuditRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-chain-check": {
         parameters: {
             query?: never;
@@ -3652,6 +3672,55 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    exportAuditRecords: {
+        parameters: {
+            query: {
+                /** @description 누가. listAuditRecords 와 같다 */
+                actor?: string;
+                /** @description 무엇을. listAuditRecords 와 같다 */
+                action?: string;
+                /** @description 결과 */
+                outcome?: components["schemas"]["AuditOutcome"];
+                /** @description 언제부터. listAuditRecords 와 같다 */
+                from?: string;
+                /** @description 언제까지. listAuditRecords 와 같다 */
+                to?: string;
+                /** @description 일련번호(id)의 위쪽 끝. 이 번호까지의 줄만 담는다 (이 번호를 포함한다) */
+                maxId?: number;
+                /** @description 파일의 형식. csv 또는 json */
+                format: "csv" | "json";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 감사 기록의 파일이다 (Content-Disposition 이 attachment 이고 파일 이름을 준다). 나누지 않는다: 그 조건의 전체를 담는다. 순서는 목록의 API 와 같다 (id 의 내림차순). json 은 목록의 답과 같은 모양이고 offset 은 0, limit 은 한 번에 내보내는 행의 한도다. csv 는 UTF-8 (맨 앞에 BOM), 쉼표, CRLF 이고 첫 행이 머리 행이다 (열은 목록의 줄의 항목과 이름과 차례가 같다). 수식으로 읽히는 글자로 시작하는 칸에는 작은따옴표를 붙인다. 같은 조건과 같은 maxId 에서는 글자까지 같은 파일이다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditRecordList"];
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description 줄이 한 번에 내보내는 한도를 넘는다 (EXPORT_TOO_LARGE). 일부만 담은 파일을 주지 않는다. 조건을 좁힌다 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["Problem"];
         };
     };

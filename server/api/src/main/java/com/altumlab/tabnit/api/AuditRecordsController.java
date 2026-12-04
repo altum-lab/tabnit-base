@@ -9,8 +9,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,6 +30,12 @@ class AuditRecordsController {
 
 	static final String PATH = "/api/v1/audit-records";
 
+	static final String EXPORTS_PATH = "/api/v1/audit-record-exports";
+
+	/** 내보내는 CSV 의 열. 목록의 답의 항목과 이름과 차례가 같다. */
+	private static final List<String> COLUMNS = List.of("id", "occurredAt", "actor", "action", "target", "asOf", "outcome",
+			"httpStatus", "detail", "startedId");
+
 	/** 조건으로 받는 글자의 길이의 한도. 감사 기록이 담는 길이와 같다 (D5 7절). */
 	private static final int MAX_ACTOR_LENGTH = 200;
 
@@ -36,9 +45,12 @@ class AuditRecordsController {
 
 	private final ZoneId installationZone;
 
-	AuditRecordsController(AuditLog audit, ZoneId installationZone) {
+	private final ListExports exports;
+
+	AuditRecordsController(AuditLog audit, ZoneId installationZone, ListExports exports) {
 		this.audit = audit;
 		this.installationZone = installationZone;
+		this.exports = exports;
 	}
 
 	/** 규격의 AuditRecordList. 거르는 조건은 답에 쓴 값이다 (없었으면 null). */
@@ -64,6 +76,53 @@ class AuditRecordsController {
 			@RequestParam(required = false) String to, @RequestParam(required = false) String maxId,
 			@RequestParam(required = false) String offset,
 			@RequestParam(required = false) String limit) {
+		return read(actor, action, outcome, from, to, maxId, PageRequest.of(offset, limit), null);
+	}
+
+	/**
+	 * 감사 기록을 파일로 내보낸다 (규격의 exportAuditRecords, D7 "목록 내보내기", D2 AD-526). 거르는 인자와 순서는 위의
+	 * 목록과 같고 나누지 않는다: 건너뛸 수와 한 번에 받을 수는 받지 않는다. 한도를 넘으면 일부만 주지 않고 거부한다.
+	 * 내보낸 것도 감사 기록에 남는다.
+	 */
+	@GetMapping(EXPORTS_PATH)
+	@Audited(action = "exportAuditRecords", params = { "actor", "action", "outcome", "from", "to", "format" })
+	ResponseEntity<Object> export(@RequestParam(required = false) String actor, @RequestParam(required = false) String action,
+			@RequestParam(required = false) String outcome, @RequestParam(required = false) String from,
+			@RequestParam(required = false) String to, @RequestParam(required = false) String maxId,
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit,
+			@RequestParam(required = false) String format) {
+		if (offset != null) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_OFFSET", "offset",
+					"내보내기는 목록 전체를 한 번에 담습니다. 건너뛸 수(offset)를 빼고 다시 보내세요.");
+		}
+		if (limit != null) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_LIMIT", "limit",
+					"내보내기는 목록 전체를 한 번에 담습니다. 한 번에 받을 수(limit)를 빼고 다시 보내세요.");
+		}
+		ListExports.Format file = ListExports.format(format);
+		ListResponse all = read(actor, action, outcome, from, to, maxId, this.exports.whole(), this.exports.answered());
+		this.exports.requireWithin(all.total());
+		if (file == ListExports.Format.JSON) {
+			return ListExports.json("audit-records", all);
+		}
+		List<List<String>> rows = new ArrayList<>();
+		for (Item record : all.records()) {
+			rows.add(Arrays.asList(String.valueOf(record.id()), record.occurredAt(), record.actor(), record.action(),
+					record.target(), record.asOf(), record.outcome(),
+					record.httpStatus() == null ? null : String.valueOf(record.httpStatus()), record.detail(),
+					record.startedId() == null ? null : String.valueOf(record.startedId())));
+		}
+		return ListExports.csv("audit-records", COLUMNS, rows);
+	}
+
+	/**
+	 * 거르는 인자를 확인하고 읽는다. 목록과 내보내기가 함께 쓴다: 같은 조건이면 같은 줄이 같은 순서로 나온다.
+	 *
+	 * @param page 읽을 범위
+	 * @param answered 답의 offset 과 limit 에 적을 것. null 이면 읽은 범위 그대로다
+	 */
+	private ListResponse read(String actor, String action, String outcome, String from, String to, String maxId, PageRequest page,
+			PageRequest answered) {
 		requireText(actor, MAX_ACTOR_LENGTH, "INVALID_ACTOR", "actor", "누가(actor)");
 		requireText(action, MAX_ACTION_LENGTH, "INVALID_ACTION", "action", "무엇을(action)");
 		AuditOutcome wanted = outcome == null ? null : outcome(outcome);
@@ -74,7 +133,6 @@ class AuditRecordsController {
 					"끝 날짜가 시작 날짜보다 앞섭니다. 끝 날짜를 시작 날짜와 같거나 뒤의 날짜로 넣어 다시 보내세요.");
 		}
 		Long upTo = maxId == null ? null : maxId(maxId);
-		PageRequest page = PageRequest.of(offset, limit);
 		// 날짜는 설치 설정의 시간대의 하루다 (D2 AD-40). 시작 날짜의 첫 순간부터, 끝 날짜의 다음 날의 첫 순간 앞까지다:
 		// 끝 날짜의 하루를 모두 담는다.
 		Instant fromInstant = fromDate == null ? null : fromDate.atStartOfDay(this.installationZone).toInstant();
@@ -82,9 +140,10 @@ class AuditRecordsController {
 		// 거르고 나누는 일은 common 이 한다.
 		AuditPage found = this.audit.page(new AuditFilter(actor, action, wanted, fromInstant, toInstant, upTo), page.offset(),
 				page.limit());
+		PageRequest shown = answered == null ? page : answered;
 		return new ListResponse(actor, action, wanted == null ? null : wanted.name(),
 				fromDate == null ? null : fromDate.toString(), toDate == null ? null : toDate.toString(), upTo, found.total(),
-				page.offset(), page.limit(), found.records().stream().map(Item::of).toList());
+				shown.offset(), shown.limit(), found.records().stream().map(Item::of).toList());
 	}
 
 	/** 항목이 있는데 비었거나, 너무 길거나, 저장소가 담지 못하는 글자가 들었으면 틀린 값이다. 조용히 거르지 않는 것으로 보지 않는다. */

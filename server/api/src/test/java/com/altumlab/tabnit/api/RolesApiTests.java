@@ -147,6 +147,7 @@ class RolesApiTests {
 				new Guarded("사용자 만들기", json("/api/v1/users"), operator),
 				new Guarded("사용자 바꾸기", json("/api/v1/user-updates"), operator),
 				new Guarded("감사 기록", get("/api/v1/audit-records"), operator),
+				new Guarded("감사 기록의 내보내기", get("/api/v1/audit-record-exports").param("format", "json"), operator),
 				new Guarded("해시 체인의 검증", get("/api/v1/audit-chain-check"), operator),
 				new Guarded("소스의 등록", json("/api/v1/sources"), operator),
 				new Guarded("소스 고치기", json("/api/v1/source-updates"), operator),

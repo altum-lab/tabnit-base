@@ -196,11 +196,19 @@ public class EditionRecords {
         java.util.TreeSet<String> keys = new java.util.TreeSet<>(LinkOrder.STRINGS);
         keys.addAll(itemKeys);
         for (String itemKey : keys) {
+            // 그 키의 줄을 먼저 찾고 (색인 edition_item_item_key_idx), 그 줄들의 판만 본다. 한 번에 이어 적으면 계획이 그 입력
+            // 자료의 판을 가장 뒤부터 모두 훑는 쪽을 골랐다 (판 1만 개에서 1.6 ~ 25.6ms. 이 모양은 0.01 ~ 0.1ms. D2 AD-555):
+            // 그래서 먼저 찾는 것을 따로 떼어 적는다 (materialized).
             jdbc.query("""
-                    select i.edition_id, i.content_hash, i.primary_entity_id, i.row_no
-                      from edition_item i
-                      join edition e on e.id = i.edition_id
-                     where i.item_key = ? and e.pack_id = ? and e.input_source_id = ?
+                    with keyed as materialized (
+                        select i.edition_id, i.content_hash, i.primary_entity_id, i.row_no
+                          from edition_item i
+                         where i.item_key = ?
+                    )
+                    select k.edition_id, k.content_hash, k.primary_entity_id, k.row_no
+                      from keyed k
+                      join edition e on e.id = k.edition_id
+                     where e.pack_id = ? and e.input_source_id = ?
                      order by e.edition_no desc
                      limit 1
                     """, rs -> {

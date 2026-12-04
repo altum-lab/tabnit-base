@@ -29,6 +29,8 @@ class PackLoadsController {
 
 	static final String ROLLBACKS_PATH = "/api/v1/pack-rollbacks";
 
+	static final String ARCHIVES_PATH = "/api/v1/pack-load-archives";
+
 	private final PackLoading loading;
 
 	private final PackDefinitions packs;
@@ -207,6 +209,38 @@ class PackLoadsController {
 					.stream()
 					.map(warning -> new PackLoadResponse.Warning(warning.file(), warning.item(), warning.message()))
 					.toList());
+	}
+
+	/**
+	 * 적재 하나의 보관한 정의 파일을 묶음 (zip)으로 내려받는다 (규격의 downloadPackLoadArchive, D7 "앞의 버전으로 되돌리기",
+	 * D2 AD-542, 카드 B-37). Pack 관리 권한이 있는 사람만 부른다. 묶음은 pack 이 적재할 때 보관한 그대로다.
+	 */
+	@GetMapping(ARCHIVES_PATH)
+	@Audited(action = "downloadPackLoadArchive", params = { "packId", "seq" })
+	org.springframework.http.ResponseEntity<byte[]> archive(@RequestParam(required = false) String packId,
+			@RequestParam(required = false) String seq) {
+		if (packId == null || packId.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
+					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
+		}
+		// 숫자만 받는다: 부호, 소수, 빈칸이 든 글자는 차례가 아니다. 아주 큰 수도 차례가 아니다.
+		if (seq == null || !seq.matches("[1-9][0-9]{0,8}")) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SEQ", "seq",
+					"적재의 차례(seq)가 없거나 틀렸습니다. 적재 이력이 준 seq (1 이상의 정수)를 그대로 넣어 다시 보내세요.");
+		}
+		com.altumlab.tabnit.pack.PackLoadArchive found = this.history.archive(packId, Integer.parseInt(seq))
+			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_LOAD_ARCHIVE_NOT_FOUND", "seq",
+					"그 적재의 보관한 정의 파일이 없습니다. 그런 적재가 없거나, 보관을 시작하기 전의 적재이거나, 적재할 때 보관하지"
+							+ " 못했습니다. 적재 이력에서 보관한 적재를 확인하세요."));
+		AuditTrail.detail("packVersion", found.packVersion());
+		AuditTrail.detail("contentHash", found.contentHash());
+		// 파일의 이름에는 Pack 의 식별자 (영어 소문자, 숫자, 붙임표)와 버전의 숫자와 점만 쓴다.
+		String name = (PackLoading.isAcceptableName(packId) ? packId : "pack") + "-v"
+				+ found.packVersion().replaceAll("[^0-9.]", "") + "-load" + found.seq() + ".zip";
+		return org.springframework.http.ResponseEntity.ok()
+			.header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + "\"")
+			.contentType(org.springframework.http.MediaType.parseMediaType("application/zip"))
+			.body(found.content());
 	}
 
 }

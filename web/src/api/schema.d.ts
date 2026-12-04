@@ -685,6 +685,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pack-load-archives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 적재 하나의 보관한 정의 파일을 묶음으로 내려받는다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 적재할 때 보관한 그 적재의 정의 파일의 묶음 (zip)이다: Pack 폴더 바로 아래의 정의 파일과 mappings, rules 폴더의 정의 파일이 Pack 폴더에서의 이름으로 들어 있다. Pack 의 id 와 같은 이름의 폴더에 풀면 그때의 Pack 폴더의 정의가 된다 (고쳐서 버전을 올려 다시 적재할 수 있다). 입력 자료의 예시와 검증 질문은 들어 있지 않다. 보관한 것이 없는 적재 (listPackLoads 의 archived 가 false)와 없는 적재는 404 다
+         */
+        get: operations["downloadPackLoadArchive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pack-rollbacks": {
         parameters: {
             query?: never;
@@ -3652,7 +3672,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -5075,6 +5095,35 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    downloadPackLoadArchive: {
+        parameters: {
+            query: {
+                packId: string;
+                /** @description 적재의 차례. 적재 이력이 준 seq */
+                seq: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 묶음 (Content-Disposition 이 attachment 이고 파일 이름을 준다). 같은 적재는 받을 때마다 같은 바이트다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

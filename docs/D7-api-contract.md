@@ -213,6 +213,7 @@
 | 소스에 수집의 예약을 적고, 수집을 지금 돌리고, 수집의 이력을 본다 (바뀐 행만 넣는다) [AD-499] [AD-503] | 변동 감지 ("소스에서 읽어 오기"의 예약 간격, "지금 돌리기", 수집의 이력) | (보드에 기능이 없다. 카드 C-26, D-35. 기능 리스트의 1-2) | 예약과 지금 돌리기: 판 올리기. 이력 보기: 보기 | 9절 "수집의 예약과 증분"과 규격 파일 (`scheduleSource`, `runSourceCollection`, `listSourceCollectionRuns`). 구현했다 (C-26) |
 | 내 수신함의 알림을 보고 읽음으로 표시한다 [AD-455] | 수신함 (위 띠의 "수신함"과 안 읽은 수) | RULE-03 (카드 B-28. 기능 리스트의 4-4) | 보기 (자기 것만) | 7절 "수신함"과 규격 파일 (`listNotifications`, `markNotificationsRead`). 구현했다 (B-28) |
 | 메일을 모의로 보낸 기록을 본다 [AD-508] | 모의 발송함 (메뉴 "운영") | RULE-03 (카드 B-34. 기능 리스트의 4-4) | 시스템 | 7절 "모의 발송함"과 규격 파일 (`listMockMails`). 구현했다 (B-34) |
+| 적재의 정의 파일을 묶음으로 내려받는다 [AD-542] | Pack 정의 ("적재 이력"의 "정의 파일 받기") | PACK-03 (카드 B-37. 기능 리스트의 1-5) | Pack 관리 | "앞의 버전으로 되돌리기"의 끝과 규격 파일 (`downloadPackLoadArchive`) |
 | 적재된 Pack 을 앞의 적재로 되돌린다 [AD-540] | Pack 정의 ("적재 이력"의 "이 적재로 되돌리기") | PACK-03 (카드 B-36. 기능 리스트의 4-1) | Pack 관리 | "앞의 버전으로 되돌리기" ("Pack 의 적재 이력"의 다음)와 규격 파일 (`rollbackPack`). 구현했다 (B-36) |
 | Pack 의 적재 이력을 본다 (언제, 누가, 어느 버전으로, 무엇이 무엇에서 무엇으로) [AD-458] | Pack 정의 ("적재 이력") | PACK-03 (카드 B-30. 기능 리스트의 4-1, 5-4) | 보기 | 8절 "Pack 의 적재 이력"과 규격 파일 (`listPackLoads`, `listPackLoadChanges`). 구현했다 (B-30) |
 | 적재된 Pack 의 정의를 본다 (유형, 속성, 관계 유형, 매핑, 규칙, 제약) [AD-415] | Pack 정의 | PACK-01 ~ PACK-03 의 결과를 본다 (카드 B-19) | 보기 | 8절 "Pack 의 정의"와 규격 파일 (`getPackDefinition`). 구현했다 (B-19) |
@@ -1871,6 +1872,21 @@ POST /api/v1/pack-rollbacks
 - 감사 기록: `rollbackPack` (`target` 에 `packId=`, `seq=`, `detail` 에 `outcome=`). 요청이면 `requestPackLoad` 의 `detail` 에 `rollbackToSeq=`.
 - 화면: Pack 정의 화면의 "적재 이력"의 줄마다 "이 적재로 되돌리기" (Pack 관리 권한이 있는 사람에게만. 지금 적재된 것과 보관한 것이 없는 적재에는 없다). 한 번 확인을 받는다. 승인을 요구하는 설치이면 되돌리기를 요청한다.
 - 하지 않은 것: 규칙을 화면에서 켜고 끄기, 되돌리기 전에 무엇이 바뀔지 미리 보기 (되돌린 뒤에 이력의 "바뀐 것"으로 본다).
+
+**적재의 정의 파일을 내려받는다** [AD-542] (카드 B-37)
+
+```
+GET /api/v1/pack-load-archives?packId=p&seq=1
+```
+
+적재 하나의 보관한 정의 파일을 묶음 (zip)으로 준다. 규격은 `downloadPackLoadArchive`.
+
+- **권한**: Pack 관리 (`PACK_MANAGE`).
+- **응답 (200)**: `application/zip`, `Content-Disposition` 이 attachment 이고 파일 이름 (`{packId}-v{버전}-load{seq}.zip`)을 준다. 묶음에는 적재가 읽은 정의 파일 (Pack 폴더 바로 아래의 정의 파일, `mappings/`, `rules/`)이 Pack 폴더에서의 이름으로 들어 있다. Pack 의 id 와 같은 이름의 폴더에 풀면 그때의 정의다. 입력 자료의 예시와 검증 질문은 없다. 같은 적재는 받을 때마다 같은 바이트다.
+- `packId` 가 없으면 400 `MISSING_PACK_ID`, `seq` 가 없거나 1 이상의 정수가 아니면 400 `INVALID_SEQ`. 없는 적재와 보관한 것이 없는 적재 (`archived` 가 false)는 404 `PACK_LOAD_ARCHIVE_NOT_FOUND`.
+- 감사 기록: `downloadPackLoadArchive` (`target` 에 `packId=`, `seq=`, `detail` 에 `packVersion=`, `contentHash=`).
+- 화면: "적재 이력"의 줄마다 "정의 파일 받기" (Pack 관리 권한이 있는 사람에게만. 보관한 것이 없는 적재에는 없다).
+- 정의의 기준은 Pack 의 파일이다 [AD-473]: 받은 것을 고쳐 서버의 Pack 폴더에 놓고 버전을 올려 적재한다. 화면에서 정의를 고치지 않는다.
 
 
 ## 10. Pack 적재

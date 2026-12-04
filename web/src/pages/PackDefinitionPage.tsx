@@ -65,6 +65,8 @@ export function PackDefinitionPage() {
 
   // Pack 을 적재하고 검증 질문을 돌리는 것은 "Pack 관리" 권한이 있는 사람이 한다 (D2 AD-486).
   const admin = can(useContext(SessionContext), "PACK_MANAGE");
+  // 앞의 적재로 되돌린 결과의 문구. 정의를 다시 받는 동안에도 남게 여기서 든다. 그 Pack 의 것일 때만 보인다.
+  const [rollbackNotice, setRollbackNotice] = useState<{ packId: string; message: string } | null>(null);
   const mounted = useRef(true);
 
   // Pack 의 목록을 받는 차례. 늦게 온 옛 답이 새 답을 덮지 않게 한다 (적재를 잇달아 하면 목록을 잇달아 받는다).
@@ -111,6 +113,8 @@ export function PackDefinitionPage() {
   async function choose(next: string) {
     const turn = ++latest.current;
     setPackId(next);
+    // 다른 Pack 으로 가면 되돌린 결과의 문구를 지운다: 돌아왔을 때 옛 문구가 다시 보이지 않게.
+    setRollbackNotice((notice) => (notice !== null && notice.packId !== next ? null : notice));
     if (!next) {
       setView({ kind: "idle" });
       return;
@@ -162,7 +166,17 @@ export function PackDefinitionPage() {
       {view.kind === "loading" && <p role="status">정의를 불러오는 중입니다…</p>}
       {view.kind === "failed" && <p role="alert">{view.message}</p>}
       {view.kind === "loaded" && (
-        <Definition definition={view.definition} onRolledBack={() => void loaded(view.definition.packId)} />
+        <Definition
+          definition={view.definition}
+          rollbackNotice={
+            rollbackNotice !== null && rollbackNotice.packId === view.definition.packId ? rollbackNotice.message : null
+          }
+          onRollbackNoticeCleared={() => setRollbackNotice(null)}
+          onRolledBack={(message) => {
+            setRollbackNotice({ packId: view.definition.packId, message });
+            void loaded(view.definition.packId);
+          }}
+        />
       )}
 
       {/* Pack 관리 권한이 있는 사람에게만 보인다 (카드 E-23, E-29). 고른 Pack 의 검증 질문을 지금의 저장소에 묻는다. */}
@@ -171,7 +185,17 @@ export function PackDefinitionPage() {
   );
 }
 
-function Definition({ definition, onRolledBack }: { definition: PackDefinition; onRolledBack: () => void }) {
+function Definition({
+  definition,
+  rollbackNotice,
+  onRollbackNoticeCleared,
+  onRolledBack,
+}: {
+  definition: PackDefinition;
+  rollbackNotice: string | null;
+  onRollbackNoticeCleared: () => void;
+  onRolledBack: (message: string) => void;
+}) {
   const session = useContext(SessionContext);
   return (
     <div data-testid="definition" data-pack-id={definition.packId}>
@@ -437,6 +461,8 @@ function Definition({ definition, onRolledBack }: { definition: PackDefinition; 
       <PackLoadHistory
         packId={definition.packId}
         loadedAt={definition.loadedAt}
+        notice={rollbackNotice}
+        onNoticeCleared={onRollbackNoticeCleared}
         onRolledBack={onRolledBack}
       />
     </div>

@@ -66,24 +66,65 @@ const OUTCOME_LABEL: Record<string, string> = { LOADED: "처음 적재", UPDATED
 export function PackLoadHistory({
   packId,
   loadedAt,
+  notice = null,
+  onNoticeCleared,
   onRolledBack,
 }: {
   packId: string;
   loadedAt: string;
-  // 되돌려 정의가 바뀌었다. 부르는 쪽이 정의를 다시 받는다.
-  onRolledBack?: () => void;
+  // 방금 되돌린 결과의 문구. 되돌리면 부르는 쪽이 정의를 다시 받고 이 부분이 다시 그려지므로, 부르는 쪽이 들고 있다가 준다.
+  notice?: string | null;
+  // 다음 일 (다른 되돌리기, 내려받기)을 시작해 그 문구를 지울 때 부른다.
+  onNoticeCleared?: () => void;
+  // 되돌려 정의가 바뀌었다. 부르는 쪽이 그 문구를 들고 정의를 다시 받는다.
+  onRolledBack?: (message: string) => void;
 }) {
   const session = useContext(SessionContext);
   const mayManage = can(session, "PACK_MANAGE");
   const [rollback, setRollback] = useState<Rollback>({ kind: "idle" });
+  // 정의 파일을 받지 못한 까닭. 되돌리기의 상태와 섞지 않는다.
+  const [downloadFailed, setDownloadFailed] = useState<string | null>(null);
+
+  // 그 적재의 보관한 정의 파일을 묶음으로 내려받는다 (카드 B-37, D2 AD-542). 서버가 준 파일을 그대로 저장한다.
+  async function download(seq: number) {
+    setDownloadFailed(null);
+    onNoticeCleared?.();
+    try {
+      const { data, error, response } = await api.GET("/api/v1/pack-load-archives", {
+        params: { query: { packId, seq } },
+        parseAs: "blob",
+      });
+      if (!data) {
+        setDownloadFailed(messageOf(error, response.status));
+        return;
+      }
+      const found = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+      const url = URL.createObjectURL(data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = found?.[1] ?? `${packId}-load${seq}.zip`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      // 주소는 조금 뒤에 지운다: 누르자마자 지우면 브라우저에 따라 내려받기를 시작하기 전에 주소가 사라진다.
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setDownloadFailed(CONNECTION_FAILED);
+    }
+  }
 
   async function rollBack(seq: number, version: string) {
     setRollback({ kind: "running", seq });
     try {
       const { data, error, response } = await api.POST("/api/v1/pack-rollbacks", { body: { packId, seq } });
       if (data) {
-        setRollback({ kind: "done", message: `${seq}번째 적재 (버전 ${version})로 되돌렸습니다. 그 뒤의 계산부터 이 정의가 쓰입니다.` });
-        onRolledBack?.();
+        const message = `${seq}번째 적재 (버전 ${version})로 되돌렸습니다. 그 뒤의 계산부터 이 정의가 쓰입니다.`;
+        if (onRolledBack) {
+          setRollback({ kind: "idle" });
+          onRolledBack(message);
+        } else {
+          setRollback({ kind: "done", message });
+        }
         void load();
         return;
       }
@@ -154,9 +195,14 @@ export function PackLoadHistory({
           남은 적재 이력이 없습니다. 이 기능보다 먼저 적재된 Pack 입니다: 다음에 고쳐 적재할 때부터 남습니다.
         </p>
       )}
-      {rollback.kind === "done" && (
+      {(rollback.kind === "done" || (rollback.kind === "idle" && notice !== null)) && (
         <p role="status" data-testid="rollback-result">
-          {rollback.message}
+          {rollback.kind === "done" ? rollback.message : notice}
+        </p>
+      )}
+      {downloadFailed !== null && (
+        <p role="alert" data-testid="archive-download-failed">
+          {downloadFailed}
         </p>
       )}
       {rollback.kind === "failed" && (
@@ -189,7 +235,7 @@ export function PackLoadHistory({
                 <th scope="col">무엇을</th>
                 <th scope="col">버전</th>
                 <th scope="col">바뀐 것</th>
-                {mayManage && <th scope="col">되돌리기</th>}
+                {mayManage && <th scope="col">정의 파일과 되돌리기</th>}
               </tr>
             </thead>
             <tbody>
@@ -239,6 +285,13 @@ export function PackLoadHistory({
                     </td>
                     {mayManage && (
                       <td data-testid="load-rollback">
+                        {entry.archived && (
+                          <>
+                            <button type="button" onClick={() => void download(entry.seq)}>
+                              정의 파일 받기
+                            </button>{" "}
+                          </>
+                        )}
                         {current ? (
                           <small>지금 적재된 것</small>
                         ) : !entry.archived ? (
@@ -259,7 +312,10 @@ export function PackLoadHistory({
                           <button
                             type="button"
                             disabled={rollback.kind === "running"}
-                            onClick={() => setRollback({ kind: "confirming", seq: entry.seq })}
+                            onClick={() => {
+                              onNoticeCleared?.();
+                              setRollback({ kind: "confirming", seq: entry.seq });
+                            }}
                           >
                             이 적재로 되돌리기
                           </button>

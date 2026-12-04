@@ -141,6 +141,7 @@ class RolesApiTests {
 				new Guarded("Pack 적재", json("/api/v1/pack-loads"), rule),
 				new Guarded("Pack 되돌리기", json("/api/v1/pack-rollbacks"), rule),
 				new Guarded("서버에 놓인 Pack 의 폴더", get("/api/v1/pack-folders"), rule),
+				new Guarded("적재의 정의 파일 내려받기", get("/api/v1/pack-load-archives"), rule),
 				new Guarded("Pack 적재의 요청", json("/api/v1/pack-load-requests"), rule),
 				new Guarded("Pack 적재 요청의 목록", get("/api/v1/pack-load-requests"), rule),
 				new Guarded("Pack 적재 요청의 판정", json("/api/v1/pack-load-decisions"), rule),

@@ -130,7 +130,7 @@ class SecurityConfiguration {
 			// Pack 관리: 적재, 서버에 놓인 Pack 의 폴더 보기 (D2 AD-416), 검증 질문 돌리기 (D2 AD-422).
 			.requestMatchers(HttpMethod.POST, PackLoadsController.PATH, PackLoadsController.ROLLBACKS_PATH)
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
-			.requestMatchers(PackLoadsController.FOLDERS_PATH)
+			.requestMatchers(PackLoadsController.FOLDERS_PATH, PackLoadsController.ARCHIVES_PATH)
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			// 적재의 요청, 요청의 목록, 승인과 반려 (D2 AD-498).
 			.requestMatchers(PackLoadRequestsController.PATH, PackLoadRequestsController.DECISIONS_PATH)

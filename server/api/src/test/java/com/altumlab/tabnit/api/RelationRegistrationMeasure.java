@@ -199,6 +199,17 @@ class RelationRegistrationMeasure {
 		lines.add("");
 		lines.add(String.format("저장된 관계 %,d건에서 끝내기를 하나씩 %,d번 (모두 %.1f초)", pairs.size(), ends, all));
 		lines.add(String.format("  처음 열 번의 평균: %.3f초, 마지막 열 번의 평균: %.3f초", first / 10, last / 10));
+		// 느는 까닭을 수로 본다: 끝내기마다 등록의 입력 자료에 판이 하나 생기고, 그 판은 앞 판의 항목을 모두 이어 적는다.
+		// 재는 것이라 link 의 표를 바로 센다 (제품의 코드는 이렇게 읽지 않는다).
+		org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(this.dataSource);
+		String direct = "direct-relation:%";
+		lines.add(String.format("  등록의 입력 자료에 생긴 판 %,d개, 그 판들의 항목 %,d줄, 항목이 만든 것 %,d줄",
+				jdbc.queryForObject("select count(*) from edition where pack_id = ? and input_source_id like ?", Long.class, packId,
+						direct),
+				jdbc.queryForObject("select count(*) from edition_item i join edition e on e.id = i.edition_id"
+						+ " where e.pack_id = ? and e.input_source_id like ?", Long.class, packId, direct),
+				jdbc.queryForObject("select count(*) from edition_item_output o join edition e on e.id = o.edition_id"
+						+ " where e.pack_id = ? and e.input_source_id like ?", Long.class, packId, direct)));
 		String next = "지침번호,사업코드\n" + String.join("\n", pairs.subList(0, pairs.size() - 1)) + "\n";
 		lines.add(String.format("  그 뒤의 파일의 판 (%,d줄, 한 줄을 뺐다. 끝낸 %,d건은 파일에 그대로 있다): %.1f초", pairs.size() - 1, ends,
 				seconds(() -> accepted(upload(packId, "guideline-program", "2026-03-01", next)))));

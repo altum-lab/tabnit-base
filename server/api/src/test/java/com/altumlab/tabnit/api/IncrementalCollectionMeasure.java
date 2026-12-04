@@ -62,6 +62,8 @@ class IncrementalCollectionMeasure {
 	 */
 	private static final int[][] SIZES = { { 20_000, 1_000 }, { 20_000, 10_000 }, { 30_000, 30_000 } };
 
+	// (세 번째는 표가 모두 바뀌는 경우다.)
+
 	@Autowired
 	WebApplicationContext context;
 
@@ -134,7 +136,11 @@ class IncrementalCollectionMeasure {
 			assertThat(this.jdbc.update("update incmeasure." + table + " set \"연간목표인원\" = '250'"
 					+ " where (substring(\"사업코드\" from 3)::int - 1) % ? = 0", step)).isEqualTo(changed);
 
-			// 증분 수집을 한 번 돌린다 ("지금 돌리기"와 같은 길이다).
+			// 증분 수집을 한 번 돌린다 ("지금 돌리기"와 같은 길이다). 도는 동안 이 스레드가 어디에 있는지를 20 ms 마다 본다.
+			Sampler sampler = new Sampler(Thread.currentThread());
+			Thread watching = new Thread(sampler, "incremental-sampler");
+			watching.setDaemon(true);
+			watching.start();
 			long started = System.nanoTime();
 			String run = this.mvc.perform(post("/api/v1/source-collection-runs").contentType(MediaType.APPLICATION_JSON)
 				.content("{ \"sourceId\": \"" + sourceId + "\" }").with(DATA_MANAGER).with(csrf()))
@@ -142,11 +148,14 @@ class IncrementalCollectionMeasure {
 				.andExpect(result -> assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain("\"code\""))
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 			double seconds = (System.nanoTime() - started) / 1e9;
+			sampler.stop();
+			watching.join();
 			assertThat(run).as("수집의 답").contains("\"incrementCount\":" + changed);
 
 			report.add(String.format("표 %,d행 가운데 %,d행이 바뀜: 증분 수집 %.1f초 = 1분에 %,.0f행 (목표 10,000행 %s). 답: %s", rows,
 					changed, seconds, changed / seconds * 60, changed / seconds * 60 >= 10_000 ? "이상" : "미만",
 					run.length() > 300 ? run.substring(0, 300) + "…" : run));
+			report.addAll(sampler.summary());
 			report.add(String.format("  참고: 그 표를 처음 통째로 읽어 온 것 (%,d행) %.1f초 = 1분에 %,.0f행", rows, fullSeconds,
 					rows / fullSeconds * 60));
 		}
@@ -154,6 +163,102 @@ class IncrementalCollectionMeasure {
 		Files.createDirectories(out.getParent());
 		Files.write(out, report, StandardCharsets.UTF_8);
 		report.forEach(System.out::println);
+	}
+
+	/**
+	 * 재는 스레드가 어디에 있는지를 20 ms 마다 보고 센다 (제품의 코드를 고치지 않고 시간이 어디에 드는지 본다).
+	 * 본 횟수의 몫이 시간의 몫의 어림이다. 제품의 코드 (com.altumlab.tabnit)의 프레임만 센다.
+	 */
+	private static final class Sampler implements Runnable {
+
+		private static final String PRODUCT = "com.altumlab.tabnit.";
+
+		private final Thread watched;
+
+		private volatile boolean running = true;
+
+		private int samples;
+
+		private int inDatabase;
+
+		/** 단계: 요청을 받은 곳에서 안으로 들어간 제품의 프레임 넷 (바깥에서 안으로). */
+		private final java.util.Map<String, Integer> phases = new java.util.TreeMap<>();
+
+		/** 가장 안쪽의 제품의 프레임. */
+		private final java.util.Map<String, Integer> innermost = new java.util.TreeMap<>();
+
+		Sampler(Thread watched) {
+			this.watched = watched;
+		}
+
+		void stop() {
+			this.running = false;
+		}
+
+		@Override
+		public void run() {
+			while (this.running) {
+				StackTraceElement[] stack = this.watched.getStackTrace();
+				List<String> product = new ArrayList<>();
+				boolean database = false;
+				// 스택은 안쪽이 먼저다: 바깥에서 안으로 놓는다. 이 측정의 클래스와 시험의 도구는 뺀다.
+				for (int i = stack.length - 1; i >= 0; i--) {
+					String type = stack[i].getClassName();
+					if (type.startsWith("org.postgresql.")) {
+						database = true;
+					}
+					if (type.startsWith(PRODUCT) && !type.contains("IncrementalCollectionMeasure") && !type.contains("$$")) {
+						String name = type.substring(PRODUCT.length()) + "." + stack[i].getMethodName();
+						if (product.isEmpty() || !product.get(product.size() - 1).equals(name)) {
+							product.add(name);
+						}
+					}
+				}
+				if (!product.isEmpty()) {
+					this.samples++;
+					if (database) {
+						this.inDatabase++;
+					}
+					// 걸러 내는 층 (보안, 감사)을 지나 컨트롤러부터 센다.
+					int from = 0;
+					for (int i = 0; i < product.size(); i++) {
+						if (product.get(i).contains("Controller.")) {
+							from = i;
+							break;
+						}
+					}
+					List<String> inside = product.subList(from, product.size());
+					this.phases.merge(String.join(" > ", inside.subList(0, Math.min(4, inside.size()))), 1, Integer::sum);
+					this.innermost.merge(product.get(product.size() - 1), 1, Integer::sum);
+				}
+				try {
+					Thread.sleep(20);
+				}
+				catch (InterruptedException e) {
+					return;
+				}
+			}
+		}
+
+		List<String> summary() {
+			List<String> lines = new ArrayList<>();
+			lines.add(String.format("  어디에 있었나 (20 ms 마다 %,d번 봤다. 그 가운데 데이터베이스의 답을 기다리던 것 %d%%)", this.samples,
+					this.samples == 0 ? 0 : Math.round(100.0 * this.inDatabase / this.samples)));
+			lines.add("  단계 (바깥에서 안으로 넷까지):");
+			top(this.phases, 10, lines);
+			lines.add("  가장 안쪽의 제품의 코드:");
+			top(this.innermost, 10, lines);
+			return lines;
+		}
+
+		private void top(java.util.Map<String, Integer> counts, int howMany, List<String> lines) {
+			counts.entrySet().stream()
+				.sorted((left, right) -> right.getValue() != left.getValue().intValue() ? Integer.compare(right.getValue(), left.getValue())
+						: left.getKey().compareTo(right.getKey()))
+				.limit(howMany)
+				.forEach(entry -> lines.add(String.format("    %3d%%  %s", Math.round(100.0 * entry.getValue() / this.samples), entry.getKey())));
+		}
+
 	}
 
 	private String register(String packId, String table) throws Exception {

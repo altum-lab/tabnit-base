@@ -9,6 +9,7 @@ import { EntityValues } from "./EntityValues";
 import { ExportButtons } from "./ExportButtons";
 import { PackMapOverview } from "./PackMapOverview";
 import { TimeBar } from "./TimeBar";
+import { RelationEditing } from "./RelationEditing";
 import { RelationPathFinder } from "./RelationPathFinder";
 import { Pager } from "./Pager";
 import { type MapFilter, type MapView, RelationMapView } from "./RelationMapView";
@@ -57,6 +58,8 @@ export function RelationsPage() {
   // 받은 것이 아니라 청한 것을 둔다: 청한 것이 실패했어도 화면의 입력란과 막대는 청한 값을 보이고 있으므로,
   // 그 뒤에 깊이나 막대를 바꾸면 화면에 적힌 개체와 날짜로 다시 청해야 한다 (앞서 받은 것으로 돌아가지 않는다).
   const wanted = useRef<Query | null>(null);
+  // 관계를 등록하거나 끝낸 결과의 문구. 조회를 다시 받는 동안에도 남게 여기서 든다. 그 개체의 것일 때만 보인다.
+  const [editNotice, setEditNotice] = useState<{ entityId: string; message: string } | null>(null);
   // 막대의 가운데 날짜와, 막대가 가리키는 날수 (가운데에서 며칠 앞뒤인가).
   const [barBase, setBarBase] = useState<string | null>(null);
   const [barOffset, setBarOffset] = useState(0);
@@ -286,6 +289,17 @@ export function RelationsPage() {
           />
           <EntityValues entityId={view.map.centerEntityId} asOf={view.map.asOf} />
           <Result result={view.relations} onMove={(offset) => void movePage(view.map, offset)} paging={paging} />
+          {/* 등록하거나 끝낸 뒤에는 지금의 조회를 다시 받는다. */}
+          <RelationEditing
+            relations={view.relations}
+            notice={editNotice !== null && editNotice.entityId === view.relations.entityId ? editNotice.message : null}
+            onChanged={(message) => {
+              setEditNotice({ entityId: view.relations.entityId, message });
+              if (wanted.current !== null) {
+                void load(wanted.current, false);
+              }
+            }}
+          />
         </>
       )}
 

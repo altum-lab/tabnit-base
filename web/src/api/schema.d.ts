@@ -2985,6 +2985,9 @@ export interface components {
             endedByEditionNo: number;
         };
         BlockedRelationList: {
+            /** @description 그 개체의 Pack */
+            packId: string;
+            entity: components["schemas"]["EntityRef"];
             entityId: string;
             /**
              * Format: date

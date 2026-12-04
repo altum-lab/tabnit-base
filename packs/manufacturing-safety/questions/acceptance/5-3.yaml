@@ -22,6 +22,7 @@
       "expect": {
         "result": "pass"
       },
+      "confirmed": "2026-12-04",
       "sources": [
         "tools/backup-restore-check.sh 가 배포 폴더를 설치해 조작 → 백업 → 변경 → 복원을 하고 표마다 견준 결과 (verify/build/backup-restore-result.json)",
         "정답: 감사 기록을 뺀 모든 표의 행의 수와 내용의 해시가 백업한 때와 같고 (행의 수는 백업 파일의 곁의 .summary 와도 같다), 감사 기록은 백업을 시작한 줄까지가 그대로이며 그 뒤의 줄은 복원의 줄뿐이다 (docs/D4-verification-questions.md 3절 '야간의 확인')",

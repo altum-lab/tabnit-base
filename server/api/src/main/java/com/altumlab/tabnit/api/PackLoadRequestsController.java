@@ -61,12 +61,13 @@ class PackLoadRequestsController {
 
 	/** 규격의 PackLoadRequestRecord. */
 	record Request(String packId, int seq, String status, String packVersion, String previousVersion, int changeCount,
-			String requestedAt, String requestedBy, String decidedAt, String decidedBy, Integer loadSeq) {
+			String requestedAt, String requestedBy, String decidedAt, String decidedBy, Integer loadSeq, Integer rollbackToSeq) {
 
 		static Request of(PackLoadRequest request) {
 			return new Request(request.packId(), request.seq(), request.status().name(), request.packVersion(),
 					request.previousVersion(), request.changeCount(), request.requestedAt().toString(), request.requestedBy(),
-					request.decidedAt() == null ? null : request.decidedAt().toString(), request.decidedBy(), request.loadSeq());
+					request.decidedAt() == null ? null : request.decidedAt().toString(), request.decidedBy(), request.loadSeq(),
+					request.rollbackToSeq());
 		}
 	}
 
@@ -109,7 +110,18 @@ class PackLoadRequestsController {
 					"승인을 요구하는 설치에서는 Pack 의 적재를 로그인한 사용자만 요청할 수 있습니다. 토큰으로는 할 수 없습니다."
 							+ " Pack 관리 권한이 있는 사용자가 로그인해 요청하세요.");
 		}
-		PackLoadCheck check = this.loading.check(packId);
+		// 되돌리기의 요청 (카드 B-36, D2 AD-540): 폴더가 아니라 적재 이력의 그 적재로 되돌리려는 것이다.
+		Object rollbackTo = request.get("rollbackToSeq");
+		if (rollbackTo != null && (!(rollbackTo instanceof Integer to) || to < 1)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SEQ", "rollbackToSeq",
+					"되돌릴 적재의 차례(rollbackToSeq)가 틀렸습니다. 적재 이력이 준 seq (1 이상의 정수)를 그대로 넣거나, 폴더의 적재를"
+							+ " 요청하려면 그 항목을 빼고 다시 보내세요.");
+		}
+		if (rollbackTo != null) {
+			AuditTrail.detail("rollbackToSeq", String.valueOf(rollbackTo));
+		}
+		PackLoadCheck check = rollbackTo == null ? this.loading.check(packId)
+				: this.loading.checkRollback(packId, (Integer) rollbackTo);
 		List<PackLoadResponse.Warning> warnings = warnings(check.warnings());
 		if (check.signatureVerified()) {
 			AuditTrail.detail("signature", "VERIFIED");
@@ -184,7 +196,9 @@ class PackLoadRequestsController {
 			return new Decision(packId, seq, rejected.status().name(), null, List.of());
 		}
 		requireNotOwnToken(found, actor);
-		PackLoadResult result = this.loading.loadApproved(packId, seq, actor);
+		// 되돌리기의 요청은 보관한 정의로 되돌린다. 폴더의 적재의 요청은 폴더를 적재한다.
+		PackLoadResult result = found.rollbackToSeq() != null ? this.loading.rollbackApproved(packId, seq, actor)
+				: this.loading.loadApproved(packId, seq, actor);
 		AuditTrail.detail("outcome", result.outcome().name());
 		// 누가 올린 것을 승인했는지를 함께 남긴다: 올린 사람과 승인한 사람이 한 줄에 있다.
 		AuditTrail.detail("requestedBy", found.requestedBy());

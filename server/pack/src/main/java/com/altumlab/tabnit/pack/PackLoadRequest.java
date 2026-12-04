@@ -14,9 +14,11 @@ import java.time.Instant;
  * @param decidedAt 판정한 때. 기다리는 요청이면 null
  * @param decidedBy 판정한 사람. 기다리는 요청이면 null
  * @param loadSeq 승인해 생긴 적재의 차례. 반려했거나, 승인했는데 바뀐 것이 없었으면 null
+ * @param rollbackToSeq 되돌리기의 요청이면 어느 적재로 되돌리려는가 (D2 AD-540). 폴더의 적재의 요청이면 null
  */
 public record PackLoadRequest(String packId, int seq, Status status, String packVersion, String previousVersion,
-        int changeCount, Instant requestedAt, String requestedBy, Instant decidedAt, String decidedBy, Integer loadSeq) {
+        int changeCount, Instant requestedAt, String requestedBy, Instant decidedAt, String decidedBy, Integer loadSeq,
+        Integer rollbackToSeq) {
 
     /** 요청의 상태. */
     public enum Status {

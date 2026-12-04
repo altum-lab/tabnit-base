@@ -290,6 +290,8 @@ test("Pack 의 버전이 보이고, 적재 이력에 누가 어느 버전으로 
 
   const section = page.getByRole("region", { name: "적재 이력" });
   const rows = section.locator("tr[data-load-seq]");
+  // 줄이 다 그려진 뒤에 읽는다: 아래의 읽기는 기다리지 않는다 (그려지기 전에 읽으면 빈 목록이다).
+  await expect(rows).toHaveCount(history.loads.length);
   // 새것부터, 서버가 준 순서 그대로다.
   expect(await rows.evaluateAll((found) => found.map((row) => row.getAttribute("data-load-seq")))).toEqual(
     history.loads.map((load) => String(load.seq)),

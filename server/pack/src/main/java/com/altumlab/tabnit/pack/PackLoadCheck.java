@@ -12,11 +12,19 @@ import java.util.List;
  * @param changeCount 적재하면 바뀔 것의 줄 수
  * @param fingerprint 본 때의 폴더의 지문. 소문자 16진 64자
  * @param signatureVerified 서명한 Pack 이고 서명이 맞았는가
+ * @param rollbackToSeq 되돌리기를 본 것이면 어느 적재로 되돌리려는가 (D2 AD-540). 그때 지문은 보관한 묶음의 해시다.
+ *        폴더의 적재를 본 것이면 null
  */
 public record PackLoadCheck(String packId, PackLoadResult.Outcome outcome, String packVersion, String previousVersion,
-        int changeCount, String fingerprint, List<PackWarning> warnings, boolean signatureVerified) {
+        int changeCount, String fingerprint, List<PackWarning> warnings, boolean signatureVerified, Integer rollbackToSeq) {
 
     public PackLoadCheck {
         warnings = List.copyOf(warnings);
+    }
+
+    /** 폴더의 적재를 본 것. */
+    public PackLoadCheck(String packId, PackLoadResult.Outcome outcome, String packVersion, String previousVersion,
+            int changeCount, String fingerprint, List<PackWarning> warnings, boolean signatureVerified) {
+        this(packId, outcome, packVersion, previousVersion, changeCount, fingerprint, warnings, signatureVerified, null);
     }
 }

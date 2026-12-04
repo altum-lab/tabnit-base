@@ -365,6 +365,43 @@ class PackLoadApprovalApiTests {
 			.andExpect(status().isForbidden());
 	}
 
+	// B-36 (D2 AD-540): 승인을 요구하는 설치에서는 되돌리기도 요청과 승인을 거친다.
+	@Test
+	void 되돌리기도_요청으로_남고_다른_사람이_승인해야_되돌려진다() throws Exception {
+		PackCopies.copyInto(PACKS, "pla-rollback", text -> text);
+		request(UPLOADER, "pla-rollback").andExpect(status().isOk());
+		decide(APPROVER, "pla-rollback", 1, "APPROVE").andExpect(status().isOk());
+		PackCopies.copyInto(PACKS, "pla-rollback", text -> text + "\n# 고친 것\n");
+		request(UPLOADER, "pla-rollback").andExpect(status().isOk());
+		decide(APPROVER, "pla-rollback", 2, "APPROVE").andExpect(status().isOk());
+
+		// 바로 되돌리지는 못한다.
+		as(UPLOADER, post("/api/v1/pack-rollbacks"), "{\"packId\":\"pla-rollback\",\"seq\":1}").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("PACK_LOAD_APPROVAL_REQUIRED")));
+		// 되돌리기를 요청한다: 어느 적재로 되돌리려는지가 요청에 남는다.
+		as(UPLOADER, post("/api/v1/pack-load-requests"), "{\"packId\":\"pla-rollback\",\"rollbackToSeq\":1}")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome", is("REQUESTED")))
+			.andExpect(jsonPath("$.request.seq", is(3)))
+			.andExpect(jsonPath("$.request.rollbackToSeq", is(1)))
+			.andExpect(jsonPath("$.request.packVersion", is("1")))
+			.andExpect(jsonPath("$.request.previousVersion", is("2")));
+		as(UPLOADER, post("/api/v1/pack-load-requests"), "{\"packId\":\"pla-rollback\",\"rollbackToSeq\":\"1\"}")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_SEQ")));
+		// 올린 사람은 승인하지 못하고, 다른 사람이 승인하면 되돌려진다.
+		decide(UPLOADER, "pla-rollback", 3, "APPROVE").andExpect(status().is4xxClientError());
+		decide(APPROVER, "pla-rollback", 3, "APPROVE").andExpect(status().isOk())
+			.andExpect(jsonPath("$.status", is("APPROVED")))
+			.andExpect(jsonPath("$.outcome", is("ROLLED_BACK")));
+		this.mvc.perform(get("/api/v1/pack-loads").param("packId", "pla-rollback").with(user(UPLOADER).roles("RULE_MANAGER")))
+			.andExpect(jsonPath("$.loads", hasSize(3)))
+			.andExpect(jsonPath("$.loads[0].outcome", is("ROLLED_BACK")))
+			.andExpect(jsonPath("$.loads[0].rolledBackToSeq", is(1)))
+			.andExpect(jsonPath("$.loads[0].loadedBy", is(UPLOADER)))
+			.andExpect(jsonPath("$.loads[0].approvedBy", is(APPROVER)));
+	}
+
 	// ── 도우미 ──────────────────────────────────────────────────
 
 	private ResultActions request(String who, String packId) throws Exception {

@@ -99,10 +99,12 @@ public class PackLoader {
             throw new PackInvalidException(packDirectory.toString(), read.problems());
         }
         PackDefinition pack = read.definition();
+        // 읽은 정의 파일을 묶어 둔다: 적재되면 그 적재의 것으로 보관한다 (앞의 버전으로 되돌릴 때 쓴다, D2 AD-540).
+        PackArchive.Archived archive = PackArchive.of(directory);
         try {
             PackLoadResult stored = transaction.execute(status -> {
                 lock(pack.packId());
-                return store(pack, read.warnings(), inputSourcesWithEditions, loadedBy, null).result();
+                return store(pack, read.warnings(), inputSourcesWithEditions, loadedBy, null, archive).result();
             });
             return new PackLoadResult(stored.packId(), stored.outcome(), stored.warnings(), signatureVerified);
         }
@@ -179,6 +181,7 @@ public class PackLoader {
         }
         Read read = read(packDirectory, directory, approvedAt);
         PackDefinition pack = read.result().definition();
+        PackArchive.Archived archive = PackArchive.of(directory);
         try {
             PackLoadResult stored = transaction.execute(status -> {
                 lock(pack.packId());
@@ -189,8 +192,11 @@ public class PackLoader {
                 if (!read.fingerprint().equals(fingerprintOf(pack.packId(), requestSeq))) {
                     throw folderChanged(pack.packId(), requestSeq);
                 }
+                if (request.rollbackToSeq() != null) {
+                    throw new IllegalArgumentException("되돌리기의 요청은 폴더의 적재로 승인하지 않습니다. 요청: " + requestSeq + ".");
+                }
                 Stored done = store(pack, read.result().warnings(), inputSourcesWithEditions, request.requestedBy(),
-                        approvedBy);
+                        approvedBy, archive);
                 jdbc.update("""
                         update pack_load_request set status = 'APPROVED', decided_at = ?, decided_by = ?, load_seq = ?
                          where pack_id = ? and seq = ?
@@ -203,6 +209,222 @@ public class PackLoader {
             throw new PackStorageException("Pack 을 저장하지 못했습니다. Pack: " + pack.packId()
                     + ". 저장소의 상태를 확인한 뒤 다시 승인하세요. 요청과 저장된 정의는 승인 전과 같습니다.", e);
         }
+    }
+
+    // ── 앞의 버전으로 되돌리기 (카드 B-36, D6 9절 "앞의 버전으로 되돌리기", D2 AD-540) ───────────────
+
+    /**
+     * 앞의 적재로 되돌린다. 그 적재의 보관한 정의 파일을 다시 읽어 넣는다: 서버의 Pack 폴더를 보지 않는다. 적재된 Pack 의
+     * 버전은 그 적재의 버전이 되고, 적재 이력에 되돌리기로 남는다 (무엇이 바뀌었는지와 함께).
+     *
+     * <p>고친 Pack 을 다시 적재할 때와 같은 규칙으로 받는다: 되돌리면 개체 유형이나 관계 유형이나 속성이 없어지거나, 판이
+     * 들어온 입력 자료의 매핑이 바뀌는 되돌리기는 받지 않는다. 서명은 다시 보지 않는다: 보관한 것은 적재할 때 받은 것이다.
+     *
+     * @param toSeq 되돌릴 적재의 차례 (적재 이력의 seq)
+     * @param rolledBackAt 되돌린 때. 밖에서 받아 넘긴다
+     * @param loadedBy 누가 되돌렸는가. 모르면 null
+     * @throws PackChangeRejectedException 그 Pack 이 적재되어 있지 않거나, 그런 적재가 없거나, 보관한 것이 없거나, 지금
+     *         적재된 것과 같거나, 받을 수 없는 변경일 때. 저장된 것은 그대로다
+     * @throws PackInvalidException 보관한 정의를 지금의 제품이 읽지 못할 때
+     */
+    public PackLoadResult rollback(String packId, int toSeq, Instant rolledBackAt, Collection<String> inputSourcesWithEditions,
+            String loadedBy) {
+        if (loadedBy != null && (loadedBy.isBlank() || loadedBy.codePointCount(0, loadedBy.length()) > 200
+                || loadedBy.indexOf('\u0000') >= 0)) {
+            throw new IllegalArgumentException("누가 되돌렸는지의 값이 틀렸습니다. 비어 있지 않은 200자 이하의 아이디를 넘기거나,"
+                    + " 모르면 넘기지 않습니다.");
+        }
+        Archived archived = archived(packId, toSeq, rolledBackAt);
+        try {
+            return transaction.execute(status -> {
+                lock(packId);
+                return storeRollback(archived, toSeq, inputSourcesWithEditions, loadedBy, null).result();
+            });
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new PackStorageException("Pack " + packId + " 을 되돌리지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요."
+                    + " 저장된 정의는 되돌리기 전과 같습니다.", e);
+        }
+    }
+
+    /**
+     * 앞의 적재로 되돌리면 어떻게 될지를 본다. 아무것도 저장하지 않는다. 되돌리기의 요청에 쓴다: 지문은 보관한 묶음의
+     * 해시다.
+     *
+     * @throws PackChangeRejectedException {@link #rollback} 과 같다
+     */
+    public PackLoadCheck checkRollback(String packId, int toSeq, Instant checkedAt, Collection<String> inputSourcesWithEditions) {
+        Archived archived = archived(packId, toSeq, checkedAt);
+        try {
+            return transaction.execute(status -> {
+                PackDefinition stored = planRollback(archived, toSeq, inputSourcesWithEditions);
+                return new PackLoadCheck(packId, PackLoadResult.Outcome.ROLLED_BACK, archived.definition().packVersion(),
+                        stored.packVersion(), PackItems.diff(stored, archived.definition()).size(), archived.archive().hash(),
+                        archived.warnings(), false, toSeq);
+            });
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new PackStorageException("Pack " + packId + " 의 적재된 정의를 읽지 못했습니다. 저장소의 상태를 확인한 뒤"
+                    + " 다시 시도하세요. 저장된 것은 그대로입니다.", e);
+        }
+    }
+
+    /**
+     * 승인한 되돌리기의 요청대로 되돌린다. 요청을 승인으로 바꾸는 것과 되돌리기가 한 트랜잭션이다. 올린 사람은 자기 요청을
+     * 승인하지 못한다. 적재 이력에는 올린 사람이 되돌린 사람으로, 승인한 사람이 승인한 사람으로 남는다.
+     *
+     * @throws PackLoadRequestRejectedException 그런 요청이 없거나, 이미 판정했거나, 올린 사람이 승인하려 했거나, 요청한 뒤에
+     *         다른 적재가 들어와 지금의 정의가 요청한 때와 다를 때 (FOLDER_CHANGED 의 갈래로 알린다). 요청은 그대로다
+     * @throws PackChangeRejectedException 요청한 뒤의 일로 그 되돌리기를 받을 수 없게 됐을 때. 요청은 그대로다
+     */
+    public PackLoadResult rollbackApproved(String packId, Instant approvedAt, Collection<String> inputSourcesWithEditions,
+            int requestSeq, String approvedBy) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(approvedAt, "승인한 때는 반드시 있어야 합니다");
+        PackLoadRequests.requireActor(approvedBy);
+        PackLoadRequest asked;
+        try {
+            asked = PackLoadRequests.requirePending(PackLoadRequests.read(jdbc, packId, requestSeq, false), packId, requestSeq);
+        }
+        catch (DataAccessException e) {
+            throw new PackStorageException("Pack " + packId + " 의 적재 요청을 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시"
+                    + " 시도하세요. 요청과 저장된 정의는 그대로입니다.", e);
+        }
+        requireOtherPerson(asked, approvedBy);
+        if (asked.rollbackToSeq() == null) {
+            throw new IllegalArgumentException("되돌리기의 요청이 아닙니다. 요청: " + requestSeq + ".");
+        }
+        int toSeq = asked.rollbackToSeq();
+        Archived archived = archived(packId, toSeq, approvedAt);
+        try {
+            return transaction.execute(status -> {
+                lock(packId);
+                // 잠근 뒤에 다시 본다: 그 사이에 다른 사람이 판정했을 수 있다.
+                PackLoadRequest request = PackLoadRequests.requirePending(PackLoadRequests.read(jdbc, packId, requestSeq, true),
+                        packId, requestSeq);
+                requireOtherPerson(request, approvedBy);
+                // 승인한 것과 되돌려지는 것이 같아야 한다: 요청한 뒤에 다른 적재가 들어와 지금의 정의가 요청한 때와 다르면
+                // (지금의 버전, 바뀔 줄 수) 받지 않는다. 폴더의 요청이 폴더의 지문을 견주는 것과 같다.
+                PackDefinition now = tables.read(packId).orElse(null);
+                if (now == null || !now.packVersion().equals(request.previousVersion())
+                        || PackItems.diff(now, archived.definition()).size() != request.changeCount()) {
+                    throw new PackLoadRequestRejectedException(PackLoadRequestRejectedException.Reason.FOLDER_CHANGED,
+                            "Pack " + packId + " 의 정의가 되돌리기를 요청한 때와 다릅니다: 요청한 때 적재된 버전은 "
+                                    + request.previousVersion() + " 이고 지금은 " + (now == null ? "없습니다" : now.packVersion())
+                                    + " 입니다. 승인한 것과 되돌려지는 것이 같아야 하므로 승인을 받지 않습니다. 요청 " + requestSeq
+                                    + " 을 반려하고 지금의 정의에서 다시 요청하세요.");
+                }
+                Stored done = storeRollback(archived, toSeq, inputSourcesWithEditions, request.requestedBy(), approvedBy);
+                jdbc.update("""
+                        update pack_load_request set status = 'APPROVED', decided_at = ?, decided_by = ?, load_seq = ?
+                         where pack_id = ? and seq = ?
+                        """, java.sql.Timestamp.from(approvedAt), approvedBy, done.loadSeq(), packId, requestSeq);
+                return done.result();
+            });
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new PackStorageException("Pack " + packId + " 을 되돌리지 못했습니다. 저장소의 상태를 확인한 뒤 다시 승인하세요."
+                    + " 요청과 저장된 정의는 승인 전과 같습니다.", e);
+        }
+    }
+
+    /** 보관한 묶음과 그것을 다시 읽은 정의. */
+    private record Archived(PackArchive.Archived archive, PackDefinition definition, List<PackWarning> warnings) {
+    }
+
+    /** 그 적재의 보관한 묶음을 풀어 다시 읽는다. 저장소를 고치지 않는다. */
+    private Archived archived(String packId, int toSeq, Instant readAt) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(readAt, "되돌린 때는 반드시 있어야 합니다");
+        if (toSeq < 1) {
+            throw new IllegalArgumentException("되돌릴 적재의 차례는 1 이상이어야 합니다. 받은 값: " + toSeq + ".");
+        }
+        PackArchive.Archived archive;
+        try {
+            if (tables.read(packId).isEmpty()) {
+                throw new PackChangeRejectedException(packId,
+                        List.of("Pack " + packId + " 이(가) 적재되어 있지 않습니다. 되돌릴 것이 없습니다. Pack 의 식별자를 확인하세요."));
+            }
+            if (!tables.loadExists(packId, toSeq)) {
+                throw new PackChangeRejectedException(packId, List.of("Pack " + packId + " 의 적재 이력에 그런 적재가 없습니다: "
+                        + toSeq + ". 적재 이력의 차례를 확인하세요."));
+            }
+            archive = tables.archive(packId, toSeq)
+                .orElseThrow(() -> new PackChangeRejectedException(packId, List.of("그 적재 (" + toSeq + ")의 정의 파일을 보관한"
+                        + " 것이 없어 되돌릴 수 없습니다. 보관을 시작하기 전의 적재이거나, 적재할 때 정의 파일이 너무 컸거나 보관하려고 읽지 못했습니다. 그 버전의"
+                        + " Pack 을 다시 적재하려면 버전을 올려 폴더로 적재하세요.")));
+        }
+        catch (DataAccessException e) {
+            throw new PackStorageException("Pack " + packId + " 의 보관한 정의를 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시"
+                    + " 시도하세요. 저장된 것은 그대로입니다.", e);
+        }
+        Path directory = PackArchive.extract(archive.content(), packId);
+        try {
+            PackReader.Result result = PackReader.read(directory, readAt);
+            if (!result.problems().isEmpty()) {
+                // 보관할 때는 읽혔던 정의다. 지금의 제품이 읽지 못한다 (형식이 달라졌다). 임시 폴더의 경로는 내보내지 않는다.
+                List<PackProblem> problems = new ArrayList<>();
+                for (PackProblem problem : result.problems()) {
+                    problems.add(new PackProblem(hidden(problem.file(), directory), hidden(problem.item(), directory),
+                            hidden(problem.message(), directory)));
+                }
+                throw new PackInvalidException("(보관한 Pack " + packId + " 의 " + toSeq + "번째 적재)", problems);
+            }
+            return new Archived(archive, result.definition(), result.warnings());
+        }
+        finally {
+            PackArchive.delete(directory);
+        }
+    }
+
+    private static String hidden(String text, Path directory) {
+        if (text == null) {
+            return null;
+        }
+        String shown = text;
+        for (Path path : new Path[] { directory, directory.getParent() }) {
+            for (String form : new String[] { path.toUri().toString(), path.toUri().toASCIIString(), path.toString() }) {
+                shown = shown.replace(form, "(보관한 Pack)");
+            }
+        }
+        return shown;
+    }
+
+    /** 되돌릴 수 있는지를 본다. 지금 적재된 정의를 돌려준다. 받을 수 없으면 던진다. 저장하지 않는다. */
+    private PackDefinition planRollback(Archived archived, int toSeq, Collection<String> inputSourcesWithEditions) {
+        PackDefinition old = archived.definition();
+        PackDefinition stored = tables.read(old.packId())
+            .orElseThrow(() -> new PackChangeRejectedException(old.packId(),
+                    List.of("Pack " + old.packId() + " 이(가) 적재되어 있지 않습니다. 되돌릴 것이 없습니다.")));
+        if (stored.sameContentAs(old) && PackVersion.compare(old.packVersion(), stored.packVersion()) == 0) {
+            throw new PackChangeRejectedException(old.packId(), List.of("그 적재 (" + toSeq + ", 버전 " + old.packVersion()
+                    + ")의 정의는 지금 적재된 것과 같습니다. 되돌릴 것이 없습니다."));
+        }
+        if (!stored.sameContentAs(old)) {
+            List<String> reasons = rejectedChanges(stored, old, inputSourcesWithEditions);
+            if (!reasons.isEmpty()) {
+                List<String> told = new ArrayList<>();
+                told.add("그 적재 (" + toSeq + ", 버전 " + old.packVersion() + ")로 되돌리면 지금의 정의에서 아래의 것이 바뀝니다."
+                        + " 고친 Pack 을 다시 적재할 때와 같은 규칙으로, 이 변경은 받지 않습니다.");
+                told.addAll(reasons);
+                throw new PackChangeRejectedException(old.packId(), told);
+            }
+        }
+        return stored;
+    }
+
+    /** 부르는 쪽이 그 Pack 을 잠근 트랜잭션 안에서 부른다. */
+    private Stored storeRollback(Archived archived, int toSeq, Collection<String> inputSourcesWithEditions, String loadedBy,
+            String approvedBy) {
+        PackDefinition old = archived.definition();
+        PackDefinition stored = planRollback(archived, toSeq, inputSourcesWithEditions);
+        tables.delete(old.packId());
+        tables.insert(old);
+        int loadSeq = tables.insertLoad(old, PackLoadResult.Outcome.ROLLED_BACK, stored.packVersion(), loadedBy, approvedBy,
+                PackItems.diff(stored, old), toSeq);
+        // 되돌린 적재도 보관한다: 그 적재로 다시 되돌릴 수 있다.
+        tables.insertArchive(old.packId(), loadSeq, archived.archive());
+        return new Stored(new PackLoadResult(old.packId(), PackLoadResult.Outcome.ROLLED_BACK, archived.warnings()), loadSeq);
     }
 
     private String fingerprintOf(String packId, int requestSeq) {
@@ -265,7 +487,7 @@ public class PackLoader {
 
     /** 부르는 쪽이 그 Pack 을 잠근 트랜잭션 안에서 부른다. */
     private Stored store(PackDefinition pack, List<PackWarning> warnings, Collection<String> inputSourcesWithEditions,
-            String loadedBy, String approvedBy) {
+            String loadedBy, String approvedBy, PackArchive.Archived archive) {
         Plan plan = plan(pack, inputSourcesWithEditions);
         Integer loadSeq = null;
         if (plan.outcome() == PackLoadResult.Outcome.LOADED) {
@@ -278,6 +500,9 @@ public class PackLoader {
             tables.insert(pack);
             loadSeq = tables.insertLoad(pack, PackLoadResult.Outcome.UPDATED, plan.stored().packVersion(), loadedBy,
                     approvedBy, plan.changes());
+        }
+        if (loadSeq != null) {
+            tables.insertArchive(pack.packId(), loadSeq, archive);
         }
         return new Stored(new PackLoadResult(pack.packId(), plan.outcome(), warnings), loadSeq);
     }
@@ -297,8 +522,18 @@ public class PackLoader {
         }
         if (order < 0) {
             throw new PackChangeRejectedException(pack.packId(), List.of("Pack 의 버전이 낮아졌습니다: 지금 적재된 버전은 "
-                    + stored.packVersion() + " 이고 올린 Pack 의 버전은 " + pack.packVersion() + " 입니다. 앞의 버전으로 되돌리는"
-                    + " 것은 받지 않습니다. tabnit:packVersion 의 버전을 올려 다시 적재하세요."));
+                    + stored.packVersion() + " 이고 올린 Pack 의 버전은 " + pack.packVersion() + " 입니다. 폴더의 적재로는 앞의"
+                    + " 버전으로 되돌리지 않습니다: 적재 이력에서 그 적재로 되돌리거나, tabnit:packVersion 의 버전을 올려 다시"
+                    + " 적재하세요."));
+        }
+        // 되돌린 뒤에 새로 올리는 Pack 은 지금까지 가장 높았던 버전보다 높아야 한다 (D2 AD-540): 같은 버전 번호가 두 내용을
+        // 가리키지 않는다. 지금 적재된 것과 내용도 버전도 같은 것은 위에서 그대로 두었다.
+        String highest = tables.highestVersion(pack.packId()).orElse(stored.packVersion());
+        if (PackVersion.compare(highest, stored.packVersion()) > 0 && PackVersion.compare(pack.packVersion(), highest) <= 0) {
+            throw new PackChangeRejectedException(pack.packId(), List.of("이 Pack 은 앞의 버전으로 되돌려져 있습니다: 지금"
+                    + " 적재된 버전은 " + stored.packVersion() + " 이고 지금까지 가장 높았던 버전은 " + highest + " 입니다. 올린 Pack"
+                    + " 의 버전 " + pack.packVersion() + " 은 그보다 높지 않습니다. tabnit:packVersion 을 " + highest
+                    + " 보다 높게 올려 다시 적재하거나, 적재 이력에서 그 버전의 적재로 되돌리세요."));
         }
         if (order == 0) {
             throw new PackChangeRejectedException(pack.packId(), List.of("Pack 의 내용이 바뀌었는데 버전이 그대로입니다: 지금"

@@ -43,17 +43,19 @@ public class PackLoads {
             return snapshot.execute(tx -> {
                 Integer total = jdbc.queryForObject("select count(*) from pack_load where pack_id = ?", Integer.class, packId);
                 List<PackLoad> loads = jdbc.query("""
-                        select pack_id, seq, outcome, pack_version, previous_version, format_version, loaded_at, loaded_by,
-                               change_count, approved_by
-                          from pack_load
-                         where pack_id = ?
-                         order by seq desc
+                        select l.pack_id, l.seq, l.outcome, l.pack_version, l.previous_version, l.format_version, l.loaded_at,
+                               l.loaded_by, l.change_count, l.approved_by, l.rolled_back_to_seq,
+                               exists (select 1 from pack_load_archive a where a.pack_id = l.pack_id and a.seq = l.seq) as archived
+                          from pack_load l
+                         where l.pack_id = ?
+                         order by l.seq desc
                          limit ? offset ?
                         """, (rs, row) -> new PackLoad(rs.getString("pack_id"), rs.getInt("seq"),
                         PackLoadResult.Outcome.valueOf(rs.getString("outcome")), rs.getString("pack_version"),
                         rs.getString("previous_version"), rs.getInt("format_version"),
                         rs.getObject("loaded_at", OffsetDateTime.class).toInstant(), rs.getString("loaded_by"),
-                        rs.getInt("change_count"), rs.getString("approved_by")), packId, limit, offset);
+                        rs.getInt("change_count"), rs.getString("approved_by"),
+                        rs.getObject("rolled_back_to_seq", Integer.class), rs.getBoolean("archived")), packId, limit, offset);
                 return new PackLoadPage(loads, total == null ? 0 : total);
             });
         }

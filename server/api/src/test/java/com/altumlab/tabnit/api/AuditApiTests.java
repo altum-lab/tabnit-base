@@ -398,7 +398,7 @@ class AuditApiTests {
 		assertThat(actions).doesNotHaveDuplicates()
 			.containsExactlyInAnyOrder("listSources", "createSource", "updateSource", "testSourceConnection", "collectSource", "listSourceCollectionRuns", "runSourceCollection", "scheduleSource", "getRelationsAsOf", "listPacks", "submitEdition", "testMapping", "registerEntity", "registerRelation", "endRelation", "listRelationEnds", "releaseRelation", "listQuarantinedRows", "decideQuarantinedRow", "listQuarantineRules", "disableQuarantineRule", "submitChangeFeed", "simulateRules", "listActions", "listActionGroups", "decideActions", "listPackLoads", "listPackLoadChanges", "requestPackLoad", "listPackLoadRequests", "decidePackLoad", "listUsers", "createUser", "updateUser", "changeOwnPassword", "listApiTokens", "createApiToken", "revokeApiToken", "withdrawChangeEvent", "listChangeEventWithdrawals",
 					"getAction",
-					"decideAction", "getChangeImpactScope", "loadPack", "login", "listUnprocessedChanges",
+					"decideAction", "getChangeImpactScope", "loadPack", "rollbackPack", "login", "listUnprocessedChanges",
 					"reprocessChanges", "getRelationMap", "listEditions", "getEdition", "searchEntities",
 					"exportRelations", "exportActions", "exportImpactTargets", "getRelationPath", "listAuditRecords", "exportAuditRecords", "verifyAuditChain", "assignAction", "listAssignableUsers", "listNotifications", "markNotificationsRead", "listMockMails", "getPackDefinition", "listPackFolders", "listChangeEvents", "compareEditions", "getPackRelationMap", "getAttributeValuesAsOf", "getVerificationResults", "getImpactFromEntity",
 					"listConstraintViolations");

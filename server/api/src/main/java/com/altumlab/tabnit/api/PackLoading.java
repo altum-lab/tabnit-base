@@ -139,6 +139,65 @@ class PackLoading {
 				this.editions.inputSourcesWithEditions(packId), requestSeq, approvedBy));
 	}
 
+	// ── 앞의 버전으로 되돌리기 (카드 B-36, D7 "앞의 버전으로 되돌리기", D2 AD-540) ─────────────────
+
+	/**
+	 * 적재 이력의 앞의 적재로 되돌린다. 보관한 정의로 한다: 서버의 Pack 폴더를 보지 않는다.
+	 *
+	 * @param seq 되돌릴 적재의 차례
+	 * @param rolledBackBy 되돌린 사람의 아이디. 모르면 null
+	 * @throws ApiProblemException 이름이 틀렸거나, 승인을 요구하는 설치일 때
+	 * @throws PackLoadRejectedException pack 이 그 되돌리기를 받지 않을 때
+	 */
+	PackLoadResult rollback(String packId, int seq, String rolledBackBy) {
+		if (this.approvalRequired) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "PACK_LOAD_APPROVAL_REQUIRED", null,
+					"이 설치는 Pack 의 정의를 바꿀 때 승인을 요구합니다. 되돌리기를 요청하고 (pack-load-requests 에 rollbackToSeq),"
+							+ " Pack 관리 권한이 있는 다른 사람이 승인하면 되돌려집니다.");
+		}
+		return storedInTurn(packId, () -> this.loader.rollback(packId, seq, this.clock.instant(),
+				this.editions.inputSourcesWithEditions(packId), rolledBackBy));
+	}
+
+	/** 그 적재로 되돌리면 어떻게 될지를 본다. 저장하지 않는다. 되돌리기의 요청에 쓴다. */
+	com.altumlab.tabnit.pack.PackLoadCheck checkRollback(String packId, int seq) {
+		return storedInTurn(packId, () -> this.loader.checkRollback(packId, seq, this.clock.instant(),
+				this.editions.inputSourcesWithEditions(packId)));
+	}
+
+	/** 승인한 되돌리기의 요청대로 되돌린다. 요청을 승인으로 바꾸는 것과 되돌리기는 pack 이 한 번에 한다. */
+	PackLoadResult rollbackApproved(String packId, int requestSeq, String approvedBy) {
+		return storedInTurn(packId, () -> this.loader.rollbackApproved(packId, this.clock.instant(),
+				this.editions.inputSourcesWithEditions(packId), requestSeq, approvedBy));
+	}
+
+	/** 이름을 보고, 그 Pack 의 차례를 잡아 일을 한다. 서버의 Pack 폴더를 찾지 않는다: 보관한 것으로 하는 일이다. */
+	private <T> T storedInTurn(String packId, java.util.function.Supplier<T> work) {
+		if (!isAcceptableName(packId)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_PACK_ID", "packId",
+					"Pack 의 이름에 쓸 수 없는 글자가 있거나 너무 깁니다. 영어 소문자, 숫자, 붙임표(-)만 써서 100자 이하로 적어 다시 보내세요.");
+		}
+		try {
+			// 적재와 같은 차례로 잡는다: 그 Pack 의 판 처리가 끝난 뒤에, 적재를 하나씩.
+			return this.processing.inTurn(packId, () -> {
+				this.oneAtATime.lock();
+				try {
+					return work.get();
+				}
+				finally {
+					this.oneAtATime.unlock();
+				}
+			});
+		}
+		catch (PackInvalidException e) {
+			// 보관한 정의를 지금의 제품이 읽지 못한다. 문구의 임시 폴더의 경로는 pack 이 가렸다.
+			throw PackLoadRejectedException.invalid(e.problems());
+		}
+		catch (PackChangeRejectedException e) {
+			throw PackLoadRejectedException.changeRejected(e.reasons());
+		}
+	}
+
 	/** 이름을 보고, 폴더를 찾고, 그 Pack 의 차례를 잡아 일을 한다. pack 의 거부를 응답에 담을 모양으로 바꾼다. */
 	private <T> T inTurn(String packId, java.util.function.Function<Path, T> work) {
 		if (!isAcceptableName(packId)) {

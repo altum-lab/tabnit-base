@@ -26,7 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class PackLoadRequests {
 
     static final String COLUMNS = "pack_id, seq, status, pack_version, previous_version, change_count, requested_at,"
-            + " requested_by, decided_at, decided_by, load_seq";
+            + " requested_by, decided_at, decided_by, load_seq, rollback_to_seq";
 
     private final JdbcTemplate jdbc;
 
@@ -72,10 +72,10 @@ public class PackLoadRequests {
                         Integer.class, packId);
                 jdbc.update("""
                         insert into pack_load_request (pack_id, seq, status, pack_version, previous_version, change_count,
-                                                       fingerprint, requested_at, requested_by)
-                        values (?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
+                                                       fingerprint, requested_at, requested_by, rollback_to_seq)
+                        values (?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?)
                         """, packId, seq, check.packVersion(), check.previousVersion(), check.changeCount(),
-                        check.fingerprint(), Timestamp.from(requestedAt), requestedBy);
+                        check.fingerprint(), Timestamp.from(requestedAt), requestedBy, check.rollbackToSeq());
                 return read(jdbc, packId, seq, false).orElseThrow();
             });
         }
@@ -208,6 +208,7 @@ public class PackLoadRequests {
                 PackLoadRequest.Status.valueOf(rs.getString("status")), rs.getString("pack_version"),
                 rs.getString("previous_version"), rs.getInt("change_count"),
                 rs.getObject("requested_at", OffsetDateTime.class).toInstant(), rs.getString("requested_by"),
-                decidedAt == null ? null : decidedAt.toInstant(), rs.getString("decided_by"), load);
+                decidedAt == null ? null : decidedAt.toInstant(), rs.getString("decided_by"), load,
+                rs.getObject("rollback_to_seq", Integer.class));
     }
 }

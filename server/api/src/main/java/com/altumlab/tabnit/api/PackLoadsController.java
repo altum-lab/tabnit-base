@@ -27,6 +27,8 @@ class PackLoadsController {
 
 	static final String FOLDERS_PATH = "/api/v1/pack-folders";
 
+	static final String ROLLBACKS_PATH = "/api/v1/pack-rollbacks";
+
 	private final PackLoading loading;
 
 	private final PackDefinitions packs;
@@ -75,7 +77,7 @@ class PackLoadsController {
 
 	/** 규격의 PackLoadRecord. */
 	record Load(int seq, String outcome, String packVersion, String previousVersion, int formatVersion, String loadedAt,
-			String loadedBy, int changeCount, String approvedBy) {
+			String loadedBy, int changeCount, String approvedBy, Integer rolledBackToSeq, boolean archived) {
 	}
 
 	/** 규격의 PackLoadChangeList. */
@@ -102,7 +104,7 @@ class PackLoadsController {
 					.stream()
 					.map(load -> new Load(load.seq(), load.outcome().name(), load.packVersion(), load.previousVersion(),
 							load.formatVersion(), load.loadedAt().toString(), load.loadedBy(), load.changeCount(),
-							load.approvedBy()))
+							load.approvedBy(), load.rolledBackToSeq(), load.archived()))
 					.toList());
 	}
 
@@ -169,6 +171,37 @@ class PackLoadsController {
 			// 감사 기록에는 경고의 수만 남긴다. 경고의 문구는 응답으로 간다.
 			AuditTrail.detail("warnings", Integer.toString(result.warnings().size()));
 		}
+		return new PackLoadResponse(result.packId(), result.outcome().name(),
+				result.warnings()
+					.stream()
+					.map(warning -> new PackLoadResponse.Warning(warning.file(), warning.item(), warning.message()))
+					.toList());
+	}
+
+	/**
+	 * 적재 이력의 앞의 적재로 되돌린다 (규격의 rollbackPack, D7 "앞의 버전으로 되돌리기", D2 AD-540, 카드 B-36).
+	 * Pack 관리 권한이 있는 사람만 부른다. 되돌릴 수 있는지와 무엇이 바뀌는지는 pack 이 정한다.
+	 */
+	@PostMapping(ROLLBACKS_PATH)
+	@Audited(action = "rollbackPack")
+	PackLoadResponse rollback(@RequestBody Map<String, Object> request,
+			org.springframework.security.core.Authentication authentication) {
+		Object packId = request.get("packId");
+		if (packId == null || "".equals(packId)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
+					"되돌릴 Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
+		}
+		String name = packId instanceof String text ? text : null;
+		AuditTrail.target("packId", name);
+		// 수가 아닌 값 (글자, 소수)과 1 보다 작은 수는 차례가 아니다.
+		if (!(request.get("seq") instanceof Integer seq) || seq < 1) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SEQ", "seq",
+					"되돌릴 적재의 차례(seq)가 없거나 틀렸습니다. 적재 이력이 준 seq (1 이상의 정수)를 그대로 넣어 다시 보내세요.");
+		}
+		AuditTrail.target("seq", Integer.toString(seq));
+		// 누가 되돌렸는지는 요청에서 받지 않는다: 로그인한 사람이다. 적재 이력에 남는다.
+		PackLoadResult result = this.loading.rollback(name, seq, authentication == null ? null : authentication.getName());
+		AuditTrail.detail("outcome", result.outcome().name());
 		return new PackLoadResponse(result.packId(), result.outcome().name(),
 				result.warnings()
 					.stream()

@@ -860,7 +860,6 @@ final class EditionPlanner {
                 // 같은 값이든 다른 값이든 넣지 않는다: 저장된 것은 직접 등록한 값 그대로다.
                 continue;
             }
-            notices.addAll(adjusted);
             if (!overlapping.isEmpty()) {
                 for (Statement statement : same) {
                     notices.add(new IngestNotice("ATTRIBUTE_CONFLICT", statement.row().rowNo, "OVERLAPS_STORED_VALUE",
@@ -869,6 +868,8 @@ final class EditionPlanner {
                 }
                 continue;
             }
+            // 넣기로 정해진 뒤에 남긴다: 겹쳐서 넣지 않는 값에는 "적용일부터 넣었다"고 알리지 않는다 (카드 C-34).
+            notices.addAll(adjusted);
             ValidityPeriod validity = new ValidityPeriod(period.from(), period.to());
             String objectId;
             if (head.kind() == ItemOutput.Kind.ATTRIBUTE_VALUE) {

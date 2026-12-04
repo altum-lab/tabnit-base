@@ -125,6 +125,35 @@ class ChangeSetIngestTest {
     }
 
     @Test
+    void 두_행이_같은_것을_적었으면_한_행만_담아_바꿔도_담지_않은_행이_쥔_것은_끝나지_않는다() {
+        // 행의 키 (code)와 개체의 키 (owner)가 다르다: 두 행 R-1, R-2 가 같은 개체 B-1 의 같은 제목을 적는다.
+        MappingDefinition shared = new MappingDefinition("src", MappingFileFormat.CSV, null, null, List.of(), List.of("code"),
+                new MappedEntityRef("Base", "owner"),
+                List.of(new MappedEntity("Base", "owner",
+                        List.of(new MappedAttribute("title", "title", null, null, null, null, null, null)))),
+                List.of());
+        PackDefinition pack = pack("cs-shared", shared);
+        IngestResult first = put(pack, 1, D1, "code,owner,title\nR-1,B-1,같은 제목\nR-2,B-1,같은 제목\n");
+        assertThat(first.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+
+        // R-2 만 담아 다른 개체로 옮긴다. R-1 은 담지 않았다: 이어 둔 항목이 B-1 의 제목을 쥐고 있다.
+        IngestResult moved = putSet(pack, 2, D2, "code,owner,title,tabnit_change\nR-2,B-9,옮긴 제목,\n");
+        assertThat(moved.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        // B-1 의 제목은 끝나지 않는다 (R-1 이 아직 적고 있다). B-9 의 제목이 그 날부터 생긴다.
+        assertThat(values.valueAsOf("cs-shared|Base|B-1", "title", D2).orElseThrow().period())
+            .isEqualTo(new ValidityPeriod(D1, null));
+        assertThat(values.valueAsOf("cs-shared|Base|B-9", "title", D2).orElseThrow().period())
+            .isEqualTo(new ValidityPeriod(D2, null));
+
+        // R-1 도 담아 옮기면 이제 아무도 B-1 의 제목을 적지 않는다: 그 날로 끝난다.
+        IngestResult last = putSet(pack, 3, D3, "code,owner,title,tabnit_change\nR-1,B-9,옮긴 제목,\n");
+        assertThat(last.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(values.valueAsOf("cs-shared|Base|B-1", "title", D3)).isEmpty();
+        assertThat(values.valueAsOf("cs-shared|Base|B-1", "title", D2).orElseThrow().period())
+            .isEqualTo(new ValidityPeriod(D1, D3));
+    }
+
+    @Test
     void 묶음_뒤의_전체_판은_묶음까지_든_바로_앞_판과_견준다() {
         PackDefinition pack = pack("cs-then-full", full());
         put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,2,O-2\n");

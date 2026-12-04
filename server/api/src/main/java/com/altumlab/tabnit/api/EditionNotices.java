@@ -81,6 +81,11 @@ final class EditionNotices {
 			case "BELOW_THRESHOLD" -> row + "을 넣지 않고 격리했습니다. 품질의 점수가 이 입력 자료의 기준에 못 미칩니다"
 					+ belowThreshold(detail) + ". 격리된 행의 목록에서 승인하거나 반려하세요. 값을 고쳐 다음 판에 담아 올려도"
 					+ " 됩니다.";
+			// 남긴 판정으로 자동으로 처리한 행 (카드 C-29). 값은 "rule=번호; score=…; threshold=…; failed=…" 이다.
+			case "RULE_APPROVED" -> row + "은 품질의 점수가 기준에 못 미치지만 남긴 판정 (승인)에 따라 넣었습니다. 값: " + detail
+					+ ". 그 판정은 격리된 행의 화면의 남긴 판정에서 보고 끌 수 있습니다.";
+			case "RULE_REJECTED" -> row + "을 남긴 판정 (반려)에 따라 넣지 않았습니다. 값: " + detail
+					+ ". 그 판정은 격리된 행의 화면의 남긴 판정에서 보고 끌 수 있습니다.";
 			default -> row + "에 알림이 있습니다. 이유의 코드: " + notice.code() + (subject == null ? "" : ", 대상: " + subject)
 					+ (detail == null ? "" : ", 값: " + detail) + ". 그 행을 확인하세요.";
 		};

@@ -144,8 +144,12 @@ class EditionsController {
 		// 그 판에서 격리한 행. 지금의 상태 (판정했는가)는 격리된 행의 목록에서 본다.
 		List<com.altumlab.tabnit.link.QuarantinedRow> held = this.quarantined.ofEdition(edition.id())
 			.stream()
-			.map(row -> new com.altumlab.tabnit.link.QuarantinedRow(row.rowNo(), row.itemKey(), row.score(), row.threshold(),
-					row.failedAttributes()))
+			// 그 판을 넣을 때의 모습으로 준다: 자동으로 처리한 행은 그 상태와 남긴 판정의 번호, 그 밖의 행은 기다림이다.
+			.map(row -> row.ruleId() == null
+					? new com.altumlab.tabnit.link.QuarantinedRow(row.rowNo(), row.itemKey(), row.score(), row.threshold(),
+							row.failedAttributes())
+					: new com.altumlab.tabnit.link.QuarantinedRow(row.rowNo(), row.itemKey(), row.score(), row.threshold(),
+							row.failedAttributes(), row.status(), row.ruleId()))
 			.toList();
 		return EditionSubmissionResponse.stored(edition, this.editions.items(edition.id()).size(), events,
 				this.editions.notices(edition.id()), held, this.packs.find(edition.packId()), entities, failures,

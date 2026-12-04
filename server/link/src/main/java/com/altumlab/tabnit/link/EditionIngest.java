@@ -198,8 +198,9 @@ public class EditionIngest {
                     previousItems = EditionRecords.previousItems(jdbc, previous.id());
                 }
                 // 계획까지만 세운다. 적용하지 않는다.
+                // 돌려 보기도 남긴 판정대로 가린다: 돌려 본 결과가 실제로 넣은 결과와 같다 (카드 C-29).
                 EditionPlan plan = executor.plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems,
-                        EditionKind.FULL);
+                        EditionKind.FULL, false, QuarantineRules.active(jdbc, pack.packId(), inputSourceId));
                 return new IngestPreview(IngestOutcome.ACCEPTED, editionNo, previousId[0], null, null, plan.outcome);
             });
         }
@@ -288,8 +289,10 @@ public class EditionIngest {
         String editionId = LinkOrder
             .join(List.of(attempt.packId(), attempt.inputSourceId(), Integer.toString(editionNo)));
         // 계획: 앞 판과 견줘 이을 것, 끝낼 것, 새로 넣을 것을 가린다. 파일이 틀렸거나 끝낼 수 없는 것이 있으면 예외가 나간다.
+        // 승인한 행을 넣는 계획은 점수를 매기지 않는다: 남긴 판정도 보지 않는다.
         EditionPlan plan = executor.plan(pack, attempt.inputSourceId(), content, editionNo, attempt.effectiveDate(),
-                previousItems, attempt.kind(), attempt.releaseOf() != null);
+                previousItems, attempt.kind(), attempt.releaseOf() != null, attempt.releaseOf() != null ? java.util.Map.of()
+                        : QuarantineRules.active(jdbc, attempt.packId(), attempt.inputSourceId()));
         if (partial && plan.outcome.changes().isEmpty() && plan.outcome.quarantined().isEmpty()) {
             // 바꾸는 것이 하나도 없는 변경 묶음은 판을 만들지 않는다: 같은 묶음을 두 번 넣은 결과가 한 번 넣은 것과 같다.
             // 저장소에 쓸 것이 있으면 그 항목이 만든 것이 달라져 변동이 있다: 변동이 없으면 쓸 것도 없다.
@@ -425,12 +428,14 @@ public class EditionIngest {
         for (QuarantinedRow row : outcome.quarantined()) {
             held.add(new Object[] { QuarantinedRows.id(editionId, row.rowNo()), attempt.packId(), attempt.inputSourceId(),
                     editionId, row.rowNo(), row.itemKey(), row.score(), row.threshold(),
-                    LinkOrder.join(row.failedAttributes()), plan.quarantinedCells.get(row.rowNo()) });
+                    LinkOrder.join(row.failedAttributes()), plan.quarantinedCells.get(row.rowNo()), row.status().name(),
+                    // 자동으로 처리한 줄: 어느 남긴 판정에서 왔는지와, 그 판을 받은 때 (판정한 사람은 없다. 카드 C-29).
+                    row.ruleId(), row.ruleId() == null ? null : utc(attempt.receivedAt()) });
         }
         jdbc.batchUpdate("""
                 insert into quarantined_row (id, pack_id, input_source_id, edition_id, row_no, item_key, score, threshold,
-                                             failed_attributes, cells)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                             failed_attributes, cells, status, rule_id, decided_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, held);
     }
 
@@ -453,6 +458,17 @@ public class EditionIngest {
      */
     public QuarantineDecision approve(PackDefinition pack, String quarantinedRowId, String decidedBy, String note,
             Instant decidedAt) {
+        return approve(pack, quarantinedRowId, decidedBy, note, decidedAt, false);
+    }
+
+    /**
+     * 위와 같고, 이 판정을 다음에도 쓰도록 남길 수 있다 (카드 C-29, D2 AD-531).
+     *
+     * @param remember true 이면 같은 키의 행이 지금과 같은 칸의 값으로 다시 왔을 때 사람을 기다리지 않고 그 판에 넣는다.
+     *        남긴 것과 판정과 넣은 것이 한 트랜잭션이다
+     */
+    public QuarantineDecision approve(PackDefinition pack, String quarantinedRowId, String decidedBy, String note,
+            Instant decidedAt, boolean remember) {
         Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
         requireDecision(quarantinedRowId, decidedBy, note, decidedAt);
         Instant at = decidedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
@@ -542,7 +558,9 @@ public class EditionIngest {
                          where id = ? and status = 'PENDING'
                         """, decidedBy, utc(at), note,
                         result.outcome() == IngestOutcome.ACCEPTED ? result.editionId() : null, quarantinedRowId);
-                return new QuarantineDecision(QuarantinedRows.require(jdbc, quarantinedRowId), result);
+                QuarantinedRowRecord decided = QuarantinedRows.require(jdbc, quarantinedRowId);
+                return new QuarantineDecision(decided, result,
+                        remember ? QuarantineRules.remember(jdbc, decided, cells, true, decidedBy, at) : null);
             });
         }
         catch (QuarantineDecisionRejectedException | IllegalArgumentException e) {
@@ -560,6 +578,16 @@ public class EditionIngest {
      * @throws QuarantineDecisionRejectedException 그런 행이 없거나, 이미 판정했거나 닫혔을 때
      */
     public QuarantineDecision reject(String quarantinedRowId, String decidedBy, String note, Instant decidedAt) {
+        return reject(quarantinedRowId, decidedBy, note, decidedAt, false);
+    }
+
+    /**
+     * 위와 같고, 이 판정을 다음에도 쓰도록 남길 수 있다 (카드 C-29, D2 AD-531).
+     *
+     * @param remember true 이면 같은 키의 행이 지금과 같은 칸의 값으로 다시 왔을 때 사람을 기다리지 않고 넣지 않는다
+     */
+    public QuarantineDecision reject(String quarantinedRowId, String decidedBy, String note, Instant decidedAt,
+            boolean remember) {
         requireDecision(quarantinedRowId, decidedBy, note, decidedAt);
         Instant at = decidedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         return transaction.execute(status -> {
@@ -568,7 +596,12 @@ public class EditionIngest {
                     update quarantined_row set status = 'REJECTED', decided_by = ?, decided_at = ?, note = ?
                      where id = ? and status = 'PENDING'
                     """, decidedBy, utc(at), note, quarantinedRowId);
-            return new QuarantineDecision(QuarantinedRows.require(jdbc, quarantinedRowId), null);
+            QuarantinedRowRecord decided = QuarantinedRows.require(jdbc, quarantinedRowId);
+            if (!remember) {
+                return new QuarantineDecision(decided, null, null);
+            }
+            String cells = jdbc.queryForObject("select cells from quarantined_row where id = ?", String.class, quarantinedRowId);
+            return new QuarantineDecision(decided, null, QuarantineRules.remember(jdbc, decided, cells, false, decidedBy, at));
         });
     }
 

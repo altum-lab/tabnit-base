@@ -224,6 +224,7 @@
 | 밖의 시스템이 쓰는 토큰을 보고, 만들고, 폐기한다 [AD-488] | (화면은 없다. API 와 설치 스크립트의 명령) | COM-01, COM-02 (카드 E-30. 기능 리스트의 2-5, 5-1) | 사용자 관리 | 9절 "밖의 시스템이 쓰는 토큰"과 규격 파일 (`listApiTokens`, `createApiToken`, `revokeApiToken`). 구현했다 (E-30) |
 | 서명이 붙은 변동 피드를 넣는다 [AD-472] [AD-497] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 (카드 C-21. 기능 리스트의 3-3) | 판 올리기 | 5절 "변동 피드"와 규격 파일 (`submitChangeFeed`). 구현했다 (C-21) |
 | 격리된 행을 보고 승인하거나 반려한다 [AD-471] [AD-496] | 변동 감지 화면의 "격리된 행" | LINK-03 (카드 C-22. 기능 리스트의 1-4) | 보기: 보기. 판정: 판 올리기 | 5절 "품질 게이트와 격리"와 규격 파일 (`listQuarantinedRows`, `decideQuarantinedRow`). 구현했다 (C-22) |
+| 판정을 남겨 다음에 자동으로 처리하고, 남긴 판정을 보고 끈다 [AD-531] | 변동 감지 화면의 "격리된 행"의 "남긴 판정" | LINK-03 (카드 C-29. 기능 리스트의 1-4) | 보기: 보기. 남기기와 끄기: 판 올리기 | 5절 "품질 게이트와 격리"와 규격 파일 (`decideQuarantinedRow` 의 `remember`, `listQuarantineRules`, `disableQuarantineRule`). 구현했다 (C-29) |
 | 개체 하나를 등록한다 (제약을 어기면 거부, 이미 있으면 409) [AD-476] [AD-495] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-20. 기능 리스트의 1-5, 2-5) | 판 올리기 | 4절 "개체 등록"과 규격 파일 (`registerEntity`). 구현했다 (C-20) |
 
 뼈대 확인용이던 `GET /api/ping` 은 시점 조회 API 가 생기면서 지웠다 (SK-07).
@@ -824,11 +825,18 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 | 승인한 행을 넣지 못했다 (그 입력 자료가 지금의 Pack 에 없다, 지금의 정의로는 그 행을 읽을 수 없다, 앞 판이 넣은 것을 그 적용일로 끝낼 수 없다, 그 행의 값이나 관계가 이미 있는 것과 부딪혀 들어가지 못한다, 적힌 기간이 넣는 적용일보다 앞에서 끝난다 따위). 아무것도 바뀌지 않았다: 반려하거나 고친 행을 다음 판에 담는다 | 409 | `QUARANTINE_RELEASE_REJECTED` |
 | 목록: `packId` 가 없다 / 그런 Pack 이 없다 / `status` 가 틀렸다 / `offset`, `limit` 이 틀렸다 | 400 / 404 / 400 / 400 | `MISSING_PACK_ID` / `PACK_NOT_FOUND` / `INVALID_STATUS` / `INVALID_OFFSET`, `INVALID_LIMIT` |
 
-- 감사 기록: `listQuarantinedRows` (`target` 에 `packId=` 와 `status=`), `decideQuarantinedRow` (`target` 에 `quarantinedRowId=` 와 `packId=`, `detail` 에 `decision=`, `status=`, 승인이면 `outcome=` 과 `editionId=`. 사유는 남기지 않는다: 격리된 행에 남는다).
+- 감사 기록: `listQuarantinedRows` (`target` 에 `packId=` 와 `status=`), `decideQuarantinedRow` (`target` 에 `quarantinedRowId=` 와 `packId=`, `detail` 에 `decision=`, 남겼으면 `remember=true` 와 `ruleId=`, `status=`, 승인이면 `outcome=` 과 `editionId=`. 사유는 남기지 않는다: 격리된 행에 남는다), `listQuarantineRules` (`target` 에 `packId=`), `disableQuarantineRule` (`target` 에 `ruleId=` 와 `packId=`).
+- **남긴 판정** [AD-531] (카드 C-29. 무엇이 일어나는지는 D3 6절 "품질 게이트"의 남긴 판정):
+  - `decideQuarantinedRow` 의 요청에 `remember` (참·거짓, 없으면 거짓)를 주면 그 판정을 남긴다. 답의 `rule` 에 남긴 판정이 온다 (남기지 않았으면 null). 참·거짓이 아니면 400 `INVALID_REMEMBER` 이고 판정하지 않는다.
+  - 판 올리기와 돌려 보기와 지난 판의 답의 `quarantinedRows` 의 줄마다 `status` (`PENDING` 격리했다, `AUTO_APPROVED` 남긴 승인대로 그 판에 넣었다, `AUTO_REJECTED` 남긴 반려대로 넣지 않았다)와 `ruleId` (자동으로 처리했으면 그 남긴 판정의 번호, 아니면 null)가 있다. 알림에는 `AUTO_DECIDED_ROW` 가 있다.
+  - 격리된 행의 목록의 상태에 `AUTO_APPROVED`, `AUTO_REJECTED` 가 더해졌고 (거를 수 있다) 줄마다 `ruleId` 가 있다. 자동으로 처리한 줄의 `allowedDecisions` 는 비어 있다.
+  - `listQuarantineRules` (`GET /api/v1/quarantine-rules?packId=`, 보기 권한): 남긴 판정의 한 쪽. 최근에 남긴 것부터. 끈 것도 든다. 줄마다 번호, 입력 자료와 그 이름표, 항목의 키, 판정, 판정한 격리된 행, 남긴 사람과 때, 켜져 있는가, 끈 사람과 때, 자동으로 처리한 행의 수 (`appliedCount`).
+  - `disableQuarantineRule` (`POST /api/v1/quarantine-rule-updates`, 판 올리기 권한): `ruleId` 와 `active: false` 를 받아 끈다. 답은 끈 뒤의 그 남긴 판정이다. 번호가 없거나 정수가 아니면 400 `INVALID_RULE_ID`, `active` 가 false 가 아니면 400 `INVALID_ACTIVE` (다시 켜는 길은 없다), 없는 번호는 404 `QUARANTINE_RULE_NOT_FOUND`, 이미 꺼져 있으면 409 `QUARANTINE_RULE_ALREADY_DISABLED`.
+  - 화면: "격리된 행"의 판정의 사유 옆에 "다음에도 이렇게" (판정마다 다시 고른다). 자동으로 처리한 줄에는 "남긴 판정으로 자동 승인 / 자동 반려"와 그 번호. 그 아래 "남긴 판정"의 표와 "끄기" 단추 (판 올리기 권한이 있는 사람에게만). 올린 결과·돌려 본 결과의 표에 "처리" 칸.
 - 화면: 변동 감지 화면의 "격리된 행". 판정을 기다리는 행만 보거나 모두 본다. 한 쪽에 50개씩 보이고 앞뒤로 넘긴다 (전체 수와 자리는 서버가 준 값이다). 행마다 판과 행 번호, 키, 점수와 기준, 어긴 속성, 그 행의 값, 상태를 보이고, 판 올리기 권한이 있는 사람에게는 서버가 준 `allowedDecisions` 대로 "승인해 넣기"와 "반려" 단추를 보인다. 올린 결과, 지난 판의 결과, 돌려 본 결과에 격리한 (격리될) 행의 표가 있다. 화면은 점수를 계산하지 않는다.
 - **승인한 행의 개체는 제약을 어긴 채 들어간다**: 위반 보고 (4절 "제약의 위반")에 나온다.
 - 승인한 행을 넣은 판은 지난 판의 목록에 변경 묶음으로 보인다. 화면의 검증 질문 실행 (`getVerificationResults`)은 시나리오에 없는 판이 있으면 돌지 않으므로, 승인한 행의 판이 있는 Pack 에서는 돌지 않는다 (직접 등록의 판과 같다).
-- 하지 않은 것: 여러 행을 한 번에 판정하는 것 (행마다 판이 하나씩 생긴다), 판정을 규칙으로 남겨 다음에 자동으로 처리하는 것 (카드 C-29), 값을 고쳐 넣는 판정.
+- 하지 않은 것: 여러 행을 한 번에 판정하는 것 (행마다 판이 하나씩 생긴다), 값을 고쳐 넣는 판정, 남긴 판정을 다시 켜는 것.
 
 ### 처리되지 않은 변동과 다시 처리
 

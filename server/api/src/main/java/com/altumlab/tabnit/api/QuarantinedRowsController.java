@@ -56,7 +56,7 @@ class QuarantinedRowsController {
 	record Row(String id, String packId, String inputSourceId, String inputSourceLabel, String editionId, int editionNo,
 			LocalDate effectiveDate, int rowNo, String itemKey, BigDecimal score, BigDecimal threshold,
 			List<QuarantinedRowSummary.FailedAttribute> failedAttributes, List<Cell> cells, String status, String decidedBy,
-			Instant decidedAt, String note, String releasedEditionId, String closedByEditionId,
+			Instant decidedAt, String note, String releasedEditionId, String closedByEditionId, Long ruleId,
 			List<String> allowedDecisions) {
 	}
 
@@ -69,7 +69,7 @@ class QuarantinedRowsController {
 	}
 
 	/** 규격의 QuarantineDecisionResult. */
-	record DecisionResponse(Row row, Released released) {
+	record DecisionResponse(Row row, Released released, QuarantineRulesController.Rule rule) {
 	}
 
 	@GetMapping(PATH)
@@ -86,7 +86,7 @@ class QuarantinedRowsController {
 				.filter(value -> value.name().equals(status))
 				.findFirst()
 				.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_STATUS", "status",
-						"상태(status)의 값이 틀렸습니다. PENDING, APPROVED, REJECTED, SUPERSEDED 가운데 하나를 넣거나 빼고 다시"
+						"상태(status)의 값이 틀렸습니다. PENDING, APPROVED, REJECTED, SUPERSEDED, AUTO_APPROVED, AUTO_REJECTED 가운데 하나를 넣거나 빼고 다시"
 								+ " 보내세요."));
 		}
 		PageRequest page = PageRequest.of(offset, limit);
@@ -135,12 +135,23 @@ class QuarantinedRowsController {
 		if (note != null && (note.codePointCount(0, note.length()) > 1000 || !storable(note))) {
 			throw invalidNote();
 		}
+		// 다음에도 이렇게 (카드 C-29): 참·거짓이다. 없으면 남기지 않는다.
+		Object asked = body.get("remember");
+		if (asked != null && !(asked instanceof Boolean)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_REMEMBER", "remember",
+					"다음에도 이 판정을 쓸지(remember)는 true 또는 false 여야 합니다. 값을 고치거나 그 항목을 빼고 다시 보내세요.");
+		}
+		boolean remember = Boolean.TRUE.equals(asked);
+		// 남길 때만 감사 기록에 적는다: 남기지 않는 판정의 기록은 앞과 같다.
+		if (remember) {
+			AuditTrail.detail("remember", "true");
+		}
 		QuarantinedRowRecord before = this.rows.find(id).orElseThrow(QuarantinedRowsController::notFound);
 		AuditTrail.target("packId", before.packId());
 		EditionProcessing.QuarantineOutcome outcome;
 		try {
 			outcome = this.processing.decideQuarantined(before.packId(), id, "APPROVE".equals(decision),
-					authentication.getName(), note);
+					authentication.getName(), note, remember);
 		}
 		catch (QuarantineDecisionRejectedException e) {
 			throw switch (e.code()) {
@@ -158,8 +169,14 @@ class QuarantinedRowsController {
 		Row row = row(outcome.decision().row(), QuarantinedRowSummary.labels(pack),
 				new InputSourceLabels(this.packs, before.packId(), pack));
 		AuditTrail.detail("status", row.status());
+		InputSourceLabels sourceLabels = new InputSourceLabels(this.packs, before.packId(), pack);
+		QuarantineRulesController.Rule rule = outcome.decision().rule() == null ? null
+				: QuarantineRulesController.Rule.of(outcome.decision().rule(), sourceLabels);
+		if (rule != null) {
+			AuditTrail.detail("ruleId", String.valueOf(rule.id()));
+		}
 		if (outcome.result() == null) {
-			return new DecisionResponse(row, null);
+			return new DecisionResponse(row, null, rule);
 		}
 		boolean accepted = outcome.result().ingest().outcome() == IngestOutcome.ACCEPTED;
 		AuditTrail.detail("outcome", outcome.result().ingest().outcome().name());
@@ -169,7 +186,8 @@ class QuarantinedRowsController {
 		return new DecisionResponse(row,
 				new Released(outcome.result().ingest().outcome().name(), accepted ? outcome.result().ingest().editionId() : null,
 						outcome.result().editionChanges().stream().map(event -> event.id()).toList(),
-						outcome.result().processingNotStarted()));
+						outcome.result().processingNotStarted()),
+				rule);
 	}
 
 	private static Row row(QuarantinedRowRecord row, Map<String, String> labels, InputSourceLabels sources) {
@@ -177,7 +195,7 @@ class QuarantinedRowsController {
 				row.editionId(), row.editionNo(), row.effectiveDate(), row.rowNo(), row.itemKey(), row.score(), row.threshold(),
 				QuarantinedRowSummary.failed(row.failedAttributes(), labels),
 				row.cells().stream().map(cell -> new Cell(cell.column(), cell.value())).toList(), row.status().name(),
-				row.decidedBy(), row.decidedAt(), row.note(), row.releasedEditionId(), row.closedByEditionId(),
+				row.decidedBy(), row.decidedAt(), row.note(), row.releasedEditionId(), row.closedByEditionId(), row.ruleId(),
 				row.status() == QuarantineStatus.PENDING ? DECISIONS : List.of());
 	}
 

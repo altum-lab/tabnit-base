@@ -1175,6 +1175,28 @@ w = csv.writer(buf, lineterminator="\n")
 w.writerow(q_cols)
 w.writerows(q_defect)
 open(os.path.join(ACC, "data", "safety-sheet-defects.csv"), "w", encoding="utf-8").write(buf.getvalue())
+# 남긴 판정의 확인 (카드 C-29, D2 AD-531): 위의 파일을 올려 세 행의 판정을 남기고, 다음 파일을 올린다.
+# 다음 파일: 위와 같고, SDS-94 의 노출기준값만 -0.5 → -0.7 (여전히 둘 다 어겼지만 값이 달라졌다), SDS-95 의 노출기준값 5 → 6 (맞는 행의 변경).
+q_next = [list(r) for r in q_defect]
+q_changed_no = q_first_new + 1
+assert q_next[q_changed_no - 2][0] == "SDS-94" and q_next[q_changed_no - 1][0] == "SDS-95"
+q_next[q_changed_no - 2][4] = "-0.7"
+q_next[q_changed_no - 1][4] = "6"
+buf = io.StringIO()
+w = csv.writer(buf, lineterminator="\n")
+w.writerow(q_cols)
+w.writerows(q_next)
+open(os.path.join(ACC, "data", "safety-sheet-defects-next.csv"), "w", encoding="utf-8").write(buf.getvalue())
+# 남기는 판정: 2행 승인, 3행 반려, SDS-94 의 행 반려. 엔진과 따로 적은 정답이다: 같은 키의 행이 같은 값으로 다시 왔을 때만 따른다.
+q_decisions = [{"rowNo": 2, "decision": "APPROVE"}, {"rowNo": 3, "decision": "REJECT"}, {"rowNo": q_changed_no, "decision": "REJECT"}]
+q_remembered = {2: "AUTO_APPROVED", 3: "AUTO_REJECTED"}       # 다음 파일에서 값이 그대로인 행
+q_rows_no = [q["rowNo"] for q in q_quarantined]
+assert set(d["rowNo"] for d in q_decisions) <= set(q_rows_no)
+q_next_expect = [{"rowNo": n, "status": q_remembered.get(n, "PENDING"), "fromDecisionOfRow": n if n in q_remembered else None} for n in q_rows_no]
+# 2행의 것을 끈 뒤 첫 파일을 돌려 본다: 2행은 다시 격리될 행, 3행은 자동 반려, SDS-94 의 행은 판정했을 때의 값으로 돌아왔으므로 자동 반려.
+q_after_disable = [{"rowNo": n, "status": "PENDING" if n == 2 else "AUTO_REJECTED" if n in (3, q_changed_no) else "PENDING"} for n in q_rows_no]
+q_rules_expect = sorted(({"itemKey": q_defect[d["rowNo"] - 2][0], "decision": d["decision"] + ("D" if d["decision"] == "APPROVE" else "ED"),
+                          "appliedCount": 1 if d["rowNo"] in q_remembered else 0} for d in q_decisions), key=lambda r: r["itemKey"])
 # 받아들일 항목: 지킨 행, 그리고 격리된 행 가운데 앞 판에 있던 항목 (그 항목은 앞 판의 것이 그대로 이어진다: 삭제가 아니다).
 q_carried = sum(1 for q in q_quarantined if q["rowNo"] - 2 < len(q_rows))
 feature("1-4", "품질 규칙 검사·리포트", "결함을 심은 레코드: 격리 대상 집합 일치 (누락·과잉 0), 점수 일치", [
@@ -1195,6 +1217,20 @@ feature("1-4", "품질 규칙 검사·리포트", "결함을 심은 레코드: �
           variant=Q_VARIANT, inputSource="safety-sheet", effectiveDate="2026-12-20", file="questions/acceptance/data/safety-sheet-defects.csv",
           expect={"outcome": "WOULD_ACCEPT", "itemCount": q_accepted + q_carried, "added": 1, "changed": 1, "removed": 0,
                   "skippedRows": q_skipped, "quarantinedRows": q_quarantined}),
+    check("1-4-b", "격리된 행의 판정을 남기면 다음 판에서 같은 행이 그 판정대로 자동으로 처리되고, 어느 판정에서 왔는지가 남으며, 끄면 다시 격리된다", "quarantine-remember",
+          ["questions/acceptance/data/safety-sheet-defects.csv 를 2026-12-20 의 판으로 올린다 (1-4-a 가 돌려 본 그 파일). 격리된 행은 1-4-a 의 정답과 같다: %s행" % ", ".join(str(n) for n in q_rows_no),
+           "판정을 남긴다 (remember): 2행 (%s) 승인, 3행 (%s) 반려, %d행 (SDS-94) 반려" % (q_defect[0][0], q_defect[1][0], q_changed_no),
+           "questions/acceptance/data/safety-sheet-defects-next.csv 를 2026-12-21 의 판으로 올린다: 앞의 파일에서 SDS-94 의 노출기준값을 -0.5 에서 -0.7 로, SDS-95 의 노출기준값을 5 에서 6 으로 고쳤다. 다른 행은 그대로다",
+           "남긴 판정은 같은 키의 행이 같은 값으로 다시 왔을 때만 따른다 (D3 6절 \"남긴 판정\", D2 AD-531). 2행과 3행은 값이 그대로다: 자동 승인, 자동 반려. 그 행에 적힌 남긴 판정의 번호는 그 행을 판정할 때 받은 번호다",
+           "SDS-94 의 행은 값이 달라졌다: 남긴 판정을 따르지 않고 다시 격리된다 (판정을 기다린다). SDS-93 의 행은 남긴 판정이 없다: 격리된다",
+           "남긴 판정의 목록: 셋이다. 자동으로 처리한 행의 수는 2행과 3행의 것이 1, SDS-94 의 것이 0",
+           "2행의 남긴 판정을 끈 뒤 첫 파일을 2026-12-22 로 돌려 보면 (올리지 않는다. 바로 앞 판과 같은 바이트의 파일은 바뀐 것이 없다고 답하므로 첫 파일로 돌려 본다) 2행은 다시 격리될 행이고 3행은 여전히 자동 반려다. SDS-94 의 행은 판정했을 때의 값 (-0.5)으로 돌아왔다: 남긴 반려를 따른다",
+           "이 확인이 보지 않는 것: 승인한 행이 만든 변동과 조치 (제품의 시험이 본다)"],
+          variant=Q_VARIANT, inputSource="safety-sheet", effectiveDate="2026-12-20", file="questions/acceptance/data/safety-sheet-defects.csv",
+          decisions=q_decisions, nextFile="questions/acceptance/data/safety-sheet-defects-next.csv", nextEffectiveDate="2026-12-21",
+          disableDecisionOfRow=2, trialEffectiveDate="2026-12-22",
+          expect={"first": [{"rowNo": n, "status": "PENDING"} for n in q_rows_no], "next": q_next_expect,
+                  "rules": q_rules_expect, "afterDisable": q_after_disable}),
 ])
 
 # 1-5

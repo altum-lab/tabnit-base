@@ -165,7 +165,8 @@ class SecurityConfiguration {
 			// 서명이 붙은 변동 피드를 넣는다 (변경 묶음이다, D2 AD-497).
 			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH, SourceCollectionsController.PATH,
 					SourceCollectionRunsController.PATH, SourceCollectionRunsController.SCHEDULES_PATH,
-					EntityRegistrationController.PATH, QuarantinedRowsController.DECISIONS_PATH, ChangeFeedsController.PATH)
+					EntityRegistrationController.PATH, QuarantinedRowsController.DECISIONS_PATH,
+					QuarantineRulesController.UPDATES_PATH, ChangeFeedsController.PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.
 			.requestMatchers(HttpMethod.POST, ACTION_DECISIONS_PATH, ACTION_BULK_DECISIONS_PATH, ACTION_ASSIGNMENTS_PATH)

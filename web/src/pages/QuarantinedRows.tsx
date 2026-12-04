@@ -1,8 +1,11 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, type QuarantinedRow, type QuarantinedRowSummary } from "../api/client";
+import { api, type QuarantinedRow, type QuarantinedRowSummary, type QuarantineRuleList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { SessionContext } from "../session";
 import { can } from "../roles";
+import { formatInstant } from "../time";
+import { Pager } from "./Pager";
+import { Badge } from "../Badge";
 
 // 격리된 행의 목록과 판정 (D7 5절 "품질 게이트와 격리", D2 AD-471, AD-496).
 // 서버의 listQuarantinedRows 와 decideQuarantinedRow (docs/api/openapi.yaml) 의 값을 보여 준다.
@@ -26,6 +29,9 @@ const STATUS_LABEL: Record<string, string> = {
   APPROVED: "승인해 넣음",
   REJECTED: "반려",
   SUPERSEDED: "뒤의 투입이 다시 판단해 닫힘",
+  // 남긴 판정으로 사람을 기다리지 않고 처리했다 (카드 C-29).
+  AUTO_APPROVED: "남긴 판정으로 자동 승인",
+  AUTO_REJECTED: "남긴 판정으로 자동 반려",
 };
 
 // 점수는 소수 둘째 자리까지 적는다 (서버가 그 자리까지 준다).
@@ -48,16 +54,22 @@ export function QuarantinedSummary({ rows, caption }: { rows: QuarantinedRowSumm
           <th scope="col">점수</th>
           <th scope="col">기준</th>
           <th scope="col">제약을 어긴 속성</th>
+          <th scope="col">처리</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((row) => (
-          <tr key={row.rowNo} data-row-no={row.rowNo}>
+          <tr key={row.rowNo} data-row-no={row.rowNo} data-status={row.status}>
             <td>{row.rowNo}</td>
             <td>{row.itemKey}</td>
             <td>{score(row.score)}</td>
             <td>{score(row.threshold)}</td>
             <td>{row.failedAttributes.map((attribute) => attribute.label).join(", ")}</td>
+            <td>
+              {/* 서버가 준 값을 옮겨 적는다: 격리했는가, 남긴 판정으로 자동으로 처리했는가. */}
+              {row.status === "PENDING" ? "격리 (판정을 기다림)" : (STATUS_LABEL[row.status] ?? row.status)}
+              {row.ruleId != null && ` (남긴 판정 ${row.ruleId}번)`}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -80,6 +92,10 @@ export function QuarantinedRows({
   const [decision, setDecision] = useState<Decision>({ kind: "idle" });
   const [pendingOnly, setPendingOnly] = useState(true);
   const [note, setNote] = useState("");
+  // 다음에도 이렇게 (카드 C-29): 이번 판정을 남길지. 판정마다 다시 고른다.
+  const [remember, setRemember] = useState(false);
+  // 남긴 판정의 목록을 다시 받게 하는 수.
+  const [rulesKey, setRulesKey] = useState(0);
   // 목록의 자리. 서버가 나눠 준다 (D7 2절 "나눠 주기"): 화면은 건너뛸 수만 정해 보낸다.
   const [offset, setOffset] = useState(0);
   const latestRequest = useRef(0);
@@ -127,11 +143,22 @@ export function QuarantinedRows({
     setDecision({ kind: "running", id: row.id });
     try {
       const { data, error, response } = await api.POST("/api/v1/quarantine-decisions", {
-        body: note.trim() === "" ? { quarantinedRowId: row.id, decision: what } : { quarantinedRowId: row.id, decision: what, note },
+        body: {
+          quarantinedRowId: row.id,
+          decision: what,
+          ...(note.trim() === "" ? {} : { note }),
+          ...(remember ? { remember: true } : {}),
+        },
       });
       if (data) {
         setNote("");
-        setDecision({ kind: "done", message: decided(row, data.row.status, data.released) });
+        setRemember(false);
+        setDecision({
+          kind: "done",
+          message:
+            decided(row, data.row.status, data.released) +
+            (data.rule ? ` 이 판정을 남겼습니다 (남긴 판정 ${data.rule.id}번): 같은 행이 같은 값으로 다시 오면 이대로 처리합니다.` : ""),
+        });
       } else {
         setDecision({ kind: "failed", message: messageOf(error, response.status) });
       }
@@ -140,6 +167,7 @@ export function QuarantinedRows({
     }
     // 되었든 안 되었든 지금의 목록을 다시 받는다 (다른 사람이 먼저 판정했을 수 있다).
     void load();
+    setRulesKey((key) => key + 1);
     onDecided?.();
   }
 
@@ -200,7 +228,12 @@ export function QuarantinedRows({
                   onChange={(event) => setNote(event.target.value)}
                   disabled={busy}
                 />
-              </label>
+              </label>{" "}
+              <label>
+                <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} disabled={busy} />{" "}
+                다음에도 이렇게
+              </label>{" "}
+              <small>고르고 판정하면, 같은 키의 행이 같은 값으로 다시 왔을 때 사람을 기다리지 않고 그 판정대로 처리합니다.</small>
             </p>
           )}
           <table>
@@ -237,6 +270,11 @@ export function QuarantinedRows({
                   </td>
                   <td>
                     <p>{STATUS_LABEL[row.status] ?? row.status}</p>
+                    {row.ruleId != null && (
+                      <p data-testid="row-rule">
+                        <small>남긴 판정 {row.ruleId}번에서 왔습니다 (아래 "남긴 판정").</small>
+                      </p>
+                    )}
                     {row.decidedBy != null && (
                       <p>
                         <small>
@@ -289,7 +327,138 @@ export function QuarantinedRows({
           {decision.message}
         </p>
       )}
+
+      <QuarantineRulesList packId={packId} refreshKey={refreshKey + rulesKey} mayDisable={mayDecide} />
     </section>
+  );
+}
+
+type Rules =
+  | { kind: "loading" }
+  | { kind: "loaded"; list: QuarantineRuleList }
+  | { kind: "failed"; message: string };
+
+// 남긴 판정의 목록 (카드 C-29, D7 5절 "남긴 판정"). 서버의 listQuarantineRules 의 값을 그대로 보인다: 줄과 차례 (최근에
+// 남긴 것부터), 전체 수, 적용한 수는 서버가 준 것이다. 끄는 것은 판 올리기 권한이 있는 사람만 한다.
+function QuarantineRulesList({ packId, refreshKey, mayDisable }: { packId: string; refreshKey: number; mayDisable: boolean }) {
+  const timeZone = useContext(SessionContext)?.timeZone;
+  const [rules, setRules] = useState<Rules>({ kind: "loading" });
+  const [offset, setOffset] = useState(0);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const latest = useRef(0);
+
+  const load = useCallback(async () => {
+    const turn = ++latest.current;
+    try {
+      const { data, error, response } = await api.GET("/api/v1/quarantine-rules", { params: { query: { packId, offset } } });
+      if (turn !== latest.current) {
+        return;
+      }
+      setRules(data ? { kind: "loaded", list: data } : { kind: "failed", message: messageOf(error, response.status) });
+    } catch {
+      if (turn === latest.current) {
+        setRules({ kind: "failed", message: CONNECTION_FAILED });
+      }
+    }
+  }, [packId, offset]);
+
+  useEffect(() => {
+    void load();
+  }, [load, refreshKey]);
+
+  async function disable(ruleId: number) {
+    setBusy(true);
+    setRefused(null);
+    try {
+      const { data, error, response } = await api.POST("/api/v1/quarantine-rule-updates", { body: { ruleId, active: false } });
+      if (!data) {
+        setRefused(messageOf(error, response.status));
+      }
+    } catch {
+      setRefused(CONNECTION_FAILED);
+    } finally {
+      setBusy(false);
+    }
+    // 되었든 안 되었든 지금의 목록을 다시 받는다.
+    void load();
+  }
+
+  if (rules.kind === "loading") {
+    return null;
+  }
+  return (
+    <div data-testid="quarantine-rules">
+      <h3>남긴 판정</h3>
+      <p>
+        "다음에도 이렇게"로 남긴 판정입니다. 그 입력 자료에서 같은 키의 행이 판정했을 때와 같은 값으로 다시 오면 사람을 기다리지 않고
+        이 판정대로 처리합니다. 값이 하나라도 달라지면 다시 격리됩니다. 끄면 그때부터 다시 격리되어 사람이 봅니다.
+      </p>
+      {refused && <p role="alert">{refused}</p>}
+      {rules.kind === "failed" && <p role="alert">{rules.message}</p>}
+      {rules.kind === "loaded" && rules.list.total === 0 && (
+        <p role="status" data-testid="quarantine-rules-empty">
+          남긴 판정이 없습니다.
+        </p>
+      )}
+      {rules.kind === "loaded" && rules.list.total > 0 && (
+        <>
+          <Pager
+            total={rules.list.total}
+            offset={rules.list.offset}
+            limit={rules.list.limit}
+            shown={rules.list.rules.length}
+            onMove={(next) => setOffset(next)}
+          />
+          <table aria-label="남긴 판정">
+            <thead>
+              <tr>
+                <th scope="col">번호</th>
+                <th scope="col">입력 자료</th>
+                <th scope="col">항목의 키</th>
+                <th scope="col">판정</th>
+                <th scope="col">남긴 사람과 때</th>
+                <th scope="col">자동으로 처리한 행</th>
+                <th scope="col">상태</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rules.list.rules.map((rule) => (
+                <tr key={rule.id} data-rule-id={rule.id} data-active={rule.active}>
+                  <td>{rule.id}</td>
+                  <td>{rule.inputSourceLabel}</td>
+                  <td>{rule.itemKey}</td>
+                  <td data-testid="rule-decision">{rule.decision === "APPROVED" ? "다음에도 넣는다" : "다음에도 넣지 않는다"}</td>
+                  <td>
+                    {rule.createdBy},{" "}
+                    <time dateTime={rule.createdAt} title={`협정 세계시 ${rule.createdAt}`}>
+                      {formatInstant(rule.createdAt, timeZone)}
+                    </time>
+                  </td>
+                  <td data-testid="rule-applied">{rule.appliedCount}</td>
+                  <td data-testid="rule-state">
+                    {rule.active ? (
+                      <>
+                        <Badge tone="ok">켜짐</Badge>{" "}
+                        {mayDisable && (
+                          <button type="button" disabled={busy} onClick={() => void disable(rule.id)}>
+                            끄기
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Badge tone="neutral">꺼짐</Badge> <small>{rule.disabledBy} 이(가) 껐습니다.</small>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
   );
 }
 

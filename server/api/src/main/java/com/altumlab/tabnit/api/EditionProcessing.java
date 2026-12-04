@@ -304,16 +304,27 @@ class EditionProcessing {
 	 */
 	QuarantineOutcome decideQuarantined(String packId, String quarantinedRowId, boolean approve, String decidedBy,
 			String note) {
+		return decideQuarantined(packId, quarantinedRowId, approve, decidedBy, note, false);
+	}
+
+	/**
+	 * 위와 같고, 그 판정을 다음에도 쓰도록 남길 수 있다 (카드 C-29, D2 AD-531).
+	 *
+	 * @param remember 같은 키의 행이 같은 값으로 다시 왔을 때 사람을 기다리지 않고 이 판정대로 처리하게 남기는가
+	 */
+	QuarantineOutcome decideQuarantined(String packId, String quarantinedRowId, boolean approve, String decidedBy,
+			String note, boolean remember) {
 		Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
 		Objects.requireNonNull(quarantinedRowId, "격리된 행의 식별자는 반드시 있어야 합니다");
 		return oneAtATime(packId, () -> {
 			PackDefinition pack = pack(packId);
 			// 판정한 때는 잠금을 잡은 뒤에 읽는다. 넣는 판의 받은 때가 된다.
 			if (!approve) {
-				return new QuarantineOutcome(this.ingest.reject(quarantinedRowId, decidedBy, note, this.clock.instant()), null);
+				return new QuarantineOutcome(this.ingest.reject(quarantinedRowId, decidedBy, note, this.clock.instant(), remember),
+						null);
 			}
 			com.altumlab.tabnit.link.QuarantineDecision decision = this.ingest.approve(pack, quarantinedRowId, decidedBy,
-					note, this.clock.instant());
+					note, this.clock.instant(), remember);
 			IngestResult result = decision.ingest();
 			if (result.outcome() != IngestOutcome.ACCEPTED) {
 				return new QuarantineOutcome(decision, new EditionProcessingResult(result, List.of(), false, List.of()));

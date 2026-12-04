@@ -679,6 +679,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `status` | text | `PENDING` 판정을 기다린다. `APPROVED` 승인해 넣었다. `REJECTED` 반려했다. `SUPERSEDED` 판정하기 전에 그 입력 자료의 뒤의 투입이 그 행을 다시 판단해 닫혔다 (전체 판은 모든 행을, 변경 묶음은 받아들였거나 다시 격리했거나 지운 행을. 판이 되지 않은 변경 묶음도 닫는다. 건너뛴 행의 것은 닫지 않는다) | [AD-496] |
 | `decided_by`, `decided_at`, `note` | text, timestamptz, text. 없을 수 있다 | 판정한 사람 (아이디를 값으로), 때, 사유. 승인과 반려에만 있다. 사유는 없을 수 있다 | |
 | `released_edition_id` | text, 없을 수 있다 | 승인해 넣은 변경 묶음의 판. 넣어도 바뀌는 것이 없었으면 없다 | |
+| `rule_id` | bigint, 없을 수 있다 | 자동으로 처리한 행 (`AUTO_APPROVED` 남긴 승인대로 그 판에 넣었다, `AUTO_REJECTED` 남긴 반려대로 넣지 않았다)이 따른 남긴 판정 (`quarantine_rule.id`). 그 행에는 판정한 사람이 없고 `decided_at` 은 그 판을 받은 때다. 변경 파일 `V42__link_quarantine_rule.sql` 에서 더했다 | [AD-531] |
 | `closed_by_edition_id` | text, 없을 수 있다 | 이 격리를 닫은 판 (`SUPERSEDED` 일 때). 닫은 투입이 판이 되지 않았으면 (바꾸는 것이 없는 변경 묶음) 그때의 마지막 판이다: 이 행이 담겨 온 판일 수 있다 | |
 
 - 유일: `id`, 그리고 (`edition_id`, `row_no`). 판 셋 (`edition_id`, `released_edition_id`, `closed_by_edition_id`)은 `edition` 을 가리킨다.
@@ -688,6 +689,28 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 - **승인**: 그 입력 자료를 잡고 (판을 넣을 때와 같은 잠금이고 같은 차례다: 승인과 새 판의 투입이 겹쳐도 서로를 기다리다 실패하지 않는다), 그 행을 잡고 (`for update`), 적어 둔 칸으로 변경 묶음의 판을 넣고, 상태를 고친다. 한 트랜잭션이다. 반려도 같은 차례로 잡는다. 그 판의 원본 (`edition.content`)은 적어 둔 칸의 글이다.
 - 색인: (`pack_id`, `status`, `input_source_id`, `edition_id`, `row_no`). 목록은 입력 자료의 식별자, 뒤의 판부터, 행 번호 순이다.
 - 지우지 않는다. 판정한 행과 닫힌 행이 남는다.
+- 자동으로 처리한 행 (`AUTO_APPROVED`, `AUTO_REJECTED`)은 판과 함께 저장한다. 점수가 기준보다 작다는 것은 같다. 뒤의 판이 닫지 않는다.
+
+### quarantine_rule — 남긴 판정
+
+격리된 행을 판정하면서 다음에도 쓰도록 남긴 판정 하나 (D3 6절 "품질 게이트"의 남긴 판정, 카드 C-29) [AD-531]. 변경 파일 `V42__link_quarantine_rule.sql`. link 의 테이블이다.
+
+| 열 | 형식 | 뜻 |
+|---|---|---|
+| `id` | bigint, 일련번호 | 번호 |
+| `pack_id`, `input_source_id` | text | 어느 Pack 의 어느 입력 자료인가. 값으로만 담는다 |
+| `item_key` | text | 항목의 키 |
+| `cells_hash` | text | 판정한 행의 칸을 적은 글 (`quarantined_row.cells`)의 SHA-256 (16진수 64자). 같은 키의 행의 칸의 글이 이것과 같을 때만 따른다 |
+| `decision` | text | `APPROVED` 다음에도 넣는다. `REJECTED` 다음에도 넣지 않는다 |
+| `source_row_id` | text | 이 판정을 남길 때 사람이 판정한 격리된 행 (`quarantined_row.id`) |
+| `created_by`, `created_at` | text, timestamptz | 남긴 사람 (아이디를 값으로)과 때 |
+| `active` | boolean | 켜져 있는가 |
+| `disabled_by`, `disabled_at` | text, timestamptz. 없을 수 있다 | 끈 사람과 때. 꺼진 것에만 있다 (check) |
+
+- 켜진 것은 (`pack_id`, `input_source_id`, `item_key`, `cells_hash`)마다 하나다 (부분 유일 색인). 같은 것에 다시 남기면 앞의 것을 끄고 (끈 사람은 다시 남긴 사람) 새 줄을 넣는다: 한 트랜잭션이다.
+- 남기는 것은 판정과 한 트랜잭션이다 (승인이면 넣은 것까지).
+- 색인: (`pack_id`, `id`). 목록은 최근에 남긴 것부터 (번호의 내림차순)다. 자동으로 처리한 행의 수는 `quarantined_row.rule_id` 로 센다.
+- 지우지 않는다. 고치는 것은 끄는 것뿐이다.
 
 ### edition_notice — 투입의 알림
 
@@ -695,7 +718,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 |---|---|---|---|
 | `edition_id` | text | 어느 판의 알림인가 | [AD-153] |
 | `notice_no` | integer | 그 판 안에서의 차례. 1 부터. 아래의 차례로 매긴다 | [AD-153] |
-| `kind` | text | `SKIPPED_ROW` (건너뛴 행. 항목의 키가 겹쳐 건너뛴 것도 여기에 든다. 변경 묶음에서 지운다고 적은 키가 앞 판에 없는 것 `REMOVE_UNKNOWN_KEY` 와 예약 열의 값을 모르는 것 `INVALID_CHANGE_MARK` 도 여기다 [AD-494]), `QUARANTINED_ROW` (점수가 기준에 못 미쳐 격리한 행. 코드 `BELOW_THRESHOLD`, `subject` 는 항목의 키, `detail` 은 `score=0.50; threshold=0.85; failed=속성\|속성` [AD-496]), `REFERENCE_ONLY_ENTITY` (참조로만 만들어진 개체), `ATTRIBUTE_CONFLICT` (서로 다른 값으로 부딪힌 속성. 저장소에 이미 있는 값과 기간이 겹쳐 넣지 못한 값도 여기에 든다: 코드 `OVERLAPS_STORED_VALUE`), `RELATION_CONFLICT` (서로 겹치는 기간으로 부딪힌 관계), `PERIOD_ADJUSTED` (적힌 유효기간과 다르게 처리한 것) | [AD-94] [AD-138] [AD-136] [AD-157] [AD-180] [AD-199] |
+| `kind` | text | `SKIPPED_ROW` (건너뛴 행. 항목의 키가 겹쳐 건너뛴 것도 여기에 든다. 변경 묶음에서 지운다고 적은 키가 앞 판에 없는 것 `REMOVE_UNKNOWN_KEY` 와 예약 열의 값을 모르는 것 `INVALID_CHANGE_MARK` 도 여기다 [AD-494]), `AUTO_DECIDED_ROW` (남긴 판정으로 자동으로 처리한 행. 코드 `RULE_APPROVED` 그 판에 넣었다, `RULE_REJECTED` 넣지 않았다. `subject` 는 항목의 키, `detail` 은 `rule=번호; score=…; threshold=…; failed=…` [AD-531]), `QUARANTINED_ROW` (점수가 기준에 못 미쳐 격리한 행. 코드 `BELOW_THRESHOLD`, `subject` 는 항목의 키, `detail` 은 `score=0.50; threshold=0.85; failed=속성\|속성` [AD-496]), `REFERENCE_ONLY_ENTITY` (참조로만 만들어진 개체), `ATTRIBUTE_CONFLICT` (서로 다른 값으로 부딪힌 속성. 저장소에 이미 있는 값과 기간이 겹쳐 넣지 못한 값도 여기에 든다: 코드 `OVERLAPS_STORED_VALUE`), `RELATION_CONFLICT` (서로 겹치는 기간으로 부딪힌 관계), `PERIOD_ADJUSTED` (적힌 유효기간과 다르게 처리한 것) | [AD-94] [AD-138] [AD-136] [AD-157] [AD-180] [AD-199] |
 | `row_no` | integer | 걸린 행의 번호 | |
 | `code` | text | 이유의 코드 | [AD-153] |
 | `subject` | text, 없을 수 있다 | 걸린 개체의 식별자나 속성의 이름, 열의 이름 | |

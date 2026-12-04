@@ -338,6 +338,12 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new com.altumlab.tabnit.link.QuarantinedRows(dataSource);
 	}
 
+	/** 남긴 판정 (카드 C-29). */
+	@Bean
+	com.altumlab.tabnit.link.QuarantineRules quarantineRules(DataSource dataSource) {
+		return new com.altumlab.tabnit.link.QuarantineRules(dataSource);
+	}
+
 	/**
 	 * 알림의 메일을 어떻게 다루는가 (D2 AD-508). 설치 설정 tabnit.mail.mock-delivery 가 true 이면 모의 발송이다: 알림마다
 	 * 보낸 것으로 적는다. 실제 메일 서버로 보내는 길은 없다. 적지 않으면 보내지 않는다 (앞과 같다).

@@ -306,6 +306,132 @@ class QualityGateApiTests {
 			.andExpect(jsonPath("$.rows", hasSize(0)));
 	}
 
+	// ── 판정을 남겨 다음에 자동으로 처리한다 (카드 C-29, D7 5절 "남긴 판정", D2 AD-531) ───────────────
+
+	@Test
+	void 판정을_남기면_같은_행이_다시_왔을_때_자동으로_승인하거나_반려하고_어느_판정에서_왔는지_보이며_끄면_다시_격리한다()
+			throws Exception {
+		String packId = "qg-remember";
+		load(packId);
+		upload(packId, "2026-01-01", DEFECTS).andExpect(status().isOk());
+		String approveId = packId + "|guideline|1|3";
+		String rejectId = packId + "|guideline|1|4";
+
+		// 승인을 남긴다, 반려를 남긴다. 답에 남긴 판정이 온다.
+		String approved = decide("{ \"quarantinedRowId\": \"" + approveId + "\", \"decision\": \"APPROVE\", \"remember\": true }")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.row.status").value("APPROVED"))
+			.andExpect(jsonPath("$.rule.decision").value("APPROVED"))
+			.andExpect(jsonPath("$.rule.itemKey").value("G-02"))
+			.andExpect(jsonPath("$.rule.sourceRowId").value(approveId))
+			.andExpect(jsonPath("$.rule.createdBy").value("qg-reviewer"))
+			.andExpect(jsonPath("$.rule.active").value(true))
+			.andExpect(jsonPath("$.rule.appliedCount").value(0))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		int approveRule = com.jayway.jsonpath.JsonPath.read(approved, "$.rule.id");
+		String rejected = decide("{ \"quarantinedRowId\": \"" + rejectId + "\", \"decision\": \"REJECT\", \"remember\": true }")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.rule.decision").value("REJECTED"))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		int rejectRule = com.jayway.jsonpath.JsonPath.read(rejected, "$.rule.id");
+		// 남기지 않은 판정의 답에는 없다 (아래의 다른 시험이 본다: rule 은 null).
+
+		// 남긴 판정의 목록: 최근에 남긴 것부터.
+		this.mvc.perform(get("/api/v1/quarantine-rules").param("packId", packId))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(2))
+			.andExpect(jsonPath("$.rules[0].id").value(rejectRule))
+			.andExpect(jsonPath("$.rules[0].inputSourceId").value("guideline"))
+			.andExpect(jsonPath("$.rules[0].inputSourceLabel").isString())
+			.andExpect(jsonPath("$.rules[1].id").value(approveRule))
+			.andExpect(jsonPath("$.rules[1].disabledBy").value(org.hamcrest.Matchers.nullValue()));
+
+		// 다음 판: 두 행이 같은 값으로 다시 왔다 (첫 행만 고쳤다). 기다리는 줄이 생기지 않는다.
+		String next = DEFECTS.replace("방문 건강 관리 운영 기준", "고친 운영 기준");
+		upload(packId, "2026-02-01", next).andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome").value("ACCEPTED"))
+			.andExpect(jsonPath("$.quarantinedRows", hasSize(2)))
+			.andExpect(jsonPath("$.quarantinedRows[0].itemKey").value("G-02"))
+			.andExpect(jsonPath("$.quarantinedRows[0].status").value("AUTO_APPROVED"))
+			.andExpect(jsonPath("$.quarantinedRows[0].ruleId").value(approveRule))
+			.andExpect(jsonPath("$.quarantinedRows[1].status").value("AUTO_REJECTED"))
+			.andExpect(jsonPath("$.quarantinedRows[1].ruleId").value(rejectRule));
+		this.mvc.perform(get("/api/v1/quarantined-rows").param("packId", packId).param("status", "PENDING"))
+			.andExpect(jsonPath("$.total").value(0));
+		this.mvc.perform(get("/api/v1/quarantined-rows").param("packId", packId).param("status", "AUTO_APPROVED"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(1))
+			.andExpect(jsonPath("$.rows[0].itemKey").value("G-02"))
+			.andExpect(jsonPath("$.rows[0].ruleId").value(approveRule))
+			.andExpect(jsonPath("$.rows[0].decidedBy").value(org.hamcrest.Matchers.nullValue()))
+			.andExpect(jsonPath("$.rows[0].decidedAt").isString())
+			// 자동으로 처리한 줄은 사람이 다시 판정하지 못한다.
+			.andExpect(jsonPath("$.rows[0].allowedDecisions", hasSize(0)));
+		this.mvc.perform(get("/api/v1/quarantine-rules").param("packId", packId))
+			.andExpect(jsonPath("$.rules[0].appliedCount").value(1))
+			.andExpect(jsonPath("$.rules[1].appliedCount").value(1));
+
+		// 승인의 것을 끈다: 누가 언제 껐는지가 남는다. 두 번 끄지 못한다.
+		update("{ \"ruleId\": " + approveRule + ", \"active\": false }").andExpect(status().isOk())
+			.andExpect(jsonPath("$.id").value(approveRule))
+			.andExpect(jsonPath("$.active").value(false))
+			.andExpect(jsonPath("$.disabledBy").value("qg-reviewer"))
+			.andExpect(jsonPath("$.disabledAt").isString());
+		update("{ \"ruleId\": " + approveRule + ", \"active\": false }").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("QUARANTINE_RULE_ALREADY_DISABLED"));
+
+		// 그 다음 판: 끈 쪽의 행은 다시 격리되어 사람을 기다리고, 켜 둔 쪽은 여전히 자동으로 반려된다.
+		upload(packId, "2026-03-01", next.replace("고친 운영 기준", "다시 고친 운영 기준")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.quarantinedRows[0].itemKey").value("G-02"))
+			.andExpect(jsonPath("$.quarantinedRows[0].status").value("PENDING"))
+			.andExpect(jsonPath("$.quarantinedRows[0].ruleId").value(org.hamcrest.Matchers.nullValue()))
+			.andExpect(jsonPath("$.quarantinedRows[1].status").value("AUTO_REJECTED"));
+	}
+
+	@Test
+	void 남긴_판정의_틀린_요청은_어느_항목이_틀렸는지와_함께_거부한다() throws Exception {
+		String packId = "qg-remember-bad";
+		load(packId);
+		upload(packId, "2026-01-01", DEFECTS).andExpect(status().isOk());
+		String id = packId + "|guideline|1|3";
+
+		// 남길지는 참·거짓이다. 틀리면 판정하지 않는다.
+		decide("{ \"quarantinedRowId\": \"" + id + "\", \"decision\": \"REJECT\", \"remember\": \"yes\" }")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_REMEMBER"))
+			.andExpect(jsonPath("$.field").value("remember"));
+		this.mvc.perform(get("/api/v1/quarantined-rows").param("packId", packId).param("status", "PENDING"))
+			.andExpect(jsonPath("$.total").value(2));
+		// 남기지 않은 판정의 답에는 남긴 판정이 없다.
+		decide("{ \"quarantinedRowId\": \"" + id + "\", \"decision\": \"REJECT\" }").andExpect(status().isOk())
+			.andExpect(jsonPath("$.rule").value(org.hamcrest.Matchers.nullValue()));
+		this.mvc.perform(get("/api/v1/quarantine-rules").param("packId", packId)).andExpect(jsonPath("$.total").value(0))
+			.andExpect(jsonPath("$.rules", hasSize(0)));
+
+		this.mvc.perform(get("/api/v1/quarantine-rules")).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("MISSING_PACK_ID"));
+		this.mvc.perform(get("/api/v1/quarantine-rules").param("packId", "없는-pack")).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("PACK_NOT_FOUND"));
+		this.mvc.perform(get("/api/v1/quarantine-rules").param("packId", packId).param("limit", "0"))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_LIMIT"));
+		update("{ \"active\": false }").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_RULE_ID")).andExpect(jsonPath("$.field").value("ruleId"));
+		update("{ \"ruleId\": \"1\", \"active\": false }").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_RULE_ID"));
+		// 다시 켜는 길은 없다: 끄는 것만 받는다.
+		update("{ \"ruleId\": 1, \"active\": true }").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_ACTIVE")).andExpect(jsonPath("$.field").value("active"));
+		update("{ \"ruleId\": 1 }").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_ACTIVE"));
+		update("{ \"ruleId\": 999999999, \"active\": false }").andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("QUARANTINE_RULE_NOT_FOUND"));
+	}
+
+	private ResultActions update(String body) throws Exception {
+		return this.mvc.perform(post("/api/v1/quarantine-rule-updates").contentType(MediaType.APPLICATION_JSON)
+			.content(body)
+			.principal(new TestingAuthenticationToken("qg-reviewer", "x")));
+	}
+
 	// ── 도우미 ──────────────────────────────────────────────────
 
 	/** 시험용 Pack 의 사본을, 운영지침 목록에 격리의 기준 0.85 를 적어 적재한다. */

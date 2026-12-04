@@ -581,6 +581,201 @@ class QualityGateTest {
 
     // ── 도우미 ──────────────────────────────────────────────────
 
+    // ── 판정을 남겨 다음에 자동으로 처리한다 (카드 C-29, D3 6절 "품질 게이트", D2 AD-531) ─────────────────
+
+    private final QuarantineRules rules = new QuarantineRules(LinkTestDatabase.dataSource());
+
+    @Test
+    void 승인을_남기면_같은_키의_행이_같은_값으로_다시_왔을_때_격리하지_않고_넣으며_어느_판정에서_왔는지_남는다() {
+        PackDefinition pack = pack("qr-approve", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\n");
+
+        QuarantineDecision decision = ingest.approve(pack, "qr-approve|src|1|3", "reviewer-1", "늘 이렇다", AT.plusSeconds(60), true);
+
+        // 판정과 함께 규칙이 남는다: 누가 언제 어느 행을 보고 남겼는지.
+        QuarantineRule rule = decision.rule();
+        assertThat(rule.decision()).isEqualTo(QuarantineStatus.APPROVED);
+        assertThat(rule.packId()).isEqualTo("qr-approve");
+        assertThat(rule.inputSourceId()).isEqualTo("src");
+        assertThat(rule.itemKey()).isEqualTo("B-2");
+        assertThat(rule.sourceRowId()).isEqualTo("qr-approve|src|1|3");
+        assertThat(rule.createdBy()).isEqualTo("reviewer-1");
+        assertThat(rule.createdAt()).isEqualTo(AT.plusSeconds(60));
+        assertThat(rule.active()).isTrue();
+        assertThat(rules.list("qr-approve", 0, 10)).containsExactly(rule);
+        // 다음 전체 판: 같은 행이 그대로 왔고 (올린 파일을 고치지 않았다) 새 행 하나가 같은 결함으로 왔다.
+        IngestResult next = later(pack, D2, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\nB-3,셋째,0,O-2\n");
+
+        assertThat(next.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        // B-2 는 격리되지 않고 그 판에 들어 있다. B-3 은 처음 본 행이라 판정을 기다린다.
+        assertThat(next.mapping().items()).extracting(IngestedItem::itemKey).containsExactly("B-1", "B-2");
+        assertThat(next.mapping().quarantined()).extracting(QuarantinedRow::rowNo, QuarantinedRow::itemKey, QuarantinedRow::status,
+                QuarantinedRow::ruleId)
+            .containsExactly(tuple(3, "B-2", QuarantineStatus.AUTO_APPROVED, rule.id()),
+                    tuple(4, "B-3", QuarantineStatus.PENDING, null));
+        assertThat(next.mapping().notices())
+            .extracting(IngestNotice::kind, IngestNotice::rowNo, IngestNotice::code, IngestNotice::subject)
+            .containsExactly(tuple("AUTO_DECIDED_ROW", 3, "RULE_APPROVED", "B-2"),
+                    tuple("QUARANTINED_ROW", 4, "BELOW_THRESHOLD", "B-3"));
+        // 승인해 넣어 둔 값이 그대로 이어진다: 바뀐 것이 없다.
+        assertThat(records.changeEvents(next.editionId())).isEmpty();
+        assertThat(values.valueAsOf("qr-approve|Base|B-2", "count", D2).orElseThrow().value()).isEqualTo("0");
+        // 저장된 줄: 자동 승인이고 어느 규칙에서 왔는지가 있다. 사람이 판정한 것이 아니다.
+        QuarantinedRowRecord auto = quarantined.find(next.editionId() + "|3").orElseThrow();
+        assertThat(auto.status()).isEqualTo(QuarantineStatus.AUTO_APPROVED);
+        assertThat(auto.ruleId()).isEqualTo(rule.id());
+        assertThat(auto.decidedBy()).isNull();
+        // 판정한 때는 그 판을 받은 때다.
+        assertThat(auto.decidedAt()).isEqualTo(AT.plusSeconds(300));
+        assertThat(quarantined.find(next.editionId() + "|4").orElseThrow().ruleId()).isNull();
+        assertThat(quarantined.count("qr-approve", QuarantineStatus.PENDING)).isEqualTo(1);
+        assertThat(rules.list("qr-approve", 0, 10).get(0).appliedCount()).isEqualTo(1);
+    }
+
+    @Test
+    void 값이_하나라도_달라진_행과_다른_키의_행에는_남긴_판정을_적용하지_않는다() {
+        PackDefinition pack = pack("qr-narrow", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\n");
+        ingest.approve(pack, "qr-narrow|src|1|3", "reviewer-1", null, AT.plusSeconds(60), true);
+
+        // B-2 의 제목이 달라졌다 (어긴 속성은 같다). B-9 는 키만 다르고 나머지 칸이 같다.
+        IngestResult next = later(pack, D2, HEADER + "B-1,첫째,1,O-1\nB-2,고친 둘째,0,O-2\nB-9,둘째,0,O-2\n");
+
+        assertThat(next.mapping().quarantined()).extracting(QuarantinedRow::itemKey, QuarantinedRow::status)
+            .containsExactly(tuple("B-2", QuarantineStatus.PENDING), tuple("B-9", QuarantineStatus.PENDING));
+        // 승인해 넣어 둔 B-2 의 값은 그대로 이어진다 (격리된 행은 그 판에서 뺀 것이다).
+        assertThat(values.valueAsOf("qr-narrow|Base|B-2", "title", D2).orElseThrow().value()).isEqualTo("둘째");
+    }
+
+    @Test
+    void 반려를_남기면_같은_행이_다시_와도_넣지_않고_판정을_기다리는_줄에_쌓이지_않는다() {
+        PackDefinition pack = pack("qr-reject", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\n");
+
+        QuarantineDecision decision = ingest.reject("qr-reject|src|1|3", "reviewer-2", "잘못 오는 행이다", AT.plusSeconds(60), true);
+        assertThat(decision.rule().decision()).isEqualTo(QuarantineStatus.REJECTED);
+
+        IngestResult next = later(pack, D2, HEADER + "B-1,고친 첫째,1,O-1\nB-2,둘째,0,O-2\n");
+
+        assertThat(next.mapping().items()).extracting(IngestedItem::itemKey).containsExactly("B-1");
+        assertThat(next.mapping().quarantined()).extracting(QuarantinedRow::itemKey, QuarantinedRow::status, QuarantinedRow::ruleId)
+            .containsExactly(tuple("B-2", QuarantineStatus.AUTO_REJECTED, decision.rule().id()));
+        assertThat(next.mapping().notices()).extracting(IngestNotice::kind, IngestNotice::code, IngestNotice::subject)
+            .containsExactly(tuple("AUTO_DECIDED_ROW", "RULE_REJECTED", "B-2"));
+        assertThat(entities.find("qr-reject|Base|B-2")).isEmpty();
+        assertThat(quarantined.count("qr-reject", QuarantineStatus.PENDING)).isZero();
+        assertThat(quarantined.find("qr-reject|src|2|3").orElseThrow().status()).isEqualTo(QuarantineStatus.AUTO_REJECTED);
+        // 자동으로 반려한 줄은 사람이 다시 판정할 수 없다.
+        assertThatThrownBy(() -> ingest.approve(pack, "qr-reject|src|2|3", "reviewer-2", null, AT.plusSeconds(90)))
+            .isInstanceOfSatisfying(QuarantineDecisionRejectedException.class,
+                    e -> assertThat(e.code()).isEqualTo("ALREADY_DECIDED"));
+    }
+
+    @Test
+    void 남긴_판정을_끄면_다음부터는_다시_격리해_사람이_본다() {
+        PackDefinition pack = pack("qr-off", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\n");
+        QuarantineRule rule = ingest.reject("qr-off|src|1|3", "reviewer-1", null, AT.plusSeconds(60), true).rule();
+
+        QuarantineRule off = rules.disable(rule.id(), "reviewer-9", AT.plusSeconds(120));
+
+        assertThat(off.active()).isFalse();
+        assertThat(off.disabledBy()).isEqualTo("reviewer-9");
+        assertThat(off.disabledAt()).isEqualTo(AT.plusSeconds(120));
+        assertThat(rules.find(rule.id()).orElseThrow()).isEqualTo(off);
+        // 이미 끈 것을 다시 끄지 못한다. 없는 것도.
+        assertThatThrownBy(() -> rules.disable(rule.id(), "reviewer-9", AT.plusSeconds(130)))
+            .isInstanceOfSatisfying(QuarantineDecisionRejectedException.class,
+                    e -> assertThat(e.code()).isEqualTo("RULE_ALREADY_DISABLED"));
+        assertThatThrownBy(() -> rules.disable(999_999_999L, "reviewer-9", AT.plusSeconds(130)))
+            .isInstanceOfSatisfying(QuarantineDecisionRejectedException.class,
+                    e -> assertThat(e.code()).isEqualTo("RULE_NOT_FOUND"));
+
+        IngestResult next = later(pack, D2, HEADER + "B-1,고친 첫째,1,O-1\nB-2,둘째,0,O-2\n");
+        assertThat(next.mapping().quarantined()).extracting(QuarantinedRow::itemKey, QuarantinedRow::status)
+            .containsExactly(tuple("B-2", QuarantineStatus.PENDING));
+        // 끈 뒤에 같은 행을 다시 판정해 남길 수 있다: 새 규칙이 생기고 옛것은 꺼진 채 남는다.
+        QuarantineRule again = ingest.reject("qr-off|src|2|3", "reviewer-1", null, AT.plusSeconds(200), true).rule();
+        assertThat(again.id()).isNotEqualTo(rule.id());
+        assertThat(rules.list("qr-off", 0, 10)).extracting(QuarantineRule::id, QuarantineRule::active)
+            .containsExactly(tuple(again.id(), true), tuple(rule.id(), false));
+        assertThat(rules.count("qr-off")).isEqualTo(2);
+    }
+
+    @Test
+    void 돌려_보기도_남긴_판정대로_가리고_같은_판을_두_번_넣은_결과는_한_번_넣은_것과_같다() {
+        PackDefinition pack = pack("qr-preview", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\nB-3,,0,O-1\n");
+        ingest.approve(pack, "qr-preview|src|1|3", "reviewer-1", null, AT.plusSeconds(60), true);
+        ingest.reject("qr-preview|src|1|4", "reviewer-1", null, AT.plusSeconds(70), true);
+        byte[] content = (HEADER + "B-1,고친 첫째,1,O-1\nB-2,둘째,0,O-2\nB-3,,0,O-1\n").getBytes(StandardCharsets.UTF_8);
+
+        IngestPreview preview = ingest.preview(pack, "src", content, D2, AT.plusSeconds(100));
+        int before = quarantined.count("qr-preview", null);
+        IngestResult first = ingest.ingest(pack, "src", "판.csv", content, D2, AT.plusSeconds(100));
+        IngestResult again = ingest.ingest(pack, "src", "판.csv", content, D3, AT.plusSeconds(110));
+
+        assertThat(preview.mapping().quarantined()).extracting(QuarantinedRow::itemKey, QuarantinedRow::status)
+            .containsExactly(tuple("B-2", QuarantineStatus.AUTO_APPROVED), tuple("B-3", QuarantineStatus.AUTO_REJECTED));
+        assertThat(first.mapping().quarantined()).isEqualTo(preview.mapping().quarantined());
+        assertThat(first.mapping().notices()).isEqualTo(preview.mapping().notices());
+        // 돌려 보기는 아무것도 남기지 않았다. 넣은 것은 두 줄을 남겼고, 같은 파일을 다시 넣으면 판이 생기지 않는다.
+        assertThat(before).isEqualTo(2);
+        assertThat(again.outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+        assertThat(quarantined.count("qr-preview", null)).isEqualTo(4);
+    }
+
+    @Test
+    void 남긴_판정은_그_입력_자료의_것이고_틀린_값은_거부한다() {
+        PackDefinition pack = pack("qr-input", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\n");
+        QuarantineRule rule = ingest.approve(pack, "qr-input|src|1|3", "reviewer-1", null, AT.plusSeconds(60), true).rule();
+
+        // 다른 Pack 의 같은 키, 같은 칸의 행에는 닿지 않는다.
+        PackDefinition other = pack("qr-input-other", "0.85");
+        IngestResult elsewhere = ingest.ingest(other, "src", "판.csv",
+                (HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\n").getBytes(StandardCharsets.UTF_8), D1, AT);
+        assertThat(elsewhere.mapping().quarantined()).extracting(QuarantinedRow::status).containsExactly(QuarantineStatus.PENDING);
+        assertThat(rules.list("qr-input-other", 0, 10)).isEmpty();
+
+        assertThatThrownBy(() -> rules.list("qr-input", -1, 10)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> rules.list("qr-input", 0, 0)).isInstanceOf(IllegalArgumentException.class);
+        for (String nobody : new String[] { null, "", "  " }) {
+            assertThatThrownBy(() -> rules.disable(rule.id(), nobody, AT)).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(rules.find(rule.id()).orElseThrow().active()).isTrue();
+    }
+
+    @Test
+    void 변경_묶음의_행도_남긴_판정대로_처리하고_지운다고_적은_행에는_쓰지_않는다() {
+        PackDefinition pack = pack("qr-partial", "0.85");
+        put(pack, 1, D1, HEADER + "B-1,첫째,1,O-1\nB-2,둘째,0,O-2\n");
+        QuarantineRule rule = ingest.approve(pack, "qr-partial|src|1|3", "reviewer-1", null, AT.plusSeconds(60), true).rule();
+
+        // 같은 값의 행이 변경 묶음에 담겨 왔다: 격리하지 않고 넣는다. 바뀌는 것이 없어도 그 줄을 남기려고 판이 된다.
+        IngestResult set = ingest.ingest(pack, "src", "묶음 가.csv",
+                "code,title,count,other,tabnit_change\nB-2,둘째,0,O-2,\n".getBytes(StandardCharsets.UTF_8), D2,
+                AT.plusSeconds(300), EditionKind.PARTIAL);
+        assertThat(set.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(set.mapping().changes()).isEmpty();
+        assertThat(set.mapping().quarantined()).extracting(QuarantinedRow::status, QuarantinedRow::ruleId)
+            .containsExactly(org.assertj.core.groups.Tuple.tuple(QuarantineStatus.AUTO_APPROVED, rule.id()));
+
+        // 같은 칸에 지운다고 적은 행: 점수를 매기지 않으므로 남긴 판정도 쓰이지 않는다. 그 항목이 지워진다.
+        IngestResult removal = ingest.ingest(pack, "src", "묶음 나.csv",
+                "code,title,count,other,tabnit_change\nB-2,둘째,0,O-2,REMOVE\n".getBytes(StandardCharsets.UTF_8), D3,
+                AT.plusSeconds(400), EditionKind.PARTIAL);
+        assertThat(removal.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(removal.mapping().quarantined()).isEmpty();
+        assertThat(removal.mapping().changes()).hasSize(1);
+        assertThat(rules.find(rule.id()).orElseThrow().appliedCount()).isEqualTo(1);
+    }
+
+    /** 판정한 뒤에 받은 판 (받은 때가 판정한 때보다 뒤다). */
+    private IngestResult later(PackDefinition pack, LocalDate effectiveDate, String csv) {
+        return ingest.ingest(pack, "src", "뒤의 판.csv", csv.getBytes(StandardCharsets.UTF_8), effectiveDate, AT.plusSeconds(300));
+    }
+
     private IngestResult put(PackDefinition pack, int no, LocalDate effectiveDate, String csv) {
         return ingest.ingest(pack, "src", "판 " + no + ".csv", csv.getBytes(StandardCharsets.UTF_8), effectiveDate,
                 AT.plusSeconds(no));

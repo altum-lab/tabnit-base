@@ -115,6 +115,17 @@ public class MappingExecutor {
      */
     EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
             List<PreviousItem> previousItems, EditionKind kind, boolean released) {
+        return plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems, kind, released, java.util.Map.of());
+    }
+
+    /**
+     * 위와 같고, 그 입력 자료의 켜져 있는 남긴 판정을 받아 기준에 못 미친 행을 그 판정대로 가린다 (카드 C-29).
+     *
+     * @param rememberedDecisions 열쇠는 {@link QuarantineRules#key}. 승인한 행을 넣는 계획에서는 쓰지 않는다
+     */
+    EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
+            List<PreviousItem> previousItems, EditionKind kind, boolean released,
+            java.util.Map<String, QuarantineRules.Known> rememberedDecisions) {
         Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
         if (released && kind != EditionKind.PARTIAL) {
             throw new IllegalArgumentException("승인한 격리된 행은 변경 묶음으로만 넣습니다.");
@@ -175,7 +186,8 @@ public class MappingExecutor {
         }
         requireColumns(needed, file);
         return new EditionPlanner(pack, mapping, file, new Provenance(inputSourceId, editionNo), effectiveDate,
-                previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL, !released).plan();
+                previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL, !released, rememberedDecisions)
+            .plan();
     }
 
     /**

@@ -560,6 +560,30 @@ class EditionIngestTest {
         assertThat(records.items("i-overlap|two|1")).extracting(IngestedItem::itemKey).containsExactly("1", "2");
     }
 
+    // C-34 (D2 AD-539): 넣지 않는 값에 "적용일부터 넣었다"고 알리지 않는다.
+    @Test
+    void 겹쳐서_넣지_못한_값에는_기간을_고쳐_넣었다는_알림을_남기지_않는다() {
+        MappedEntityRef other = new MappedEntityRef("Other", "other");
+        MappingDefinition dated = new MappingDefinition("two", MappingFileFormat.CSV, null, null, List.of(), List.of("line"), other,
+                List.of(new MappedEntity("Other", "other",
+                        List.of(new MappedAttribute("otherName", "otherName", "since", null, null, null, null, null)))),
+                List.of());
+        PackDefinition pack = pack("i-overlap-adjusted", shared("one"), dated);
+        ingest.ingest(pack, "one", "1.csv", bytes("line,other,otherName\n1,O-1,하나\n"), EFFECTIVE, RECEIVED_AT);
+        ingest.ingest(pack, "two", "2.csv", bytes("line,other,otherName,since\n3,O-3,셋,\n"), EFFECTIVE.plusDays(5),
+                RECEIVED_AT.plusSeconds(1));
+
+        // two 의 둘째 판: 적힌 시작일이 적용일보다 앞이고 (적용일부터로 고쳐 넣을 값이다), one 이 넣은 값과 겹친다.
+        // 넣지 않으므로 겹침만 알린다. 겹치지 않는 행 (O-4)은 고쳐 넣고 그렇게 알린다.
+        IngestResult second = ingest.ingest(pack, "two", "2.csv",
+                bytes("line,other,otherName,since\n2,O-1,둘," + EFFECTIVE + "\n3,O-3,셋,\n4,O-4,넷," + EFFECTIVE + "\n"),
+                EFFECTIVE.plusDays(7), RECEIVED_AT.plusSeconds(2));
+        assertThat(second.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(second.mapping().notices()).extracting(IngestNotice::rowNo, IngestNotice::code)
+            .containsExactly(org.assertj.core.groups.Tuple.tuple(2, "OVERLAPS_STORED_VALUE"),
+                    org.assertj.core.groups.Tuple.tuple(4, "STARTS_AT_EFFECTIVE_DATE"));
+    }
+
     @Test
     void 겹쳐서_넣지_못한_값은_겹치던_값이_끝난_뒤의_판에서_다시_가려_들어간다() {
         PackDefinition pack = pack("i-overlap-later", shared("one"), shared("two"));

@@ -182,6 +182,47 @@ public class EditionRecords {
                 """, editionId)), editionId);
     }
 
+    /**
+     * 하나씩 등록하는 입력 자료에서, 그 키들의 가장 뒤의 항목과 그 기록 (카드 C-35, D2 AD-553). 등록의 판은 제 항목만 적으므로
+     * 항목의 앞의 상태는 바로 앞 판이 아니라 그 키를 적은 가장 뒤의 판에 있다. 항목의 키 순이다. 그 키의 항목이 없으면
+     * 담기지 않는다.
+     *
+     * <p>앞 판의 항목을 모두 이어 적던 때의 판 (AD-553 의 앞)이 섞여 있어도 같다: 그 키를 적은 가장 뒤의 판의 것이 그때의
+     * 상태다.
+     */
+    static List<EditionPlan.PreviousItem> latestItems(JdbcTemplate jdbc, String packId, String inputSourceId,
+            java.util.Collection<String> itemKeys) {
+        List<EditionPlan.PreviousItem> found = new ArrayList<>();
+        java.util.TreeSet<String> keys = new java.util.TreeSet<>(LinkOrder.STRINGS);
+        keys.addAll(itemKeys);
+        for (String itemKey : keys) {
+            jdbc.query("""
+                    select i.edition_id, i.content_hash, i.primary_entity_id, i.row_no
+                      from edition_item i
+                      join edition e on e.id = i.edition_id
+                     where i.item_key = ? and e.pack_id = ? and e.input_source_id = ?
+                     order by e.edition_no desc
+                     limit 1
+                    """, rs -> {
+                String editionId = rs.getString("edition_id");
+                List<EditionPlan.OutputDetail> made = new ArrayList<>(jdbc.query("""
+                        select kind, object_id, subject, fact_hash, valid_from, valid_to, value
+                          from edition_item_output
+                         where edition_id = ? and item_key = ?
+                         order by kind, object_hash
+                        """, (out, n) -> new EditionPlan.OutputDetail(ItemOutput.Kind.valueOf(out.getString("kind")),
+                        out.getString("object_id"), out.getString("subject"), out.getString("fact_hash"),
+                        out.getObject("valid_from", java.time.LocalDate.class),
+                        out.getObject("valid_to", java.time.LocalDate.class), out.getString("value")), editionId, itemKey));
+                made.sort(Comparator.comparing(EditionPlan.OutputDetail::kind)
+                    .thenComparing(EditionPlan.OutputDetail::objectId, LinkOrder.STRINGS));
+                found.add(new EditionPlan.PreviousItem(itemKey, rs.getString("content_hash"),
+                        rs.getString("primary_entity_id"), made, rs.getInt("row_no")));
+            }, itemKey, packId, inputSourceId);
+        }
+        return found;
+    }
+
     /** 앞 판의 항목과 그 기록. 판 비교에 쓴다. 항목의 키 순이다. */
     static List<EditionPlan.PreviousItem> previousItems(JdbcTemplate jdbc, String editionId) {
         Map<String, List<EditionPlan.OutputDetail>> outputs = new TreeMap<>(LinkOrder.STRINGS);

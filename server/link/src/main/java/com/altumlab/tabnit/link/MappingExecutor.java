@@ -138,6 +138,19 @@ public class MappingExecutor {
     EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
             List<PreviousItem> previousItems, EditionKind kind, boolean released,
             java.util.Map<String, QuarantineRules.Known> rememberedDecisions, RegisteredRelations.View registered) {
+        return plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems, kind, released, rememberedDecisions,
+                registered, null);
+    }
+
+    /**
+     * 위와 같고, 하나씩 등록하는 입력 자료의 판이면 앞 판의 항목을 통째로 받는 대신 묶음의 키로 찾는다 (카드 C-35).
+     *
+     * @param previousByKeys 묶음이 적은 키들의 가장 뒤의 항목을 주는 곳. 없으면 null (previousItems 를 쓴다)
+     */
+    EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
+            List<PreviousItem> previousItems, EditionKind kind, boolean released,
+            java.util.Map<String, QuarantineRules.Known> rememberedDecisions, RegisteredRelations.View registered,
+            java.util.function.Function<java.util.Collection<String>, List<PreviousItem>> previousByKeys) {
         Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
         if (released && kind != EditionKind.PARTIAL) {
             throw new IllegalArgumentException("승인한 격리된 행은 변경 묶음으로만 넣습니다.");
@@ -200,6 +213,7 @@ public class MappingExecutor {
         return new EditionPlanner(pack, mapping, file, new Provenance(inputSourceId, editionNo), effectiveDate,
                 previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL, !released, rememberedDecisions)
             .registered(registered)
+            .previousByKeys(previousByKeys)
             .plan();
     }
 

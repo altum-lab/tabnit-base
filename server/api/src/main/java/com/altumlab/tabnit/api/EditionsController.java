@@ -194,6 +194,11 @@ class EditionsController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "DIFFERENT_INPUT_SOURCES", "toEditionId",
 					"두 판이 같은 입력 자료의 것이 아닙니다. 같은 Pack 의 같은 입력 자료의 두 판을 골라 다시 보내세요.");
 		}
+		if (com.altumlab.tabnit.link.EditionComparisons.registration(from.inputSourceId())) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "REGISTRATION_EDITIONS_NOT_COMPARED", "fromEditionId",
+					"하나씩 등록한 것의 판은 서로 견주지 않습니다 (판마다 그 등록의 항목만 있습니다). 그 등록이 바꾼 것은 그 판의 결과"
+							+ " (GET /api/v1/edition?editionId=…)로 보세요.");
+		}
 		EditionComparison compared = this.comparisons.compare(from.id(), to.id());
 		// 개체는 유형, 키, 표시 이름과 함께 준다. 표시 이름은 뒤에 적은 판의 적용일의 값이다.
 		TreeSet<String> ids = new TreeSet<>();

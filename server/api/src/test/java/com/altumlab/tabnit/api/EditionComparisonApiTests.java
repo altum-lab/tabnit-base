@@ -216,6 +216,20 @@ class EditionComparisonApiTests {
 		// 다른 입력 자료의 판.
 		problem("/api/v1/edition-comparison?fromEditionId=" + guideline + "&toEditionId=" + packId + "|program|1", 400,
 				"DIFFERENT_INPUT_SOURCES", "toEditionId");
+		// 하나씩 등록한 것의 판은 견주지 않는다 (카드 C-35, D2 AD-553): 판마다 제 항목만 있다.
+		for (int i = 1; i <= 2; i++) {
+			this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/entities")
+					.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+						.user("ec-registrar")
+						.roles(TestRoles.ADMIN_NAMES))
+					.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+					.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+					.content("{ \"packId\": \"" + packId + "\", \"entityType\": \"의료사업\", \"key\": \"P-9" + i
+							+ "\", \"values\": { \"사업명\": \"지어낸 사업 " + i + "\" }, \"effectiveDate\": \"2026-05-01\" }"))
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated());
+		}
+		problem("/api/v1/edition-comparison?fromEditionId=" + packId + "|direct:의료사업|1&toEditionId=" + packId
+				+ "|direct:의료사업|2", 400, "REGISTRATION_EDITIONS_NOT_COMPARED", "fromEditionId");
 	}
 
 	@Test

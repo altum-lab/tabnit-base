@@ -270,6 +270,18 @@ final class EditionPlanner {
                 notices.add(skipped.notice);
             }
         }
+        if (previousByKeys != null) {
+            if (!removeRowNo.isEmpty()) {
+                // 등록과 끝내기는 지운다는 줄을 만들지 않는다. 지운 키는 판에 항목을 남기지 않으므로, 키의 가장 뒤의 항목으로
+                // 앞의 상태를 찾는 이 길에서는 지운 것을 알 수 없다: 조용히 틀리지 않게 받지 않는다.
+                throw new IllegalStateException("하나씩 등록하는 입력 자료 " + provenance.inputSourceId()
+                        + " 의 판에 지운다고 적은 줄이 있습니다. 등록의 판은 지우는 줄을 받지 않습니다.");
+            }
+            // 등록의 판: 이 묶음이 적은 키들의 가장 뒤의 항목만 앞의 것으로 본다 (카드 C-35).
+            for (PreviousItem item : previousByKeys.apply(rowNosByItemKey.keySet())) {
+                previous.put(item.itemKey(), item);
+            }
+        }
         // 항목의 키가 겹치는 행은 모두 건너뛴다. 앞에 있는 행이 이기지 않는다 (D2 AD-157).
         // 키를 읽었지만 건너뛴 행은, 앞 판에 그 키의 항목이 있었으면 그 항목을 그대로 이어 둔다 (D2 AD-157, AD-196).
         TreeMap<String, RowPlan> rows = new TreeMap<>(LinkOrder.STRINGS);
@@ -363,6 +375,20 @@ final class EditionPlanner {
 
     /** 직접 등록한 관계와 등록이 끝낸 관계 (카드 C-27). 계획하기 전에 {@link #registered} 로 준다. 없으면 비어 있다. */
     private RegisteredRelations.View registered = RegisteredRelations.View.empty();
+
+    /**
+     * 하나씩 등록하는 입력 자료의 판에서, 이 묶음이 적은 키들의 앞의 항목을 찾는 곳 (카드 C-35, D2 AD-553). 주면 앞 판의
+     * 항목을 통째로 받지 않는다: 묶음의 키를 읽은 뒤 그 키들의 것만 받아 견준다. 묶음에 담기지 않은 항목은 이어 적지 않는다.
+     */
+    private java.util.function.Function<java.util.Collection<String>, List<PreviousItem>> previousByKeys;
+
+    EditionPlanner previousByKeys(java.util.function.Function<java.util.Collection<String>, List<PreviousItem>> lookup) {
+        if (lookup != null && !partial) {
+            throw new IllegalArgumentException("키로 앞의 항목을 찾는 것은 변경 묶음에서만 합니다.");
+        }
+        this.previousByKeys = lookup;
+        return this;
+    }
 
     /** 이 계획이 볼 직접 등록의 기록을 준다. 계획하기 전에 부른다. */
     EditionPlanner registered(RegisteredRelations.View view) {

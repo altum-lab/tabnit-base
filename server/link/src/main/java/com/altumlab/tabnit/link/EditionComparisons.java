@@ -39,7 +39,8 @@ public class EditionComparisons {
      * @param fromEditionId 앞에 적은 판의 식별자
      * @param toEditionId 뒤에 적은 판의 식별자. 앞의 것과 같으면 바뀐 것이 없다
      * @return 두 판과 바뀐 항목
-     * @throws IllegalArgumentException 그런 판이 없거나, 두 판이 같은 Pack 의 같은 입력 자료의 것이 아닐 때.
+     * @throws IllegalArgumentException 그런 판이 없거나, 두 판이 같은 Pack 의 같은 입력 자료의 것이 아니거나, 하나씩 등록한
+     *         것의 판일 때 ({@link #registration}).
      *         어느 판이 왜 틀렸는지 담는다
      */
     public EditionComparison compare(String fromEditionId, String toEditionId) {
@@ -52,10 +53,21 @@ public class EditionComparisons {
                 throw new IllegalArgumentException("두 판이 같은 입력 자료의 것이 아닙니다. 앞의 판: " + fromEditionId
                         + ", 뒤의 판: " + toEditionId + ". 같은 Pack 의 같은 입력 자료의 두 판을 고르세요.");
             }
+            if (registration(from.inputSourceId())) {
+                throw new IllegalArgumentException("하나씩 등록한 것의 판은 서로 견주지 않습니다 (판마다 그 등록의 항목만 있습니다): "
+                        + fromEditionId + ", " + toEditionId + ". 그 등록이 바꾼 것은 그 판의 변동으로 보세요.");
+            }
             List<ItemChange> changes = EditionPlanner.compareStored(from.packId(),
                     EditionRecords.previousItems(jdbc, from.id()), EditionRecords.previousItems(jdbc, to.id()));
             return new EditionComparison(from, to, changes);
         });
+    }
+
+    /**
+     * 하나씩 등록하는 입력 자료 (개체, 관계)인가 (카드 C-35, D2 AD-553). 그 판은 제 항목만 적어 두 판을 견줄 수 없다.
+     */
+    public static boolean registration(String inputSourceId) {
+        return DirectRegistration.isDirect(inputSourceId) || RelationRegistration.isDirectRelation(inputSourceId);
     }
 
     private Edition edition(String editionId) {

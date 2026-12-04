@@ -65,11 +65,14 @@ class RelationRegistrationMeasure {
 	void 관계가_많을_때_등록과_끝내기에_드는_시간을_잰다() throws Exception {
 		List<String> report = new ArrayList<>();
 		report.add("관계의 등록과 끝내기를 잰 값 (시험용 Pack 의 사본, 지침 하나가 사업 " + PER_GUIDELINE + "개에 적용된다)");
-		for (int guidelines : List.of(50, 500)) {
+		for (int guidelines : "entities".equals(System.getenv("TABNIT_MEASURE_RELATIONS_ONLY")) ? List.<Integer>of() : List.of(50, 500)) {
 			report.addAll(measure("rm-" + guidelines, guidelines));
 		}
-		report.addAll(measureHub("rm-hub", 4_000));
-		report.addAll(measureManyEnds("rm-ends", 500, 1_000));
+		if (!"entities".equals(System.getenv("TABNIT_MEASURE_RELATIONS_ONLY"))) {
+			report.addAll(measureHub("rm-hub", 4_000));
+			report.addAll(measureManyEnds("rm-ends", 500, 1_000));
+		}
+		report.addAll(measureManyEntities("rm-entities", 1_000));
 		Path out = Path.of("build", "relation-registration-measure.txt");
 		Files.createDirectories(out.getParent());
 		Files.write(out, report, StandardCharsets.UTF_8);
@@ -213,6 +216,39 @@ class RelationRegistrationMeasure {
 		String next = "지침번호,사업코드\n" + String.join("\n", pairs.subList(0, pairs.size() - 1)) + "\n";
 		lines.add(String.format("  그 뒤의 파일의 판 (%,d줄, 한 줄을 뺐다. 끝낸 %,d건은 파일에 그대로 있다): %.1f초", pairs.size() - 1, ends,
 				seconds(() -> accepted(upload(packId, "guideline-program", "2026-03-01", next)))));
+		return lines;
+	}
+
+	/** 개체를 하나씩 여러 번 등록한다 (D2 AD-553): 관계의 등록과 같은 변경 묶음의 길이다. */
+	private List<String> measureManyEntities(String packId, int entities) throws Exception {
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		double first = 0;
+		double last = 0;
+		long started = System.nanoTime();
+		for (int i = 0; i < entities; i++) {
+			String body = "{ \"packId\": \"" + packId + "\", \"entityType\": \"의료사업\", \"key\": \"P-" + i
+					+ "\", \"values\": { \"사업명\": \"지어낸 사업 " + i + "\" }, \"effectiveDate\": \"2026-02-01\" }";
+			double one = seconds(() -> created(json("/api/v1/entities", body)));
+			if (i < 10) {
+				first += one;
+			}
+			if (i >= entities - 10) {
+				last += one;
+			}
+		}
+		double all = (System.nanoTime() - started) / 1e9;
+		org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(this.dataSource);
+		List<String> lines = new ArrayList<>();
+		lines.add("");
+		lines.add(String.format("빈 Pack 에 개체를 하나씩 %,d번 등록 (모두 %.1f초)", entities, all));
+		lines.add(String.format("  처음 열 번의 평균: %.3f초, 마지막 열 번의 평균: %.3f초", first / 10, last / 10));
+		lines.add(String.format("  등록의 입력 자료에 생긴 판 %,d개, 그 판들의 항목 %,d줄, 항목이 만든 것 %,d줄",
+				jdbc.queryForObject("select count(*) from edition where pack_id = ? and input_source_id like 'direct:%'", Long.class,
+						packId),
+				jdbc.queryForObject("select count(*) from edition_item i join edition e on e.id = i.edition_id"
+						+ " where e.pack_id = ? and e.input_source_id like 'direct:%'", Long.class, packId),
+				jdbc.queryForObject("select count(*) from edition_item_output o join edition e on e.id = o.edition_id"
+						+ " where e.pack_id = ? and e.input_source_id like 'direct:%'", Long.class, packId)));
 		return lines;
 	}
 

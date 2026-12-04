@@ -647,7 +647,7 @@ Content-Type: multipart/form-data
 - 식별자는 주소에 넣지 않고 폼의 항목으로 받는다. [AD-78]
 - **변경 묶음** (`kind=PARTIAL`)도 같은 주소, 같은 권한 (판 올리기 `EDITION_WRITE`), 같은 응답이다 [AD-494]. 받아들이면 판이 하나 생기고 (응답의 `kind` 가 `PARTIAL`) 그 판의 변동이 같은 차례로 처리된다. 전체 판과 다른 것:
   - 적용일은 바로 앞 판과 같아도 된다. 앞서면 422 `EDITION_REJECTED` (`reasonCode` 는 `EFFECTIVE_DATE_BEFORE_PREVIOUS`, `reasonDetail` 은 앞 판의 적용일)다.
-  - 바꾸는 것이 없으면 판을 만들지 않는다: 앞 판이 있으면 200 이고 `outcome` 이 `UNCHANGED` (받아들인 묶음의 `itemCount` 는 그 판의 항목 전체의 수다: 담긴 행에 더해 앞 판에서 이어 둔 항목을 센다. 판을 만들지 않았으면 그 앞 판을 준다: `editionId`, `editionNo`, `kind`, `effectiveDate` 는 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. 묶음으로 올렸어도 앞 판이 전체 판이면 `kind` 는 `FULL` 이다. 건너뛴 행의 알림은 응답의 `notices` 에만 있고 저장하지 않는다), 앞 판이 없으면 422 `EDITION_REJECTED` (`NOTHING_TO_CHANGE`. 건너뛴 행이 있으면 `reasonDetail` 이 `skipped=건너뛴 행의 수; first=처음 건너뛴 행의 번호:이유의 코드` 다. 건너뛴 행만 센다: 다른 종류의 알림은 세지 않는다)다.
+  - 바꾸는 것이 없으면 판을 만들지 않는다: 앞 판이 있으면 200 이고 `outcome` 이 `UNCHANGED` (받아들인 묶음의 `itemCount` 는 그 판의 항목 전체의 수다: 담긴 행에 더해 앞 판에서 이어 둔 항목을 센다. 하나씩 등록한 것 (개체의 등록, 관계의 등록과 끝내기)의 판은 다르다: 이어 두지 않으므로 그 등록의 항목의 수다 [AD-553]. 판을 만들지 않았으면 그 앞 판을 준다: `editionId`, `editionNo`, `kind`, `effectiveDate` 는 앞 판의 것이고 `itemCount` 는 0, `changes` 는 비어 있다. 묶음으로 올렸어도 앞 판이 전체 판이면 `kind` 는 `FULL` 이다. 건너뛴 행의 알림은 응답의 `notices` 에만 있고 저장하지 않는다), 앞 판이 없으면 422 `EDITION_REJECTED` (`NOTHING_TO_CHANGE`. 건너뛴 행이 있으면 `reasonDetail` 이 `skipped=건너뛴 행의 수; first=처음 건너뛴 행의 번호:이유의 코드` 다. 건너뛴 행만 센다: 다른 종류의 알림은 세지 않는다)다.
   - 같은 바이트의 파일이라도 종류가 다르면 내용이 같은 것으로 치지 않는다: 묶음으로 올린 파일을 전체 판으로 다시 올리면 전체 판으로 처리한다 (담기지 않은 행이 삭제다).
   - 거부의 코드 셋 (`EFFECTIVE_DATE_BEFORE_PREVIOUS`, `NOTHING_TO_CHANGE`, `RESERVED_COLUMN_IN_MAPPING`: 매핑이 예약 열을 읽는 옛 Pack 의 입력 자료에 온 변경 묶음)과 알림의 코드 둘 (`REMOVE_UNKNOWN_KEY`, `INVALID_CHANGE_MARK`)이 더해졌다. 문구는 api 가 코드마다 가진다 (다른 코드와 같다).
   - 앞 판이 없는 입력 자료의 첫 묶음은 담긴 행이 모두 바뀐 항목 (추가)이다.
@@ -783,6 +783,7 @@ GET /api/v1/edition-comparison?fromEditionId={앞의 판의 id}&toEditionId={뒤
 |---|---|---|
 | 판의 `id` 가 없다 | 400 | `MISSING_FROM_EDITION_ID`, `MISSING_TO_EDITION_ID` |
 | 두 판이 같은 Pack 의 같은 입력 자료의 것이 아니다 | 400 | `DIFFERENT_INPUT_SOURCES` |
+| 하나씩 등록한 것 (개체의 등록, 관계의 등록과 끝내기)의 판이다 [AD-553] | 400 | `REGISTRATION_EDITIONS_NOT_COMPARED` (판마다 그 등록의 항목만 있어 견주지 않는다. 그 등록이 바꾼 것은 그 판의 결과로 본다) |
 | 그런 판이 없다 | 404 | `EDITION_NOT_FOUND` (`field` 가 어느 쪽인지 알린다) |
 
 ### 변동 이벤트의 목록

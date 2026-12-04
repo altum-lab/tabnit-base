@@ -21,11 +21,12 @@ import java.util.List;
  * @param note 판정의 사유. 없으면 null
  * @param releasedEditionId 승인해 넣은 변경 묶음의 판. 승인했지만 바뀌는 것이 없었거나 승인하지 않았으면 null
  * @param closedByEditionId 이 격리를 닫은 판 (새 판이 들어와 닫혔을 때). 아니면 null
+ * @param ruleId 자동으로 처리한 행이면 그 남긴 판정의 번호 (카드 C-29). 아니면 null
  */
 public record QuarantinedRowRecord(String id, String packId, String inputSourceId, String editionId, int editionNo,
         LocalDate effectiveDate, int rowNo, String itemKey, BigDecimal score, BigDecimal threshold,
         List<String> failedAttributes, List<Cell> cells, QuarantineStatus status, String decidedBy, Instant decidedAt,
-        String note, String releasedEditionId, String closedByEditionId) {
+        String note, String releasedEditionId, String closedByEditionId, Long ruleId) {
 
     public QuarantinedRowRecord {
         failedAttributes = List.copyOf(failedAttributes);

@@ -83,3 +83,4 @@ export type AttributeValuesAsOf = components["schemas"]["AttributeValuesAsOf"];
 export type VerificationResults = components["schemas"]["VerificationResults"];
 export type Source = components["schemas"]["Source"];
 export type SourceConnectionTest = components["schemas"]["SourceConnectionTest"];
+export type QuarantineRuleList = components["schemas"]["QuarantineRuleList"];

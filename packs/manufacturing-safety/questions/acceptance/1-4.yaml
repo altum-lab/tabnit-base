@@ -86,6 +86,129 @@
         "받아들일 항목의 수 = 지킨 행 13 + 격리된 행 가운데 앞 판의 것이 이어지는 항목 2",
         "이 확인이 보지 않는 것: 격리된 행을 승인하거나 반려한 뒤의 상태 (제품의 시험이 본다)"
       ]
+    },
+    {
+      "id": "1-4-b",
+      "title": "격리된 행의 판정을 남기면 다음 판에서 같은 행이 그 판정대로 자동으로 처리되고, 어느 판정에서 왔는지가 남으며, 끄면 다시 격리된다",
+      "kind": "quarantine-remember",
+      "status": "pass",
+      "variant": {
+        "edits": [
+          {
+            "file": "mappings/safety-sheet.ttl",
+            "find": "tabnit:inputSourceId \"safety-sheet\" ;",
+            "replace": "tabnit:inputSourceId \"safety-sheet\" ;\n    tabnit:qualityThreshold 0.85 ;"
+          }
+        ]
+      },
+      "inputSource": "safety-sheet",
+      "effectiveDate": "2026-12-20",
+      "file": "questions/acceptance/data/safety-sheet-defects.csv",
+      "decisions": [
+        {
+          "rowNo": 2,
+          "decision": "APPROVE"
+        },
+        {
+          "rowNo": 3,
+          "decision": "REJECT"
+        },
+        {
+          "rowNo": 17,
+          "decision": "REJECT"
+        }
+      ],
+      "nextFile": "questions/acceptance/data/safety-sheet-defects-next.csv",
+      "nextEffectiveDate": "2026-12-21",
+      "disableDecisionOfRow": 2,
+      "trialEffectiveDate": "2026-12-22",
+      "expect": {
+        "first": [
+          {
+            "rowNo": 2,
+            "status": "PENDING"
+          },
+          {
+            "rowNo": 3,
+            "status": "PENDING"
+          },
+          {
+            "rowNo": 16,
+            "status": "PENDING"
+          },
+          {
+            "rowNo": 17,
+            "status": "PENDING"
+          }
+        ],
+        "next": [
+          {
+            "rowNo": 2,
+            "status": "AUTO_APPROVED",
+            "fromDecisionOfRow": 2
+          },
+          {
+            "rowNo": 3,
+            "status": "AUTO_REJECTED",
+            "fromDecisionOfRow": 3
+          },
+          {
+            "rowNo": 16,
+            "status": "PENDING",
+            "fromDecisionOfRow": null
+          },
+          {
+            "rowNo": 17,
+            "status": "PENDING",
+            "fromDecisionOfRow": null
+          }
+        ],
+        "rules": [
+          {
+            "itemKey": "SDS-01",
+            "decision": "APPROVED",
+            "appliedCount": 1
+          },
+          {
+            "itemKey": "SDS-02",
+            "decision": "REJECTED",
+            "appliedCount": 1
+          },
+          {
+            "itemKey": "SDS-94",
+            "decision": "REJECTED",
+            "appliedCount": 0
+          }
+        ],
+        "afterDisable": [
+          {
+            "rowNo": 2,
+            "status": "PENDING"
+          },
+          {
+            "rowNo": 3,
+            "status": "AUTO_REJECTED"
+          },
+          {
+            "rowNo": 16,
+            "status": "PENDING"
+          },
+          {
+            "rowNo": 17,
+            "status": "AUTO_REJECTED"
+          }
+        ]
+      },
+      "sources": [
+        "questions/acceptance/data/safety-sheet-defects.csv 를 2026-12-20 의 판으로 올린다 (1-4-a 가 돌려 본 그 파일). 격리된 행은 1-4-a 의 정답과 같다: 2, 3, 16, 17행",
+        "판정을 남긴다 (remember): 2행 (SDS-01) 승인, 3행 (SDS-02) 반려, 17행 (SDS-94) 반려",
+        "questions/acceptance/data/safety-sheet-defects-next.csv 를 2026-12-21 의 판으로 올린다: 앞의 파일에서 SDS-94 의 노출기준값을 -0.5 에서 -0.7 로, SDS-95 의 노출기준값을 5 에서 6 으로 고쳤다. 다른 행은 그대로다",
+        "남긴 판정은 같은 키의 행이 같은 값으로 다시 왔을 때만 따른다 (D3 6절 \"남긴 판정\", D2 AD-531). 2행과 3행은 값이 그대로다: 자동 승인, 자동 반려. 그 행에 적힌 남긴 판정의 번호는 그 행을 판정할 때 받은 번호다",
+        "SDS-94 의 행은 값이 달라졌다: 남긴 판정을 따르지 않고 다시 격리된다 (판정을 기다린다). SDS-93 의 행은 남긴 판정이 없다: 격리된다",
+        "남긴 판정의 목록: 셋이다. 자동으로 처리한 행의 수는 2행과 3행의 것이 1, SDS-94 의 것이 0",
+        "2행의 남긴 판정을 끈 뒤 첫 파일을 2026-12-22 로 돌려 보면 (올리지 않는다. 바로 앞 판과 같은 바이트의 파일은 바뀐 것이 없다고 답하므로 첫 파일로 돌려 본다) 2행은 다시 격리될 행이고 3행은 여전히 자동 반려다. SDS-94 의 행은 판정했을 때의 값 (-0.5)으로 돌아왔다: 남긴 반려를 따른다",
+        "이 확인이 보지 않는 것: 승인한 행이 만든 변동과 조치 (제품의 시험이 본다)"
+      ]
     }
   ],
   "unwritten": []

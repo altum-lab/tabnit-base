@@ -20,7 +20,7 @@ public class QuarantinedRows {
     private static final String COLUMNS = """
             select q.id, q.pack_id, q.input_source_id, q.edition_id, e.edition_no, e.effective_date, q.row_no, q.item_key,
                    q.score, q.threshold, q.failed_attributes, q.cells, q.status, q.decided_by, q.decided_at, q.note,
-                   q.released_edition_id, q.closed_by_edition_id
+                   q.released_edition_id, q.closed_by_edition_id, q.rule_id
               from quarantined_row q join edition e on e.id = q.edition_id
             """;
 
@@ -32,7 +32,7 @@ public class QuarantinedRows {
                 LinkOrder.parts(rs.getString("failed_attributes")), ReleasedRows.cellsOf(rs.getString("cells")),
                 QuarantineStatus.valueOf(rs.getString("status")), rs.getString("decided_by"),
                 decidedAt == null ? null : decidedAt.toInstant(), rs.getString("note"), rs.getString("released_edition_id"),
-                rs.getString("closed_by_edition_id"));
+                rs.getString("closed_by_edition_id"), (Long) rs.getObject("rule_id"));
     };
 
     private final JdbcTemplate jdbc;

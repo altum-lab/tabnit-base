@@ -114,6 +114,16 @@ final class EditionPlanner {
     EditionPlanner(PackDefinition pack, MappingDefinition mapping, TableFile file, Provenance provenance,
             LocalDate effectiveDate, List<PreviousItem> previousItems, StoredValues storedValues, boolean partial,
             boolean gate) {
+        this(pack, mapping, file, provenance, effectiveDate, previousItems, storedValues, partial, gate, Map.of());
+    }
+
+    /**
+     * @param rememberedDecisions 그 입력 자료의 켜져 있는 남긴 판정 (카드 C-29). 열쇠는 {@link QuarantineRules#key}
+     */
+    EditionPlanner(PackDefinition pack, MappingDefinition mapping, TableFile file, Provenance provenance,
+            LocalDate effectiveDate, List<PreviousItem> previousItems, StoredValues storedValues, boolean partial,
+            boolean gate, Map<String, QuarantineRules.Known> rememberedDecisions) {
+        this.rememberedDecisions = rememberedDecisions;
         this.pack = pack;
         this.partial = partial;
         this.gate = gate;
@@ -333,6 +343,9 @@ final class EditionPlanner {
     /** 격리한 행. 행 번호 순으로 채운다. */
     private final List<QuarantinedRow> quarantined = new ArrayList<>();
 
+    /** 그 입력 자료의 켜져 있는 남긴 판정. 기준에 못 미친 행을 사람을 기다리지 않고 가리는 데 쓴다 (카드 C-29). */
+    private final Map<String, QuarantineRules.Known> rememberedDecisions;
+
     /**
      * 받아들일 행마다 점수를 매겨, 그 입력 자료의 기준에 못 미치는 행을 뺀다 (카드 C-22, D2 AD-471, AD-496).
      *
@@ -370,6 +383,29 @@ final class EditionPlanner {
             if (score.score().compareTo(threshold) >= 0) {
                 continue;
             }
+            // 매핑이 읽는 열만 적는다: 읽지 않는 열의 값은 남기지 않고, 변경 묶음의 예약 열도 남기지 않는다 (승인은
+            // 언제나 넣는 것이다. 전체 판에서 무시된 예약 열의 "지운다"가 승인할 때 살아나지 않는다).
+            String cells = ReleasedRows.cells(file, row.source, MappingExecutor.usedColumns(mapping));
+            // 남긴 판정 (카드 C-29): 같은 키의 행이 판정했을 때와 같은 칸의 값으로 다시 왔으면 사람을 기다리지 않는다.
+            QuarantineRules.Known known = rememberedDecisions.get(QuarantineRules.key(row.itemKey, QuarantineRules.cellsHash(cells)));
+            if (known != null) {
+                notices.add(new IngestNotice("AUTO_DECIDED_ROW", row.rowNo, known.approve() ? "RULE_APPROVED" : "RULE_REJECTED",
+                        row.itemKey, "rule=" + known.id() + "; score=" + score.score().toPlainString() + "; threshold="
+                                + threshold.toPlainString() + "; failed=" + LinkOrder.join(score.failedAttributes())));
+                quarantined.add(new QuarantinedRow(row.rowNo, row.itemKey, score.score(), threshold, score.failedAttributes(),
+                        known.approve() ? QuarantineStatus.AUTO_APPROVED : QuarantineStatus.AUTO_REJECTED, known.id()));
+                plan.quarantinedCells.put(row.rowNo, cells);
+                if (known.approve()) {
+                    // 승인: 빼지 않는다. 그 판의 다른 행과 같이 들어간다.
+                    continue;
+                }
+                // 반려: 격리한 행과 같이 그 판에서 뺀다. 앞 판에 그 항목이 있었으면 이어 둔다.
+                rows.remove(row.itemKey);
+                if (previous != null && previous.containsKey(row.itemKey)) {
+                    carriedRowNo.put(row.itemKey, row.rowNo);
+                }
+                continue;
+            }
             rows.remove(row.itemKey);
             if (previous != null && previous.containsKey(row.itemKey)) {
                 carriedRowNo.put(row.itemKey, row.rowNo);
@@ -378,9 +414,7 @@ final class EditionPlanner {
                     + score.score().toPlainString() + "; threshold=" + threshold.toPlainString() + "; failed="
                     + LinkOrder.join(score.failedAttributes())));
             quarantined.add(new QuarantinedRow(row.rowNo, row.itemKey, score.score(), threshold, score.failedAttributes()));
-            // 매핑이 읽는 열만 적어 둔다: 읽지 않는 열의 값은 남기지 않고, 변경 묶음의 예약 열도 남기지 않는다 (승인은
-            // 언제나 넣는 것이다. 전체 판에서 무시된 예약 열의 "지운다"가 승인할 때 살아나지 않는다).
-            plan.quarantinedCells.put(row.rowNo, ReleasedRows.cells(file, row.source, MappingExecutor.usedColumns(mapping)));
+            plan.quarantinedCells.put(row.rowNo, cells);
         }
     }
 

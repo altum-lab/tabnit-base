@@ -15,7 +15,7 @@ import java.util.TreeMap;
  * <p>순서는 link 가 준 그대로다 (행 번호 순). 점수와 기준은 link 가 준 값이다: 여기서 계산하지 않는다.
  */
 record QuarantinedRowSummary(int rowNo, String itemKey, BigDecimal score, BigDecimal threshold,
-		List<FailedAttribute> failedAttributes) {
+		List<FailedAttribute> failedAttributes, String status, Long ruleId) {
 
 	/** 규격의 FailedAttribute. 이름표는 Pack 의 정의에서 읽는다. 그 속성이 없어졌으면 이름을 그대로 보인다. */
 	record FailedAttribute(String name, String label) {
@@ -25,7 +25,8 @@ record QuarantinedRowSummary(int rowNo, String itemKey, BigDecimal score, BigDec
 		Map<String, String> labels = labels(pack);
 		return rows.stream()
 			.map(row -> new QuarantinedRowSummary(row.rowNo(), row.itemKey(), row.score(), row.threshold(),
-					failed(row.failedAttributes(), labels)))
+					// 남긴 판정으로 자동으로 처리한 행은 그 상태와 그 판정의 번호가 온다 (카드 C-29).
+					failed(row.failedAttributes(), labels), row.status().name(), row.ruleId()))
 			.toList();
 	}
 

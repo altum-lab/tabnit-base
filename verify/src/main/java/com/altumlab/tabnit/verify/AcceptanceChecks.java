@@ -114,6 +114,7 @@ final class AcceptanceChecks {
                 case "editions-registered" -> editionsRegistered(check, context);
                 case "seam" -> seam(check, context);
                 case "mapping-test" -> mappingTest(check, context);
+                case "quarantine-remember" -> quarantineRemember(check, context);
                 case "pack-loaded" -> packLoaded(check, context);
                 case "load-history" -> loadHistory(check, context);
                 case "load-rejected" -> loadRejected(check, context);
@@ -281,6 +282,135 @@ final class AcceptanceChecks {
                     + new java.math.BigDecimal(String.valueOf(field(row, "score"))).stripTrailingZeros().toPlainString() + " " + failed);
         }
         return shown;
+    }
+
+    // ── 1-4 남긴 판정 (카드 C-29) ─────────────────────────────────────────────
+
+    /** 올린 답이나 돌려 본 답의 기준에 못 미친 행을 "행 번호 상태 남긴 판정의 번호"로 적는다. 차례는 제품이 준 그대로다. */
+    private static List<String> decidedRows(Object reply, Map<Integer, Long> ruleOfRow) {
+        List<String> shown = new ArrayList<>();
+        for (Object row : list(field(reply, "quarantinedRows"))) {
+            Object ruleId = field(row, "ruleId");
+            Integer from = null;
+            for (Map.Entry<Integer, Long> known : ruleOfRow.entrySet()) {
+                if (ruleId != null && known.getValue() == ((Number) ruleId).longValue()) {
+                    from = known.getKey();
+                }
+            }
+            shown.add(number(field(row, "rowNo")) + " " + field(row, "status")
+                    + (ruleId == null ? "" : " (판정한 행 " + (from == null ? "모르는 번호 " + ruleId : from) + ")"));
+        }
+        return shown;
+    }
+
+    private static List<String> wantedRows(Object rows) {
+        List<String> shown = new ArrayList<>();
+        for (Object row : list(rows)) {
+            Object from = map(row).get("fromDecisionOfRow");
+            shown.add(number(field(row, "rowNo")) + " " + field(row, "status") + (from == null ? "" : " (판정한 행 " + number(from) + ")"));
+        }
+        return shown;
+    }
+
+    /**
+     * 파일을 올려 격리된 행의 판정을 남기고, 다음 파일을 올려 그 판정대로 처리됐는지와 어느 판정에서 왔는지를 보고, 남긴 판정을
+     * 끈 뒤 첫 파일을 돌려 본다. Pack 을 고쳐 처음부터 넣은 실행 (variant)에서 돈다: 이 확인은 그 실행에 판을 더한다.
+     */
+    private static Outcome quarantineRemember(AcceptanceFile.Check check, Context context) throws IOException {
+        Path file = context.packDir().resolve(text(check, "file")).normalize();
+        Path nextFile = context.packDir().resolve(text(check, "nextFile")).normalize();
+        for (Path given : List.of(file, nextFile)) {
+            if (!given.startsWith(context.packDir()) || !Files.isRegularFile(given)) {
+                return Outcome.fail("입력 파일이 Pack 폴더 안에 없습니다: " + given.getFileName());
+            }
+        }
+        String inputSource = text(check, "inputSource");
+        Map<String, Object> expect = map(check.body().get("expect"));
+        HttpProduct admin = context.admin();
+        // (가) 올린다: 격리된 행이 정답과 같다.
+        Product.Reply first = admin.submitEdition(context.packId(), inputSource, LocalDate.parse(text(check, "effectiveDate")),
+                file.getFileName().toString(), Files.readAllBytes(file));
+        if (first.status() != 200 || !"ACCEPTED".equals(field(first.body(), "outcome"))) {
+            return Outcome.fail("첫 파일의 판을 받아들이지 않았습니다: HTTP " + first.status() + " " + first.body());
+        }
+        Map<Integer, Long> ruleOfRow = new java.util.TreeMap<>();
+        if (!wantedRows(expect.get("first")).equals(decidedRows(first.body(), ruleOfRow))) {
+            return Outcome.fail("첫 판의 격리된 행: 정답 " + wantedRows(expect.get("first")) + " / 제품 " + decidedRows(first.body(), ruleOfRow));
+        }
+        // (나) 판정을 남긴다. 격리된 행의 id 는 목록에서 그 판과 행 번호로 찾는다.
+        String editionId = String.valueOf(field(first.body(), "editionId"));
+        Product.Reply pending = admin.get("/api/v1/quarantined-rows?packId=" + HttpProduct.encoded(context.packId()) + "&status=PENDING&limit=200");
+        if (pending.status() != 200) {
+            return Outcome.fail("격리된 행의 목록: HTTP " + pending.status() + " " + pending.body());
+        }
+        for (Object decision : list(check.body().get("decisions"))) {
+            int rowNo = number(map(decision).get("rowNo"));
+            String id = null;
+            for (Object row : list(field(pending.body(), "rows"))) {
+                if (editionId.equals(field(row, "editionId")) && number(field(row, "rowNo")) == rowNo) {
+                    id = String.valueOf(field(row, "id"));
+                }
+            }
+            if (id == null) {
+                return Outcome.fail(rowNo + "행이 판정을 기다리는 격리된 행의 목록에 없습니다.");
+            }
+            Product.Reply decided = admin.postJson("/api/v1/quarantine-decisions", "{\"quarantinedRowId\":" + HttpProduct.quoted(id)
+                    + ",\"decision\":" + HttpProduct.quoted(String.valueOf(map(decision).get("decision"))) + ",\"remember\":true}");
+            if (decided.status() != 200 || field(decided.body(), "rule") == null) {
+                return Outcome.fail(rowNo + "행의 판정을 남기지 못했습니다: HTTP " + decided.status() + " " + decided.body());
+            }
+            ruleOfRow.put(rowNo, ((Number) field(field(decided.body(), "rule"), "id")).longValue());
+        }
+        // (다) 다음 파일을 올린다: 같은 값으로 다시 온 행은 남긴 판정대로, 그 판정의 번호와 함께.
+        Product.Reply next = admin.submitEdition(context.packId(), inputSource, LocalDate.parse(text(check, "nextEffectiveDate")),
+                nextFile.getFileName().toString(), Files.readAllBytes(nextFile));
+        if (next.status() != 200 || !"ACCEPTED".equals(field(next.body(), "outcome"))) {
+            return Outcome.fail("다음 파일의 판을 받아들이지 않았습니다: HTTP " + next.status() + " " + next.body());
+        }
+        if (!wantedRows(expect.get("next")).equals(decidedRows(next.body(), ruleOfRow))) {
+            return Outcome.fail("다음 판의 행: 정답 " + wantedRows(expect.get("next")) + " / 제품 " + decidedRows(next.body(), ruleOfRow));
+        }
+        // (라) 남긴 판정의 목록. 항목의 키의 순으로 놓고 견준다 (목록의 차례는 이 확인이 보는 것이 아니다).
+        Product.Reply rules = admin.get("/api/v1/quarantine-rules?packId=" + HttpProduct.encoded(context.packId()) + "&limit=200");
+        if (rules.status() != 200) {
+            return Outcome.fail("남긴 판정의 목록: HTTP " + rules.status() + " " + rules.body());
+        }
+        List<String> actualRules = new ArrayList<>();
+        for (Object rule : list(field(rules.body(), "rules"))) {
+            actualRules.add(field(rule, "itemKey") + " " + field(rule, "decision") + " " + number(field(rule, "appliedCount"))
+                    + (Boolean.TRUE.equals(field(rule, "active")) ? "" : " 꺼짐"));
+        }
+        java.util.Collections.sort(actualRules);
+        List<String> wantedRules = new ArrayList<>();
+        for (Object rule : list(expect.get("rules"))) {
+            wantedRules.add(field(rule, "itemKey") + " " + field(rule, "decision") + " " + number(field(rule, "appliedCount")));
+        }
+        java.util.Collections.sort(wantedRules);
+        if (!wantedRules.equals(actualRules)) {
+            return Outcome.fail("남긴 판정: 정답 " + wantedRules + " / 제품 " + actualRules);
+        }
+        // (마) 하나를 끄고 돌려 본다: 그 행은 다시 격리될 행이다.
+        Long off = ruleOfRow.get(number(check.body().get("disableDecisionOfRow")));
+        if (off == null) {
+            return Outcome.fail("끌 판정이 남긴 것 가운데 없습니다: " + check.body().get("disableDecisionOfRow") + "행");
+        }
+        Product.Reply disabled = admin.postJson("/api/v1/quarantine-rule-updates", "{\"ruleId\":" + off + ",\"active\":false}");
+        if (disabled.status() != 200 || !Boolean.FALSE.equals(field(disabled.body(), "active"))) {
+            return Outcome.fail("남긴 판정을 끄지 못했습니다: HTTP " + disabled.status() + " " + disabled.body());
+        }
+        // 첫 파일로 돌려 본다: 바로 앞 판 (다음 파일)과 같은 바이트의 파일은 바뀐 것이 없다는 답만 온다.
+        Product.Reply trial = admin.testMapping(context.packId(), inputSource, LocalDate.parse(text(check, "trialEffectiveDate")),
+                file.getFileName().toString(), Files.readAllBytes(file));
+        if (trial.status() != 200) {
+            return Outcome.fail("끈 뒤의 돌려 보기: HTTP " + trial.status() + " " + trial.body());
+        }
+        // 끈 뒤에는 어느 판정에서 왔는지를 견주지 않는다: 상태만 본다.
+        List<String> wantedAfter = wantedRows(expect.get("afterDisable"));
+        List<String> actualAfter = new ArrayList<>();
+        for (Object row : list(field(trial.body(), "quarantinedRows"))) {
+            actualAfter.add(number(field(row, "rowNo")) + " " + field(row, "status"));
+        }
+        return wantedAfter.equals(actualAfter) ? Outcome.pass() : Outcome.fail("끈 뒤의 행: 정답 " + wantedAfter + " / 제품 " + actualAfter);
     }
 
     private static Outcome mappingTest(AcceptanceFile.Check check, Context context) throws IOException {

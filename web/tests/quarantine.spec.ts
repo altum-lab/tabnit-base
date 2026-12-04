@@ -121,3 +121,61 @@ test("새 판에서 고쳐져 온 행은 들어가고, 앞 판의 판정하지 �
   await expect(closed).toContainText("뒤의 투입이 다시 판단해 닫힘");
   await expect(closed.getByRole("button")).toHaveCount(0);
 });
+
+// C-29 수용 기준: 판정할 때 "다음에도 이렇게"를 고르면 다음 판에서 같은 행에 그 판정이 자동으로 적용되고, 어느 판정에서
+// 왔는지가 남는다. 남긴 판정을 보고 끌 수 있다 (D2 AD-531).
+test("판정을 남기면 같은 행이 다시 왔을 때 자동으로 처리되고, 남긴 판정을 보고 끌 수 있다", async ({ page }) => {
+  const run = Date.now();
+  await choose(page);
+  const first = await laterDate(page);
+  const rows = [`S-${run}-1,지킨 지침 ${run},30`, `S-${run}-2,주기가 틀린 지침 ${run},0`, `S-${run}-3,,0`];
+  await fill(page, first, "지침 가.csv", csv(...rows));
+  await page.getByRole("button", { name: "올리기" }).click();
+  await expect(page.getByTestId("latest-effective-date")).toHaveText(first);
+  const quarantined = page.getByTestId("quarantined");
+
+  // 둘째 행은 승인을, 셋째 행은 반려를 남긴다.
+  await quarantined.getByLabel("다음에도 이렇게").check();
+  await quarantined.locator("tbody tr", { hasText: `S-${run}-2` }).getByRole("button", { name: "승인해 넣기" }).click();
+  await expect(quarantined.getByTestId("quarantine-decision-result")).toContainText("이 판정을 남겼습니다");
+  // 남기는 것은 판정마다 다시 고른다.
+  await expect(quarantined.getByLabel("다음에도 이렇게")).not.toBeChecked();
+  await quarantined.getByLabel("다음에도 이렇게").check();
+  await quarantined.locator("tbody tr", { hasText: `S-${run}-3` }).getByRole("button", { name: "반려" }).click();
+  await expect(quarantined.getByTestId("quarantine-decision-result")).toContainText("이 판정을 남겼습니다");
+
+  // 남긴 판정의 목록에 둘이 보인다.
+  const rules = page.getByTestId("quarantine-rules");
+  const approveRule = rules.locator("tbody tr", { hasText: `S-${run}-2` });
+  const rejectRule = rules.locator("tbody tr", { hasText: `S-${run}-3` });
+  await expect(approveRule.getByTestId("rule-decision")).toHaveText("다음에도 넣는다");
+  await expect(rejectRule.getByTestId("rule-decision")).toHaveText("다음에도 넣지 않는다");
+  await expect(approveRule.getByTestId("rule-state")).toContainText("켜짐");
+
+  // 다음 판: 같은 두 행이 그대로 왔다. 판정을 기다리는 행이 생기지 않고, 올린 결과에 자동으로 처리했다고 나온다.
+  await page.getByLabel("적용일").fill(await laterDate(page));
+  await page.getByLabel("파일").setInputFiles({
+    name: "지침 나.csv",
+    mimeType: "text/csv",
+    buffer: csv(`S-${run}-1,고친 지침 ${run},30`, rows[1] ?? "", rows[2] ?? ""),
+  });
+  await page.getByRole("button", { name: "올리기" }).click();
+  const result = page.getByRole("region", { name: "올린 결과" });
+  const summary = result.getByTestId("quarantined-summary");
+  await expect(summary.locator("tbody tr")).toHaveCount(2);
+  await expect(summary.locator("tbody tr").nth(0)).toContainText("남긴 판정으로 자동 승인");
+  await expect(summary.locator("tbody tr").nth(1)).toContainText("남긴 판정으로 자동 반려");
+  await expect(quarantined.getByTestId("quarantined-empty")).toBeVisible();
+  await quarantined.getByLabel("판정을 기다리는 행만 보기").uncheck();
+  const auto = quarantined.locator('tbody tr[data-status="AUTO_APPROVED"]', { hasText: `S-${run}-2` });
+  await expect(auto).toContainText("남긴 판정으로 자동 승인");
+  await expect(auto.getByTestId("row-rule")).toContainText("남긴 판정");
+  await expect(auto.getByRole("button")).toHaveCount(0);
+  await expect(approveRule.getByTestId("rule-applied")).toHaveText("1");
+
+  // 승인의 것을 끈다: 누가 껐는지가 보이고 단추가 없어진다.
+  await approveRule.getByRole("button", { name: "끄기" }).click();
+  await expect(approveRule.getByTestId("rule-state")).toContainText("꺼짐");
+  await expect(approveRule.getByRole("button", { name: "끄기" })).toHaveCount(0);
+  await expect(rejectRule.getByRole("button", { name: "끄기" })).toHaveCount(1);
+});

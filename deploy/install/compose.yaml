@@ -28,6 +28,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # 소스의 비밀 값 (밖의 데이터베이스의 비밀번호, REST API 의 접속 키)과 그 값을 보낼 곳. 이 폴더의 source-secrets.env 에
+    # 한 줄에 하나씩 적는다 (TABNIT_SOURCE_SECRET_이름=값, TABNIT_SOURCE_SECRET_이름_TARGET=보낼 곳). install.sh 가
+    # 빈 파일을 만들어 둔다. 적은 뒤 bash install.sh 로 다시 띄운다 (카드 E-33, D2 AD-524, 설치·운영 매뉴얼 7절).
+    # format: raw 는 줄을 적힌 그대로 읽는다: 값의 $ 를 변수로 풀지 않고 따옴표를 떼지 않는다 (비밀번호가 조용히 달라지지
+    # 않게). Docker Compose 2.30 이상이 읽는다: 그보다 옛것이면 install.sh 가 알린다.
+    env_file:
+      - path: ./source-secrets.env
+        format: raw
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/tabnit
       SPRING_DATASOURCE_USERNAME: tabnit

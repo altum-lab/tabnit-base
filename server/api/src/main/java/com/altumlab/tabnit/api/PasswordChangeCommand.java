@@ -52,7 +52,7 @@ class PasswordChangeCommand implements ApplicationRunner, AccountCommands.Comman
 			this.accounts.changePassword(this.loginId, password);
 			return null;
 		});
-		log.info("비밀번호를 바꿨습니다: 아이디 {}. 막힘도 함께 풀었습니다. 이미 로그인된 세션은 끝날 때까지 유효합니다:"
-				+ " 바로 끝내야 하면 서버를 다시 띄우세요.", this.loginId);
+		log.info("비밀번호를 바꿨습니다: 아이디 {}. 막힘도 함께 풀었습니다. 그 사람이 열어 둔 로그인은 끝났습니다:"
+				+ " 새 비밀번호로 다시 로그인해야 합니다.", this.loginId);
 	}
 }

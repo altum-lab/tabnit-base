@@ -350,6 +350,15 @@ public class EditionIngest {
         return false;
     }
 
+    /**
+     * 하나씩 등록하는 입력 자료 (개체, 관계)의 변경 묶음인가 (카드 C-35, D2 AD-553). 그런 판은 제 항목만 적는다: 앞 판의
+     * 항목을 이어 적지 않고, 항목의 앞의 상태는 그 키의 가장 뒤의 항목에서 찾는다.
+     */
+    private static boolean registration(String inputSourceId, EditionKind kind) {
+        return kind == EditionKind.PARTIAL
+                && (DirectRegistration.isDirect(inputSourceId) || RelationRegistration.isDirectRelation(inputSourceId));
+    }
+
     /** 그 입력 자료의 가장 뒤의 판. 없으면 비어 있다. */
     private List<Edition> latestEdition(String packId, String inputSourceId) {
         return jdbc.query("""
@@ -419,7 +428,9 @@ public class EditionIngest {
                 return reject(attempt, "RECEIVED_BEFORE_PREVIOUS", previous.receivedAt().toString());
             }
             editionNo = previous.editionNo() + 1;
-            previousItems = EditionRecords.previousItems(jdbc, previous.id());
+            // 등록의 판은 앞 판의 항목을 통째로 읽지 않는다: 묶음의 키로 찾는다 (아래, 카드 C-35).
+            previousItems = registration(attempt.inputSourceId(), attempt.kind()) ? null
+                    : EditionRecords.previousItems(jdbc, previous.id());
         }
         String editionId = LinkOrder
             .join(List.of(attempt.packId(), attempt.inputSourceId(), Integer.toString(editionNo)));
@@ -432,7 +443,8 @@ public class EditionIngest {
         EditionPlan plan = executor.plan(pack, attempt.inputSourceId(), content, editionNo, attempt.effectiveDate(),
                 previousItems, attempt.kind(), attempt.releaseOf() != null, attempt.releaseOf() != null ? java.util.Map.of()
                         : QuarantineRules.active(jdbc, attempt.packId(), attempt.inputSourceId()),
-                registered);
+                registered, registration(attempt.inputSourceId(), attempt.kind())
+                        ? keys -> EditionRecords.latestItems(jdbc, attempt.packId(), attempt.inputSourceId(), keys) : null);
         if (partial && plan.outcome.changes().isEmpty() && plan.outcome.quarantined().isEmpty()) {
             // 바꾸는 것이 하나도 없는 변경 묶음은 판을 만들지 않는다: 같은 묶음을 두 번 넣은 결과가 한 번 넣은 것과 같다.
             // 저장소에 쓸 것이 있으면 그 항목이 만든 것이 달라져 변동이 있다: 변동이 없으면 쓸 것도 없다.

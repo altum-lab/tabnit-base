@@ -459,6 +459,65 @@ class RelationRegistrationTest {
         assertThat(targets("rr-together|Base|B-7", D4)).hasSize(1).first().asString().startsWith("rr-together|Other|O-2");
     }
 
+    // 카드 C-35 (D2 AD-553): 등록의 판은 제 항목만 적는다. 앞의 상태는 같은 키의 가장 뒤의 항목에서 찾는다.
+    @Test
+    void 등록과_끝내기의_판은_제_항목만_적고_사이에_다른_등록이_있어도_같은_관계의_앞의_상태를_찾는다() {
+        PackDefinition pack = pack("rr-own-items");
+        file(pack, 1, D1, "B-1,첫째,O-1\nB-2,둘째,O-2\n");
+
+        // 서로 다른 관계 둘을 등록한다.
+        IngestResult first = together(prepare(pack, "B-1", "O-2", false, D2), D2, 100).get(0);
+        IngestResult second = together(prepare(pack, "B-2", "O-1", false, D2), D2, 200).get(0);
+        assertThat(records.items(first.editionId())).hasSize(1);
+        assertThat(records.items(second.editionId())).hasSize(1);
+        assertThat(records.items(second.editionId()).get(0).itemKey())
+            .isNotEqualTo(records.items(first.editionId()).get(0).itemKey());
+
+        // 첫 관계를 끝낸다: 사이에 다른 등록의 판이 있어도 그 관계를 넣어 둔 항목을 찾아 끝낸다.
+        RelationRegistration.Registration ending = RelationRegistration.prepareEnd(pack, "uses", "Base", "B-1", "Other", "O-2",
+                D3, entities, relations);
+        IngestResult ended = together(ending, D3, 300).get(0);
+        assertThat(ended.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.items(ended.editionId())).hasSize(1);
+        assertThat(records.items(ended.editionId()).get(0).itemKey())
+            .isEqualTo(records.items(first.editionId()).get(0).itemKey());
+        assertThat(records.changeEvents(ended.editionId())).extracting(ChangeEvent::kind).containsExactly(ChangeKind.CHANGED);
+        assertThat(targets("rr-own-items|Base|B-1", D3)).containsExactly("rr-own-items|Other|O-1 ← src");
+        assertThat(targets("rr-own-items|Base|B-1", D3.minusDays(1))).hasSize(2);
+        // 다른 등록의 관계는 그대로다.
+        assertThat(targets("rr-own-items|Base|B-2", D3)).containsExactly("rr-own-items|Other|O-1 ← " + ending.inputSourceId(),
+                "rr-own-items|Other|O-2 ← src");
+
+        // 끝낸 관계를 다시 등록한다: 새로 넣는다.
+        IngestResult again = together(prepare(pack, "B-1", "O-2", false, D4), D4, 400).get(0);
+        assertThat(again.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.items(again.editionId())).hasSize(1);
+        assertThat(targets("rr-own-items|Base|B-1", D4)).hasSize(2);
+        assertThat(targets("rr-own-items|Base|B-1", D4.minusDays(1))).hasSize(1);
+
+        // 열려 있는 같은 관계를 다시 등록한다 (사이에 다른 키의 판이 있다): 앞의 것을 그 날로 끝내고 새로 넣는다.
+        together(prepare(pack, "B-2", "O-1", false, D4), D4, 450);
+        RelationRegistration.Registration same = prepare(pack, "B-1", "O-2", false, D5);
+        assertThat(same.ended()).extracting(end -> end.relation().targetEntityId(), RelationRegistration.Ended::replaced)
+            .containsExactly(tuple("rr-own-items|Other|O-2", false));
+        IngestResult sameResult = together(same, D5, 500).get(0);
+        assertThat(sameResult.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.items(sameResult.editionId())).hasSize(1);
+        assertThat(targets("rr-own-items|Base|B-1", D5)).containsExactly("rr-own-items|Other|O-1 ← src",
+                "rr-own-items|Other|O-2 ← " + same.inputSourceId());
+
+        // 바꾸는 등록: 다른 키로 등록해 둔 관계 (B-2 → O-1)와 파일의 같은 관계 (B-2 → O-2)를 끝내고 하나만 남긴다.
+        RelationRegistration.Registration replacing = prepare(pack, "B-2", "O-2", true, D5);
+        assertThat(replacing.ended()).extracting(end -> end.relation().targetEntityId())
+            .containsExactlyInAnyOrder("rr-own-items|Other|O-1", "rr-own-items|Other|O-2");
+        IngestResult replaced = together(replacing, D5, 600).get(0);
+        assertThat(replaced.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.items(replaced.editionId())).hasSize(1);
+        assertThat(targets("rr-own-items|Base|B-2", D5)).containsExactly("rr-own-items|Other|O-2 ← " + replacing.inputSourceId());
+        // B-1 의 관계는 그대로다.
+        assertThat(targets("rr-own-items|Base|B-1", D5)).hasSize(2);
+    }
+
     // ── 도우미 ──────────────────────────────────────────────────
 
     private RelationRegistration.Registration prepare(PackDefinition pack, String sourceKey, String targetKey, boolean replace,

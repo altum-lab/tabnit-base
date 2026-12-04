@@ -175,8 +175,46 @@ class DirectRegistrationTest {
                 EditionKind.PARTIAL);
         assertThat(next.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
         assertThat(records.changeEvents(next.editionId())).extracting(ChangeEvent::itemKey).containsExactly("B-2");
-        assertThat(records.items(next.editionId())).extracting(IngestedItem::itemKey).containsExactly("B-1", "B-2");
+        // 등록의 판은 제 항목만 적는다 (카드 C-35, D2 AD-553): 앞의 등록의 항목을 이어 적지 않는다.
+        assertThat(records.items(next.editionId())).extracting(IngestedItem::itemKey).containsExactly("B-2");
         assertThat(values.valuesAsOf("dr-ingest|Base|B-1", D2)).hasSize(4);
+
+        // 같은 키를 다시 넣으면 그 키의 가장 뒤의 항목과 견준다: 사이에 다른 등록이 있어도 변경의 변동이 되고, 앞의 값은
+        // 그 날로 끝난다. 다른 개체의 것은 건드리지 않는다.
+        DirectRegistration.Registration again = DirectRegistration.read(pack, "Base", "B-1",
+                Map.of("title", "첫째 (고침)", "count", "3", "since", "2026-01-15", "flag", "false"));
+        IngestResult third = ingest.ingest(withSource, again.inputSourceId(), null, again.content(), D2, AT.plusSeconds(3),
+                EditionKind.PARTIAL);
+        assertThat(third.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents(third.editionId())).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-1", ChangeKind.CHANGED));
+        assertThat(records.items(third.editionId())).extracting(IngestedItem::itemKey).containsExactly("B-1");
+        assertThat(titles("dr-ingest|Base|B-1", D2)).containsExactly("첫째 (고침) ← direct:Base");
+        assertThat(titles("dr-ingest|Base|B-1", D2.minusDays(1))).containsExactly("첫째 ← direct:Base");
+        assertThat(values.valuesAsOf("dr-ingest|Base|B-1", D2)).hasSize(4);
+        assertThat(titles("dr-ingest|Base|B-2", D2)).containsExactly("둘째 ← direct:Base");
+        // 같은 내용을 한 번 더 넣으면 바뀌는 것이 없다: 판을 만들지 않는다.
+        IngestResult same = ingest.ingest(withSource, again.inputSourceId(), null, again.content(), D2, AT.plusSeconds(4),
+                EditionKind.PARTIAL);
+        assertThat(same.outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+        // 가장 뒤의 항목과 견준다 (가장 앞의 것이 아니다): 다른 키의 판을 사이에 두고 B-1 을 고친 내용 그대로 다시 넣으면
+        // 바뀌는 것이 없다. 처음 등록한 내용과 견줬다면 변경이 된다.
+        DirectRegistration.Registration third3 = DirectRegistration.read(pack, "Base", "B-3", Map.of("title", "셋째"));
+        assertThat(ingest.ingest(withSource, third3.inputSourceId(), null, third3.content(), D2, AT.plusSeconds(4),
+                EditionKind.PARTIAL).outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(ingest.ingest(withSource, again.inputSourceId(), null, again.content(), D2, AT.plusSeconds(4),
+                EditionKind.PARTIAL).outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+        // 처음의 내용으로 되돌려 넣으면 변경이다 (가장 뒤의 항목은 고친 것이다).
+        IngestResult back = ingest.ingest(withSource, first.inputSourceId(), null, first.content(), D2.plusDays(1),
+                AT.plusSeconds(4), EditionKind.PARTIAL);
+        assertThat(back.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents(back.editionId())).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-1", ChangeKind.CHANGED));
+        assertThat(titles("dr-ingest|Base|B-1", D2.plusDays(1))).containsExactly("첫째 ← direct:Base");
+        // B-2 를 같은 내용으로 다시 넣어도 그렇다 (바로 앞 판은 B-1 의 것이다).
+        IngestResult sameSecond = ingest.ingest(withSource, second.inputSourceId(), null, second.content(), D2.plusDays(1),
+                AT.plusSeconds(5), EditionKind.PARTIAL);
+        assertThat(sameSecond.outcome()).isEqualTo(IngestOutcome.UNCHANGED);
     }
 
     @Test
@@ -198,6 +236,48 @@ class DirectRegistrationTest {
         assertThat(values.valuesAsOf("dr-types|Base|X-1", D1)).isEmpty();
         assertThat(values.valuesAsOf("dr-types|Sub|X-1", D1)).extracting(AttributeValue::attributeName)
             .containsExactlyInAnyOrder("extra", "title");
+    }
+
+    // 카드 C-35: 앞 판의 항목을 모두 이어 적던 때 (D2 AD-553 의 앞)의 판이 남아 있어도 같은 답이다.
+    @Test
+    void 이어_적던_때의_판이_섞여_있어도_그_키의_가장_뒤의_항목과_견준다() {
+        PackDefinition pack = pack("dr-legacy");
+        PackDefinition withSource = DirectRegistration.withSource(pack, "Base");
+        DirectRegistration.Registration first = DirectRegistration.read(pack, "Base", "B-1", Map.of("title", "첫째"));
+        DirectRegistration.Registration second = DirectRegistration.read(pack, "Base", "B-2", Map.of("title", "둘째"));
+        IngestResult one = ingest.ingest(withSource, first.inputSourceId(), null, first.content(), D1, AT.plusSeconds(1),
+                EditionKind.PARTIAL);
+        IngestResult two = ingest.ingest(withSource, second.inputSourceId(), null, second.content(), D1, AT.plusSeconds(2),
+                EditionKind.PARTIAL);
+        // 옛 판의 모양을 만든다: 둘째 판에 첫째 판의 항목과 그것이 만든 것을 그대로 옮겨 적는다 (그때의 계획이 하던 일이다).
+        org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(
+                LinkTestDatabase.dataSource());
+        jdbc.update("""
+                insert into edition_item (edition_id, item_key, row_no, content_hash, primary_entity_id)
+                select ?, item_key, row_no, content_hash, primary_entity_id from edition_item where edition_id = ?
+                """, two.editionId(), one.editionId());
+        jdbc.update("""
+                insert into edition_item_output (edition_id, item_key, kind, object_id, object_hash, subject, fact_hash,
+                                                 valid_from, valid_to, value)
+                select ?, item_key, kind, object_id, object_hash, subject, fact_hash, valid_from, valid_to, value
+                  from edition_item_output where edition_id = ?
+                """, two.editionId(), one.editionId());
+        assertThat(records.items(two.editionId())).extracting(IngestedItem::itemKey).containsExactly("B-1", "B-2");
+
+        // 첫 개체의 값을 고쳐 넣는다: 옛 판 (둘째)에 이어 적힌 그 항목이 앞의 상태다. 새 판은 제 항목만 적는다.
+        DirectRegistration.Registration again = DirectRegistration.read(pack, "Base", "B-1", Map.of("title", "첫째 (고침)"));
+        IngestResult three = ingest.ingest(withSource, again.inputSourceId(), null, again.content(), D2, AT.plusSeconds(3),
+                EditionKind.PARTIAL);
+        assertThat(three.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents(three.editionId())).extracting(ChangeEvent::itemKey, ChangeEvent::kind)
+            .containsExactly(tuple("B-1", ChangeKind.CHANGED));
+        assertThat(records.items(three.editionId())).extracting(IngestedItem::itemKey).containsExactly("B-1");
+        assertThat(titles("dr-legacy|Base|B-1", D2)).containsExactly("첫째 (고침) ← direct:Base");
+        assertThat(titles("dr-legacy|Base|B-1", D2.minusDays(1))).containsExactly("첫째 ← direct:Base");
+        // 둘째 개체는 그대로이고, 같은 내용으로 다시 넣으면 바뀌는 것이 없다.
+        assertThat(titles("dr-legacy|Base|B-2", D2)).containsExactly("둘째 ← direct:Base");
+        assertThat(ingest.ingest(withSource, second.inputSourceId(), null, second.content(), D2, AT.plusSeconds(4),
+                EditionKind.PARTIAL).outcome()).isEqualTo(IngestOutcome.UNCHANGED);
     }
 
     // ── 키와 값을 읽개와 같은 규칙으로 본다 ────────────────────────

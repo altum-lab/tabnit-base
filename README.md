@@ -18,7 +18,7 @@ cd ../web && npm ci && npm run dev   # 화면 실행 → http://localhost:5173 (
 |---|---|
 | docs | 설계 문서 D1~D9. 코드와 다르면 문서가 기준 |
 | packs | Pack (제조 안전, 퇴직연금, 시험용). 가상 데이터만 |
-| server | common, core, pack, link, rules, api |
+| server | common, core, pack, link, rules, connect, api, verify-core |
 | web | 관리 화면 |
 | verify | 검증 질문 실행기 |
 | deploy | 컨테이너, 설치 스크립트 |

@@ -26,7 +26,7 @@ Tabnit Base v1.0. 문서나 규정이 바뀌면(변동) 그 영향이 닿는 대
 ```
 docs/      설계 문서 D1~D9, API 규격 (docs/api/openapi.yaml)
 packs/     Pack (제조 안전, 퇴직연금, 시험용). 가상 데이터만
-server/    Gradle 다중 모듈: common, core, pack, link, rules, api, verify-core
+server/    Gradle 다중 모듈: common, core, pack, link, rules, connect, api, verify-core
 web/       관리 화면 (Vite, React, TypeScript)
 verify/    검증 질문 실행기
 deploy/    컨테이너, 설치 스크립트
@@ -52,6 +52,8 @@ tools/     점검 스크립트, 개발 보드
 | 금지어 검사 | `bash tools/check-forbidden.sh --all` |
 | 일반성 검사 (엔진 코드에 Pack 용어) | `bash tools/check-generality.sh --all` |
 | 검증 질문 실행 | `bash verify/run.sh` |
+| 합격 기준의 시험 (기능 30개 가운데 몇 개 통과) | `bash verify/acceptance.sh` (Docker가 켜져 있어야 한다. 보고는 `verify/build/acceptance-report.txt`) |
+| 백업과 복원을 설치한 제품으로 돌려 보기 | `bash tools/backup-restore-check.sh` (Docker가 켜져 있어야 한다. 십여 분 걸린다. 야간 실행이 돌린다. 이 PC 에 설치한 Tabnit Base 가 있으면 돌지 않는다) |
 
 - 화면 명령은 `cd web && npm ci` 를 한 번 한 뒤에 쓴다. 화면 시험은 개발 중인 서버와 부딪히지 않도록 전용 포트(서버 18080, 화면 15173)를 쓴다.
 - 스키마 변경은 `server/api/src/main/resources/db/migration/` 에 `V번호__설명.sql` 파일을 새로 추가한다. 이미 올라간 파일은 고치지 않는다.
@@ -67,6 +69,7 @@ tools/     점검 스크립트, 개발 보드
 | core | 관계 저장, 시점 조회, 영향 범위 | A, F | common |
 | link | 파일 커넥터, 매핑 실행, 판 비교, 변동 이벤트 | C, H | common, pack, core |
 | rules | 규칙 실행, 조치 생성, 확정 이력 | G | common, pack, core |
+| connect | 밖의 시스템에 붙는 코드: 소스의 등록, 연결 테스트, 커넥터, 예약 수집 (AD-489). 엔진 밖이다: 엔진을 모르고 엔진도 이 모듈을 모른다 | 정해지지 않았다 (대표가 정한다) | common |
 | api | 화면과 외부가 부르는 API | I | 전부 (verify-core 포함) |
 | web | 관리 화면 | D, I | api (HTTP로만) |
 | verify-core | 검증 질문 파일을 읽고 정답과 견준다 (AD-422) | J, I | 없음 |
@@ -90,6 +93,7 @@ tools/     점검 스크립트, 개발 보드
 | rules | D8 규칙 실행 규격, D6 |
 | link | D6, D5 |
 | api, web | D7 |
+| connect | D2, D5, D7 |
 | common | D2, D9 개발 규약 |
 | verify, verify-core | D4 검증 질문 세트 |
 

@@ -966,6 +966,8 @@ CONFIRMED = {
     "1-1-c": ("2026-12-04", "82459c826d0382a3"),
     # 품질 게이트의 정답 (2026-12-03, 카드 C-22, D2 AD-500)
     "1-4-a": ("2026-12-03", "406b2a924978ea45"),
+    # 남긴 판정의 정답 (2026-12-04, 카드 C-29, D2 AD-532)
+    "1-4-b": ("2026-12-04", "9bc7fb18be2b48e6"),
 }
 def answer_print(c):
     kept = {k: v for k, v in c.items() if k not in ("title", "sources", "confirmed", "status", "reason")}

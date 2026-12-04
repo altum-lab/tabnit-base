@@ -67,6 +67,12 @@ class E2eSeedData {
 	/** 서버의 Pack 폴더에 놓이고, 제 시나리오의 판만 차례대로 올린 Pack. 검증 질문이 모두 통과한다 (E-23). */
 	static final String VERIFIED_PACK = "e2e-verified";
 
+	/**
+	 * 시연의 S5 (품질 게이트)를 화면으로 지나가는 시험이 쓸 Pack (web/tests/demo-quality-gate.spec.ts, D2 AD-548, AD-550):
+	 * 제조 안전 Pack 의 사본에 물질안전자료의 격리의 기준 0.85 를 적고, 그 시나리오의 판을 차례대로 모두 올린 것이다.
+	 */
+	private static final String DEMO_QUALITY_PACK = "e2e-demo-s5";
+
 	private static final java.util.regex.Pattern SCENARIO_STEP = java.util.regex.Pattern.compile(
 			"inputSource:\\s*([^,\\s]+)\\s*,\\s*file:\\s*([^,\\s]+)\\s*,\\s*effectiveDate:\\s*(\\d{4}-\\d{2}-\\d{2})");
 
@@ -221,6 +227,37 @@ class E2eSeedData {
 					processing.submit(VERIFIED_PACK, step.group(1).trim(), file.getFileName().toString(),
 							java.nio.file.Files.readAllBytes(file), java.time.LocalDate.parse(step.group(3)));
 				}
+			}
+			// 시연의 S5 를 화면으로 지나가는 시험이 쓸 Pack: 제조 안전 Pack 의 사본 (식별자만 바꾼다)에 격리의 기준을 적어
+			// 적재하고 시나리오의 판을 모두 올린다. 결함 파일은 그 시험이 화면에서 올린다.
+			java.nio.file.Path demoSource = java.nio.file.Path.of("../../packs/manufacturing-safety");
+			java.nio.file.Path demoPack = java.nio.file.Files.createTempDirectory("tabnit-e2e-demo").resolve(DEMO_QUALITY_PACK);
+			String thresholdAt = "tabnit:inputSourceId \"safety-sheet\" ;";
+			try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.walk(demoSource)) {
+				for (java.nio.file.Path file : files.sorted().toList()) {
+					java.nio.file.Path target = demoPack.resolve(demoSource.relativize(file).toString());
+					if (java.nio.file.Files.isDirectory(file)) {
+						java.nio.file.Files.createDirectories(target);
+					}
+					else if (file.toString().endsWith(".ttl")) {
+						java.nio.file.Files.writeString(target,
+								java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8)
+									.replace("manufacturing-safety", DEMO_QUALITY_PACK)
+									.replace(thresholdAt, thresholdAt + "\n    tabnit:qualityThreshold 0.85 ;"),
+								java.nio.charset.StandardCharsets.UTF_8);
+					}
+					else {
+						java.nio.file.Files.copy(file, target);
+					}
+				}
+			}
+			new com.altumlab.tabnit.pack.PackLoader(dataSource).load(demoPack, RECORDED_AT);
+			java.util.regex.Matcher demoStep = SCENARIO_STEP.matcher(java.nio.file.Files
+				.readString(demoPack.resolve("questions/S-01.yaml"), java.nio.charset.StandardCharsets.UTF_8));
+			while (demoStep.find()) {
+				java.nio.file.Path file = demoPack.resolve(demoStep.group(2).trim());
+				processing.submit(DEMO_QUALITY_PACK, demoStep.group(1).trim(), file.getFileName().toString(),
+						java.nio.file.Files.readAllBytes(file), java.time.LocalDate.parse(demoStep.group(3)));
 			}
 			// 시연 리허설(D-10, web/tests/rehearsal.spec.ts)이 화면으로 판을 올릴 두 예시 Pack. 정의만 적재한다:
 			// 판은 그 시험이 시나리오의 차례대로 화면에서 올린다.

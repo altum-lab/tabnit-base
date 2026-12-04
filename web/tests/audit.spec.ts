@@ -85,6 +85,39 @@ baseTest("날짜로 거르고 맞는 줄이 없으면 없다고 말한다", asyn
   await baseExpect(page.getByRole("alert")).toContainText("끝 날짜가 시작 날짜보다 앞섭니다");
 });
 
+// E-34 수용 기준: 감사 기록을 걸러 본 그대로 파일로 받는다. 파일의 행의 수 = 화면에 적힌 전체 건수 (D2 AD-526).
+baseTest("감사 기록을 걸러 본 그대로 CSV 와 JSON 으로 받으면 파일의 줄의 수가 화면의 전체 건수와 같다", async ({ page, context }) => {
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/audit");
+  await page.getByLabel("누가").fill(E2E_OTHER_USER.loginId);
+  // 거른 목록이 온 뒤에 전체 건수를 읽는다 (처음 열릴 때의 거르지 않은 목록의 수를 읽지 않게).
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes("/api/v1/audit-records?") && response.url().includes("actor=")),
+    page.getByRole("button", { name: "찾기" }).click(),
+  ]);
+  await baseExpect(page.getByRole("table", { name: "감사 기록" })).toBeVisible();
+  await baseExpect(page.getByRole("table", { name: "감사 기록" }).locator("tbody tr").first()).toContainText(E2E_OTHER_USER.loginId);
+  const total = Number(/전체 (\d+)건/.exec((await page.getByTestId("pager-position").first().textContent()) ?? "")?.[1]);
+  baseExpect(total).toBeGreaterThan(0);
+
+  const group = page.getByRole("group", { name: "감사 기록 내보내기" });
+  const [csvFile] = await Promise.all([page.waitForEvent("download"), group.getByRole("button", { name: "CSV" }).click()]);
+  baseExpect(csvFile.suggestedFilename()).toBe("audit-records.csv");
+  const csv = await (await import("node:fs/promises")).readFile(await csvFile.path(), "utf8");
+  // 머리 행 하나와 줄마다 한 행이다. 찾은 때까지의 기록으로 묶여 있어 그 뒤에 남은 줄 (이 내보내기의 줄도)은 섞이지 않는다.
+  const lines = csv.split("\r\n").filter((line) => line !== "");
+  baseExpect((lines[0] ?? "").replace("\uFEFF", "")).toBe("id,occurredAt,actor,action,target,asOf,outcome,httpStatus,detail,startedId");
+  baseExpect(lines.length - 1).toBe(total);
+
+  const [jsonFile] = await Promise.all([page.waitForEvent("download"), group.getByRole("button", { name: "JSON" }).click()]);
+  baseExpect(jsonFile.suggestedFilename()).toBe("audit-records.json");
+  const json = JSON.parse(await (await import("node:fs/promises")).readFile(await jsonFile.path(), "utf8")) as Records & { actor: string };
+  baseExpect(json.total).toBe(total);
+  baseExpect(json.records.length).toBe(total);
+  baseExpect(json.actor).toBe(E2E_OTHER_USER.loginId);
+  baseExpect(json.records.every((record) => record.actor === E2E_OTHER_USER.loginId)).toBe(true);
+});
+
 test("담당자에게는 감사 기록의 메뉴가 없고 주소로 열어도 볼 수 없으며 서버는 403 으로 막는다", async ({ page, request }) => {
   await page.goto("/");
   await expect(page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "감사 기록" })).toHaveCount(0);

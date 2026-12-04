@@ -202,6 +202,7 @@
 | 개체의 속성 값을 조회 시점으로 본다 [AD-420] | 관계 지도 (가운데 개체의 속성 값) | (보드에 기능이 없다. 카드 A-19. 기능 리스트의 1-7, 2-4) | 보기 | 4절 "속성 값의 시점 조회"와 규격 파일 (`getAttributeValuesAsOf`). 구현했다 (A-19) |
 | 가운데 개체 없이 Pack 의 지도를 본다 (한도를 넘으면 유형별 묶음) [AD-419] | 관계 지도 (전체 보기) | (보드에 기능이 없다. 카드 A-20. 기능 리스트의 2-1) | 보기 | 4절 "Pack 의 전체 지도"와 규격 파일 (`getPackRelationMap`). 구현했다 (A-20) |
 | 두 개체 사이의 가장 짧은 경로를 본다 [AD-413] | 관계 지도 (경로 찾기) | (보드에 기능이 없다. 카드 A-18. 기능 리스트의 2-3) | 보기 | 4절 "두 개체 사이의 경로"와 규격 파일 (`getRelationPath`). 구현했다 (A-18) |
+| 감사 기록을 파일로 내보낸다 [AD-526] | 감사 기록 ("이 목록 전체를 파일로 받기") | COM-03 (카드 E-34. 기능 리스트의 2-6) | 감사 보기 | 6절 "목록 내보내기"와 규격 파일 (`exportAuditRecords`). 구현했다 (E-34) |
 | 감사 기록을 걸러 본다 [AD-409] [AD-414] | 감사 기록 (감사 보기의 권한이 있을 때만 메뉴에 보인다) | COM-03 (카드 E-22. 기능 리스트의 5-2) | 감사 보기 | 9절 "감사 기록 보기"와 규격 파일 (`listAuditRecords`). 구현했다 (E-22) |
 | 감사 기록의 해시 체인을 검증한다 [AD-445] | 감사 기록 ("감사 기록 검증") | COM-03 (카드 E-27. 기능 리스트의 5-2) | 감사 보기 | 9절 "감사 기록의 검증"과 규격 파일 (`verifyAuditChain`). 구현했다 (E-27) |
 | 조치의 담당자를 손으로 바꾼다, 담당자로 고를 사용자를 본다 [AD-451] | 조치 (펼친 곳의 "담당자") | RULE-03 (카드 B-26. 기능 리스트의 4-3) | 바꾸기: 조치 결정. 고를 사용자를 보기: 보기 | 7절 "담당자 바꾸기"와 규격 파일 (`assignAction`, `listAssignableUsers`). 구현했다 (B-26) |
@@ -1080,9 +1081,10 @@ GET /api/v1/impact?entityId={출발 개체의 id}&asOf={조회 시점}&includePr
 
 ### 목록 내보내기
 
-관계, 조치, 영향 대상의 목록을 파일로 받는다. [AD-412]
+관계, 조치, 영향 대상, 감사 기록의 목록을 파일로 받는다. [AD-412] [AD-526]
 
 ```
+GET /api/v1/audit-record-exports?actor=&action=&outcome=&from=&to=&maxId=&format={csv|json}
 GET /api/v1/relation-exports?entityId={개체의 id}&asOf={조회 시점}&format={csv|json}
 GET /api/v1/action-exports?packId={Pack}&status={상태}&changeEventId={변동 이벤트}&format={csv|json}
 GET /api/v1/impact-target-exports?changeEventId={변동 이벤트}&format={csv|json}
@@ -1090,6 +1092,7 @@ GET /api/v1/impact-target-exports?changeEventId={변동 이벤트}&format={csv|j
 
 - **인자와 순서는 그 목록의 API 와 같다** (4절의 시점 조회, 이 절의 조치 목록과 변동의 영향 범위). `offset` 과 `limit` 이 없다: 나누지 않고 그 조건의 전체를 담는다. 그래서 **파일의 행 수가 목록의 전체 수(`total`)와 같다.** 전체 수와 행은 한 시점의 것으로 읽는다.
 - `format` 은 반드시 적는다: `csv` 또는 `json`. 없거나 다른 값이면 400 `INVALID_FORMAT` 이다.
+- **감사 기록의 내보내기** (`exportAuditRecords`) [AD-526]: 감사 보기 권한 (`AUDIT_READ`)이 있어야 한다 (다른 셋은 보기 권한이다). 거르는 인자와 순서 (id 의 내림차순)는 9절 "감사 기록 보기"와 같다. `offset`, `limit` 을 주면 400 이다 (`INVALID_OFFSET`, `INVALID_LIMIT`). CSV 의 열은 목록의 줄의 항목과 이름과 차례가 같다 (`id`, `occurredAt`, `actor`, `action`, `target`, `asOf`, `outcome`, `httpStatus`, `detail`, `startedId`). **내보내는 요청도 감사 기록에 남으므로** (`exportAuditRecords` 의 시작과 결과의 줄), `maxId` 없이 부르면 그 요청의 시작의 줄이 파일에 들어갈 수 있다: 화면은 찾은 때의 맨 위 줄의 id 를 `maxId` 로 보내 화면의 전체 건수와 파일의 줄의 수를 맞춘다. 같은 조건과 같은 `maxId` 에서는 글자까지 같은 파일이다.
 - **한도.** 한 번에 내보내는 행의 한도가 있다 (설치 설정 `tabnit.exports.max-rows`, 없으면 100,000). 전체 수가 한도를 넘으면 일부만 담은 파일을 주지 않고 422 `EXPORT_TOO_LARGE` 로 알린다. 한도와 같으면 준다.
 - **답은 파일이다.** `Content-Disposition: attachment` 로 파일 이름을 준다: `relations-{조회 시점}`, `actions`, `impact-targets-{적용일}` 에 `.csv` 나 `.json` 이 붙는다. 파일 이름과 내용에 받은 시각을 넣지 않는다: 같은 목록에서는 글자까지 같은 파일이 나온다.
 - **JSON.** 본문은 그 목록의 API 의 답과 같은 모양이다 (`RelationsAsOf`, `ActionList`, `ChangeImpactScope`). `offset` 은 0, `limit` 은 한도다. 영향 범위는 영향 대상 전부와 유형별·깊이별 수를 함께 담는다.

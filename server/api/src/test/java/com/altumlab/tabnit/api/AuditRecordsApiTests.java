@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.altumlab.tabnit.common.AuditEntry;
+import com.altumlab.tabnit.common.AuditRecord;
 import com.altumlab.tabnit.common.AuditLog;
 import com.altumlab.tabnit.common.AuditOutcome;
 import com.jayway.jsonpath.JsonPath;
@@ -291,6 +292,93 @@ class AuditRecordsApiTests {
 		list().param("from", "2026-03-01").param("to", "2026-03-01").andExpect(status().isOk());
 	}
 
+	// ── E-34: 감사 기록을 파일로 내보낸다 (규격의 exportAuditRecords, D7 "목록 내보내기", D2 AD-526) ────────
+
+	@Test
+	void 내보낸_파일의_줄은_같은_조건의_목록의_전체와_수와_차례가_같고_두_번_받은_파일이_같다() throws Exception {
+		Instant at = Instant.parse("2026-05-03T01:02:03.456789Z");
+		String actor = "ar-export";
+		for (int i = 0; i < 7; i++) {
+			entry(actor, at.plusSeconds(i));
+		}
+		// 값에 쉼표, 따옴표, 수식을 여는 글자가 있어도 저장된 그대로 담는다 (CSV 는 수식의 글자 앞에 작은따옴표).
+		long odd = this.audit.record(new AuditEntry(at.plusSeconds(10), actor, "submitEdition", "packId=가,나 \"다\"\n라", null,
+				AuditOutcome.FAILED, 422, "=지어낸 까닭", null));
+
+		// 목록을 둘씩 나눠 받아 잇는다. 맨 위 줄의 번호로 묶는다 (그 뒤에 생긴 줄이 섞이지 않는다).
+		List<Long> first = ids(list().param("actor", actor).param("limit", "2"));
+		String maxId = String.valueOf(first.get(0));
+		assertThat(first.get(0)).isEqualTo(odd);
+		List<Long> joined = new java.util.ArrayList<>();
+		for (int offset = 0; offset < 8; offset += 2) {
+			joined.addAll(ids(list().param("actor", actor).param("maxId", maxId).param("limit", "2")
+				.param("offset", String.valueOf(offset))));
+		}
+		assertThat(joined).hasSize(8).doesNotHaveDuplicates();
+
+		// JSON: 목록의 API 와 같은 모양이고 전체가 한 번에 온다.
+		org.springframework.test.web.servlet.MvcResult json = export().param("actor", actor).param("maxId", maxId)
+			.param("format", "json").andExpect(status().isOk())
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+				.string("Content-Disposition", "attachment; filename=\"audit-records.json\""))
+			.andExpect(jsonPath("$.total", is(8))).andExpect(jsonPath("$.offset", is(0)))
+			.andExpect(jsonPath("$.actor", is(actor))).andReturn();
+		assertThat(ids(json)).isEqualTo(joined);
+
+		// CSV: 머리 행 하나와 줄마다 한 행. 차례가 같다.
+		byte[] csv = export().param("actor", actor).param("maxId", maxId).param("format", "csv").andExpect(status().isOk())
+			.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+				.string("Content-Disposition", "attachment; filename=\"audit-records.csv\""))
+			.andReturn().getResponse().getContentAsByteArray();
+		String text = new String(csv, StandardCharsets.UTF_8);
+		assertThat(text).startsWith("\uFEFFid,occurredAt,actor,action,target,asOf,outcome,httpStatus,detail,startedId\r\n");
+		// 줄의 끝 (CRLF)으로 센다.
+		String[] lines = text.split("\r\n");
+		assertThat(lines).hasSize(1 + 8);
+		assertThat(java.util.Arrays.stream(lines).skip(1).map(line -> Long.parseLong(line.substring(0, line.indexOf(',')))).toList())
+			.isEqualTo(joined);
+		// 감사 기록은 대상의 줄바꿈을 빈칸으로 바꿔 저장한다 (common): 파일에는 저장된 그대로가 온다.
+		assertThat(lines[1]).contains("\"packId=가,나 \"\"다\"\" 라\"").contains(",FAILED,422,'=지어낸 까닭,");
+
+		// 같은 조건으로 다시 받으면 글자까지 같다.
+		assertThat(export().param("actor", actor).param("maxId", maxId).param("format", "csv").andExpect(status().isOk())
+			.andReturn().getResponse().getContentAsByteArray()).isEqualTo(csv);
+	}
+
+	@Test
+	void 내보내기는_감사_보기의_권한이_있어야_하고_틀린_입력은_거부하며_내보낸_것이_감사_기록에_남는다() throws Exception {
+		RequestPostProcessor officer = user("ar-export-officer").roles(TestRoles.OFFICER_NAMES);
+		this.mvc.perform(get("/api/v1/audit-record-exports").with(officer).param("format", "csv")).andExpect(status().isForbidden());
+		this.mvc.perform(get("/api/v1/audit-record-exports").param("format", "csv")).andExpect(status().isUnauthorized());
+
+		problem(export(), "INVALID_FORMAT", "format");
+		problem(export().param("format", "xlsx"), "INVALID_FORMAT", "format");
+		problem(export().param("format", "csv").param("outcome", "모름"), "INVALID_OUTCOME", "outcome");
+		problem(export().param("format", "csv").param("from", "2026-13-01"), "INVALID_FROM", "from");
+		problem(export().param("format", "json").param("maxId", "0"), "INVALID_MAX_ID", "maxId");
+		// 나누지 않는다: 건너뛸 수와 한 번에 받을 수는 받지 않는다.
+		problem(export().param("format", "csv").param("limit", "10"), "INVALID_LIMIT", "limit");
+		problem(export().param("format", "csv").param("offset", "1"), "INVALID_OFFSET", "offset");
+
+		RequestPostProcessor viewer = user("ar-export-viewer").roles("SYSTEM_OPERATOR");
+		long before = this.audit.lastId();
+		this.mvc.perform(get("/api/v1/audit-record-exports").with(viewer).param("actor", "ar-없는-사람").param("format", "json"))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total", is(0))).andExpect(jsonPath("$.records").isEmpty());
+		List<AuditRecord> rows = this.audit.after(before).stream().filter(row -> "ar-export-viewer".equals(row.actor())).toList();
+		assertThat(rows).extracting(AuditRecord::action).containsOnly("exportAuditRecords");
+		assertThat(rows).extracting(AuditRecord::outcome).containsExactly(AuditOutcome.STARTED, AuditOutcome.SUCCESS);
+		assertThat(rows.get(0).target()).contains("actor=ar-없는-사람").contains("format=json");
+	}
+
+	private Request export() {
+		return new Request(get("/api/v1/audit-record-exports").with(ADMIN));
+	}
+
+	private static List<Long> ids(org.springframework.test.web.servlet.MvcResult result) throws Exception {
+		List<Number> ids = JsonPath.read(result.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.records[*].id");
+		return ids.stream().map(Number::longValue).toList();
+	}
+
 	// ── 도우미 ────────────────────────────────────────────────
 
 	private Request list() {
@@ -313,6 +401,10 @@ class AuditRecordsApiTests {
 
 		ResultActions andExpect(org.springframework.test.web.servlet.ResultMatcher matcher) throws Exception {
 			return AuditRecordsApiTests.this.mvc.perform(this.builder).andExpect(matcher);
+		}
+
+		org.springframework.test.web.servlet.MvcResult andReturn() throws Exception {
+			return AuditRecordsApiTests.this.mvc.perform(this.builder).andReturn();
 		}
 	}
 

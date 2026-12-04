@@ -14,7 +14,11 @@ export interface paths {
         /** 개체의 관계 가운데 조회 시점에 유효한 것을 돌려준다 */
         get: operations["getRelationsAsOf"];
         put?: never;
-        post?: never;
+        /**
+         * 관계 하나를 등록한다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 이미 있는 두 개체 사이의 관계 하나를 넣는다: 그 관계 유형과 양 끝의 유형의 "직접 등록" 입력 자료 (id 는 direct-relation: 으로 시작한다)의 변경 묶음 하나가 되어, 판이 하나 생기고 추가의 변동 이벤트가 판 올리기와 같은 차례로 처리된다 (같은 출발과 도착을 다시 등록하면 변경의 변동이다). 관계는 적용일부터 유효하다. **겹치는 관계는 자동으로 끝낸다** (등록할 때만이다. 판 올리기는 다른 입력 자료의 관계를 끝내지 않는다): 같은 관계 (출발, 도착, 유형이 같다)가 그 날에 유효하면 그것을 적용일로 끝내고 새 관계를 그 날부터 넣는다. replaceExisting 이 true 이면 도착이 달라도 같은 출발의 같은 유형의 관계를 끝낸다. 누가 넣은 관계든 끝낸다. 종료일은 제외이므로 하루도 비지 않는다. 끝낸 것은 답의 endedRelations 와 그 판의 알림 (ENDED_RELATION)에 있다. 끝낼 수 없는 관계와 겹치면 받지 않는다 (409 RELATION_NOT_ENDABLE: 그 날 시작한 관계, 종료일이 이미 적힌 같은 관계). Pack 의 제약은 걸지 않는다 (어기면 제약의 위반 보고에 나온다)
+         */
+        post: operations["registerRelation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -56,7 +60,7 @@ export interface paths {
         put?: never;
         /**
          * 개체 하나를 등록한다
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 밖의 시스템은 그 권한의 토큰으로 부른다. 새 개체 하나와 그 속성 값을 넣는다: 그 유형의 "직접 등록" 입력 자료 (id 는 direct:유형)의 변경 묶음 하나가 되어, 판이 하나 생기고 추가의 변동 이벤트가 판 올리기와 같은 차례로 처리된다 (영향 범위, 규칙, 조치). 값은 적용일부터 유효하다. 이미 있는 개체는 받지 않는다 (409 ENTITY_EXISTS: 파일로 들어왔든, 직접 등록했든, 관계의 끝으로만 만들어졌든). Pack 의 제약을 어기는 개체는 받지 않는다 (400 CONSTRAINT_VIOLATION, violations 에 어긴 것이 모두 있다. 값을 하나도 주지 않은 등록에도 건다): 판으로 올리는 자료가 제약을 어겨도 받고 보고하는 것과 다르다. 관계는 등록하지 않는다. 등록한 개체를 고치거나 지우는 길은 없다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 밖의 시스템은 그 권한의 토큰으로 부른다. 새 개체 하나와 그 속성 값을 넣는다: 그 유형의 "직접 등록" 입력 자료 (id 는 direct:유형)의 변경 묶음 하나가 되어, 판이 하나 생기고 추가의 변동 이벤트가 판 올리기와 같은 차례로 처리된다 (영향 범위, 규칙, 조치). 값은 적용일부터 유효하다. 이미 있는 개체는 받지 않는다 (409 ENTITY_EXISTS: 파일로 들어왔든, 직접 등록했든, 관계의 끝으로만 만들어졌든). Pack 의 제약을 어기는 개체는 받지 않는다 (400 CONSTRAINT_VIOLATION, violations 에 어긴 것이 모두 있다. 값을 하나도 주지 않은 등록에도 건다): 판으로 올리는 자료가 제약을 어겨도 받고 보고하는 것과 다르다. relations 로 그 개체의 관계를 함께 등록한다 (registerRelation 과 같은 규칙이고 관계마다 판이 하나 더 생긴다. 모두 되거나 모두 안 된다. 함께 주는 관계는 그 개체의 제약에 센다). 등록한 개체를 고치거나 지우는 길은 없다
          */
         post: operations["registerEntity"];
         delete?: never;
@@ -2774,6 +2778,8 @@ export interface components {
         };
         /** @description 개체 하나를 등록한 결과 */
         EntityRegistration: {
+            /** @description 함께 등록한 관계. 요청이 준 차례다. 관계를 주지 않았으면 비어 있다 */
+            relations: components["schemas"]["RegisteredRelation"][];
             packId: string;
             /**
              * Format: date
@@ -2803,6 +2809,93 @@ export interface components {
                 /** @description 이 변동으로 만든 조치의 수 */
                 actionCount: number;
             } | null;
+            /** @description 등록은 됐는데 변동의 처리를 시작하지 못했는가. 그러면 변동은 대기로 남아 다음 처리에서 처리된다 */
+            processingNotStarted: boolean;
+        };
+        /** @description 관계의 한쪽 끝의 개체 */
+        RelationEnd: {
+            /** @description 개체 유형의 이름. 그 관계 유형의 그 끝의 유형이거나 그 하위 유형이어야 한다 */
+            entityType: string;
+            /** @description 개체의 키. 출발과 도착의 키를 이은 글자가 200자까지다 */
+            key: string;
+        };
+        /** @description 등록할 관계 하나 */
+        RelationToRegister: {
+            /** @description 관계 유형의 이름. 그 Pack 의 온톨로지에 있어야 한다 */
+            relationType: string;
+            from: components["schemas"]["RelationEnd"];
+            to: components["schemas"]["RelationEnd"];
+            /** @description true 이면 도착이 달라도 같은 출발의 같은 유형의 관계를 끝낸다 (예: 소속이 바뀐다). 없거나 false 이면 같은 관계 (출발, 도착, 유형이 같다)만 끝낸다 */
+            replaceExisting?: boolean;
+        };
+        /** @description 등록이 자동으로 끝낸 관계 하나 */
+        EndedRelation: {
+            relationId: string;
+            relationType: string;
+            fromEntityId: string;
+            toEntityId: string;
+            /**
+             * Format: date
+             * @description 그 관계가 시작한 날
+             */
+            validFrom: string;
+            /**
+             * Format: date
+             * @description 끝낸 날 (제외). 등록의 적용일이다. 이 날부터 유효하지 않다
+             */
+            endedOn: string;
+            /** @description 바꾸는 등록이어서 끝낸 도착이 다른 관계인가. false 이면 같은 관계를 다시 등록해 끝낸 것이다 */
+            replaced: boolean;
+            /** @description 그 관계를 넣었던 입력 자료 */
+            inputSourceId: string;
+            inputSourceLabel: string;
+            /** @description 그 관계를 넣었던 판의 번호 */
+            editionNo: number;
+        };
+        /** @description 등록한 관계 하나와 그 근거 */
+        RegisteredRelation: {
+            relationType: string;
+            from: components["schemas"]["EntityRef"];
+            to: components["schemas"]["EntityRef"];
+            /**
+             * Format: date
+             * @description 관계가 유효해지는 날. 등록의 적용일이다
+             */
+            validFrom: string;
+            /** @description 이 등록이 자동으로 끝낸 관계. 관계의 식별자의 글자 코드 순이다 */
+            endedRelations: components["schemas"]["EndedRelation"][];
+            /** @description 근거. 어느 입력 자료의 어느 판으로 들어갔는가 */
+            basis: {
+                /** @description 그 관계의 직접 등록 입력 자료의 id. "direct-relation" 과 쌍점으로 시작한다 */
+                inputSourceId: string;
+                inputSourceLabel: string;
+                editionNo: number;
+                /** Format: date */
+                effectiveDate: string;
+            };
+            /** @description 이 등록이 만든 판 (변경 묶음)의 id */
+            editionId: string;
+            /** @description 이 등록의 변동 이벤트의 id. 읽지 못했으면 null (등록은 됐다) */
+            changeEventId: string | null;
+            /** @description 그 변동 이벤트의 처리 결과. 변동 이벤트를 읽지 못했으면 null */
+            processing: {
+                /** @enum {string} */
+                status: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
+                failedStage: string | null;
+                failureCode: string | null;
+                /** @description 이 변동으로 만든 조치의 수 */
+                actionCount: number;
+            } | null;
+        };
+        /** @description 관계 하나를 등록한 결과 */
+        RelationRegistration: {
+            packId: string;
+            /**
+             * Format: date
+             * @description 조회 시점. 이 등록의 적용일이다
+             */
+            asOf: string;
+            relation: components["schemas"]["RegisteredRelation"];
             /** @description 등록은 됐는데 변동의 처리를 시작하지 못했는가. 그러면 변동은 대기로 남아 다음 처리에서 처리된다 */
             processingNotStarted: boolean;
         };
@@ -3379,7 +3472,7 @@ export interface components {
         };
         /** @description 투입의 알림 하나. 종류와 이유의 코드와 값, 그리고 그것을 풀어 쓴 문구다 */
         EditionNotice: {
-            /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED, QUARANTINED_ROW (점수가 기준에 못 미쳐 격리한 행. 코드 BELOW_THRESHOLD), AUTO_DECIDED_ROW (남긴 판정으로 자동으로 처리한 행. 코드 RULE_APPROVED 그 판에 넣었다, RULE_REJECTED 넣지 않았다) */
+            /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED, QUARANTINED_ROW (점수가 기준에 못 미쳐 격리한 행. 코드 BELOW_THRESHOLD), AUTO_DECIDED_ROW (남긴 판정으로 자동으로 처리한 행. 코드 RULE_APPROVED 그 판에 넣었다, RULE_REJECTED 넣지 않았다), ENDED_RELATION (관계의 등록이 자동으로 끝낸 관계. 코드 SAME_RELATION 같은 관계를 다시 등록했다, REPLACED 바꾸는 등록이다). 등록이 끝낸 관계를 파일의 판이 여전히 적으면 RELATION_CONFLICT 의 코드 ENDED_BY_REGISTRATION 이고, 직접 등록한 값과 다른 값을 가져온 속성은 ATTRIBUTE_CONFLICT 의 코드 DIRECTLY_REGISTERED_VALUE 다 */
             kind: string;
             /** @description 걸린 행의 번호 */
             rowNo: number;
@@ -3413,7 +3506,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -3478,6 +3571,44 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    registerRelation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelationToRegister"] & {
+                    packId: string;
+                    /**
+                     * Format: date
+                     * @description 적용일. 관계가 이 날부터 유효하고 변동의 날짜가 된다. 없으면 설치 설정의 시간대에서의 오늘. 0001-01-02 부터 9999-12-31 까지. 같은 관계 유형과 양 끝의 유형의 앞 등록의 적용일보다 앞설 수 없다
+                     */
+                    effectiveDate?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 등록했다. 등록한 관계, 끝낸 관계, 조회 시점 (적용일), 근거, 변동 이벤트와 그 처리 결과 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationRegistration"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3576,6 +3707,8 @@ export interface operations {
                     values?: {
                         [key: string]: string | number | boolean;
                     };
+                    /** @description 함께 등록할 관계. 한쪽 끝 (from 이나 to)이 이 개체여야 한다. 반대쪽 끝은 이미 있는 개체여야 한다. 서로 겹치지 않아야 한다 (같은 관계를 두 번 적거나, 같은 출발의 같은 유형의 관계를 여럿 적으면서 replaceExisting 을 적으면 400 INVALID_RELATIONS). 없으면 관계 없이 등록한다 */
+                    relations?: components["schemas"]["RelationToRegister"][];
                     /**
                      * Format: date
                      * @description 적용일. 값이 이 날부터 유효하고 변동의 날짜가 된다. 없으면 설치 설정의 시간대에서의 오늘. 0001-01-02 부터 9999-12-31 까지. 같은 유형의 앞 등록의 적용일보다 앞설 수 없다

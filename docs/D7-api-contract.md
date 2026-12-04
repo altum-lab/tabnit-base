@@ -109,7 +109,7 @@
     | 권한 | 할 수 있는 일 |
     |---|---|
     | `READ` 보기 | 조회 모두 (관계, 지도, 경로, 영향 범위, 변동, 조치, Pack 의 정의와 적재 이력, 철회의 차례, 소스의 목록), 규칙 돌려 보기, 내보내기, 자기 수신함과 그 읽음 표시, 담당자로 고를 사람의 목록 |
-    | `EDITION_WRITE` 판 올리기 | 판 올리기, 올리지 않고 매핑에 돌려 보기, 소스에서 읽어 오기 [AD-492], 수집의 예약과 지금 돌리기 [AD-499], 개체를 하나씩 등록하기 (4절 "개체 등록"), 격리된 행의 판정 (5절 "품질 게이트와 격리"), 변동 피드 (5절 "변동 피드") |
+    | `EDITION_WRITE` 판 올리기 | 판 올리기, 올리지 않고 매핑에 돌려 보기, 소스에서 읽어 오기 [AD-492], 수집의 예약과 지금 돌리기 [AD-499], 개체와 관계를 하나씩 등록하기 [AD-535] (4절 "개체 등록"), 격리된 행의 판정 (5절 "품질 게이트와 격리"), 변동 피드 (5절 "변동 피드") |
     | `ACTION_DECIDE` 조치 결정 | 조치의 상태를 바꾸기 (하나씩, 묶어서), 담당자 바꾸기 |
     | `PACK_MANAGE` Pack 관리 | Pack 적재, 서버에 놓인 Pack 의 폴더 보기, 검증 질문 돌리기, 적재의 요청과 요청의 목록과 승인·반려 [AD-498] |
     | `CHANGE_MANAGE` 변동 관리 | 처리되지 않은 변동을 다시 처리하기, 변동 이벤트의 철회와 되돌리기 |
@@ -226,6 +226,7 @@
 | 격리된 행을 보고 승인하거나 반려한다 [AD-471] [AD-496] | 변동 감지 화면의 "격리된 행" | LINK-03 (카드 C-22. 기능 리스트의 1-4) | 보기: 보기. 판정: 판 올리기 | 5절 "품질 게이트와 격리"와 규격 파일 (`listQuarantinedRows`, `decideQuarantinedRow`). 구현했다 (C-22) |
 | 판정을 남겨 다음에 자동으로 처리하고, 남긴 판정을 보고 끈다 [AD-531] | 변동 감지 화면의 "격리된 행"의 "남긴 판정" | LINK-03 (카드 C-29. 기능 리스트의 1-4) | 보기: 보기. 남기기와 끄기: 판 올리기 | 5절 "품질 게이트와 격리"와 규격 파일 (`decideQuarantinedRow` 의 `remember`, `listQuarantineRules`, `disableQuarantineRule`). 구현했다 (C-29) |
 | 개체 하나를 등록한다 (제약을 어기면 거부, 이미 있으면 409) [AD-476] [AD-495] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-20. 기능 리스트의 1-5, 2-5) | 판 올리기 | 4절 "개체 등록"과 규격 파일 (`registerEntity`). 구현했다 (C-20) |
+| 관계 하나를 등록한다 (겹치는 관계는 자동으로 끝낸다) [AD-477] [AD-535] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-27. 기능 리스트의 2-5) | 판 올리기 | 4절 "관계 등록"과 규격 파일 (`registerRelation`, `registerEntity` 의 `relations`). 구현했다 (C-27) |
 
 뼈대 확인용이던 `GET /api/ping` 은 시점 조회 API 가 생기면서 지웠다 (SK-07).
 
@@ -524,7 +525,8 @@ POST /api/v1/entities
 - **하는 일**: 그 유형의 **"직접 등록" 입력 자료** (`direct:유형`. D3 6절 "직접 등록")의 변경 묶음 하나로 넣는다. 판이 하나 생기고, 추가의 변동 이벤트 하나가 판 올리기와 같은 차례로 처리된다 (영향 범위, 규칙, 조치). 값은 적용일부터 유효하고 출처는 그 판이다. 같은 날 여러 개체를 등록할 수 있다.
 - **이미 있는 개체는 받지 않는다** (409 `ENTITY_EXISTS`). 파일로 들어온 개체, 직접 등록한 개체, 관계의 끝으로만 만들어진 개체가 모두 "있는" 개체다. **뒤의 판에서 빠져 값과 관계가 모두 끝난 개체도 있는 개체다** (개체는 지우지 않는다): 같은 키로 다시 등록하지 못한다. 되살리려면 그 입력 자료의 판에 다시 담는다. 값이 같아도 달라도 같다: 등록은 새 개체만 받는다. **고치거나 지우는 길은 없다.**
 - **제약을 어기는 개체는 받지 않는다** (400 `CONSTRAINT_VIOLATION`) [AD-476]. 등록할 개체 하나와 그 값을 Pack 의 제약에 건다. **값을 하나도 주지 않은 등록도 건다**: 등록하려는 개체는 있게 될 개체다 (제약의 위반 보고는 값도 관계도 없는 개체를 그 날짜에 없는 것으로 보지만 [AD-397], 등록은 그렇게 보지 않는다. 있어야 하는 속성의 제약을 값 없이 지나치지 못한다). 어긴 것 (`sh:Violation`)이 하나라도 있으면 아무것도 넣지 않고, 어긴 것을 모두 `violations` 에 담는다 (`attribute`, `value`, `constraintKind`, `constraintName`, `message`). `field` 는 처음 어긴 속성 (`values.속성`)이다. 경고와 알림은 막지 않는다. **판으로 올리는 자료는 지금처럼 받고 보고한다** (4절 "제약의 위반").
-  - 거는 것은 등록할 개체 하나다. 관계를 세는 제약 (관계가 하나 이상 있어야 한다 따위)이 걸린 유형은 관계 없이 등록할 수 없다: 관계의 등록은 뒤의 카드다 (C-27).
+  - 거는 것은 등록할 개체 하나다. 관계를 세는 제약 (관계가 하나 이상 있어야 한다 따위)이 걸린 유형은 관계 없이 등록할 수 없다: `relations` 로 관계를 함께 준다 (아래 "관계 등록"). 함께 주는 관계는 그 개체의 제약에 센다.
+- **관계를 함께 등록한다** [AD-535] (카드 C-27): 요청의 `relations` (50개까지)에 관계를 적는다. 하나하나의 모양과 규칙은 아래 "관계 등록"과 같다 (`relationType`, `from`, `to`, `replaceExisting`). **한쪽 끝은 등록하는 개체여야 한다** (400 `RELATION_NOT_OF_ENTITY`). 반대쪽 끝은 이미 있는 개체여야 한다. 개체가 한 판, 관계마다 한 판이 생긴다. **모두 되거나 모두 안 된다.** 응답의 `relations` 에 관계마다의 답이 요청의 차례로 있다 (관계를 주지 않았으면 빈 목록). 틀린 관계의 `field` 는 `relations[0].from.key` 처럼 자리를 적는다.
 - **응답 (201)**: `packId`, `asOf` (조회 시점: 이 등록의 적용일), `entity` (등록한 개체. 2절 "개체"의 모양. 표시 이름은 그 날의 값), `basis` (근거: `inputSourceId`, `inputSourceLabel`, `editionNo`, `effectiveDate`), `editionId`, `changeEventId`, `processing` (`status`, `failedStage`, `failureCode`, `actionCount`), `processingNotStarted`.
 - 변동의 처리가 실패해도 등록은 된 것이다 (201 이고 `processing.status` 가 `FAILED`): 처리되지 않은 변동으로 남아 다시 처리한다 (5절).
 
@@ -549,7 +551,43 @@ POST /api/v1/entities
 - 422 는 판 올리기의 거부와 같은 모양이다 (`EDITION_REJECTED`, `reasonCode`): 제목 (`title`)과, 적용일의 차례가 아닌 이유의 문구는 판 올리기의 것을 그대로 쓴다 (파일을 말한다). 등록에서 보게 되는 이유는 적용일의 차례 (`EFFECTIVE_DATE_BEFORE_PREVIOUS`)이고 그 문구는 `effectiveDate` 를 고치라고 알린다.
 - 등록은 됐는데 그 뒤에 답을 만들려고 읽다가 실패하면 500 이다: 다시 보내면 409 다 (등록은 되어 있다). 판과 변동 이벤트는 판의 목록과 변동 이벤트의 목록에서 본다.
 - **등록한 개체에 파일의 판이 값을 가져오면** [AD-534] (카드 C-28): 같은 값이면 아무 일도 없다. 다른 값이면 그 값만 넣지 않고 판의 알림에 남는다 (`kind` `ATTRIBUTE_CONFLICT`, `code` `DIRECTLY_REGISTERED_VALUE`. 문구에 넣지 않은 값과 직접 등록한 값, 어떻게 하면 되는지가 있다). 올린 결과와 지난 판 (`getEdition`)과 돌려 보기의 `notices` 에서 본다. 판은 받아들인다.
-- 하지 않은 것: 관계의 등록과 겹치는 관계의 자동 종료 (C-27 [AD-477]), 등록한 개체를 고치거나 지우기 (그래서 파일의 판과 부딪힌 값을 푸는 길도 없다), 여러 개체를 한 번에 등록하기, 화면.
+- 하지 않은 것: 등록한 개체를 고치거나 지우기 (그래서 파일의 판과 부딪힌 값을 푸는 길도 없다), 여러 개체를 한 번에 등록하기, 화면.
+
+### 관계 등록
+
+```
+POST /api/v1/relations
+```
+
+이미 있는 두 개체 사이의 관계 하나를 등록한다. 규격은 `registerRelation`. [AD-477] [AD-535] (카드 C-27. 무엇이 일어나는지는 D3 6절 "직접 등록"의 관계의 등록)
+
+- **권한**: 판 올리기 (`EDITION_WRITE`).
+- **요청** (JSON): `packId`, `relationType`, `from` 과 `to` (각각 `entityType`, `key`), `replaceExisting` (참·거짓. 없으면 거짓), `effectiveDate` (없으면 오늘: 개체 등록과 같다).
+- **하는 일**: 그 관계 유형과 양 끝의 유형의 "직접 등록" 입력 자료 (`direct-relation:` 으로 시작한다)의 변경 묶음 하나로 넣는다. 판이 하나 생기고 변동 이벤트 하나 (처음이면 추가, 같은 출발과 도착을 다시 등록하면 변경)가 판 올리기와 같은 차례로 처리된다. 관계는 적용일부터 유효하다.
+- **겹치는 관계를 자동으로 끝낸다**: 같은 관계 (출발, 도착, 유형이 같다)가 적용일에 유효하면 그것을 적용일로 끝내고 새로 넣는다. `replaceExisting` 이 참이면 도착이 달라도 같은 출발의 같은 유형의 관계를 끝낸다. 누가 넣은 관계든 끝낸다. 자동으로 끝내는 것은 등록뿐이다: 판 올리기는 다른 입력 자료의 관계를 끝내지 않는다.
+- **제약은 걸지 않는다.** 어기면 제약의 위반 보고에 나온다 (4절 "제약의 위반").
+- **응답 (201)**: `packId`, `asOf` (이 등록의 적용일), `relation`, `processingNotStarted`. `relation` 은 `relationType`, `from` 과 `to` (2절 "개체"의 모양), `validFrom`, `endedRelations`, `basis`, `editionId`, `changeEventId`, `processing` 이다. `endedRelations` 는 자동으로 끝낸 관계마다 `relationId`, `relationType`, `fromEntityId`, `toEntityId`, `validFrom`, `endedOn` (끝낸 날, 제외), `replaced` (바꾸느라 끝낸 도착이 다른 관계인가), 그것을 넣었던 `inputSourceId`, `inputSourceLabel`, `editionNo` 다. 관계의 식별자의 글자 코드 순이다. 끝낸 것은 그 판의 알림 (`ENDED_RELATION`)에도 있다.
+
+| 상황 | HTTP 상태 | `code` |
+|---|---|---|
+| `packId` 가 없다 | 400 | `MISSING_PACK_ID` |
+| 그런 Pack 이 없다 | 404 | `PACK_NOT_FOUND` |
+| `relationType` 이 없다 | 400 | `MISSING_RELATION_TYPE` |
+| `from` 이나 `to` 가 없거나 유형과 키의 글자가 아니다 | 400 | `INVALID_RELATION_END` |
+| `replaceExisting` 이 참·거짓이 아니다 | 400 | `INVALID_REPLACE_EXISTING` |
+| 적용일이 틀렸다 | 400 | `INVALID_EFFECTIVE_DATE` |
+| 그런 관계 유형이 없다 | 400 | `UNKNOWN_RELATION_TYPE` |
+| 그런 개체 유형이 없다 | 400 | `UNKNOWN_ENTITY_TYPE` |
+| 끝의 유형이 그 관계 유형의 것 (이나 그 하위 유형)이 아니다 | 400 | `RELATION_TYPE_MISMATCH` |
+| 키가 틀렸다 (개체 등록의 키와 같은 규칙. 두 키를 이은 글자가 200자를 넘는다) | 400 | `INVALID_KEY` |
+| 출발과 도착이 같은 개체다 | 400 | `SELF_RELATION` |
+| 끝의 개체가 없다 | 404 | `RELATION_END_NOT_FOUND` |
+| 끝낼 수 없는 관계와 겹친다 (그 날 시작한 관계, 종료일이 이미 적힌 같은 관계) | 409 | `RELATION_NOT_ENDABLE` |
+| 같은 관계 유형과 양 끝의 유형의 앞 등록보다 앞선 적용일 | 422 | `EDITION_REJECTED` (`reasonCode` `EFFECTIVE_DATE_BEFORE_PREVIOUS`) |
+
+- 개체 등록에 함께 줄 때의 것: `relations` 가 목록이 아니거나 50개를 넘거나, 서로 겹친다 (같은 관계를 두 번 적었다, 같은 출발의 같은 유형의 관계를 여럿 적으면서 `replaceExisting` 을 적었다. 400 `INVALID_RELATIONS`, `field` 는 `relations[1]` 처럼 뒤의 것의 자리), 목록의 것이 객체가 아니다 (400 `INVALID_RELATION`), 한쪽 끝이 등록하는 개체가 아니다 (400 `RELATION_NOT_OF_ENTITY`).
+- 감사 기록: `registerRelation` (`target` 에 `packId=`, `relationType=`, `from=`, `to=`, `detail` 에 `outcome=`, `editionId=`, `replaceExisting=`, `ended=` 끝낸 관계의 수). 개체 등록에 함께 주면 `registerEntity` 의 `detail` 에 `relations=` 관계의 수가 더해진다.
+- 하지 않은 것: 직접 등록한 관계를 고치거나 지우기 (끝내려면 바꾸는 등록을 한다), 시작일을 적용일과 다르게 주거나 종료일을 주기, 여러 관계를 한 번에 따로 등록하기, 화면.
 
 ## 5. 판 올리기
 

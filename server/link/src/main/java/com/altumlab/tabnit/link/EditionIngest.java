@@ -143,6 +143,107 @@ public class EditionIngest {
     }
 
     /**
+     * 한 요청의 등록 하나: 변경 묶음 하나다 (카드 C-27).
+     *
+     * @param pack 그 입력 자료의 매핑을 더한 정의 ({@link DirectRegistration#withSource}, {@link RelationRegistration#withSource})
+     * @param ends 관계의 등록이 끝낼 관계. 개체의 등록에는 비어 있다
+     */
+    public record Submission(PackDefinition pack, String inputSourceId, byte[] content, List<RelationRegistration.Ended> ends) {
+
+        public Submission {
+            Objects.requireNonNull(pack, "Pack 의 정의는 반드시 있어야 합니다");
+            Objects.requireNonNull(inputSourceId, "입력 자료의 식별자는 반드시 있어야 합니다");
+            content = Objects.requireNonNull(content, "묶음의 내용은 반드시 있어야 합니다").clone();
+            ends = List.copyOf(ends);
+        }
+    }
+
+    /** 함께 넣는 등록 가운데 하나를 받지 않았다. 아무것도 남지 않는다. 몇 번째인지와 그 결과를 담는다. */
+    public static final class NotAcceptedException extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final int index;
+
+        private final transient IngestResult result;
+
+        NotAcceptedException(int index, IngestResult result) {
+            super("함께 넣는 등록 가운데 " + (index + 1) + "번째를 받지 않았습니다: " + result.outcome()
+                    + (result.reasonCode() == null ? "" : " (" + result.reasonCode() + ")"));
+            this.index = index;
+            this.result = result;
+        }
+
+        /** 받지 않은 등록의 자리. 0 부터. */
+        public int index() {
+            return this.index;
+        }
+
+        public IngestResult result() {
+            return this.result;
+        }
+    }
+
+    /**
+     * 한 요청의 등록들을 함께 넣는다 (카드 C-27, D3 6절 "직접 등록", D2 AD-535): 개체 하나와 그 관계들, 또는 관계 하나.
+     * 등록마다 변경 묶음 하나이고 준 차례대로 넣는다. **모두 되거나 모두 안 된다**: 하나라도 받지 않으면 (거부, 바뀌는
+     * 것 없음) 앞의 것까지 되돌리고 {@link NotAcceptedException} 을 던진다. 그때는 투입 기록도 남지 않는다.
+     *
+     * @return 등록마다의 결과. 준 차례다. 모두 받아들인 것이다
+     * @throws NotAcceptedException 하나를 받지 않았을 때
+     * @throws IngestFailedException 저장소가 받지 않았을 때
+     */
+    public List<IngestResult> ingestTogether(List<Submission> submissions, LocalDate effectiveDate, Instant receivedAt) {
+        Objects.requireNonNull(submissions, "등록의 목록은 반드시 있어야 합니다");
+        Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
+        Objects.requireNonNull(receivedAt, "받은 때는 반드시 있어야 합니다");
+        if (submissions.isEmpty()) {
+            throw new IllegalArgumentException("등록이 하나도 없습니다.");
+        }
+        if (!effectiveDate.isAfter(EARLIEST)) {
+            throw new IllegalArgumentException("변경 묶음의 적용일은 " + EARLIEST.plusDays(1) + " 부터 받습니다: " + effectiveDate
+                    + ". 적용일을 확인하세요.");
+        }
+        List<Attempt> attempts = new ArrayList<>();
+        for (Submission submission : submissions) {
+            requireAcceptable(submission.pack(), submission.inputSourceId(), effectiveDate, receivedAt);
+            if (submission.content().length > maxFileBytes) {
+                throw new IllegalArgumentException("등록의 묶음이 너무 큽니다: " + submission.content().length + "바이트.");
+            }
+            attempts.add(new Attempt(submission.pack().packId(), submission.inputSourceId(), null, effectiveDate,
+                    receivedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS), LinkHash.sha256Hex(submission.content()),
+                    EditionKind.PARTIAL));
+        }
+        try {
+            return transaction.execute(status -> {
+                List<IngestResult> results = new ArrayList<>();
+                for (int i = 0; i < submissions.size(); i++) {
+                    Submission submission = submissions.get(i);
+                    IngestResult result;
+                    try {
+                        result = decide(submission.pack(), attempts.get(i), submission.content(), submission.ends());
+                    }
+                    catch (TableFileRejectedException e) {
+                        result = new IngestResult(IngestOutcome.REJECTED, null, e.code(), e.detail(), null);
+                    }
+                    if (result.outcome() != IngestOutcome.ACCEPTED) {
+                        throw new NotAcceptedException(i, result);
+                    }
+                    results.add(result);
+                }
+                return results;
+            });
+        }
+        catch (NotAcceptedException e) {
+            throw e;
+        }
+        catch (RuntimeException e) {
+            throw new IngestFailedException("등록을 저장하지 못했습니다. 이 요청에서 넣은 것은 남지 않았습니다. 까닭: " + e.getMessage(),
+                    e);
+        }
+    }
+
+    /**
      * 파일 하나를 넣지 않고 돌려 본다 (카드 C-17, D2 AD-440). 지금 넣으면 어떻게 되는가를 답한다.
      *
      * <p>{@link #ingest} 와 같은 차례로 가린다: 크기, 바로 앞 판과 내용이 같은가, 적용일과 받은 때의 차례, 파일을 읽고
@@ -200,7 +301,8 @@ public class EditionIngest {
                 // 계획까지만 세운다. 적용하지 않는다.
                 // 돌려 보기도 남긴 판정대로 가린다: 돌려 본 결과가 실제로 넣은 결과와 같다 (카드 C-29).
                 EditionPlan plan = executor.plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems,
-                        EditionKind.FULL, false, QuarantineRules.active(jdbc, pack.packId(), inputSourceId));
+                        EditionKind.FULL, false, QuarantineRules.active(jdbc, pack.packId(), inputSourceId),
+                        RegisteredRelations.load(jdbc, pack.packId()));
                 return new IngestPreview(IngestOutcome.ACCEPTED, editionNo, previousId[0], null, null, plan.outcome);
             });
         }
@@ -252,6 +354,13 @@ public class EditionIngest {
 
     /** 트랜잭션 안에서: 앞 판을 보고 받을지 정하고, 받으면 모두 저장한다. */
     private IngestResult decide(PackDefinition pack, Attempt attempt, byte[] content) {
+        return decide(pack, attempt, content, List.of());
+    }
+
+    /**
+     * @param ends 관계의 등록이 지금 끝낼 관계 (카드 C-27). 그 밖의 투입에서는 비어 있다
+     */
+    private IngestResult decide(PackDefinition pack, Attempt attempt, byte[] content, List<RelationRegistration.Ended> ends) {
         // 같은 입력 자료의 투입이 겹치면 판 번호가 엇갈린다. 트랜잭션이 끝날 때까지 이 입력 자료를 잡아 둔다.
         jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> {
         }, LinkOrder.join(List.of(attempt.packId(), attempt.inputSourceId())));
@@ -263,7 +372,10 @@ public class EditionIngest {
         if (!latest.isEmpty()) {
             Edition previous = latest.get(0);
             before = previous;
-            if (previous.kind() == attempt.kind() && previous.contentHash().equals(attempt.contentHash())) {
+            // 관계의 등록은 내용이 앞의 등록과 같아도 계획을 세워 본다 (카드 C-27): 같은 관계를 다시 등록하면 앞의 것을 끝내고
+            // 새로 넣고, 그 사이 다른 등록이 그 관계를 끝냈으면 새로 넣는다. 바뀌는 것이 없으면 계획이 그렇게 답한다.
+            if (previous.kind() == attempt.kind() && previous.contentHash().equals(attempt.contentHash())
+                    && !RelationRegistration.isDirectRelation(attempt.inputSourceId())) {
                 // 내용이 바로 앞 판과 같으면 적용일이 달라도 판을 만들지 않는다 (D2 AD-155). 종류도 같아야 한다:
                 // 같은 바이트라도 전체 판과 변경 묶음은 뜻이 다르다 (전체 판은 담기지 않은 행을 지운다). 종류가 다르면
                 // 계획을 세워 본다.
@@ -290,9 +402,14 @@ public class EditionIngest {
             .join(List.of(attempt.packId(), attempt.inputSourceId(), Integer.toString(editionNo)));
         // 계획: 앞 판과 견줘 이을 것, 끝낼 것, 새로 넣을 것을 가린다. 파일이 틀렸거나 끝낼 수 없는 것이 있으면 예외가 나간다.
         // 승인한 행을 넣는 계획은 점수를 매기지 않는다: 남긴 판정도 보지 않는다.
+        // 직접 등록한 관계와 등록이 끝낸 관계의 기록을 함께 본다 (카드 C-27): 등록이 끝낸 것을 파일의 판이 되살리거나 다시
+        // 끝내지 않고, 직접 등록한 것과 같은 관계는 넣지 않는다.
+        RegisteredRelations.View registered = RegisteredRelations.load(jdbc, attempt.packId());
+        registered.endNow().putAll(RelationRegistration.endNow(ends));
         EditionPlan plan = executor.plan(pack, attempt.inputSourceId(), content, editionNo, attempt.effectiveDate(),
                 previousItems, attempt.kind(), attempt.releaseOf() != null, attempt.releaseOf() != null ? java.util.Map.of()
-                        : QuarantineRules.active(jdbc, attempt.packId(), attempt.inputSourceId()));
+                        : QuarantineRules.active(jdbc, attempt.packId(), attempt.inputSourceId()),
+                registered);
         if (partial && plan.outcome.changes().isEmpty() && plan.outcome.quarantined().isEmpty()) {
             // 바꾸는 것이 하나도 없는 변경 묶음은 판을 만들지 않는다: 같은 묶음을 두 번 넣은 결과가 한 번 넣은 것과 같다.
             // 저장소에 쓸 것이 있으면 그 항목이 만든 것이 달라져 변동이 있다: 변동이 없으면 쓸 것도 없다.
@@ -320,6 +437,10 @@ public class EditionIngest {
         // 적용: 이 트랜잭션에 함께 든다. 저장소가 받지 않으면 예외가 나가고 모두 되돌려진다.
         executor.apply(plan, attempt.inputSourceId(), editionNo, attempt.receivedAt());
         store(attempt, editionId, editionNo, content, plan);
+        if (RelationRegistration.isDirectRelation(attempt.inputSourceId())) {
+            // 등록한 관계와 끝낸 관계를 적어 둔다: 뒤의 판의 계획이 본다.
+            RegisteredRelations.record(jdbc, attempt.packId(), editionId, plan, attempt.effectiveDate(), registered.endNow());
+        }
         record(attempt, IngestOutcome.ACCEPTED, editionId, null, null);
         return new IngestResult(IngestOutcome.ACCEPTED, editionId, null, null, plan.outcome);
     }

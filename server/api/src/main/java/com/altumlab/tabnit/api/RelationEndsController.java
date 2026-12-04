@@ -89,7 +89,7 @@ class RelationEndsController {
 	}
 
 	/** 규격의 BlockedRelationList. 순서는 link 가 준 그대로다. */
-	record BlockedList(String entityId, String asOf, List<Blocked> blocked) {
+	record BlockedList(String packId, String entityId, EntityViews.Item entity, String asOf, List<Blocked> blocked) {
 	}
 
 	/** 규격의 RelationRelease. */
@@ -157,6 +157,7 @@ class RelationEndsController {
 					"그런 개체가 없습니다. 개체의 id 를 확인하세요."));
 		List<RegisteredRelationEnds.Blocked> found = this.ends.blockedOf(entity.packId(), entityId);
 		List<String> ids = new ArrayList<>();
+		ids.add(entityId);
 		for (RegisteredRelationEnds.Blocked blocked : found) {
 			ids.add(blocked.sourceEntityId());
 			ids.add(blocked.targetEntityId());
@@ -170,7 +171,8 @@ class RelationEndsController {
 					EntityViews.require(items, one.targetEntityId(), "관계의 도착 개체"), one.endedOn(), one.endedByInputSourceId(),
 					labels.label(entity.packId(), one.endedByInputSourceId()), one.endedByEditionNo()));
 		}
-		return new BlockedList(entityId, date.toString(), blocked);
+		// 그 개체의 Pack 과 유형과 키를 함께 준다: 화면이 그 개체의 관계를 등록하고 끝낼 때 쓴다.
+		return new BlockedList(entity.packId(), entityId, EntityViews.require(items, entityId, "개체"), date.toString(), blocked);
 	}
 
 	@PostMapping(RELEASES_PATH)

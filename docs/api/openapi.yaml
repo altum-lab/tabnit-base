@@ -6172,8 +6172,13 @@ components:
           minimum: 1
     BlockedRelationList:
       type: object
-      required: [entityId, asOf, blocked]
+      required: [packId, entityId, entity, asOf, blocked]
       properties:
+        packId:
+          type: string
+          description: 그 개체의 Pack
+        entity:
+          $ref: '#/components/schemas/EntityRef'
         entityId:
           type: string
         asOf:

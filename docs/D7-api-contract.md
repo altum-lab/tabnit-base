@@ -226,8 +226,8 @@
 | 격리된 행을 보고 승인하거나 반려한다 [AD-471] [AD-496] | 변동 감지 화면의 "격리된 행" | LINK-03 (카드 C-22. 기능 리스트의 1-4) | 보기: 보기. 판정: 판 올리기 | 5절 "품질 게이트와 격리"와 규격 파일 (`listQuarantinedRows`, `decideQuarantinedRow`). 구현했다 (C-22) |
 | 판정을 남겨 다음에 자동으로 처리하고, 남긴 판정을 보고 끈다 [AD-531] | 변동 감지 화면의 "격리된 행"의 "남긴 판정" | LINK-03 (카드 C-29. 기능 리스트의 1-4) | 보기: 보기. 남기기와 끄기: 판 올리기 | 5절 "품질 게이트와 격리"와 규격 파일 (`decideQuarantinedRow` 의 `remember`, `listQuarantineRules`, `disableQuarantineRule`). 구현했다 (C-29) |
 | 개체 하나를 등록한다 (제약을 어기면 거부, 이미 있으면 409) [AD-476] [AD-495] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-20. 기능 리스트의 1-5, 2-5) | 판 올리기 | 4절 "개체 등록"과 규격 파일 (`registerEntity`). 구현했다 (C-20) |
-| 관계 하나를 끝내고, 등록이 끝내 막아 둔 대상을 보고 파일에 맡긴다 [AD-537] | (화면은 카드 D-36) | LINK-01 ~ 05 를 한 건으로 (카드 C-33. 기능 리스트의 2-5) | 보기: 보기. 끝내기와 맡기기: 판 올리기 | 4절 "관계 끝내기"와 규격 파일 (`endRelation`, `listRelationEnds`, `releaseRelation`). 구현했다 (C-33) |
-| 관계 하나를 등록한다 (겹치는 관계는 자동으로 끝낸다) [AD-477] [AD-535] | (화면은 없다. 밖의 시스템이 토큰으로 부른다) | LINK-01 ~ 05 를 한 건으로 (카드 C-27. 기능 리스트의 2-5) | 판 올리기 | 4절 "관계 등록"과 규격 파일 (`registerRelation`, `registerEntity` 의 `relations`). 구현했다 (C-27) |
+| 관계 하나를 끝내고, 등록이 끝내 막아 둔 대상을 보고 파일에 맡긴다 [AD-537] | 관계 지도의 "관계의 등록과 끝내기" [AD-538] | LINK-01 ~ 05 를 한 건으로 (카드 C-33. 기능 리스트의 2-5) | 보기: 보기. 끝내기와 맡기기: 판 올리기 | 4절 "관계 끝내기"와 규격 파일 (`endRelation`, `listRelationEnds`, `releaseRelation`). 구현했다 (C-33) |
+| 관계 하나를 등록한다 (겹치는 관계는 자동으로 끝낸다) [AD-477] [AD-535] | 관계 지도의 "관계의 등록과 끝내기" [AD-538]. 밖의 시스템은 토큰으로 부른다 | LINK-01 ~ 05 를 한 건으로 (카드 C-27. 기능 리스트의 2-5) | 판 올리기 | 4절 "관계 등록"과 규격 파일 (`registerRelation`, `registerEntity` 의 `relations`). 구현했다 (C-27) |
 
 뼈대 확인용이던 `GET /api/ping` 은 시점 조회 API 가 생기면서 지웠다 (SK-07).
 
@@ -601,7 +601,7 @@ POST /api/v1/relation-releases
 관계 하나를 끝내고, 등록이 끝내 막아 둔 대상을 보고, 파일에 맡긴다. 규격은 `endRelation`, `listRelationEnds`, `releaseRelation`. [AD-537] (카드 C-33. 무엇이 일어나는지는 D3 6절 "직접 등록"의 끝내기와 파일에 맡기기)
 
 - **끝내기** (`endRelation`, 판 올리기): 요청은 `packId`, `relationType`, `from`, `to`, `effectiveDate` (끝내는 날. 없으면 오늘). 그 날 유효한 그 관계를 누가 넣었든 모두 끝낸다. 응답 (201): `packId`, `asOf` (끝낸 날), `relationType`, `from`, `to`, `endedRelations` (관계 등록의 것과 같은 모양), `basis`, `editionId`, `changeEventId`, `processing`, `processingNotStarted`. 끝낸 것은 그 판의 알림 (`ENDED_RELATION`, 코드 `ENDED`)에도 있다.
-- **막힌 대상의 목록** (`listRelationEnds`, 보기): `entityId` 와 `asOf` (표시 이름을 읽는 날. 없으면 오늘이고 답에 담는다). 그 개체가 출발이거나 도착인 대상 가운데 지금 막혀 있는 것: `relationId`, `relationType`, `from`, `to`, `endedOn`, 끝낸 등록의 `endedByInputSourceId`, `endedByInputSourceLabel`, `endedByEditionNo`. 관계 유형, 출발, 도착의 글자 코드 순이고 나눠 주지 않는다.
+- **막힌 대상의 목록** (`listRelationEnds`, 보기): `entityId` 와 `asOf` (표시 이름을 읽는 날. 없으면 오늘이고 답에 담는다). 답에는 그 개체의 `packId` 와 `entity` (2절 "개체"의 모양)도 있다 [AD-538]. `blocked` 는 그 개체가 출발이거나 도착인 대상 가운데 지금 막혀 있는 것: `relationId`, `relationType`, `from`, `to`, `endedOn`, 끝낸 등록의 `endedByInputSourceId`, `endedByInputSourceLabel`, `endedByEditionNo`. 관계 유형, 출발, 도착의 글자 코드 순이고 나눠 주지 않는다.
 - **파일에 맡기기** (`releaseRelation`, 판 올리기): 맡긴 뒤에는 같은 파일을 그대로 다시 올려도 그 관계가 들어간다 (변경 묶음과 증분 수집에서는 그 행이 담겨 올 때). 요청은 `packId`, `relationType`, `from`, `to`. 응답 (200): `packId`, `relationType`, `fromEntityId`, `toEntityId`, `released` (맡긴 기록의 수).
 
 | 상황 | HTTP 상태 | `code` |
@@ -614,7 +614,8 @@ POST /api/v1/relation-releases
 | 목록: `entityId` 가 없다, 쓸 수 없는 글자가 있다, 그런 개체가 없다, 조회 시점이 틀렸다 | 400, 400, 404, 400 | `MISSING_ENTITY_ID`, `INVALID_ENTITY_ID`, `ENTITY_NOT_FOUND`, `INVALID_AS_OF` |
 
 - 감사 기록: `endRelation` (`target` 에 `packId=`, `relationType=`, `from=`, `to=`, `detail` 에 `outcome=`, `editionId=`, `ended=`), `listRelationEnds` (`target` 에 `entityId=`), `releaseRelation` (`target` 은 끝내기와 같고 `detail` 에 `released=`).
-- 하지 않은 것: 여러 관계를 한 번에 끝내거나 맡기기, 맡긴 것을 되돌리기 (다시 막으려면 다시 끝낸다), 화면 (카드 D-36).
+- 화면 [AD-538] (카드 D-36): 관계 지도 화면의 관계 목록 아래 "관계의 등록과 끝내기". 적용일은 그 화면의 조회 시점이다. 끝낼 수 있는 관계 (종료일이 없는 것)마다 "끝내기", 관계 등록의 칸, 막힌 대상의 표와 "파일에 맡기기". 등록·끝내기·맡기기는 판 올리기 권한이 있는 사람에게만 보인다. 받지 않은 까닭은 서버의 문구 그대로 보인다.
+- 하지 않은 것: 여러 관계를 한 번에 끝내거나 맡기기, 맡긴 것을 되돌리기 (다시 막으려면 다시 끝낸다), 개체를 등록하는 화면.
 
 ## 5. 판 올리기
 

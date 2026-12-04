@@ -26,7 +26,8 @@ final class RegisteredRelations {
      * @param detail 알림에 적을 값: 그 관계의 기간과, 그것을 넣은 입력 자료와 판
      * @param planSubject 그 관계의 대상: 출발, 도착, 유형을 이은 글자 (판의 항목이 만든 것의 대상과 같다)
      */
-    record EndNow(String code, String subject, String detail, String planSubject) {
+    record EndNow(String code, String subject, String detail, String planSubject, String sourceEntityId,
+            String targetEntityId, String relationType, LocalDate validFrom) {
     }
 
     /**
@@ -35,14 +36,18 @@ final class RegisteredRelations {
      * @param endedBy 등록이 끝낸 관계의 식별자에서, 언제 어느 등록이 끝냈는지의 글
      * @param openBySubject 직접 등록해 아직 끝나지 않은 관계: 대상 (출발, 도착, 유형을 이은 글자)에서 그 관계의 글
      * @param endNow 이 등록이 지금 끝낼 관계의 식별자에서 그 까닭. 등록의 판에만 있다
-     * @param endedSubjects 등록이 관계를 끝낸 적이 있는 대상에서, 가장 뒤에 끝낸 것의 글. 어느 입력 자료가 넣었던 관계든 든다
+     * @param endedSubjects 등록이 관계를 끝낸 적이 있는 대상에서, 가장 뒤에 끝낸 것의 글. 어느 입력 자료가 넣었던 관계든
+     *        든다. 파일에 맡긴 것 (카드 C-33)은 들지 않는다
+     * @param released 등록이 끝낸 관계 가운데 파일에 맡긴 것의 식별자. 파일의 판은 그것을 앞 판이 넣어 둔 것으로 보지
+     *        않는다: 그 관계를 적은 줄은 새로 넣을 것이 된다
      */
     record View(TreeMap<String, String> endedBy, TreeMap<String, String> openBySubject, TreeMap<String, EndNow> endNow,
-            TreeMap<String, String> endedSubjects) {
+            TreeMap<String, String> endedSubjects, java.util.TreeSet<String> released) {
 
         static View empty() {
             return new View(new TreeMap<>(LinkOrder.STRINGS), new TreeMap<>(LinkOrder.STRINGS),
-                    new TreeMap<>(LinkOrder.STRINGS), new TreeMap<>(LinkOrder.STRINGS));
+                    new TreeMap<>(LinkOrder.STRINGS), new TreeMap<>(LinkOrder.STRINGS),
+                    new java.util.TreeSet<>(LinkOrder.STRINGS));
         }
     }
 
@@ -50,7 +55,7 @@ final class RegisteredRelations {
     static View load(JdbcTemplate jdbc, String packId) {
         View view = View.empty();
         jdbc.query("""
-                select x.relation_id, x.ended_on, e.input_source_id, e.edition_no, x.subject
+                select x.relation_id, x.ended_on, e.input_source_id, e.edition_no, x.subject, x.released_at is not null
                   from relation_registration_end x
                   join edition e on e.id = x.edition_id
                  where x.pack_id = ?
@@ -58,6 +63,11 @@ final class RegisteredRelations {
                 """, rs -> {
             String by = rs.getObject(2, LocalDate.class) + " 에 " + rs.getString(3) + " 의 " + rs.getInt(4) + "번째 등록이 끝냈다";
             view.endedBy().put(rs.getString(1), by);
+            if (rs.getBoolean(6)) {
+                // 파일에 맡긴 것: 그 대상을 막지 않는다.
+                view.released().add(rs.getString(1));
+                return;
+            }
             // 끝낸 날의 차례로 읽으므로 가장 뒤에 끝낸 것이 남는다.
             view.endedSubjects().put(rs.getString(5), by);
         }, packId);
@@ -101,16 +111,16 @@ final class RegisteredRelations {
                 throw new IllegalStateException("등록의 판이 등록이 끝낼 관계가 아닌 것을 끝내려 합니다: " + relationId);
             }
             ended.add(new Object[] { hash(relationId), relationId, packId, end.planSubject(), hash(end.planSubject()),
-                    effectiveDate, editionId });
+                    effectiveDate, editionId, end.sourceEntityId(), end.targetEntityId(), end.relationType() });
         }
         jdbc.batchUpdate("""
                 insert into relation_registration_end (relation_id_hash, relation_id, pack_id, subject, subject_hash, ended_on,
-                                                       edition_id)
-                values (?, ?, ?, ?, ?, ?, ?)
+                                                       edition_id, source_entity_id, target_entity_id, relation_type)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, ended);
     }
 
-    private static String hash(String text) {
+    static String hash(String text) {
         return LinkHash.sha256Hex(text.getBytes(StandardCharsets.UTF_8));
     }
 }

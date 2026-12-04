@@ -42,6 +42,12 @@ public final class RelationRegistration {
 
     static final String TARGET_COLUMN = "t";
 
+    /**
+     * 관계의 도착을 읽는 열. 등록의 줄에는 도착의 키가 있고, 끝내기의 줄에는 비어 있다: 매핑은 끝이 빈 관계를 만들지 않는다.
+     * 항목의 키는 두 경우 모두 출발과 도착의 키다 ({@link #SOURCE_COLUMN}, {@link #TARGET_COLUMN}).
+     */
+    static final String RELATION_TARGET_COLUMN = "o";
+
     private RelationRegistration() {
     }
 
@@ -52,8 +58,9 @@ public final class RelationRegistration {
      * @param endedOn 끝내는 날: 등록의 적용일
      * @param replaced 도착이 다른 관계를 바꾸느라 끝내는가. 아니면 같은 관계를 다시 등록해 끝내는 것이다
      * @param subject 그 관계의 대상: 출발, 도착, 유형을 이은 글자 (판의 항목이 만든 것의 대상과 같다)
+     * @param explicit 끝내기로 끝내는가 (카드 C-33). 아니면 등록이 겹치는 것을 자동으로 끝내는 것이다
      */
-    public record Ended(Relation relation, LocalDate endedOn, boolean replaced, String subject) {
+    public record Ended(Relation relation, LocalDate endedOn, boolean replaced, String subject, boolean explicit) {
     }
 
     /**
@@ -103,7 +110,7 @@ public final class RelationRegistration {
             return pack;
         }
         MappedEntityRef source = new MappedEntityRef(registration.source().entityType(), SOURCE_COLUMN);
-        MappedEntityRef target = new MappedEntityRef(registration.target().entityType(), TARGET_COLUMN);
+        MappedEntityRef target = new MappedEntityRef(registration.target().entityType(), RELATION_TARGET_COLUMN);
         MappingDefinition mapping = new MappingDefinition(sourceId, MappingFileFormat.JSON, null, null, List.of(),
                 List.of(SOURCE_COLUMN, TARGET_COLUMN), source, List.of(),
                 List.of(new MappedRelation(registration.relationType(), source, target, null, null)),
@@ -150,9 +157,7 @@ public final class RelationRegistration {
             throw new DirectRegistration.RejectedException("SELF_RELATION", "to.key",
                     "출발과 도착이 같은 개체입니다. 자기 자신과의 관계는 받지 않습니다.");
         }
-        byte[] content = ("[{" + DirectRegistration.quoted(SOURCE_COLUMN) + ':' + DirectRegistration.quoted(sourceKey) + ','
-                + DirectRegistration.quoted(TARGET_COLUMN) + ':' + DirectRegistration.quoted(targetKey) + "}]")
-            .getBytes(StandardCharsets.UTF_8);
+        byte[] content = content(sourceKey, targetKey, true);
         String label = definition.label() == null || definition.label().isBlank() ? relationType : definition.label();
         return new Registration(inputSourceId(relationType, sourceType, targetType),
                 "직접 등록 (관계 " + label + ": " + typeLabel(pack, sourceType) + " → " + typeLabel(pack, targetType) + ")",
@@ -234,7 +239,7 @@ public final class RelationRegistration {
                                     + effectiveDate + ")에 시작했습니다. 시작한 날에는 끝낼 수 없습니다. 적용일을 그 뒤의 날로 다시"
                                     + " 보내세요.");
                 }
-                ended.put(relation.id(), new Ended(relation, effectiveDate, !same, null));
+                ended.put(relation.id(), new Ended(relation, effectiveDate, !same, null, false));
             }
             // 끝낼 관계의 대상을 적어 둔다: 도착 개체의 유형과 키는 저장된 개체에서 읽는다.
             TreeMap<String, EntityRef> targets = new TreeMap<>(LinkOrder.STRINGS);
@@ -248,11 +253,67 @@ public final class RelationRegistration {
                     throw new IllegalStateException("끝낼 관계의 도착 개체를 읽지 못했습니다: " + end.relation().targetEntityId());
                 }
                 ended.put(end.relation().id(), new Ended(end.relation(), end.endedOn(), end.replaced(),
-                        EditionPlanner.relationSubject(read.source(), to, relationType)));
+                        EditionPlanner.relationSubject(read.source(), to, relationType), false));
             }
         }
         return new Registration(read.inputSourceId(), read.sourceLabel(), read.relationType(), read.source(), read.target(),
                 replaceExisting, read.content(), new ArrayList<>(ended.values()));
+    }
+
+    /**
+     * 관계 하나를 끝낸다 (카드 C-33, D3 6절 "직접 등록", D2 AD-537). 그 날 유효한 그 관계 (출발, 도착, 유형이 같다)를
+     * 누가 넣었든 모두 끝낸다. 끝내기도 그 관계의 직접 등록 입력 자료의 변경 묶음 하나다: 도착의 칸이 빈 줄 하나이고,
+     * 관계를 넣지 않고 끝내기만 한다. 변동 이벤트 하나가 된다.
+     *
+     * @param effectiveDate 끝내는 날. 그 날부터 유효하지 않다
+     * @throws DirectRegistration.RejectedException 읽을 수 없거나 (읽을 때의 코드), 끝의 개체가 없거나
+     *         (RELATION_END_NOT_FOUND), 그 날 유효한 그 관계가 없거나 (RELATION_NOT_FOUND), 끝낼 수 없을 때
+     *         (RELATION_NOT_ENDABLE: 그 날 시작했다, 종료일이 이미 적혀 있다)
+     */
+    public static Registration prepareEnd(PackDefinition pack, String relationType, String sourceType, String sourceKey,
+            String targetType, String targetKey, LocalDate effectiveDate, EntityQuery entities, RelationQuery relations) {
+        Objects.requireNonNull(effectiveDate, "적용일은 반드시 있어야 합니다");
+        Objects.requireNonNull(entities, "개체를 묻는 곳은 반드시 있어야 합니다");
+        Objects.requireNonNull(relations, "관계를 묻는 곳은 반드시 있어야 합니다");
+        Registration read = read(pack, relationType, sourceType, sourceKey, targetType, targetKey, false);
+        if (entities.find(read.source().id()).isEmpty()) {
+            throw missingEnd("from.key", sourceType, sourceKey);
+        }
+        if (entities.find(read.target().id()).isEmpty()) {
+            throw missingEnd("to.key", targetType, targetKey);
+        }
+        String subject = EditionPlanner.relationSubject(read.source(), read.target(), relationType);
+        TreeMap<String, Ended> ended = new TreeMap<>(LinkOrder.STRINGS);
+        for (Relation relation : relations.relationsAsOf(read.source().id(), effectiveDate)) {
+            if (!relation.sourceEntityId().equals(read.source().id()) || !relation.relationType().equals(relationType)
+                    || !relation.targetEntityId().equals(read.target().id())) {
+                continue;
+            }
+            if (relation.period().to() != null) {
+                throw new DirectRegistration.RejectedException("RELATION_NOT_ENDABLE", "effectiveDate", "그 관계에는 종료일 ("
+                        + relation.period().to() + ")이 이미 적혀 있습니다. 한 번 넣은 종료일은 바꾸지 않습니다.");
+            }
+            if (!relation.period().from().isBefore(effectiveDate)) {
+                throw new DirectRegistration.RejectedException("RELATION_NOT_ENDABLE", "effectiveDate", "그 관계는 끝내려는 날 ("
+                        + effectiveDate + ")에 시작했습니다. 시작한 날에는 끝낼 수 없습니다. 그 뒤의 날로 다시 보내세요.");
+            }
+            ended.put(relation.id(), new Ended(relation, effectiveDate, false, subject, true));
+        }
+        if (ended.isEmpty()) {
+            throw new DirectRegistration.RejectedException("RELATION_NOT_FOUND", "to.key", "끝내려는 날 (" + effectiveDate
+                    + ")에 유효한 그 관계가 없습니다. 출발과 도착과 관계 유형, 날짜를 확인하세요.");
+        }
+        return new Registration(read.inputSourceId(), read.sourceLabel(), read.relationType(), read.source(), read.target(), false,
+                content(sourceKey, targetKey, false), new ArrayList<>(ended.values()));
+    }
+
+    /** 행이 하나인 JSON 의 묶음. 끝내기의 줄은 관계의 도착의 칸이 비어 있다. */
+    private static byte[] content(String sourceKey, String targetKey, boolean register) {
+        return ("[{" + DirectRegistration.quoted(SOURCE_COLUMN) + ':' + DirectRegistration.quoted(sourceKey) + ','
+                + DirectRegistration.quoted(TARGET_COLUMN) + ':' + DirectRegistration.quoted(targetKey) + ','
+                + DirectRegistration.quoted(RELATION_TARGET_COLUMN) + ':' + (register ? DirectRegistration.quoted(targetKey) : "null")
+                + "}]")
+            .getBytes(StandardCharsets.UTF_8);
     }
 
     /** 계획이 볼 것: 이 등록이 지금 끝낼 관계와 그 까닭. */
@@ -261,12 +322,13 @@ public final class RelationRegistration {
         for (Ended end : ended) {
             Relation relation = end.relation();
             now.put(relation.id(),
-                    new RegisteredRelations.EndNow(end.replaced() ? "REPLACED" : "SAME_RELATION",
+                    new RegisteredRelations.EndNow(end.explicit() ? "ENDED" : end.replaced() ? "REPLACED" : "SAME_RELATION",
                             relation.sourceEntityId() + " → " + relation.targetEntityId() + " (" + relation.relationType() + ")",
                             relation.period().from() + "~" + end.endedOn() + ". 넣은 것: 입력 자료 "
                                     + relation.provenance().inputSourceId() + " 의 " + relation.provenance().editionNo()
                                     + "번째 판",
-                            end.subject()));
+                            end.subject(), relation.sourceEntityId(), relation.targetEntityId(), relation.relationType(),
+                            relation.period().from()));
         }
         return now;
     }

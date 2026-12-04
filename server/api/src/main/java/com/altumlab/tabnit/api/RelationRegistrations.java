@@ -82,8 +82,8 @@ final class RelationRegistrations {
 	/** link 가 받지 않은 까닭을 HTTP 의 답으로 옮긴다. 문구는 link 가 쓴 사용자 문구다. */
 	static ApiProblemException problem(DirectRegistration.RejectedException e, String prefix) {
 		HttpStatus status = switch (e.code()) {
-			case "RELATION_END_NOT_FOUND" -> HttpStatus.NOT_FOUND;
-			case "RELATION_NOT_ENDABLE" -> HttpStatus.CONFLICT;
+			case "RELATION_END_NOT_FOUND", "RELATION_NOT_FOUND" -> HttpStatus.NOT_FOUND;
+			case "RELATION_NOT_ENDABLE", "NOTHING_TO_RELEASE" -> HttpStatus.CONFLICT;
 			default -> HttpStatus.BAD_REQUEST;
 		};
 		return new ApiProblemException(status, e.code(), prefix + e.field(), e.getMessage());

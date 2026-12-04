@@ -699,11 +699,13 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | 테이블 | 열 | 뜻 |
 |---|---|---|
 | `registered_relation` | `relation_id_hash` (기본 키), `relation_id`, `pack_id`, `subject`, `subject_hash`, `valid_from`, `edition_id` | 직접 등록한 관계 하나. `subject` 는 출발, 도착, 유형을 이은 글자다 (판의 항목이 만든 것의 `subject` 와 같다). `edition_id` 는 그 등록의 판 |
-| `relation_registration_end` | `relation_id_hash` (기본 키), `relation_id`, `pack_id`, `subject`, `subject_hash`, `ended_on`, `edition_id` | 등록이 끝낸 관계 하나 (누가 넣은 관계든). `subject` 는 그 관계의 대상, `ended_on` 은 끝낸 날 (제외), `edition_id` 는 끝낸 등록의 판 |
+| `relation_registration_end` | `relation_id_hash` (기본 키), `relation_id`, `pack_id`, `subject`, `subject_hash`, `ended_on`, `edition_id`, 그리고 `V44__link_relation_end_release.sql` 에서 더한 `source_entity_id`, `target_entity_id`, `relation_type`, `released_by`, `released_at` | 등록이나 끝내기가 끝낸 관계 하나 (누가 넣은 관계든). `subject` 는 그 관계의 대상, `ended_on` 은 끝낸 날 (제외), `edition_id` 는 끝낸 등록의 판. 출발, 도착, 유형은 개체의 화면에서 막힌 대상을 찾는 데 쓴다 (V43 에서 적힌 줄에는 없다). `released_by`, `released_at` 은 그 대상을 파일에 맡긴 사람과 때 (둘 다 있거나 둘 다 없다) [AD-537] |
 
 - 관계의 식별자는 길 수 있어 그 SHA-256 으로 찾는다 [AD-187 과 같다].
 - **왜 두는가**: 판의 계획은 앞 판의 기록으로 "아직 열려 있는 것"을 가린다. 등록은 다른 입력 자료가 넣은 관계도 끝내므로, 그 입력 자료의 뒤의 판이 그것을 다시 끝내려 하거나 (저장소가 받지 않는다: 한 번 넣은 종료일은 바꾸지 않는다) 되살리지 않게 계획할 때 이 기록을 본다. 직접 등록해 열려 있는 관계 (`registered_relation` 에 있고 `relation_registration_end` 에 없는 것)와 같은 관계는 파일의 판이 넣지 않는다. 등록이 관계를 끝낸 대상 (`relation_registration_end.subject`)의 관계는 어느 입력 자료의 판이든 새로 넣지 않는다 (같은 관계가 다시 등록되어 열려 있지 않는 한).
-- 등록의 판을 넣는 트랜잭션에서 함께 적는다. 지우지 않는다.
+- 등록의 판을 넣는 트랜잭션에서 함께 적는다. 지우지 않는다. 고치는 것은 파일에 맡길 때 맡긴 사람과 때를 적는 것뿐이다.
+- **파일에 맡긴 줄** (`released_at` 이 있다)의 대상은 막지 않는다. 파일의 판의 계획은 그 관계를 앞 판이 넣어 둔 것으로 보지 않는다: 그 관계를 적은 줄은 새로 넣을 것이 되고, 적지 않으면 끝난 채다.
+- **관계의 직접 등록의 묶음** (JSON, 한 줄): 열은 `f` (출발의 키), `t` (도착의 키), `o` (관계의 도착. 등록의 줄은 도착의 키, 끝내기의 줄은 비어 있다)다. 항목의 키는 `f` 와 `t` 다. 엔진의 열 이름이다. 끝내기의 줄의 항목이 만든 것에는 끝낸 관계가 종료일과 함께 적힌다 (`edition_item_output`: 종류 `RELATION`, `valid_to` 가 끝낸 날).
 - 판을 넣을 때마다 그 Pack 의 것을 한 번 읽는다 (식별자의 해시 순). 직접 등록한 관계가 아주 많은 Pack 에서는 재 보고 정한다.
 
 ### quarantine_rule — 남긴 판정
@@ -733,7 +735,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 |---|---|---|---|
 | `edition_id` | text | 어느 판의 알림인가 | [AD-153] |
 | `notice_no` | integer | 그 판 안에서의 차례. 1 부터. 아래의 차례로 매긴다 | [AD-153] |
-| `kind` | text | `SKIPPED_ROW` (건너뛴 행. 항목의 키가 겹쳐 건너뛴 것도 여기에 든다. 변경 묶음에서 지운다고 적은 키가 앞 판에 없는 것 `REMOVE_UNKNOWN_KEY` 와 예약 열의 값을 모르는 것 `INVALID_CHANGE_MARK` 도 여기다 [AD-494]), `ENDED_RELATION` (관계의 등록이 자동으로 끝낸 관계. 코드 `SAME_RELATION` 같은 관계를 다시 등록했다, `REPLACED` 바꾸는 등록이다. `subject` 는 그 관계, `detail` 은 그 기간과 그것을 넣은 입력 자료와 판. 행 번호는 1 이다: 등록의 묶음의 한 줄이다 [AD-535]), `AUTO_DECIDED_ROW` (남긴 판정으로 자동으로 처리한 행. 코드 `RULE_APPROVED` 그 판에 넣었다, `RULE_REJECTED` 넣지 않았다. `subject` 는 항목의 키, `detail` 은 `rule=번호; score=…; threshold=…; failed=…` [AD-531]), `QUARANTINED_ROW` (점수가 기준에 못 미쳐 격리한 행. 코드 `BELOW_THRESHOLD`, `subject` 는 항목의 키, `detail` 은 `score=0.50; threshold=0.85; failed=속성\|속성` [AD-496]), `REFERENCE_ONLY_ENTITY` (참조로만 만들어진 개체), `ATTRIBUTE_CONFLICT` (서로 다른 값으로 부딪힌 속성. 저장소에 이미 있는 값과 기간이 겹쳐 넣지 못한 값도 여기에 든다: 코드 `OVERLAPS_STORED_VALUE`. 직접 등록한 값과 다른 값이라 넣지 않은 것은 코드 `DIRECTLY_REGISTERED_VALUE` [AD-534]), `RELATION_CONFLICT` (등록이 끝낸 관계를 파일의 판이 여전히 적은 것도 여기다: 코드 `ENDED_BY_REGISTRATION` [AD-535]. 서로 겹치는 기간으로 부딪힌 관계), `PERIOD_ADJUSTED` (적힌 유효기간과 다르게 처리한 것) | [AD-94] [AD-138] [AD-136] [AD-157] [AD-180] [AD-199] |
+| `kind` | text | `SKIPPED_ROW` (건너뛴 행. 항목의 키가 겹쳐 건너뛴 것도 여기에 든다. 변경 묶음에서 지운다고 적은 키가 앞 판에 없는 것 `REMOVE_UNKNOWN_KEY` 와 예약 열의 값을 모르는 것 `INVALID_CHANGE_MARK` 도 여기다 [AD-494]), `ENDED_RELATION` (관계의 등록이나 끝내기가 끝낸 관계. 코드 `SAME_RELATION` 같은 관계를 다시 등록했다, `REPLACED` 바꾸는 등록이다, `ENDED` 끝내기다 [AD-537]. `subject` 는 그 관계, `detail` 은 그 기간과 그것을 넣은 입력 자료와 판. 행 번호는 1 이다: 등록의 묶음의 한 줄이다 [AD-535]), `AUTO_DECIDED_ROW` (남긴 판정으로 자동으로 처리한 행. 코드 `RULE_APPROVED` 그 판에 넣었다, `RULE_REJECTED` 넣지 않았다. `subject` 는 항목의 키, `detail` 은 `rule=번호; score=…; threshold=…; failed=…` [AD-531]), `QUARANTINED_ROW` (점수가 기준에 못 미쳐 격리한 행. 코드 `BELOW_THRESHOLD`, `subject` 는 항목의 키, `detail` 은 `score=0.50; threshold=0.85; failed=속성\|속성` [AD-496]), `REFERENCE_ONLY_ENTITY` (참조로만 만들어진 개체), `ATTRIBUTE_CONFLICT` (서로 다른 값으로 부딪힌 속성. 저장소에 이미 있는 값과 기간이 겹쳐 넣지 못한 값도 여기에 든다: 코드 `OVERLAPS_STORED_VALUE`. 직접 등록한 값과 다른 값이라 넣지 않은 것은 코드 `DIRECTLY_REGISTERED_VALUE` [AD-534]), `RELATION_CONFLICT` (등록이 끝낸 관계를 파일의 판이 여전히 적은 것도 여기다: 코드 `ENDED_BY_REGISTRATION` [AD-535]. 서로 겹치는 기간으로 부딪힌 관계), `PERIOD_ADJUSTED` (적힌 유효기간과 다르게 처리한 것) | [AD-94] [AD-138] [AD-136] [AD-157] [AD-180] [AD-199] |
 | `row_no` | integer | 걸린 행의 번호 | |
 | `code` | text | 이유의 코드 | [AD-153] |
 | `subject` | text, 없을 수 있다 | 걸린 개체의 식별자나 속성의 이름, 열의 이름 | |

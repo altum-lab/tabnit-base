@@ -386,6 +386,25 @@ class SessionApiTests {
 	}
 
 	@Test
+	@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+	void 명령으로_비밀번호를_바꾸면_그_사람이_열어_둔_로그인이_끝나고_명령이_그렇게_알린다(
+			org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+		this.accounts.create("ses-ended", PASSWORD, TestRoles.OFFICER, this.clock.instant());
+		// 로그인하면 세션의 식별자가 바뀐다: 로그인한 요청의 세션을 이어 쓴다.
+		MockHttpSession session = (MockHttpSession) login("ses-ended", PASSWORD, new MockHttpSession()).andExpect(status().isOk())
+			.andReturn().getRequest().getSession(false);
+		this.mvc.perform(get("/api/v1/session").session(session)).andExpect(status().isOk());
+
+		new PasswordChangeCommand(this.accounts, this.audit, this.clock, "ses-ended", name -> "지어낸-화면-시험-새-비밀번호-8").run(null);
+
+		// 열어 둔 로그인은 끝난다: 서버를 다시 띄우지 않아도 된다.
+		this.mvc.perform(get("/api/v1/session").session(session)).andExpect(status().isUnauthorized());
+		// 명령이 내는 문구가 그것과 같다 (앞에는 "끝날 때까지 유효합니다"라고 틀리게 알렸다).
+		assertThat(output.getOut()).contains("비밀번호를 바꿨습니다: 아이디 ses-ended").contains("열어 둔 로그인은 끝났습니다")
+			.doesNotContain("끝날 때까지 유효");
+	}
+
+	@Test
 	void 사용자를_만드는_명령도_감사_기록에_남고_실패한_명령은_실패로_남는다() throws Exception {
 		long before = this.audit.lastId();
 

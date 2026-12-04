@@ -58,7 +58,12 @@
 #
 # 비밀번호: 데이터베이스의 비밀번호는 처음 한 번 무작위로 만들어 이 폴더의 .env 에 둔다 (이 사용자만 읽는다).
 # 이 파일을 지우면 데이터베이스에 붙을 수 없다. 데이터는 Docker 의 볼륨(tabnit_db-data)에 있다.
-# 새 버전의 배포 폴더로 올릴 때는 앞서 설치한 폴더의 .env 를 (받은 인증서를 썼다면 tls/ 도) 새 폴더로 복사한 뒤 부른다.
+#
+# 소스의 비밀 값 (밖의 데이터베이스의 비밀번호, REST API 의 접속 키): 이 폴더의 source-secrets.env 에 한 줄에 하나씩 적고
+# bash install.sh 로 다시 띄운다. 이 스크립트가 빈 파일을 만들어 둔다 (이 사용자만 읽는다). 적는 법은 그 파일의 머리말과
+# 설치·운영 매뉴얼 7절에 있다. .env 에 적은 것은 앱에 닿지 않는다. 백업 파일에는 들어 있지 않다: 따로 옮긴다.
+# 새 버전의 배포 폴더로 올릴 때는 앞서 설치한 폴더의 .env 를 (소스의 비밀 값을 적었으면 source-secrets.env 도, 받은 인증서를
+# 썼다면 tls/ 도) 새 폴더로 복사한 뒤 부른다.
 #
 # 백업 (카드 E-13, D2 AD-434, AD-435): 백업 파일(.dump)과 그 곁의 .summary 파일(버전, 지문, 표마다 행의 수)이 한 벌이다. 둘을 함께 옮긴다.
 # 백업 파일에는 사용자의 계정(비밀번호의 해시)과 감사 기록이 들어 있다: 이 사용자만 읽게 만든다. .env 와 인증서는 들어 있지 않다.
@@ -91,6 +96,31 @@ compose() {
     -u TABNIT_MAIL_MOCK_DELIVERY \
     docker compose --project-directory "$here" -f "$here/compose.yaml" --env-file "$env_file" "$@"
 }
+
+# 소스의 비밀 값을 적는 파일. 설치 구성이 이 파일을 앱에 넘긴다: 없으면 docker compose 가 어느 명령도 돌리지 못하므로
+# 없을 때마다 빈 것을 만든다. 있는 파일은 건드리지 않는다.
+secrets_file="$here/source-secrets.env"
+ensure_secrets_file() {
+  [ -e "$secrets_file" ] && return 0
+  (
+    umask 077
+    cat > "$secrets_file" <<'SECRETS'
+# 소스의 비밀 값 (밖의 데이터베이스의 비밀번호, REST API 의 접속 키)을 여기에 적는다. 화면에는 그 이름만 적는다.
+# 한 줄에 하나씩, 이름=값 으로 적는다. = 의 뒤에 적은 그대로가 값이다: 따옴표로 싸지 않는다 (싸면 따옴표도 값이 된다).
+# 값의 $, #, 빈칸, 따옴표도 그대로 값이다. 줄의 맨 앞이 # 인 줄은 읽지 않는다.
+#
+#   TABNIT_SOURCE_SECRET_이름=값                 화면의 소스에 적은 "비밀 값의 이름"이 이름이다 (영어 대문자, 숫자, 밑줄)
+#   TABNIT_SOURCE_SECRET_이름_TARGET=보낼 곳      그 값을 보낼 수 있는 곳. 반드시 함께 적는다
+#                                               데이터베이스: postgresql://호스트:포트    REST API: https://호스트
+#
+# 적은 뒤 bash install.sh 로 다시 띄운다. 이 파일은 이 사용자만 읽게 둔다. 백업에 들어가지 않는다: 따로 옮긴다.
+SECRETS
+  ) || fail "소스의 비밀 값을 적는 파일을 만들지 못했습니다: $secrets_file. 이 폴더에 쓸 수 있는지 확인하세요."
+}
+ensure_secrets_file
+if [ -n "$(find "$secrets_file" \( -perm -g+r -o -perm -o+r \) 2>/dev/null)" ]; then
+  echo "   (주의) source-secrets.env 를 이 사용자 말고도 읽을 수 있습니다. chmod 600 source-secrets.env 로 좁히세요." >&2
+fi
 
 # .env 에서 값 하나를 읽는다. 없으면 빈 값이다.
 env_value() {
@@ -402,6 +432,11 @@ case "${1:-install}" in
     ensure_env
     ensure_certificate
     echo "4) 띄웁니다."
+    # 설치 구성을 읽을 수 있는지 먼저 본다: 옛 Docker Compose 는 소스의 비밀 값을 적힌 그대로 읽는 설정을 모른다.
+    if ! unreadable="$(compose config --quiet 2>&1)"; then
+      printf '%s\n' "$unreadable" | tail -n 5 >&2
+      fail "docker compose 가 설치 구성을 읽지 못했습니다. Docker Compose 2.30 이상이 필요합니다 (지금: $(docker compose version --short 2>/dev/null || echo 모름)). Docker 를 올린 뒤 다시 실행하세요."
+    fi
     compose up -d
     wait_until_up
     echo "[확인] 떴습니다: https://$(env_value TABNIT_HOST):$(env_value TABNIT_PORT)"

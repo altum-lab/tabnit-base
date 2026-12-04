@@ -598,11 +598,12 @@ final class EditionPlanner {
             return;
         }
         // 앞 판이 넣어 둔 것 가운데 아무도 적지 않은 것: 열려 있으면 이 판의 적용일로 끝낸다 (D2 AD-42, AD-121).
+        // 남길 것은 이 대상에서 이은 것과, 이어 둔 항목이 쥐고 있는 것 (held)이다. held 는 판 전체의 것이라 크다
+        // (증분 수집에서는 바뀌지 않은 행이 넣어 둔 것 전부다): 대상마다 옮겨 담지 않고 그 자리에서 묻는다 (카드 C-31).
         TreeSet<String> kept = new TreeSet<>(LinkOrder.STRINGS);
-        kept.addAll(held);
         continued.stream().filter(java.util.Objects::nonNull).forEach(detail -> kept.add(detail.objectId()));
         for (OutputDetail detail : live.values()) {
-            if (kept.contains(detail.objectId())) {
+            if (kept.contains(detail.objectId()) || held.contains(detail.objectId())) {
                 continue;
             }
             if (detail.validTo() == null) {

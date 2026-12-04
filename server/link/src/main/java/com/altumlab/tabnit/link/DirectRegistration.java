@@ -170,7 +170,19 @@ public final class DirectRegistration {
      */
     public static Registration prepare(PackDefinition pack, String entityType, String key, Map<String, ?> values,
             EntityQuery entities) {
+        return prepare(pack, entityType, key, values, entities, List.of());
+    }
+
+    /**
+     * 위와 같고, 함께 등록하는 관계를 그 개체의 제약에 센다 (카드 C-27, D2 AD-535): 관계를 세는 제약 (관계가 하나 이상
+     * 있어야 한다 따위)이 걸린 유형도 관계와 함께 등록할 수 있다.
+     *
+     * @param relations 함께 등록하는 관계. 한쪽 끝이 이 개체다
+     */
+    public static Registration prepare(PackDefinition pack, String entityType, String key, Map<String, ?> values,
+            EntityQuery entities, List<RelationRegistration.Registration> relations) {
         Objects.requireNonNull(entities, "개체를 묻는 곳은 반드시 있어야 합니다");
+        Objects.requireNonNull(relations, "함께 등록하는 관계는 반드시 있어야 합니다 (없으면 빈 목록)");
         Registration read = read(pack, entityType, key, values);
         String entityId = read.entity().id();
         if (entities.find(entityId).isPresent()) {
@@ -182,9 +194,23 @@ public final class DirectRegistration {
         List<ConstraintViolation> violated = new ArrayList<>();
         // 등록하려는 개체는 값이 하나도 없어도 있게 될 개체다: 있는 것으로 보고 건다 (있어야 하는 속성의 제약을 값 없이
         // 지나치지 못한다).
+        // 함께 등록하는 관계와 그 반대쪽 끝의 개체. 식별자 순으로 담는다.
+        TreeMap<String, ConstraintData.Entity> around = new TreeMap<>(LinkOrder.STRINGS);
+        around.put(entityId, new ConstraintData.Entity(entityId, entityType));
+        List<ConstraintData.Link> links = new ArrayList<>();
+        for (RelationRegistration.Registration relation : relations) {
+            around.putIfAbsent(relation.source().id(),
+                    new ConstraintData.Entity(relation.source().id(), relation.source().entityType()));
+            around.putIfAbsent(relation.target().id(),
+                    new ConstraintData.Entity(relation.target().id(), relation.target().entityType()));
+            links.add(new ConstraintData.Link(relation.source().id(), relation.target().id(), relation.relationType()));
+        }
         for (ConstraintViolation found : ConstraintChecker.check(pack,
-                new ConstraintData(List.of(new ConstraintData.Entity(entityId, entityType)), List.of(), candidate),
-                List.of(entityId))) {
+                new ConstraintData(new ArrayList<>(around.values()), links, candidate), List.of(entityId))) {
+            // 거는 것은 등록할 개체 하나다: 반대쪽 끝의 개체는 값을 싣지 않았으므로 그 개체의 것은 보지 않는다.
+            if (found.entityId() != null && !found.entityId().equals(entityId)) {
+                continue;
+            }
             if (found.severity() == ConstraintViolation.Severity.VIOLATION) {
                 violated.add(found);
             }
@@ -283,7 +309,12 @@ public final class DirectRegistration {
     }
 
     /** 저장소와 묶음이 그대로 담는 글자인가: NUL 과 짝이 맞지 않는 글자 조각이 없다. */
-    private static boolean storable(String text) {
+    /** 읽개가 읽어도 그대로인 키인가: 비지 않고, 저장할 수 있는 글자이고, 줄바꿈 (CR)이 없고, 앞뒤에 빈칸이 없다. */
+    static boolean readsBackAsKey(String key) {
+        return key != null && !key.isEmpty() && storable(key) && key.indexOf('\r') < 0 && key.equals(CsvTableReader.trim(key));
+    }
+
+    static boolean storable(String text) {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c == '\u0000') {
@@ -405,7 +436,7 @@ public final class DirectRegistration {
     }
 
     /** JSON 의 글자 값으로 적는다. */
-    private static String quoted(String text) {
+    static String quoted(String text) {
         StringBuilder quoted = new StringBuilder("\"");
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);

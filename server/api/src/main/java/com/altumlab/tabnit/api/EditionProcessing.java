@@ -286,6 +286,91 @@ class EditionProcessing {
 	}
 
 	/**
+	 * 한 요청이 함께 등록하는 것 (카드 C-27): 개체 하나와 그 관계들, 또는 관계 하나.
+	 *
+	 * @param entity 등록할 개체. 관계만 등록하면 null
+	 * @param relations 등록할 관계. 준 차례다
+	 */
+	record Together(com.altumlab.tabnit.link.DirectRegistration.Registration entity,
+			List<com.altumlab.tabnit.link.RelationRegistration.Registration> relations) {
+
+		Together {
+			relations = List.copyOf(relations);
+		}
+	}
+
+	/**
+	 * 함께 등록한 결과.
+	 *
+	 * @param results 등록마다의 결과: 개체가 있으면 그것이 먼저이고, 관계가 준 차례로 잇는다. 받지 않았으면 비어 있다
+	 * @param notAccepted 하나를 받지 않아 아무것도 넣지 않았으면 그 까닭. 모두 넣었으면 null
+	 */
+	record TogetherDone(Together registrations, LocalDate effectiveDate, List<EditionProcessingResult> results,
+			com.altumlab.tabnit.link.EditionIngest.NotAcceptedException notAccepted) {
+	}
+
+	/**
+	 * 개체 하나와 그 관계들, 또는 관계 하나를 함께 등록한다 (카드 C-27, D3 6절 "직접 등록", D2 AD-535). 등록마다 변경 묶음
+	 * 하나다. 모두 되거나 모두 안 된다. 모두 넣은 뒤에 판 올리기와 같은 차례로 그 변동들을 처리한다.
+	 *
+	 * @param prepare Pack 의 정의와 적용일을 받아 등록할 것을 읽어 돌려준다. 받을 수 없으면 {@link ApiProblemException} 을 던진다
+	 * @throws ApiProblemException Pack 이 없을 때, 그리고 prepare 가 던진 것
+	 * @throws com.altumlab.tabnit.link.IngestFailedException 저장하다가 실패했을 때
+	 */
+	TogetherDone registerTogether(String packId, Supplier<LocalDate> effectiveDate,
+			java.util.function.BiFunction<PackDefinition, LocalDate, Together> prepare) {
+		Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+		Objects.requireNonNull(effectiveDate, "적용일을 주는 곳은 반드시 있어야 합니다");
+		Objects.requireNonNull(prepare, "등록을 읽는 함수는 반드시 있어야 합니다");
+		return oneAtATime(packId, () -> {
+			PackDefinition stored = pack(packId);
+			LocalDate date = Objects.requireNonNull(effectiveDate.get(), "적용일은 반드시 있어야 합니다");
+			Together together = prepare.apply(stored, date);
+			// 직접 등록의 입력 자료는 Pack 의 매핑에 없다: 그 매핑들을 더한 정의를 link 에 넘긴다.
+			PackDefinition pack = stored;
+			List<com.altumlab.tabnit.link.EditionIngest.Submission> submissions = new java.util.ArrayList<>();
+			if (together.entity() != null) {
+				pack = com.altumlab.tabnit.link.DirectRegistration.withSource(pack, together.entity().entity().entityType());
+			}
+			for (com.altumlab.tabnit.link.RelationRegistration.Registration relation : together.relations()) {
+				pack = com.altumlab.tabnit.link.RelationRegistration.withSource(pack, relation);
+			}
+			if (together.entity() != null) {
+				submissions.add(new com.altumlab.tabnit.link.EditionIngest.Submission(pack, together.entity().inputSourceId(),
+						together.entity().content(), List.of()));
+			}
+			for (com.altumlab.tabnit.link.RelationRegistration.Registration relation : together.relations()) {
+				submissions.add(new com.altumlab.tabnit.link.EditionIngest.Submission(pack, relation.inputSourceId(),
+						relation.content(), relation.ended()));
+			}
+			List<IngestResult> ingested;
+			try {
+				// 받은 때는 잠금을 잡은 뒤에 읽는다. 받은 차례와 처리하는 차례가 같아진다.
+				ingested = this.ingest.ingestTogether(submissions, date, this.clock.instant());
+			}
+			catch (com.altumlab.tabnit.link.EditionIngest.NotAcceptedException e) {
+				return new TogetherDone(together, date, List.of(), e);
+			}
+			List<ProcessedChange> done = List.of();
+			boolean notStarted = false;
+			try {
+				done = process(pack);
+			}
+			catch (RuntimeException e) {
+				// 등록은 이미 됐다. 그 결과를 잃지 않게 돌려주고, 변동의 처리를 하지 못했다고 알린다. 변동은 대기로 남아 있다.
+				log.error("등록의 판 {} 들은 받아들였지만 변동의 처리를 시작하지 못했습니다.",
+						ingested.stream().map(IngestResult::editionId).toList(), e);
+				notStarted = true;
+			}
+			List<EditionProcessingResult> results = new java.util.ArrayList<>();
+			for (IngestResult result : ingested) {
+				results.add(new EditionProcessingResult(result, done, notStarted, pendingEvents(result.editionId())));
+			}
+			return new TogetherDone(together, date, results, null);
+		});
+	}
+
+	/**
 	 * 격리된 행을 판정한 결과.
 	 *
 	 * @param decision 판정한 뒤의 그 행과, 승인했으면 넣은 결과

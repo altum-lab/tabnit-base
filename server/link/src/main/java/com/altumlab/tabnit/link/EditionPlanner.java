@@ -46,6 +46,15 @@ final class EditionPlanner {
     /** 키 열의 값 하나와, 이은 항목의 키가 가질 수 있는 가장 긴 길이. 글자(코드 포인트)로 센다 (D2 AD-177, AD-187). */
     static final int MAX_KEY_LENGTH = 200;
 
+    /** 등록의 묶음 (JSON)의 첫 행의 번호. 등록의 묶음은 행이 하나다: 그 행의 알림은 이 번호로 남긴다. */
+    private static final int FIRST_DATA_ROW = 1;
+
+    /** 관계의 대상: 출발, 도착, 유형을 이은 글자. 행이 적은 관계의 대상과 같은 모양이다. */
+    static String relationSubject(EntityRef source, EntityRef target, String relationType) {
+        return LinkOrder.join(List.of("R", source.entityType(), source.entityKey(), target.entityType(), target.entityKey(),
+                relationType));
+    }
+
     static final Comparator<IngestNotice> NOTICE_ORDER = Comparator.comparingInt(IngestNotice::rowNo)
         .thenComparing(IngestNotice::kind, LinkOrder.STRINGS)
         .thenComparing(IngestNotice::code, LinkOrder.STRINGS)
@@ -346,6 +355,15 @@ final class EditionPlanner {
     /** 그 입력 자료의 켜져 있는 남긴 판정. 기준에 못 미친 행을 사람을 기다리지 않고 가리는 데 쓴다 (카드 C-29). */
     private final Map<String, QuarantineRules.Known> rememberedDecisions;
 
+    /** 직접 등록한 관계와 등록이 끝낸 관계 (카드 C-27). 계획하기 전에 {@link #registered} 로 준다. 없으면 비어 있다. */
+    private RegisteredRelations.View registered = RegisteredRelations.View.empty();
+
+    /** 이 계획이 볼 직접 등록의 기록을 준다. 계획하기 전에 부른다. */
+    EditionPlanner registered(RegisteredRelations.View view) {
+        this.registered = java.util.Objects.requireNonNull(view, "직접 등록의 기록은 반드시 있어야 합니다 (없으면 빈 것)");
+        return this;
+    }
+
     /**
      * 받아들일 행마다 점수를 매겨, 그 입력 자료의 기준에 못 미치는 행을 뺀다 (카드 C-22, D2 AD-471, AD-496).
      *
@@ -507,10 +525,23 @@ final class EditionPlanner {
         TreeMap<String, TreeMap<String, String>> factsBySubject = new TreeMap<>(LinkOrder.STRINGS);
         // 이어 둔 항목이 쥐고 있는 것. 다른 행이 적지 않아도 끝내지 않는다.
         TreeSet<String> held = new TreeSet<>(LinkOrder.STRINGS);
+        // 관계의 등록 (카드 C-27): 등록이 이미 끝냈거나 이 등록이 지금 끝낼 관계는 열려 있는 것으로 보지 않는다. 같은 관계를
+        // 다시 등록하면 잇지 않고 새로 넣는다. 지금 끝낼 관계는 누가 넣었든 이 판의 적용일로 끝내고 알린다.
+        boolean directRelation = RelationRegistration.isDirectRelation(provenance.inputSourceId());
+        if (directRelation) {
+            registered.endNow().forEach((relationId, end) -> {
+                plan.relationsToEnd.add(relationId);
+                notices.add(new IngestNotice("ENDED_RELATION", FIRST_DATA_ROW, end.code(), end.subject(), end.detail()));
+            });
+        }
         if (previous != null) {
             for (PreviousItem item : previous.values()) {
                 for (OutputDetail detail : item.outputs()) {
                     if (detail.kind() == ItemOutput.Kind.ENTITY) {
+                        continue;
+                    }
+                    if (directRelation && (registered.endedBy().containsKey(detail.objectId())
+                            || registered.endNow().containsKey(detail.objectId()))) {
                         continue;
                     }
                     liveBySubject.computeIfAbsent(detail.subject(), k -> new TreeMap<>(LinkOrder.STRINGS))
@@ -601,6 +632,17 @@ final class EditionPlanner {
                 inEffect.put("0|" + detail.objectId(), new Period(detail.validFrom(), detail.validTo()));
             }
         }
+        // 파일의 판이 등록이 끝낸 관계를 여전히 적고 있다 (카드 C-27, D2 AD-535): 되살리지 않는다. 이어 적어 두고 (다음
+        // 판이 다시 가린다) 알린다. 같은 관계가 직접 등록되어 열려 있으면 (같은 관계를 다시 등록해 끝낸 것이다) 알리지 않는다.
+        boolean fileRelation = !RelationRegistration.isDirectRelation(provenance.inputSourceId());
+        for (int i = 0; fileRelation && i < stated.size(); i++) {
+            OutputDetail same = continued.get(i);
+            if (same != null && same.kind() == ItemOutput.Kind.RELATION && registered.endedBy().containsKey(same.objectId())
+                    && !registered.openBySubject().containsKey(stated.get(i).subject())) {
+                notices.add(new IngestNotice("RELATION_CONFLICT", stated.get(i).row().rowNo, "ENDED_BY_REGISTRATION",
+                        stated.get(i).noticeSubject(), registered.endedBy().get(same.objectId())));
+            }
+        }
         if (conflicting(new ArrayList<>(inEffect.values()))) {
             // 부딪혔다. 어느 것이 맞는지 고르지 않는다. 새것은 넣지 않고 앞 판의 것은 그대로 둔다: 끝내지 않고,
             // 적은 행마다 앞 판의 것을 이어 적어 다음 판이 다시 가릴 수 있게 한다 (D2 AD-136, AD-146, AD-179, AD-180).
@@ -640,6 +682,10 @@ final class EditionPlanner {
             if (kept.contains(detail.objectId()) || held.contains(detail.objectId())) {
                 continue;
             }
+            if (detail.kind() == ItemOutput.Kind.RELATION && registered.endedBy().containsKey(detail.objectId())) {
+                // 등록이 이미 끝낸 관계다. 다시 끝내지 않는다 (한 번 넣은 종료일은 바꾸지 않는다. 카드 C-27).
+                continue;
+            }
             if (detail.validTo() == null) {
                 if (!detail.validFrom().isBefore(effectiveDate)) {
                     // 아직 시작하지 않은 것은 끝낼 수 없다. 종료일은 시작일보다 뒤여야 한다 (D2 AD-162, AD-198).
@@ -676,6 +722,38 @@ final class EditionPlanner {
         }
         for (List<Statement> same : fresh.values()) {
             Statement head = same.get(0);
+            if (head.kind() == ItemOutput.Kind.RELATION && fileRelation) {
+                // 직접 등록한 관계와 파일의 판 (카드 C-27, D2 AD-535). 같은 관계가 직접 등록되어 열려 있으면 넣지 않고
+                // 알리지도 않는다 (값이 같은 속성과 같다, AD-534). 이 입력 자료가 넣었던 그 관계를 등록이 끝냈으면 새로
+                // 넣지 않고 알린다: 등록이 끝낸 것을 파일의 판이 되살리지 않는다. 어느 입력 자료가 넣었던 관계든 그렇다: 그
+                // 대상의 관계를 등록이 끝낸 적이 있으면, 같은 관계가 다시 등록되어 열려 있지 않는 한 새로 넣지 않는다.
+                if (registered.openBySubject().containsKey(head.subject())) {
+                    // 이 입력 자료가 넣었던, 등록이 끝낸 것은 그 행에 이어 적어 둔다: 저장된 것이 그대로인데 그 행이 바뀐
+                    // 것으로 보이지 않게 한다.
+                    for (Statement statement : same) {
+                        for (OutputDetail detail : live.values()) {
+                            if (registered.endedBy().containsKey(detail.objectId())) {
+                                statement.row().made(detail);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                String endedBy = registered.endedSubjects().get(head.subject());
+                if (endedBy != null) {
+                    for (Statement statement : same) {
+                        notices.add(new IngestNotice("RELATION_CONFLICT", statement.row().rowNo, "ENDED_BY_REGISTRATION",
+                                statement.noticeSubject(), endedBy));
+                        // 이 입력 자료가 넣었던, 등록이 끝낸 것은 그 행에 이어 적어 둔다: 그 행은 바뀐 것이 없는 것으로 친다.
+                        for (OutputDetail detail : live.values()) {
+                            if (registered.endedBy().containsKey(detail.objectId())) {
+                                statement.row().made(detail);
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
             Period period = fresh(head);
             // 둘째 판부터는 그 판의 적용일 앞으로 넣지 않는다. 과거는 고치지 않는다 (D2 AD-199, AD-200).
             // 적힌 시작일이 더 앞이면 적용일부터 넣고, 적힌 종료일이 적용일과 같거나 앞이면 넣지 않는다. 둘 다 알린다.

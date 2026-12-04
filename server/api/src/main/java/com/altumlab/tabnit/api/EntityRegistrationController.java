@@ -1,12 +1,15 @@
 package com.altumlab.tabnit.api;
 
 import com.altumlab.tabnit.core.EntityQuery;
+import com.altumlab.tabnit.core.RelationQuery;
 import com.altumlab.tabnit.link.ChangeEvent;
 import com.altumlab.tabnit.link.DirectRegistration;
 import com.altumlab.tabnit.link.Edition;
 import com.altumlab.tabnit.link.EditionRecords;
 import com.altumlab.tabnit.link.IngestOutcome;
 import com.altumlab.tabnit.link.IngestResult;
+import com.altumlab.tabnit.link.RelationRegistration;
+import com.altumlab.tabnit.pack.PackDefinitions;
 import com.altumlab.tabnit.pack.ConstraintViolation;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -46,9 +49,15 @@ class EntityRegistrationController {
 
 	private final ZoneId installationZone;
 
-	EntityRegistrationController(EditionProcessing processing, EntityQuery entities, EditionRecords editions,
-			EntityViews entityViews, Clock clock, ZoneId installationZone) {
+	private final RelationQuery relations;
+
+	private final PackDefinitions packs;
+
+	EntityRegistrationController(EditionProcessing processing, EntityQuery entities, RelationQuery relations,
+			EditionRecords editions, EntityViews entityViews, PackDefinitions packs, Clock clock, ZoneId installationZone) {
 		this.processing = processing;
+		this.relations = relations;
+		this.packs = packs;
 		this.entities = entities;
 		this.editions = editions;
 		this.entityViews = entityViews;
@@ -64,7 +73,7 @@ class EntityRegistrationController {
 	 * @param processingNotStarted 등록은 됐는데 변동의 처리를 시작하지 못했는가. 그러면 변동은 대기로 남아 있다
 	 */
 	record Registered(String packId, String asOf, EntityViews.Item entity, Basis basis, String editionId, String changeEventId,
-			Processing processing, boolean processingNotStarted) {
+			Processing processing, boolean processingNotStarted, List<RelationRegistrations.View> relations) {
 	}
 
 	/** 규격의 EntityRegistration.basis. */
@@ -96,11 +105,16 @@ class EntityRegistrationController {
 		}
 		AuditTrail.target("key", key);
 		Map<String, ?> values = values(body.get("values"));
+		List<RelationRegistrations.Request> requested = relations(body.get("relations"));
 		LocalDate given = effectiveDate(body.get("effectiveDate"));
 		if (given != null) {
 			// 요청이 준 적용일은 처리 전에 남긴다: 거부된 요청의 감사 기록에도 있다. 주지 않은 것 (오늘)은 정하는 자리에서
 			// 남긴다.
 			AuditTrail.asOf(given);
+		}
+
+		if (!requested.isEmpty()) {
+			return registerWithRelations(packId, entityType, key, values, requested, given);
 		}
 
 		// 적용일을 주지 않았으면 오늘이다: 설치 설정의 시간대에서의 날짜 (조회 시점의 기본값과 같다, D2 AD-40). 그 Pack 의
@@ -171,8 +185,138 @@ class EntityRegistrationController {
 		return new Registered(packId, effectiveDate.toString(), entity,
 				new Basis(edition.inputSourceId(), done.registration().inputSourceLabel(), edition.editionNo(),
 						edition.effectiveDate()),
-				edition.id(), event == null ? null : event.id(), processing, done.result().processingNotStarted());
+				edition.id(), event == null ? null : event.id(), processing, done.result().processingNotStarted(), List.of());
 	}
+
+	/**
+	 * 개체 하나를 그 관계들과 함께 등록한다 (카드 C-27, D2 AD-535). 개체가 한 판, 관계마다 한 판이다. 모두 되거나 모두
+	 * 안 된다. 관계는 한쪽 끝이 이 개체여야 한다. 함께 주는 관계는 이 개체의 제약에 센다.
+	 */
+	private Registered registerWithRelations(String packId, String entityType, String key, Map<String, ?> values,
+			List<RelationRegistrations.Request> requested, LocalDate given) {
+		AuditTrail.detail("relations", String.valueOf(requested.size()));
+		EditionProcessing.TogetherDone done = this.processing.registerTogether(packId, () -> {
+			LocalDate date = given != null ? given : LocalDate.now(this.clock.withZone(this.installationZone));
+			AuditTrail.asOf(date);
+			return date;
+		}, (pack, date) -> {
+			DirectRegistration.Registration read;
+			try {
+				read = DirectRegistration.read(pack, entityType, key, values);
+			}
+			catch (DirectRegistration.RejectedException e) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, e.code(), e.field(), e.getMessage());
+			}
+			String entityId = read.entity().id();
+			List<RelationRegistration.Registration> prepared = new ArrayList<>();
+			for (int i = 0; i < requested.size(); i++) {
+				RelationRegistrations.Request request = requested.get(i);
+				String prefix = "relations[" + i + "].";
+				try {
+					RelationRegistration.Registration relation = RelationRegistration.prepare(pack, request.relationType(),
+							request.fromType(), request.fromKey(), request.toType(), request.toKey(), request.replaceExisting(),
+							date, this.entities, this.relations, List.of(entityId));
+					if (!relation.source().id().equals(entityId) && !relation.target().id().equals(entityId)) {
+						throw new ApiProblemException(HttpStatus.BAD_REQUEST, "RELATION_NOT_OF_ENTITY", prefix + "from",
+								"함께 등록하는 관계의 한쪽 끝은 등록하는 개체여야 합니다. from 이나 to 에 이 개체의 유형과 키를 넣거나,"
+										+ " 다른 개체 사이의 관계는 관계 등록으로 따로 보내세요.");
+					}
+					prepared.add(relation);
+				}
+				catch (DirectRegistration.RejectedException e) {
+					throw RelationRegistrations.problem(e, prefix);
+				}
+			}
+			try {
+				return new EditionProcessing.Together(
+						DirectRegistration.prepare(pack, entityType, key, values, this.entities, prepared), prepared);
+			}
+			catch (DirectRegistration.ConstraintsViolatedException e) {
+				throw new ConstraintViolationProblem(e.field(), e.getMessage() + " 어긴 것은 violations 에 모두 있습니다.",
+						e.violations().stream().map(EntityRegistrationController::violation).toList());
+			}
+			catch (DirectRegistration.RejectedException e) {
+				throw new ApiProblemException("ENTITY_EXISTS".equals(e.code()) ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
+						e.code(), e.field(), e.getMessage());
+			}
+		});
+		LocalDate effectiveDate = done.effectiveDate();
+		if (done.notAccepted() != null) {
+			AuditTrail.detail("outcome", done.notAccepted().result().outcome().name());
+			throw RelationRegistrations.notAccepted(done.notAccepted(), effectiveDate);
+		}
+		EditionProcessingResult first = done.results().get(0);
+		AuditTrail.detail("outcome", first.ingest().outcome().name());
+		AuditTrail.detail("editionId", first.ingest().editionId());
+		Edition edition = this.editions.findEdition(first.ingest().editionId())
+			.orElseThrow(() -> new IllegalStateException("등록한 판 " + first.ingest().editionId() + " 을 읽지 못했습니다."));
+		String entityId = done.registrations().entity().entity().id();
+		EntityViews.Item entity = EntityViews.require(this.entityViews.items(List.of(entityId), effectiveDate), entityId,
+				"등록한 개체");
+		ChangeEvent event = first.editionChanges()
+			.stream()
+			.filter(candidate -> candidate.primaryEntityId().equals(entityId))
+			.findFirst()
+			.orElse(null);
+		Processing processing = null;
+		if (event != null) {
+			ProcessedChange change = first.changes()
+				.stream()
+				.filter(candidate -> candidate.changeEventId().equals(event.id()))
+				.findFirst()
+				.orElse(null);
+			processing = new Processing(event.status().name(), change == null ? null : change.failedStage(),
+					change == null ? null : change.failureCode(), change == null ? 0 : change.actionCount());
+		}
+		InputSourceLabels labels = new InputSourceLabels(this.packs);
+		List<RelationRegistrations.View> views = new ArrayList<>();
+		for (int i = 0; i < done.registrations().relations().size(); i++) {
+			views.add(RelationRegistrations.view(done.registrations().relations().get(i), done.results().get(i + 1),
+					effectiveDate, this.editions, this.entityViews, labels));
+		}
+		return new Registered(packId, effectiveDate.toString(), entity,
+				new Basis(edition.inputSourceId(), done.registrations().entity().inputSourceLabel(), edition.editionNo(),
+						edition.effectiveDate()),
+				edition.id(), event == null ? null : event.id(), processing, first.processingNotStarted(), views);
+	}
+
+	/** 요청의 관계들. 없으면 빈 목록이다. 하나하나는 {@link RelationRegistrations#parse} 가 읽는다. */
+	private static List<RelationRegistrations.Request> relations(Object given) {
+		if (given == null) {
+			return List.of();
+		}
+		if (!(given instanceof List<?> list)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RELATIONS", "relations",
+					"관계(relations)의 모양이 틀렸습니다. 관계의 목록으로 넣거나 그 항목을 빼고 다시 보내세요.");
+		}
+		if (list.size() > MAX_RELATIONS) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RELATIONS", "relations", "한 번에 함께 등록하는 관계는 "
+					+ MAX_RELATIONS + "개까지입니다. 나눠서 관계 등록으로 보내세요.");
+		}
+		List<RelationRegistrations.Request> requests = new ArrayList<>();
+		for (int i = 0; i < list.size(); i++) {
+			RelationRegistrations.Request request = RelationRegistrations.parse(list.get(i), "relations[" + i + "].");
+			// 한 요청의 관계는 서로 겹치지 않아야 한다: 저장소를 보고 끝낼 것을 가릴 때 같은 요청의 앞 관계는 아직 없다.
+			for (RelationRegistrations.Request before : requests) {
+				boolean sameStart = before.relationType().equals(request.relationType())
+						&& before.fromType().equals(request.fromType()) && before.fromKey().equals(request.fromKey());
+				if (sameStart && before.toType().equals(request.toType()) && before.toKey().equals(request.toKey())) {
+					throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RELATIONS", "relations[" + i + "]",
+							"같은 관계를 두 번 적었습니다. 하나만 남기고 다시 보내세요.");
+				}
+				if (sameStart && (before.replaceExisting() || request.replaceExisting())) {
+					throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RELATIONS", "relations[" + i + "]",
+							"같은 출발의 같은 유형의 관계를 여럿 적으면서 앞의 것을 바꾼다 (replaceExisting)고 적었습니다. 바꾸는 등록은 그"
+									+ " 출발과 유형에 관계 하나만 남깁니다. 하나만 적거나 replaceExisting 을 빼고 다시 보내세요.");
+				}
+			}
+			requests.add(request);
+		}
+		return requests;
+	}
+
+	/** 한 번에 함께 등록하는 관계의 수의 한도. 관계마다 판이 하나다. */
+	static final int MAX_RELATIONS = 50;
 
 	/** 어긴 것 하나를 답의 모양으로. 속성에 건 제약이 아니면 속성의 이름은 없다. */
 	private static ConstraintViolationProblem.Violation violation(ConstraintViolation violation) {
@@ -200,7 +344,7 @@ class EntityRegistrationController {
 	 * 요청의 적용일. 주지 않았으면 null 이다 (오늘로 등록한다: 부르는 쪽이 차례를 잡은 뒤에 정한다).
 	 * 변경 묶음의 적용일이므로 받는 범위의 첫 날은 받지 않는다 (D3 6절 "변경 묶음").
 	 */
-	private static LocalDate effectiveDate(Object given) {
+	static LocalDate effectiveDate(Object given) {
 		if (given == null) {
 			return null;
 		}

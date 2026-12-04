@@ -126,6 +126,18 @@ public class MappingExecutor {
     EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
             List<PreviousItem> previousItems, EditionKind kind, boolean released,
             java.util.Map<String, QuarantineRules.Known> rememberedDecisions) {
+        return plan(pack, inputSourceId, content, editionNo, effectiveDate, previousItems, kind, released, rememberedDecisions,
+                RegisteredRelations.View.empty());
+    }
+
+    /**
+     * 위와 같고, 직접 등록한 관계와 등록이 끝낸 관계의 기록을 받아 본다 (카드 C-27).
+     *
+     * @param registered 그 Pack 의 기록. 관계의 등록의 판이면 지금 끝낼 관계도 든다
+     */
+    EditionPlan plan(PackDefinition pack, String inputSourceId, byte[] content, int editionNo, LocalDate effectiveDate,
+            List<PreviousItem> previousItems, EditionKind kind, boolean released,
+            java.util.Map<String, QuarantineRules.Known> rememberedDecisions, RegisteredRelations.View registered) {
         Objects.requireNonNull(kind, "판의 종류는 반드시 있어야 합니다");
         if (released && kind != EditionKind.PARTIAL) {
             throw new IllegalArgumentException("승인한 격리된 행은 변경 묶음으로만 넣습니다.");
@@ -187,6 +199,7 @@ public class MappingExecutor {
         requireColumns(needed, file);
         return new EditionPlanner(pack, mapping, file, new Provenance(inputSourceId, editionNo), effectiveDate,
                 previousItems, attributeValueQuery::valuesInEffectFrom, kind == EditionKind.PARTIAL, !released, rememberedDecisions)
+            .registered(registered)
             .plan();
     }
 

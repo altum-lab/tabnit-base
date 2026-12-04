@@ -72,6 +72,13 @@ final class EditionNotices {
 					+ " 겹치는 다른 기간으로 적었습니다" + value + ". 기간을 정해 고친 판을 다시 올리세요.";
 			case "OVERLAPS_STORED_VALUE" -> row + "의" + target(subject) + " 값을 넣지 않았습니다. 이미 있는 값과 기간이 겹칩니다"
 					+ value + ". 기간을 고치거나, 이미 있는 값을 넣은 입력 자료의 새 판으로 그 값을 끝낸 뒤 다시 올리세요.";
+			// 관계의 등록 (카드 C-27, D2 AD-535). 등록이 자동으로 끝낸 관계와, 등록이 끝낸 관계를 여전히 적은 파일의 판.
+			case "SAME_RELATION" -> "같은 관계" + named(subject) + "를 다시 등록해, 앞의 것을 이 등록의 적용일로 끝내고 그 날부터 새로"
+					+ " 넣었습니다" + value + ".";
+			case "REPLACED" -> "바꾸는 등록이어서 같은 출발의 같은 유형의 관계" + named(subject) + "를 이 등록의 적용일로 끝냈습니다" + value
+					+ ".";
+			case "ENDED_BY_REGISTRATION" -> row + "의" + target(subject) + " 관계를 넣지 않았습니다. 관계의 등록이 이 관계를 끝냈습니다"
+					+ value + ". 등록이 끝낸 관계를 이 판이 되살리지 않습니다. 파일에서 그 관계를 빼면 이 알림이 없어집니다.";
 			// 직접 등록한 개체의 값 (카드 C-28, D2 AD-534): 파일의 판이 다른 값을 가져왔다. 조용히 덮지 않는다.
 			case "DIRECTLY_REGISTERED_VALUE" -> row + "의" + target(subject) + " 값을 넣지 않았습니다. 그 개체는 직접 등록한 것이고"
 					+ " 이 판이 다른 값을 가져왔습니다" + value + ". 직접 등록한 값을 그대로 둡니다. 파일의 값을 직접 등록한 값에 맞추거나"

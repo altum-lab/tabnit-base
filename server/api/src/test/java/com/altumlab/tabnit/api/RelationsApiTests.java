@@ -242,7 +242,8 @@ class RelationsApiTests {
 			.andExpect(status().isNotFound())
 			.andExpect(content().contentTypeCompatibleWith("application/problem+json"))
 			.andExpect(jsonPath("$.status").value(404));
-		mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/relations"))
+		// 관계의 주소는 GET (조회)과 POST (등록, 카드 C-27)를 받는다. 받지 않는 방식으로 본다.
+		mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/relations"))
 			.andExpect(status().isMethodNotAllowed())
 			.andExpect(jsonPath("$.status").value(405));
 	}

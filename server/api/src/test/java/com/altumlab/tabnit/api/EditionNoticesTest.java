@@ -49,6 +49,13 @@ class EditionNoticesTest {
 				"둘 (2026-03-06~). 이미 있는 값: 하나 (2026-03-01~, 입력 자료 one 의 1번째 판)")).startsWith("3번째 행")
 			.contains("p|T|a 의 name")
 			.contains("입력 자료 one 의 1번째 판");
+		// 직접 등록한 값과 다른 값 (카드 C-28): 무엇을 넣지 않았는지와 어떻게 하면 되는지를 적는다.
+		assertThat(message("ATTRIBUTE_CONFLICT", 3, "DIRECTLY_REGISTERED_VALUE", "p|T|a 의 name",
+				"둘 (2026-03-06~). 직접 등록한 값: 하나 (2026-03-01~, direct:T 의 1번째 등록)")).startsWith("3번째 행")
+			.contains("p|T|a 의 name")
+			.contains("직접 등록한 값")
+			.contains("direct:T 의 1번째 등록")
+			.contains("파일의 값을 직접 등록한 값에 맞추");
 		assertThat(message("RELATION_CONFLICT", 8, "CONFLICTING_PERIODS", "p|T|a → p|T|b", "2026-01-01~"))
 			.startsWith("8번째 행")
 			.contains("p|T|a → p|T|b");
@@ -75,6 +82,7 @@ class EditionNoticesTest {
 				{ "SKIPPED_ROW", "VALUE_WITHOUT_KEY" }, { "SKIPPED_ROW", "INVALID_VALUE" }, { "SKIPPED_ROW", "INVALID_PERIOD" },
 				{ "SKIPPED_ROW", "SELF_RELATION" }, { "ATTRIBUTE_CONFLICT", "CONFLICTING_VALUES" },
 				{ "RELATION_CONFLICT", "CONFLICTING_PERIODS" }, { "ATTRIBUTE_CONFLICT", "OVERLAPS_STORED_VALUE" },
+				{ "ATTRIBUTE_CONFLICT", "DIRECTLY_REGISTERED_VALUE" },
 				{ "PERIOD_ADJUSTED", "STARTS_AT_EFFECTIVE_DATE" }, { "PERIOD_ADJUSTED", "ALREADY_PAST" } };
 		for (String[] code : codes) {
 			for (String subject : new String[] { null, "", "대상" }) {

@@ -19,6 +19,7 @@ import com.altumlab.tabnit.pack.PackDefinition;
 import com.altumlab.tabnit.pack.PackImpactDirection;
 import com.altumlab.tabnit.pack.RelationTypeDefinition;
 import com.altumlab.tabnit.pack.ValueFormat;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -353,6 +354,84 @@ class DirectRegistrationTest {
 
     /** 이름에 쌍점, 따옴표, 역빗금, 빈칸이 든 유형. */
     private static final String ODD_TYPE = "유형: \"따옴표\" \\ 빈칸";
+
+    // ── 파일의 판과 겹칠 때 (카드 C-28, D3 6절 "직접 등록", D2 AD-468, AD-534) ─────────────────
+
+    @Test
+    void 직접_등록한_값과_같은_값을_가져온_판은_조용히_두고_다른_값을_가져오면_그_값만_넣지_않고_알린다() {
+        PackDefinition pack = pack("dr-kept");
+        DirectRegistration.Registration registered = DirectRegistration.read(pack, "Base", "B-1",
+                Map.of("title", "첫째", "count", "3"));
+        ingest.ingest(DirectRegistration.withSource(pack, "Base"), registered.inputSourceId(), null, registered.content(), D1,
+                AT.plusSeconds(1), EditionKind.PARTIAL);
+
+        // 파일의 판이 같은 값을 가져왔다: 넣지 않고, 알리지도 않는다. 저장된 값은 직접 등록한 것 그대로다.
+        IngestResult same = ingest.ingest(pack, "src", "판 1.csv", "code,title\nB-1,첫째\nB-2,둘째\n".getBytes(StandardCharsets.UTF_8),
+                D2, AT.plusSeconds(10));
+        assertThat(same.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(same.mapping().notices()).isEmpty();
+        assertThat(titles("dr-kept|Base|B-1", D2)).containsExactly("첫째 ← direct:Base");
+        assertThat(titles("dr-kept|Base|B-2", D2)).containsExactly("둘째 ← src");
+
+        // 다음 판이 다른 값을 가져왔다: 그 값만 넣지 않고 전용 코드로 알린다. 그 판의 다른 행은 들어간다.
+        LocalDate d3 = D2.plusMonths(1);
+        IngestResult other = ingest.ingest(pack, "src", "판 2.csv",
+                "code,title\nB-1,고친 이름\nB-2,둘째 고침\n".getBytes(StandardCharsets.UTF_8), d3, AT.plusSeconds(20));
+        assertThat(other.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(other.mapping().notices()).extracting(IngestNotice::kind, IngestNotice::rowNo, IngestNotice::code)
+            .containsExactly(tuple("ATTRIBUTE_CONFLICT", 2, "DIRECTLY_REGISTERED_VALUE"));
+        assertThat(other.mapping().notices().get(0).detail()).contains("고친 이름").contains("첫째").contains("direct:Base");
+        assertThat(titles("dr-kept|Base|B-1", d3)).containsExactly("첫째 ← direct:Base");
+        assertThat(titles("dr-kept|Base|B-2", d3)).containsExactly("둘째 고침 ← src");
+        // 등록할 때 적은 다른 속성도 그대로다.
+        assertThat(values.valuesAsOf("dr-kept|Base|B-1", d3)).extracting(AttributeValue::attributeName)
+            .containsExactlyInAnyOrder("count", "title");
+
+        // 같은 판을 다시 돌려도 (다음 판이 여전히 다른 값) 같은 알림이다: 조용히 덮는 날은 오지 않는다.
+        IngestResult again = ingest.ingest(pack, "src", "판 3.csv",
+                "code,title\nB-1,고친 이름\nB-2,둘째 또 고침\n".getBytes(StandardCharsets.UTF_8), d3.plusMonths(1), AT.plusSeconds(30));
+        assertThat(again.mapping().notices()).extracting(IngestNotice::code).containsExactly("DIRECTLY_REGISTERED_VALUE");
+        assertThat(titles("dr-kept|Base|B-1", d3.plusMonths(1))).containsExactly("첫째 ← direct:Base");
+    }
+
+    @Test
+    void 시작일을_적는_매핑에서도_같은_값은_판마다_조용히_두고_기간을_고쳐_넣었다고_알리지_않는다() {
+        PackDefinition base = pack("dr-kept-period");
+        // 파일의 매핑이 값의 시작일의 열을 읽는다.
+        MappingDefinition dated = new MappingDefinition("src", MappingFileFormat.CSV, null, null, List.of(), List.of("code"),
+                new MappedEntityRef("Base", "code"),
+                List.of(new MappedEntity("Base", "code",
+                        List.of(new MappedAttribute("title", "title", "from", null, null, null, null, null)))),
+                List.of());
+        PackDefinition pack = new PackDefinition(base.packId(), base.label(), base.defaultMaxDepth(), base.loadedAt(),
+                base.entityTypes(), base.relationTypes(), base.attributes(), List.of(), List.of(dated));
+        DirectRegistration.Registration registered = DirectRegistration.read(pack, "Base", "B-1", Map.of("title", "첫째"));
+        ingest.ingest(DirectRegistration.withSource(pack, "Base"), registered.inputSourceId(), null, registered.content(), D1,
+                AT.plusSeconds(1), EditionKind.PARTIAL);
+
+        // 첫 판과 둘째 판: 같은 값이고 적힌 시작일이 적용일보다 앞이다. 넣지 않는 값이므로 아무 알림도 없다.
+        IngestResult first = ingest.ingest(pack, "src", "판 1.csv",
+                "code,title,from\nB-1,첫째,2026-01-01\nB-2,둘째,2026-01-01\n".getBytes(StandardCharsets.UTF_8), D2,
+                AT.plusSeconds(10));
+        assertThat(first.mapping().notices()).isEmpty();
+        IngestResult second = ingest.ingest(pack, "src", "판 2.csv",
+                "code,title,from\nB-1,첫째,2026-01-01\nB-2,둘째 고침,2026-07-01\n".getBytes(StandardCharsets.UTF_8),
+                D2.plusMonths(1), AT.plusSeconds(20));
+        assertThat(second.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(second.mapping().notices()).isEmpty();
+        // 다른 값이면 전용 코드의 알림 하나뿐이다: 넣지 않은 값에 "적용일부터 넣었다"고 하지 않는다.
+        IngestResult third = ingest.ingest(pack, "src", "판 3.csv",
+                "code,title,from\nB-1,고친 이름,2026-01-01\nB-2,둘째 또 고침,2026-08-01\n".getBytes(StandardCharsets.UTF_8),
+                D2.plusMonths(2), AT.plusSeconds(30));
+        assertThat(third.mapping().notices()).extracting(IngestNotice::kind, IngestNotice::rowNo, IngestNotice::code)
+            .containsExactly(tuple("ATTRIBUTE_CONFLICT", 2, "DIRECTLY_REGISTERED_VALUE"));
+        assertThat(titles("dr-kept-period|Base|B-1", D2.plusMonths(2))).containsExactly("첫째 ← direct:Base");
+    }
+
+    private List<String> titles(String entityId, LocalDate asOf) {
+        return values.valuesAsOf(entityId, asOf).stream().filter(value -> value.attributeName().equals("title"))
+            .map(value -> value.value() + " ← " + value.provenance().inputSourceId()).toList();
+    }
 
     /**
      * 상위 유형이 여러 단계이고 여럿인 유형 (Leaf → Mid → Root, Leaf → Side), 속성이 없는 유형 (Bare), 이름에 특수한 글자가

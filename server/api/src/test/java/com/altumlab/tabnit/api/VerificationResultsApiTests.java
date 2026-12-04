@@ -1,6 +1,7 @@
 package com.altumlab.tabnit.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -343,6 +344,75 @@ class VerificationResultsApiTests {
 	}
 
 	// ── 도우미 ────────────────────────────────────────────────
+
+	// 시연 대본의 S5 (품질 게이트)를 제조 안전 Pack 으로 보이는 절차 (docs/demo-script.md, D2 AD-548): 저장소의 Pack 은 격리의
+	// 기준을 적지 않는다. 시연하는 서버의 Pack 폴더에서 기준 한 줄을 더하고 버전을 올려 다시 적재한 뒤 결함 파일을 넣는다.
+	// 그 절차가 시나리오를 다 넣은 뒤에도 되는지를 본다. 격리될 행의 집합은 합격 기준 1-4-a 의 정답과 같다 (2, 3, 16, 17행).
+	@Test
+	void 시나리오를_넣은_뒤에_격리의_기준을_더해_다시_적재하면_결함_파일의_행이_격리되고_되돌리면_기준이_없어진다() throws Exception {
+		String packId = "vr-demo-s5";
+		Path pack = copyExample("manufacturing-safety", packId);
+		load(packId);
+		uploadScenario(packId, pack, Integer.MAX_VALUE);
+		byte[] defects = Files.readAllBytes(pack.resolve("questions/acceptance/data/safety-sheet-defects.csv"));
+
+		// 기준이 없을 때는 격리되는 행이 없다.
+		trial(packId, defects).andExpect(jsonPath("$.quarantinedRows.length()", is(0)));
+
+		// 물질안전자료의 매핑에 기준 한 줄을 더하고 Pack 의 버전을 올려 다시 적재한다.
+		Path mapping = pack.resolve("mappings/safety-sheet.ttl");
+		String at = "tabnit:inputSourceId \"safety-sheet\" ;";
+		String mappingText = Files.readString(mapping, StandardCharsets.UTF_8);
+		assertThat(mappingText).containsOnlyOnce(at);
+		Files.writeString(mapping, mappingText.replace(at, at + "\n    tabnit:qualityThreshold 0.85 ;"), StandardCharsets.UTF_8);
+		Path packFile = pack.resolve("pack.ttl");
+		String packText = Files.readString(packFile, StandardCharsets.UTF_8);
+		assertThat(packText).containsOnlyOnce("tabnit:packVersion \"1.0.0\"");
+		Files.writeString(packFile, packText.replace("tabnit:packVersion \"1.0.0\"", "tabnit:packVersion \"1.1.0\""),
+				StandardCharsets.UTF_8);
+		load(packId);
+
+		// 돌려 보기: 결함을 심은 행 넷이 격리될 것으로 나온다. 저장하지 않는다.
+		trial(packId, defects).andExpect(jsonPath("$.quarantinedRows[*].rowNo", contains(2, 3, 16, 17)));
+		quarantined(packId).andExpect(jsonPath("$.total", is(0)));
+
+		// 올리기: 판은 받아들이고 그 넷은 격리된 행에 들어간다.
+		this.mvc.perform(multipart("/api/v1/editions").with(ADMIN).with(csrf()).param("packId", packId)
+				.param("inputSourceId", "safety-sheet").param("effectiveDate", "2026-12-20")
+				.file(new MockMultipartFile("file", "safety-sheet-defects.csv", "text/csv", defects)))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome", is("ACCEPTED")))
+			.andExpect(jsonPath("$.quarantinedRows[*].rowNo", contains(2, 3, 16, 17)));
+		quarantined(packId).andExpect(jsonPath("$.total", is(4)));
+
+		// 첫 적재로 되돌리면 기준이 없어진다 (보관한 정의로 한다: 폴더는 보지 않는다).
+		this.mvc.perform(post(PackLoadsController.ROLLBACKS_PATH).with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"packId\":\"" + packId + "\",\"seq\":1}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome", is("ROLLED_BACK")));
+		this.mvc.perform(get("/api/v1/pack-definition").with(ADMIN).param("packId", packId))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.packVersion", is("1.0.0")))
+			.andExpect(jsonPath("$.inputSources[?(@.inputSourceId == 'safety-sheet')].qualityThreshold", contains((Object) null)));
+	}
+
+	private void load(String packId) throws Exception {
+		this.mvc.perform(post(PackLoadsController.PATH).with(ADMIN).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"packId\":\"" + packId + "\"}"))
+			.andExpect(status().isOk());
+	}
+
+	private org.springframework.test.web.servlet.ResultActions trial(String packId, byte[] content) throws Exception {
+		return this.mvc.perform(multipart("/api/v1/mapping-tests").with(ADMIN).with(csrf()).param("packId", packId)
+				.param("inputSourceId", "safety-sheet").param("effectiveDate", "2026-12-20")
+				.file(new MockMultipartFile("file", "safety-sheet-defects.csv", "text/csv", content)))
+			.andExpect(status().isOk());
+	}
+
+	private org.springframework.test.web.servlet.ResultActions quarantined(String packId) throws Exception {
+		return this.mvc.perform(get(QuarantinedRowsController.PATH).with(ADMIN).param("packId", packId))
+			.andExpect(status().isOk());
+	}
 
 	private String results(String packId) throws Exception {
 		return this.mvc.perform(get("/api/v1/verification-results").with(ADMIN).param("packId", packId))

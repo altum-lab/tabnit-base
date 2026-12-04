@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { api, type PackLoadChangeList, type PackLoadHistory as History } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { Pager } from "./Pager";
+import { can } from "../roles";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { Badge } from "../Badge";
@@ -50,8 +51,61 @@ const FIELD_LABEL: Record<string, string> = {
 
 type Loads = { kind: "loading" } | { kind: "loaded"; history: History } | { kind: "failed"; message: string };
 
-export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt: string }) {
+// 앞의 적재로 되돌리기 (카드 B-36, D7 "앞의 버전으로 되돌리기", D2 AD-540). 서버의 rollbackPack 을 부른다.
+// 되돌릴 수 있는지와 무엇이 바뀌는지는 서버가 정한다: 화면은 서버가 보관했다고 알린 적재에 단추를 보이고, 받지 않은
+// 까닭을 그대로 보인다. 승인을 요구하는 설치이면 서버가 그렇게 답하고, 화면은 되돌리기를 요청한다 (requestPackLoad).
+type Rollback =
+  | { kind: "idle" }
+  | { kind: "confirming"; seq: number }
+  | { kind: "running"; seq: number }
+  | { kind: "done"; message: string }
+  | { kind: "failed"; message: string };
+
+const OUTCOME_LABEL: Record<string, string> = { LOADED: "처음 적재", UPDATED: "고쳐 적재", ROLLED_BACK: "되돌리기" };
+
+export function PackLoadHistory({
+  packId,
+  loadedAt,
+  onRolledBack,
+}: {
+  packId: string;
+  loadedAt: string;
+  // 되돌려 정의가 바뀌었다. 부르는 쪽이 정의를 다시 받는다.
+  onRolledBack?: () => void;
+}) {
   const session = useContext(SessionContext);
+  const mayManage = can(session, "PACK_MANAGE");
+  const [rollback, setRollback] = useState<Rollback>({ kind: "idle" });
+
+  async function rollBack(seq: number, version: string) {
+    setRollback({ kind: "running", seq });
+    try {
+      const { data, error, response } = await api.POST("/api/v1/pack-rollbacks", { body: { packId, seq } });
+      if (data) {
+        setRollback({ kind: "done", message: `${seq}번째 적재 (버전 ${version})로 되돌렸습니다. 그 뒤의 계산부터 이 정의가 쓰입니다.` });
+        onRolledBack?.();
+        void load();
+        return;
+      }
+      if ((error as { code?: string } | undefined)?.code !== "PACK_LOAD_APPROVAL_REQUIRED") {
+        setRollback({ kind: "failed", message: messageOf(error, response.status) });
+        return;
+      }
+      // 승인을 요구하는 설치다: 되돌리기를 요청한다.
+      const asked = await api.POST("/api/v1/pack-load-requests", { body: { packId, rollbackToSeq: seq } });
+      setRollback(
+        asked.data
+          ? {
+              kind: "done",
+              message: `${seq}번째 적재 (버전 ${version})로 되돌리기를 요청했습니다. Pack 관리 권한이 있는 다른 사람이 승인하면 되돌려집니다.`,
+            }
+          : { kind: "failed", message: messageOf(asked.error, asked.response.status) },
+      );
+    } catch {
+      setRollback({ kind: "failed", message: CONNECTION_FAILED });
+    }
+  }
+
   const [offset, setOffset] = useState(0);
   const [view, setView] = useState<Loads>({ kind: "loading" });
   const [opened, setOpened] = useState<number[]>([]);
@@ -100,6 +154,16 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
           남은 적재 이력이 없습니다. 이 기능보다 먼저 적재된 Pack 입니다: 다음에 고쳐 적재할 때부터 남습니다.
         </p>
       )}
+      {rollback.kind === "done" && (
+        <p role="status" data-testid="rollback-result">
+          {rollback.message}
+        </p>
+      )}
+      {rollback.kind === "failed" && (
+        <p role="alert" data-testid="rollback-failed">
+          {rollback.message}
+        </p>
+      )}
       {view.kind === "loaded" && view.history.total > 0 && (
         <>
           {/* 한 쪽에 다 들어오면 쪽을 넘기는 단추를 보이지 않는다: 이 화면에는 고치는 단추가 없다. */}
@@ -125,11 +189,14 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
                 <th scope="col">무엇을</th>
                 <th scope="col">버전</th>
                 <th scope="col">바뀐 것</th>
+                {mayManage && <th scope="col">되돌리기</th>}
               </tr>
             </thead>
             <tbody>
-              {view.history.loads.map((entry) => {
+              {view.history.loads.map((entry, index) => {
                 const isOpen = opened.includes(entry.seq);
+                // 가장 뒤의 적재가 지금 적재된 것이다 (첫 쪽의 첫 줄).
+                const current = view.history.offset === 0 && index === 0;
                 return [
                   <tr key={entry.seq} data-load-seq={entry.seq}>
                     <td>{entry.seq}</td>
@@ -139,7 +206,8 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
                     <td data-testid="load-by">{entry.loadedBy ?? "명령으로 적재 (누구인지 남지 않음)"}</td>
                     <td data-testid="load-approved-by">{entry.approvedBy ?? "승인 없이 적재"}</td>
                     <td data-testid="load-outcome">
-                      <Badge value={entry.outcome}>{entry.outcome === "LOADED" ? "처음 적재" : "고쳐 적재"}</Badge>
+                      <Badge value={entry.outcome}>{OUTCOME_LABEL[entry.outcome] ?? entry.outcome}</Badge>
+                      {entry.rolledBackToSeq !== null && <small> ({entry.rolledBackToSeq}번째 적재로)</small>}
                     </td>
                     <td data-testid="load-version">
                       {entry.previousVersion === null ? entry.packVersion : `${entry.previousVersion} → ${entry.packVersion}`}
@@ -149,7 +217,11 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
                     <td>
                       {entry.changeCount === 0 ? (
                         <span data-testid="load-no-changes">
-                          {entry.outcome === "LOADED" ? "정의 전체를 처음 넣었습니다" : "버전만 올렸습니다"}
+                          {entry.outcome === "LOADED"
+                            ? "정의 전체를 처음 넣었습니다"
+                            : entry.outcome === "ROLLED_BACK"
+                              ? "버전만 되돌렸습니다"
+                              : "버전만 올렸습니다"}
                         </span>
                       ) : (
                         <button
@@ -165,10 +237,39 @@ export function PackLoadHistory({ packId, loadedAt }: { packId: string; loadedAt
                         </button>
                       )}
                     </td>
+                    {mayManage && (
+                      <td data-testid="load-rollback">
+                        {current ? (
+                          <small>지금 적재된 것</small>
+                        ) : !entry.archived ? (
+                          <small>보관한 것이 없어 되돌릴 수 없습니다 (보관을 시작하기 전의 적재이거나, 적재할 때 보관하지 못했습니다)</small>
+                        ) : rollback.kind === "confirming" && rollback.seq === entry.seq ? (
+                          <>
+                            <span>
+                              버전 {entry.packVersion} 의 정의로 되돌립니다. 그 뒤의 계산부터 쓰입니다.
+                            </span>{" "}
+                            <button type="button" onClick={() => void rollBack(entry.seq, entry.packVersion)}>
+                              되돌린다
+                            </button>{" "}
+                            <button type="button" onClick={() => setRollback({ kind: "idle" })}>
+                              그만둔다
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={rollback.kind === "running"}
+                            onClick={() => setRollback({ kind: "confirming", seq: entry.seq })}
+                          >
+                            이 적재로 되돌리기
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>,
                   isOpen && (
                     <tr key={`${entry.seq}#changes`}>
-                      <td colSpan={7} data-changes-of={entry.seq}>
+                      <td colSpan={mayManage ? 8 : 7} data-changes-of={entry.seq}>
                         <Changes packId={packId} seq={entry.seq} />
                       </td>
                     </tr>

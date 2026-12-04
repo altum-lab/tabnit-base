@@ -139,6 +139,7 @@ class RolesApiTests {
 				new Guarded("담당자 바꾸기", json("/api/v1/action-assignments"), field),
 				// Pack 관리: 규칙 관리자.
 				new Guarded("Pack 적재", json("/api/v1/pack-loads"), rule),
+				new Guarded("Pack 되돌리기", json("/api/v1/pack-rollbacks"), rule),
 				new Guarded("서버에 놓인 Pack 의 폴더", get("/api/v1/pack-folders"), rule),
 				new Guarded("Pack 적재의 요청", json("/api/v1/pack-load-requests"), rule),
 				new Guarded("Pack 적재 요청의 목록", get("/api/v1/pack-load-requests"), rule),

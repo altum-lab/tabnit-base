@@ -61,6 +61,9 @@ class E2eSeedData {
 	/** 적재 이력을 보는 Pack. 두 번 적재되어 있다. */
 	private static final String HISTORY_PACK = "e2e-history";
 
+	/** 앞의 적재로 되돌려 보는 Pack (카드 B-36). 두 번 적재되어 있다: 둘째는 개체 유형의 이름표 하나를 고친 것이다. */
+	private static final String ROLLBACK_PACK = "e2e-rollback";
+
 	/** 서버의 Pack 폴더에 놓이고, 제 시나리오의 판만 차례대로 올린 Pack. 검증 질문이 모두 통과한다 (E-23). */
 	static final String VERIFIED_PACK = "e2e-verified";
 
@@ -188,6 +191,12 @@ class E2eSeedData {
 					PackCopies.copyInto(historyDir, HISTORY_PACK,
 							text -> text.replace("시험용 Pack: 공공의료", "고친 시험용 Pack: 공공의료")
 								.replace("tabnit:dueInDays 14 .", "tabnit:dueInDays 21 .")),
+					RECORDED_AT.plusSeconds(3600), null, "e2e-admin");
+			java.nio.file.Path rollbackDir = java.nio.file.Files.createTempDirectory("tabnit-e2e-pack");
+			historyLoader.load(PackCopies.copyInto(rollbackDir, ROLLBACK_PACK, text -> text), RECORDED_AT, null, "e2e-admin");
+			historyLoader.load(
+					PackCopies.copyInto(rollbackDir, ROLLBACK_PACK,
+							text -> text.replace("rdfs:label \"운영지침\"", "rdfs:label \"운영지침 (고침)\"")),
 					RECORDED_AT.plusSeconds(3600), null, "e2e-admin");
 			PackCopies.load(dataSource, java.nio.file.Files.createTempDirectory("tabnit-e2e-pack"), WIDE_PACK, text -> text);
 			EntityRef wideHub = new EntityRef(WIDE_PACK, "전담팀", "made-hub");

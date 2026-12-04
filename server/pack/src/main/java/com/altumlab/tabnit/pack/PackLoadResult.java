@@ -31,6 +31,9 @@ public record PackLoadResult(String packId, Outcome outcome, List<PackWarning> w
         UPDATED,
 
         /** 이미 있는 것과 같아 아무것도 바꾸지 않았다. */
-        UNCHANGED
+        UNCHANGED,
+
+        /** 앞의 적재로 되돌렸다 (D2 AD-540). */
+        ROLLED_BACK
     }
 }

@@ -320,6 +320,8 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 
 저장된 정의가 바뀐 적재마다 무엇이 바뀌었는지를 남긴다 (스키마 변경 V29). [AD-458] pack 이 정의를 바꾸는 것과 같은 트랜잭션에서 넣는다. **고치지 않고 지우지 않는다** (이것은 pack 의 코드가 지킨다: 넣는 문장뿐이다. 트리거는 쓰지 않는다 [AD-249]).
 
+`pack_load_archive`: 적재 하나가 읽은 정의 파일의 묶음 [AD-540] (변경 파일 `V45__pack_load_archive.sql`). `pack_id`, `seq` (기본 키. `pack_load` 를 가리킨다), `content` (bytea: zip. 적재가 읽는 정의 파일 [Pack 폴더 바로 아래의 `pack.ttl`, `ontology.ttl`, `constraints.ttl`, `assignments.ttl` 과 `mappings`, `rules` 바로 아래의 `.ttl`]을 이름의 글자 코드 순으로, 파일의 시각 없이 담는다: 같은 폴더는 같은 묶음이다), `content_hash` (묶음의 SHA-256). 앞의 버전으로 되돌릴 때 풀어서 다시 읽는다 (D6 9절). 보관을 시작하기 전의 적재와, 정의 파일이 20 MB 를 넘거나 보관할 때 읽지 못한 적재에는 없다. 지우지 않는다. `pack_load` 에는 `rolled_back_to_seq` (되돌리기면 어느 적재로 되돌렸는가. 결과 `ROLLED_BACK` 일 때만 있다)가, `pack_load_request` 에는 `rollback_to_seq` (되돌리기의 요청이면 어느 적재로. 그때 `fingerprint` 는 그 묶음의 해시다)가 더해졌다.
+
 `pack_load`: 적재 하나.
 
 | 열 | 형식 | 뜻 |

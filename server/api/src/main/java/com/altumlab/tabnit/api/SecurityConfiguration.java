@@ -128,7 +128,7 @@ class SecurityConfiguration {
 			.permitAll()
 			// 로그아웃은 로그아웃 필터가 맡아 여기까지 오지 않는다: 역할이 무엇이든 로그아웃한다.
 			// Pack 관리: 적재, 서버에 놓인 Pack 의 폴더 보기 (D2 AD-416), 검증 질문 돌리기 (D2 AD-422).
-			.requestMatchers(HttpMethod.POST, PackLoadsController.PATH)
+			.requestMatchers(HttpMethod.POST, PackLoadsController.PATH, PackLoadsController.ROLLBACKS_PATH)
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			.requestMatchers(PackLoadsController.FOLDERS_PATH)
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))

@@ -1833,6 +1833,55 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /api/v1/pack-rollbacks:
+    post:
+      operationId: rollbackPack
+      summary: 적재된 Pack 을 적재 이력의 앞의 적재로 되돌린다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 적재할 때마다 보관한 그 적재의 정의 파일을 다시 적재한다: 서버의
+        Pack 폴더를 보지 않는다. 적재된 Pack 의 버전은 그 적재의 버전이 되고, 적재 이력에 되돌리기 (ROLLED_BACK)로 남는다
+        (무엇이 바뀌었는지와 함께). 그 뒤에 새로 올리는 Pack 은 지금까지 가장 높았던 버전보다 높아야 한다. 고친 Pack 을
+        다시 적재할 때와 같은 규칙으로 받는다: 되돌리면 개체 유형이나 관계 유형이나 속성이 없어지거나, 판이 들어온 입력
+        자료의 매핑이 바뀌는 되돌리기는 받지 않는다 (409). 보관한 것이 없는 적재 (archived 가 false), 없는 적재, 지금
+        적재된 것과 같은 적재로는 되돌리지 않는다 (409). 승인을 요구하는 설치에서는 받지 않는다 (409,
+        PACK_LOAD_APPROVAL_REQUIRED): requestPackLoad 에 rollbackToSeq 를 주어 요청한다. 누가 되돌렸는지는 요청에서 받지
+        않는다: 로그인한 사람이다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId, seq]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+                seq:
+                  type: integer
+                  minimum: 1
+                  description: 되돌릴 적재의 차례. 적재 이력이 준 seq
+      responses:
+        '200':
+          description: 되돌렸다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackLoad'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
   /api/v1/editions:
     get:
       operationId: listEditions
@@ -4307,6 +4356,13 @@ components:
           maxLength: 100
           pattern: '^[a-z0-9-]+$'
           description: 적재할 Pack 의 id. 서버의 Pack 폴더 바로 아래에 있는 폴더의 이름이다
+        rollbackToSeq:
+          type: integer
+          minimum: 1
+          description: >-
+            되돌리기를 요청할 때: 되돌릴 적재의 차례 (적재 이력의 seq). 주면 폴더를 보지 않고 그 적재로 되돌리기를
+            요청한다 (rollbackPack 과 같은 규칙). 없으면 폴더의 적재를 요청한다. 적재의 요청 (requestPackLoad)만 본다:
+            바로 적재하는 loadPack 은 이 항목을 보지 않는다
     PackLoadRequested:
       type: object
       required: [packId, outcome, request, warnings, approverAvailable]
@@ -4354,8 +4410,11 @@ components:
     PackLoadRequestRecord:
       type: object
       description: Pack 의 적재 요청 하나
-      required: [packId, seq, status, packVersion, previousVersion, changeCount, requestedAt, requestedBy, decidedAt, decidedBy, loadSeq]
+      required: [packId, seq, status, packVersion, previousVersion, changeCount, requestedAt, requestedBy, decidedAt, decidedBy, loadSeq, rollbackToSeq]
       properties:
+        rollbackToSeq:
+          type: [integer, 'null']
+          description: 되돌리기의 요청이면 되돌리려는 적재의 차례. 폴더의 적재의 요청이면 null
         packId:
           type: string
         seq:
@@ -4424,8 +4483,8 @@ components:
           enum: [APPROVED, REJECTED]
         outcome:
           type: [string, 'null']
-          enum: [LOADED, UPDATED, UNCHANGED, null]
-          description: 승인해 적재한 결과 (loadPack 의 것과 같다). 반려했으면 null
+          enum: [LOADED, UPDATED, UNCHANGED, ROLLED_BACK, null]
+          description: 승인해 적재한 결과 (loadPack 의 것과 같다. 되돌리기의 요청이면 ROLLED_BACK). 반려했으면 null
         warnings:
           type: array
           description: 승인해 적재하면서 나온 경고. 반려했으면 빈 목록이다
@@ -4455,8 +4514,14 @@ components:
     PackLoadRecord:
       type: object
       description: 저장된 정의가 바뀐 적재 하나
-      required: [seq, outcome, packVersion, previousVersion, formatVersion, loadedAt, loadedBy, changeCount, approvedBy]
+      required: [seq, outcome, packVersion, previousVersion, formatVersion, loadedAt, loadedBy, changeCount, approvedBy, rolledBackToSeq, archived]
       properties:
+        rolledBackToSeq:
+          type: [integer, 'null']
+          description: 되돌리기 (ROLLED_BACK)이면 어느 적재로 되돌렸는가. 아니면 null
+        archived:
+          type: boolean
+          description: 이 적재의 정의 파일을 보관했는가. 보관한 적재로만 되돌릴 수 있다 (rollbackPack)
         approvedBy:
           type: [string, 'null']
           description: 누가 승인했는가 (사용자의 아이디). 승인을 거치지 않은 적재면 null. 있으면 loadedBy 는 올린 사람이다
@@ -4466,8 +4531,8 @@ components:
           description: 그 Pack 의 적재의 차례
         outcome:
           type: string
-          enum: [LOADED, UPDATED]
-          description: LOADED 처음 적재했다. UPDATED 고친 것으로 바꿨다
+          enum: [LOADED, UPDATED, ROLLED_BACK]
+          description: LOADED 처음 적재했다. UPDATED 고친 것으로 바꿨다. ROLLED_BACK 앞의 적재로 되돌렸다
         packVersion:
           type: string
           description: 적재한 Pack 의 버전
@@ -4552,8 +4617,10 @@ components:
           type: string
         outcome:
           type: string
-          enum: [LOADED, UPDATED, UNCHANGED]
-          description: LOADED 처음 적재했다. UPDATED 이미 있던 정의를 고친 것으로 바꿨다. UNCHANGED 이미 있는 것과 같아 바꾸지 않았다
+          enum: [LOADED, UPDATED, UNCHANGED, ROLLED_BACK]
+          description: >-
+            LOADED 처음 적재했다. UPDATED 이미 있던 정의를 고친 것으로 바꿨다. UNCHANGED 이미 있는 것과 같아 바꾸지 않았다.
+            ROLLED_BACK 앞의 적재로 되돌렸다 (rollbackPack)
         warnings:
           type: array
           description: >-

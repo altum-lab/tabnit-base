@@ -161,7 +161,9 @@ export function PackDefinitionPage() {
       {view.kind === "idle" && packs.kind === "loaded" && packs.packs.length > 0 && <p>Pack 을 고르면 그 정의가 나옵니다.</p>}
       {view.kind === "loading" && <p role="status">정의를 불러오는 중입니다…</p>}
       {view.kind === "failed" && <p role="alert">{view.message}</p>}
-      {view.kind === "loaded" && <Definition definition={view.definition} />}
+      {view.kind === "loaded" && (
+        <Definition definition={view.definition} onRolledBack={() => void loaded(view.definition.packId)} />
+      )}
 
       {/* Pack 관리 권한이 있는 사람에게만 보인다 (카드 E-23, E-29). 고른 Pack 의 검증 질문을 지금의 저장소에 묻는다. */}
       {admin && packId && <VerificationRunner packId={packId} />}
@@ -169,7 +171,7 @@ export function PackDefinitionPage() {
   );
 }
 
-function Definition({ definition }: { definition: PackDefinition }) {
+function Definition({ definition, onRolledBack }: { definition: PackDefinition; onRolledBack: () => void }) {
   const session = useContext(SessionContext);
   return (
     <div data-testid="definition" data-pack-id={definition.packId}>
@@ -432,7 +434,11 @@ function Definition({ definition }: { definition: PackDefinition }) {
         </pre>
       )}
 
-      <PackLoadHistory packId={definition.packId} loadedAt={definition.loadedAt} />
+      <PackLoadHistory
+        packId={definition.packId}
+        loadedAt={definition.loadedAt}
+        onRolledBack={onRolledBack}
+      />
     </div>
   );
 }

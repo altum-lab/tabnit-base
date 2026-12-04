@@ -383,14 +383,24 @@ final class PackTables {
      */
     int insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
             String approvedBy, List<PackLoadChange> changes) {
+        return insertLoad(pack, outcome, previousVersion, loadedBy, approvedBy, changes, null);
+    }
+
+    /**
+     * 위와 같고, 되돌리기면 어느 적재로 되돌렸는지를 남긴다 (D2 AD-540).
+     *
+     * @param rolledBackToSeq 되돌린 적재의 차례. 되돌리기가 아니면 null
+     */
+    int insertLoad(PackDefinition pack, PackLoadResult.Outcome outcome, String previousVersion, String loadedBy,
+            String approvedBy, List<PackLoadChange> changes, Integer rolledBackToSeq) {
         Integer seq = jdbc.queryForObject("select coalesce(max(seq), 0) + 1 from pack_load where pack_id = ?", Integer.class,
                 pack.packId());
         jdbc.update("""
                 insert into pack_load (pack_id, seq, outcome, pack_version, previous_version, format_version, loaded_at,
-                                       loaded_by, change_count, approved_by)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                       loaded_by, change_count, approved_by, rolled_back_to_seq)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, pack.packId(), seq, outcome.name(), pack.packVersion(), previousVersion, pack.formatVersion(),
-                Timestamp.from(pack.loadedAt()), loadedBy, changes.size(), approvedBy);
+                Timestamp.from(pack.loadedAt()), loadedBy, changes.size(), approvedBy, rolledBackToSeq);
         for (PackLoadChange change : changes) {
             jdbc.update("""
                     insert into pack_load_change (pack_id, seq, position, kind, name, change, field, before_value, after_value)
@@ -399,6 +409,46 @@ final class PackTables {
                     change.field(), change.before(), change.after());
         }
         return seq;
+    }
+
+    /** 그 적재의 정의 파일의 묶음을 보관한다 (D2 AD-540). 묶음이 없으면 (너무 크다) 보관하지 않는다. */
+    void insertArchive(String packId, int seq, PackArchive.Archived archive) {
+        if (archive == null) {
+            return;
+        }
+        jdbc.update("insert into pack_load_archive (pack_id, seq, content, content_hash) values (?, ?, ?, ?)", packId, seq,
+                archive.content(), archive.hash());
+    }
+
+    /** 그 적재의 보관한 묶음. 보관하지 않았거나 그런 적재가 없으면 비어 있다. */
+    Optional<PackArchive.Archived> archive(String packId, int seq) {
+        return jdbc.query("select content, content_hash from pack_load_archive where pack_id = ? and seq = ?",
+                (rs, row) -> new PackArchive.Archived(rs.getBytes(1), rs.getString(2)), packId, seq)
+            .stream()
+            .findFirst();
+    }
+
+    /** 그런 적재가 이력에 있는가. */
+    boolean loadExists(String packId, int seq) {
+        Integer found = jdbc.queryForObject("select count(*) from pack_load where pack_id = ? and seq = ?", Integer.class,
+                packId, seq);
+        return found != null && found > 0;
+    }
+
+    /**
+     * 그 Pack 의 적재 이력에서 가장 높았던 버전 (D2 AD-540). 수로 견준다. 이력이 없으면 (이력을 남기기 전에 적재한 Pack)
+     * 비어 있다.
+     */
+    Optional<String> highestVersion(String packId) {
+        String highest = null;
+        // 차례대로 읽는다: 같은 높이의 버전이 여럿이면 먼저 적재한 것의 글자가 남는다.
+        for (String version : jdbc.queryForList("select pack_version from pack_load where pack_id = ? order by seq",
+                String.class, packId)) {
+            if (PackVersion.valid(version) && (highest == null || PackVersion.compare(version, highest) > 0)) {
+                highest = version;
+            }
+        }
+        return Optional.ofNullable(highest);
     }
 
     void delete(String packId) {

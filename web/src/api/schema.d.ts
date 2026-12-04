@@ -685,6 +685,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pack-rollbacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 적재된 Pack 을 적재 이력의 앞의 적재로 되돌린다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 적재할 때마다 보관한 그 적재의 정의 파일을 다시 적재한다: 서버의 Pack 폴더를 보지 않는다. 적재된 Pack 의 버전은 그 적재의 버전이 되고, 적재 이력에 되돌리기 (ROLLED_BACK)로 남는다 (무엇이 바뀌었는지와 함께). 그 뒤에 새로 올리는 Pack 은 지금까지 가장 높았던 버전보다 높아야 한다. 고친 Pack 을 다시 적재할 때와 같은 규칙으로 받는다: 되돌리면 개체 유형이나 관계 유형이나 속성이 없어지거나, 판이 들어온 입력 자료의 매핑이 바뀌는 되돌리기는 받지 않는다 (409). 보관한 것이 없는 적재 (archived 가 false), 없는 적재, 지금 적재된 것과 같은 적재로는 되돌리지 않는다 (409). 승인을 요구하는 설치에서는 받지 않는다 (409, PACK_LOAD_APPROVAL_REQUIRED): requestPackLoad 에 rollbackToSeq 를 주어 요청한다. 누가 되돌렸는지는 요청에서 받지 않는다: 로그인한 사람이다
+         */
+        post: operations["rollbackPack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions": {
         parameters: {
             query?: never;
@@ -1877,6 +1897,8 @@ export interface components {
         PackLoadRequest: {
             /** @description 적재할 Pack 의 id. 서버의 Pack 폴더 바로 아래에 있는 폴더의 이름이다 */
             packId: string;
+            /** @description 되돌리기를 요청할 때: 되돌릴 적재의 차례 (적재 이력의 seq). 주면 폴더를 보지 않고 그 적재로 되돌리기를 요청한다 (rollbackPack 과 같은 규칙). 없으면 폴더의 적재를 요청한다. 적재의 요청 (requestPackLoad)만 본다: 바로 적재하는 loadPack 은 이 항목을 보지 않는다 */
+            rollbackToSeq?: number;
         };
         PackLoadRequested: {
             packId: string;
@@ -1902,6 +1924,8 @@ export interface components {
         };
         /** @description Pack 의 적재 요청 하나 */
         PackLoadRequestRecord: {
+            /** @description 되돌리기의 요청이면 되돌리려는 적재의 차례. 폴더의 적재의 요청이면 null */
+            rollbackToSeq: number | null;
             packId: string;
             /** @description 그 Pack 의 요청의 차례 */
             seq: number;
@@ -1950,10 +1974,10 @@ export interface components {
             /** @enum {string} */
             status: "APPROVED" | "REJECTED";
             /**
-             * @description 승인해 적재한 결과 (loadPack 의 것과 같다). 반려했으면 null
+             * @description 승인해 적재한 결과 (loadPack 의 것과 같다. 되돌리기의 요청이면 ROLLED_BACK). 반려했으면 null
              * @enum {string|null}
              */
-            outcome: "LOADED" | "UPDATED" | "UNCHANGED" | null;
+            outcome: "LOADED" | "UPDATED" | "UNCHANGED" | "ROLLED_BACK" | null;
             /** @description 승인해 적재하면서 나온 경고. 반려했으면 빈 목록이다 */
             warnings: components["schemas"]["PackWarning"][];
         };
@@ -1968,15 +1992,19 @@ export interface components {
         };
         /** @description 저장된 정의가 바뀐 적재 하나 */
         PackLoadRecord: {
+            /** @description 되돌리기 (ROLLED_BACK)이면 어느 적재로 되돌렸는가. 아니면 null */
+            rolledBackToSeq: number | null;
+            /** @description 이 적재의 정의 파일을 보관했는가. 보관한 적재로만 되돌릴 수 있다 (rollbackPack) */
+            archived: boolean;
             /** @description 누가 승인했는가 (사용자의 아이디). 승인을 거치지 않은 적재면 null. 있으면 loadedBy 는 올린 사람이다 */
             approvedBy: string | null;
             /** @description 그 Pack 의 적재의 차례 */
             seq: number;
             /**
-             * @description LOADED 처음 적재했다. UPDATED 고친 것으로 바꿨다
+             * @description LOADED 처음 적재했다. UPDATED 고친 것으로 바꿨다. ROLLED_BACK 앞의 적재로 되돌렸다
              * @enum {string}
              */
-            outcome: "LOADED" | "UPDATED";
+            outcome: "LOADED" | "UPDATED" | "ROLLED_BACK";
             /** @description 적재한 Pack 의 버전 */
             packVersion: string;
             /** @description 그 전에 적재되어 있던 버전. 처음 적재한 것이면 null */
@@ -2027,10 +2055,10 @@ export interface components {
         PackLoad: {
             packId: string;
             /**
-             * @description LOADED 처음 적재했다. UPDATED 이미 있던 정의를 고친 것으로 바꿨다. UNCHANGED 이미 있는 것과 같아 바꾸지 않았다
+             * @description LOADED 처음 적재했다. UPDATED 이미 있던 정의를 고친 것으로 바꿨다. UNCHANGED 이미 있는 것과 같아 바꾸지 않았다. ROLLED_BACK 앞의 적재로 되돌렸다 (rollbackPack)
              * @enum {string}
              */
-            outcome: "LOADED" | "UPDATED" | "UNCHANGED";
+            outcome: "LOADED" | "UPDATED" | "UNCHANGED" | "ROLLED_BACK";
             /** @description 경고. 적재를 막지 않는다: Pack 은 적재됐다. 뜻대로 동작하지 않을 수 있는 곳을 알린다. pack 이 준 순서 그대로다 (규칙의 경고는 규칙 번호 순). 없으면 빈 목록이다. 같은 Pack 을 다시 적재해 바뀐 것이 없어도 같은 경고가 나온다 */
             warnings: components["schemas"]["PackWarning"][];
         };
@@ -5045,6 +5073,40 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    rollbackPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @description 되돌릴 적재의 차례. 적재 이력이 준 seq */
+                    seq: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 되돌렸다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoad"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];

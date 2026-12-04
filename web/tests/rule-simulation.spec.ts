@@ -17,6 +17,13 @@ type Simulation = {
   stored: { compared: boolean; actionCount: number; onlyStoredCount: number };
 };
 
+// 이 파일의 시험들은 서버의 답을 가로채 바꿔 끼운다 (page.route). 시험이 끝날 때 아직 오가는 요청이 있으면
+// 가로챈 쪽이 "시험이 끝났다"는 오류를 내고 그 시험이 실패로 적힌다 (기대한 값은 다 맞았는데도). 시험마다 끝에
+// 가로채기를 걷고, 걷는 동안 오가던 요청의 오류는 버린다. 기대하는 값은 바꾸지 않는다.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 function list(page: Page) {
   return page.getByRole("region", { name: "변동 이벤트" });
 }

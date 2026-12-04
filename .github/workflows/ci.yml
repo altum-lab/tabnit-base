@@ -41,6 +41,10 @@ jobs:
       - name: 가르는 규칙의 시험
         run: python3 -m unittest tools/test_ci_changes.py
 
+      # 백업과 복원의 견주는 규칙 (T-12). 설치해 돌리는 것은 야간에만 한다: 여기서는 규칙의 시험만 돈다.
+      - name: 백업과 복원의 견주는 규칙의 시험
+        run: python3 -m unittest tools/test_backup_restore_compare.py
+
       # PR 은 main 과 합친 커밋을 받는다: 그 첫 부모가 main 이다. 그 사이에 바뀐 파일이 이 PR 이 바꾼 것이다.
       # 합친 커밋이 아니거나 바뀐 것을 읽지 못하면 전부 돌린다.
       - name: 무엇을 돌릴지 가른다

@@ -35,6 +35,15 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
     static final String NOT_YET = "not-yet";
 
     /**
+     * 야간에서만 도는 확인 (D4 3절 "야간의 확인", D2 AD-520). 설치한 제품으로 따로 돌린 결과의 파일을 읽는다: 결과를 주지
+     * 않은 실행에서는 미뤄지고 (실패가 아니다) 그 기능은 통과로 세지 않는다. 종류 {@link #NIGHTLY_KIND} 와 함께만 쓴다.
+     */
+    static final String NIGHTLY = "nightly";
+
+    /** 야간의 결과 파일을 읽는 확인의 종류. */
+    static final String NIGHTLY_KIND = "nightly-result";
+
+    /**
      * 확인의 종류마다 반드시 있어야 하는 항목 (점으로 안쪽을 가리킨다). 없거나 비어 있으면 틀린 정답 파일이다: 빈 목록끼리
      * 같다고 통과하는 확인을 받지 않는다.
      */
@@ -58,7 +67,8 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             Map.entry("transitions", List.of("user", "change", "ruleNo", "target", "decisions", "expect.history")),
             Map.entry("simulation", List.of("variant", "expectFrom", "ruleNo")),
             Map.entry("role-table", List.of("usersByRole", "rows")),
-            Map.entry("audit-complete", List.of("user", "requests")));
+            Map.entry("audit-complete", List.of("user", "requests")),
+            Map.entry(NIGHTLY_KIND, List.of("result", "expect.result")));
 
     /** @param roles 가진 역할의 이름 (common 의 Role). 하나 이상이고 이름의 글자 코드 순으로 둔다 */
     record User(String loginId, List<String> roles) {
@@ -68,7 +78,7 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
      * 확인 하나.
      *
      * @param id 확인의 번호. 기능의 번호로 시작한다
-     * @param status {@link #PASS} 또는 {@link #NOT_YET}
+     * @param status {@link #PASS}, {@link #NOT_YET} 또는 {@link #NIGHTLY}
      * @param reason 아직 통과하지 않는 까닭. 통과해야 하는 확인은 null
      * @param sources 정답의 출처: 어느 입력 파일의 어느 행에서 어떻게 나왔는가
      * @param body 종류마다의 내용 (입력과 정답)
@@ -119,12 +129,16 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
                 throw new QuestionFileException(name + ": 확인의 번호 " + id + " 이(가) 기능의 번호 " + feature + " 로 시작하지 않습니다.");
             }
             String status = text(body.get("status"), name, id + " 의 status");
-            if (!status.equals(PASS) && !status.equals(NOT_YET)) {
-                throw new QuestionFileException(name + ": " + id + " 의 status 는 " + PASS + " 나 " + NOT_YET + " 여야 합니다: " + status);
+            if (!status.equals(PASS) && !status.equals(NOT_YET) && !status.equals(NIGHTLY)) {
+                throw new QuestionFileException(name + ": " + id + " 의 status 는 " + PASS + " 나 " + NOT_YET + " 나 " + NIGHTLY
+                        + " 여야 합니다: " + status);
             }
             String reason = body.get("reason") == null ? null : String.valueOf(body.get("reason"));
             if (status.equals(NOT_YET) && (reason == null || reason.isBlank())) {
                 throw new QuestionFileException(name + ": " + id + " 은(는) 아직 통과하지 않는 까닭(reason)을 적어야 합니다.");
+            }
+            if (status.equals(NIGHTLY) && (reason == null || reason.isBlank())) {
+                throw new QuestionFileException(name + ": " + id + " 은(는) 야간에서만 도는 까닭(reason)을 적어야 합니다.");
             }
             List<String> sources = list(body.get("sources")).stream().map(String::valueOf).toList();
             if (sources.isEmpty()) {
@@ -136,6 +150,10 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             String kind = text(body.get("kind"), name, id + " 의 kind");
             if (!REQUIRED.containsKey(kind)) {
                 throw new QuestionFileException(name + ": " + id + " 의 종류를 모릅니다: " + kind);
+            }
+            if (kind.equals(NIGHTLY_KIND) != status.equals(NIGHTLY)) {
+                throw new QuestionFileException(name + ": " + id + " 의 status " + NIGHTLY + " 와 kind " + NIGHTLY_KIND
+                        + " 는 함께만 씁니다 (status " + status + ", kind " + kind + ").");
             }
             for (String needed : REQUIRED.get(kind)) {
                 Object at = body;

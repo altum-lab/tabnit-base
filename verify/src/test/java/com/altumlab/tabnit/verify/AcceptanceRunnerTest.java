@@ -197,6 +197,116 @@ class AcceptanceRunnerTest {
         assertThat(AcceptanceChecks.verdict(AcceptanceFile.PASS, broken)).isEqualTo(AcceptanceChecks.Verdict.BROKEN);
     }
 
+    // ── 야간에서만 도는 확인 (카드 T-12, D2 AD-520): 결과 파일을 읽는다 ─────────────────────
+
+    private static AcceptanceFile.Check nightly() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("result", "backup-restore");
+        body.put("expect", Map.of("result", "pass"));
+        return new AcceptanceFile.Check("9-6-a", "t", "nightly-result", AcceptanceFile.NIGHTLY, "설치한 것으로만 돈다", List.of("s"), body);
+    }
+
+    private Path result(String json) throws IOException {
+        Path dir = Files.createDirectories(this.temp.resolve("nightly"));
+        Files.writeString(dir.resolve("backup-restore-result.json"), json, StandardCharsets.UTF_8);
+        return dir;
+    }
+
+    private static final String GOOD = """
+            { "check": "backup-restore", "result": "pass", "commit": "abc123", "dirty": false, "version": "0.0.1",
+              "ranAt": "2026-12-04T17:00:00Z", "tables": 40, "rows": 1234, "changedTables": ["alpha", "beta"],
+              "audit": { "table": "audit_log", "rowsAtBackup": 30, "addedByRestore": 1 }, "differences": [] }
+            """;
+
+    @Test
+    void 야간의_결과를_주지_않은_실행에서는_미뤄지고_실행도_실패하지_않으며_기능은_통과로_세지_않는다() {
+        AcceptanceChecks.Outcome outcome = AcceptanceChecks.nightlyResult(nightly(), null, null);
+        assertThat(outcome.passed()).isFalse();
+        assertThat(outcome.broken()).isFalse();
+        assertThat(outcome.deferred()).isTrue();
+        assertThat(outcome.detail()).contains("TABNIT_NIGHTLY_RESULTS");
+        assertThat(AcceptanceChecks.verdict(AcceptanceFile.NIGHTLY, outcome)).isEqualTo(AcceptanceChecks.Verdict.DEFERRED);
+        // 미뤄진 확인이 하나라도 있으면 그 기능은 통과가 아니다. 실패도 아니다.
+        assertThat(AcceptanceMain.state(true, 0, 0, 0, 1, false)).isEqualTo(AcceptanceMain.State.NIGHTLY);
+        assertThat(AcceptanceMain.state(true, 2, 0, 0, 1, false)).isEqualTo(AcceptanceMain.State.NIGHTLY);
+        assertThat(AcceptanceMain.state(true, 2, 0, 0, 0, false)).isEqualTo(AcceptanceMain.State.PASSED);
+        assertThat(AcceptanceMain.state(true, 0, 0, 0, 1, true)).isEqualTo(AcceptanceMain.State.FAILED);
+    }
+
+    @Test
+    void 야간의_결과가_통과이면_통과하고_그_커밋의_것이_아니면_통과가_아니다() throws IOException {
+        Path dir = result(GOOD);
+        AcceptanceChecks.Outcome outcome = AcceptanceChecks.nightlyResult(nightly(), dir, null);
+        assertThat(outcome.passed()).isTrue();
+        assertThat(AcceptanceChecks.verdict(AcceptanceFile.NIGHTLY, outcome)).isEqualTo(AcceptanceChecks.Verdict.OK);
+        assertThat(AcceptanceChecks.nightlyResult(nightly(), dir, "abc123").passed()).isTrue();
+
+        // 다른 커밋에서 돌린 결과를 읽은 것이다: 지금의 코드를 확인한 것이 아니다.
+        AcceptanceChecks.Outcome stale = AcceptanceChecks.nightlyResult(nightly(), dir, "ffff999");
+        assertThat(stale.passed()).isFalse();
+        assertThat(stale.deferred()).isFalse();
+        assertThat(stale.detail()).contains("abc123").contains("ffff999");
+        assertThat(AcceptanceChecks.verdict(AcceptanceFile.NIGHTLY, stale)).isEqualTo(AcceptanceChecks.Verdict.REGRESSED);
+    }
+
+    @Test
+    void 야간의_결과가_실패이거나_결과_파일이_없으면_실행이_실패하고_다른_표를_알린다() throws IOException {
+        Path failed = result(GOOD.replace("\"pass\"", "\"fail\"")
+            .replace("\"differences\": []", "\"differences\": [ { \"table\": \"alpha\", \"what\": \"내용의 해시가 다릅니다\" } ]"));
+        AcceptanceChecks.Outcome outcome = AcceptanceChecks.nightlyResult(nightly(), failed, null);
+        assertThat(outcome.passed()).isFalse();
+        assertThat(outcome.broken()).isFalse();
+        assertThat(outcome.deferred()).isFalse();
+        assertThat(outcome.detail()).contains("alpha").contains("내용의 해시가 다릅니다");
+        assertThat(AcceptanceChecks.verdict(AcceptanceFile.NIGHTLY, outcome)).isEqualTo(AcceptanceChecks.Verdict.REGRESSED);
+
+        // 결과를 읽으라고 했는데 파일이 없다: 야간의 스크립트가 끝까지 돌지 못한 것이다. 미루지 않는다.
+        AcceptanceChecks.Outcome missing = AcceptanceChecks.nightlyResult(nightly(), Files.createDirectories(this.temp.resolve("빈-폴더")), null);
+        assertThat(missing.passed()).isFalse();
+        assertThat(missing.deferred()).isFalse();
+        assertThat(missing.detail()).contains("backup-restore-result.json");
+        assertThat(AcceptanceChecks.verdict(AcceptanceFile.NIGHTLY, missing)).isEqualTo(AcceptanceChecks.Verdict.REGRESSED);
+    }
+
+    @Test
+    void 야간의_결과_파일이_틀렸으면_통과로_읽지_않는다() throws IOException {
+        // 통과라고 적혔지만 다른 것이 적혀 있거나, 바꾼 것이 없었거나, 다른 확인의 결과다.
+        for (String wrong : List.of(
+                GOOD.replace("\"differences\": []", "\"differences\": [ { \"table\": \"a\", \"what\": \"w\" } ]"),
+                GOOD.replace("[\"alpha\", \"beta\"]", "[]"), GOOD.replace("\"check\": \"backup-restore\"", "\"check\": \"다른-확인\""),
+                GOOD.replace("\"result\": \"pass\"", "\"result\": \"모름\""), "{ 깨진", "[]")) {
+            AcceptanceChecks.Outcome outcome = AcceptanceChecks.nightlyResult(nightly(), result(wrong), null);
+            assertThat(outcome.passed()).as(wrong).isFalse();
+            assertThat(outcome.deferred()).as(wrong).isFalse();
+        }
+    }
+
+    @Test
+    void 야간의_표시와_야간의_종류는_함께만_쓴다() throws IOException {
+        String head = "feature: \"9-7\"\ntitle: t\ncriterion: c\nscenario: S-01\nchecks:\n";
+        String ask = "kind: nightly-result, result: backup-restore, expect: { result: pass }, sources: [ s ]";
+        AcceptanceFile file = AcceptanceFile
+            .read(write("9-7.yaml", head + "  - { id: 9-7-a, title: t, " + ask + ", status: nightly, reason: 설치한 것으로만 돈다 }\n"));
+        assertThat(file.checks().get(0).status()).isEqualTo(AcceptanceFile.NIGHTLY);
+        // 까닭이 없다, 야간의 종류인데 표시가 다르다, 야간의 표시인데 종류가 다르다.
+        assertThatThrownBy(() -> AcceptanceFile.read(write("9-7.yaml", head + "  - { id: 9-7-a, title: t, " + ask + ", status: nightly }\n")))
+            .isInstanceOf(QuestionFileException.class).hasMessageContaining("reason");
+        assertThatThrownBy(() -> AcceptanceFile.read(write("9-7.yaml", head + "  - { id: 9-7-a, title: t, " + ask + ", status: pass }\n")))
+            .isInstanceOf(QuestionFileException.class).hasMessageContaining("nightly");
+        assertThatThrownBy(() -> AcceptanceFile.read(write("9-7.yaml",
+                head + "  - { id: 9-7-a, title: t, kind: questions, ids: [ CQ-01 ], sources: [ s ], status: nightly, reason: r }\n")))
+            .isInstanceOf(QuestionFileException.class).hasMessageContaining("nightly");
+    }
+
+    @Test
+    void 야간의_표시가_아닌_확인은_미뤄질_수_없다() {
+        AcceptanceChecks.Outcome deferred = AcceptanceChecks.Outcome.deferred("미룬다");
+        assertThat(AcceptanceChecks.verdict(AcceptanceFile.PASS, deferred)).isEqualTo(AcceptanceChecks.Verdict.BROKEN);
+        assertThat(AcceptanceChecks.verdict(AcceptanceFile.NOT_YET, deferred)).isEqualTo(AcceptanceChecks.Verdict.BROKEN);
+        assertThat(AcceptanceChecks.verdict(AcceptanceFile.NIGHTLY, AcceptanceChecks.Outcome.broken("멈췄다")))
+            .isEqualTo(AcceptanceChecks.Verdict.BROKEN);
+    }
+
     @Test
     void 파일의_행은_따옴표_안의_줄바꿈과_끝의_빈_줄을_세지_않는다() {
         assertThat(AcceptanceChecks.csvRecords("")).isZero();

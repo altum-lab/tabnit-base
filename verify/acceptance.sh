@@ -15,5 +15,12 @@ if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
+# 야간의 결과를 둔 폴더를 주었으면 (TABNIT_NIGHTLY_RESULTS) 어디서 부르든 같은 곳을 가리키게 한다.
+if [ -n "${TABNIT_NIGHTLY_RESULTS:-}" ]; then
+  [ -d "$TABNIT_NIGHTLY_RESULTS" ] || { echo "[실패] 야간의 결과를 둔 폴더가 없습니다: $TABNIT_NIGHTLY_RESULTS" >&2; exit 1; }
+  TABNIT_NIGHTLY_RESULTS="$(cd "$TABNIT_NIGHTLY_RESULTS" && pwd)"
+  export TABNIT_NIGHTLY_RESULTS
+fi
+
 cd "$top/server"
 exec ./gradlew :verify:acceptance --console=plain --quiet

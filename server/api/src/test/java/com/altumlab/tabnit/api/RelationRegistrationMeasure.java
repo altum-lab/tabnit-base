@@ -64,6 +64,16 @@ class RelationRegistrationMeasure {
 	@Test
 	void 관계가_많을_때_등록과_끝내기에_드는_시간을_잰다() throws Exception {
 		List<String> report = new ArrayList<>();
+		if ("ends10k".equals(System.getenv("TABNIT_MEASURE_RELATIONS_ONLY"))) {
+			// 끝내기를 1만 번 쌓는다 (D2 AD-554): 판을 넣을 때마다 그 Pack 의 등록의 기록을 모두 읽는 곳이 드러나는지 본다.
+			report.add("끝내기를 1만 번 쌓았을 때 (시험용 Pack 의 사본, 지침 하나가 사업 " + PER_GUIDELINE + "개에 적용된다)");
+			report.addAll(measureManyEnds("rm-ends10k", 500, 10_000));
+			Path only = Path.of("build", "relation-registration-measure-ends10k.txt");
+			Files.createDirectories(only.getParent());
+			Files.write(only, report, StandardCharsets.UTF_8);
+			report.forEach(System.out::println);
+			return;
+		}
 		report.add("관계의 등록과 끝내기를 잰 값 (시험용 Pack 의 사본, 지침 하나가 사업 " + PER_GUIDELINE + "개에 적용된다)");
 		for (int guidelines : "entities".equals(System.getenv("TABNIT_MEASURE_RELATIONS_ONLY")) ? List.<Integer>of() : List.of(50, 500)) {
 			report.addAll(measure("rm-" + guidelines, guidelines));
@@ -179,13 +189,15 @@ class RelationRegistrationMeasure {
 		accepted(upload(packId, "guideline", "2026-01-01", guidelineCsv.toString()));
 		accepted(upload(packId, "guideline-program", "2026-01-01", "지침번호,사업코드\n" + String.join("\n", pairs) + "\n"));
 
-		// 지침마다 첫 두 관계를 끝낸다 (지침 g 의 사업 g, g+1).
+		// 지침마다 앞의 관계 몇을 끝낸다 (지침 g 의 사업 g, g+1, …): 끝내기의 수를 지침의 수로 나눈 만큼씩이다.
+		int perGuideline = ends / guidelines;
 		double first = 0;
 		double last = 0;
+		double middle = 0;
 		long started = System.nanoTime();
 		for (int i = 0; i < ends; i++) {
-			int g = i / 2;
-			int p = (g + i % 2) % programs;
+			int g = i / perGuideline;
+			int p = (g + i % perGuideline) % programs;
 			String body = "{ \"packId\": \"" + packId + "\", \"relationType\": \"지침적용\", \"from\": { \"entityType\": \"운영지침\","
 					+ " \"key\": \"G-" + g + "\" }, \"to\": { \"entityType\": \"의료사업\", \"key\": \"P-" + p
 					+ "\" }, \"effectiveDate\": \"2026-02-01\" }";
@@ -196,12 +208,16 @@ class RelationRegistrationMeasure {
 			if (i >= ends - 10) {
 				last += one;
 			}
+			if (i >= ends / 2 - 5 && i < ends / 2 + 5) {
+				middle += one;
+			}
 		}
 		double all = (System.nanoTime() - started) / 1e9;
 		List<String> lines = new ArrayList<>();
 		lines.add("");
 		lines.add(String.format("저장된 관계 %,d건에서 끝내기를 하나씩 %,d번 (모두 %.1f초)", pairs.size(), ends, all));
-		lines.add(String.format("  처음 열 번의 평균: %.3f초, 마지막 열 번의 평균: %.3f초", first / 10, last / 10));
+		lines.add(String.format("  처음 열 번의 평균: %.3f초, 가운데 열 번의 평균: %.3f초, 마지막 열 번의 평균: %.3f초", first / 10,
+				middle / 10, last / 10));
 		// 느는 까닭을 수로 본다: 끝내기마다 등록의 입력 자료에 판이 하나 생기고, 그 판은 앞 판의 항목을 모두 이어 적는다.
 		// 재는 것이라 link 의 표를 바로 센다 (제품의 코드는 이렇게 읽지 않는다).
 		org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(this.dataSource);

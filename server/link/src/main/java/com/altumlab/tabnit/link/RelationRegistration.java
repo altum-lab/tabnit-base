@@ -169,7 +169,8 @@ public final class RelationRegistration {
      * <p>끝낼 관계: 등록의 적용일에 유효한, 같은 출발의 같은 유형의 관계 가운데 도착이 같은 것 (같은 관계). 바꾸는
      * 등록이면 도착이 다른 것도. 그 날 시작한 관계는 끝낼 수 없다 (종료일은 시작일보다 뒤여야 한다): 같은 관계이면
      * 등록을 받지 않고, 바꾸는 등록의 도착이 다른 관계이면 그것도 받지 않는다. 종료일이 이미 적힌 관계는 건드리지
-     * 않는다 (한 번 넣은 종료일은 바꾸지 않는다): 같은 관계이면 겹치므로 등록을 받지 않는다.
+     * 않는다 (한 번 넣은 종료일은 바꾸지 않는다): 같은 관계이면 겹치므로 등록을 받지 않는다. **적용일 뒤에 시작하는 같은
+     * 관계가 이미 있으면 등록을 받지 않는다** (그 날부터 같은 관계가 둘이 된다. 카드 C-32).
      *
      * @param effectiveDate 등록의 적용일. 새 관계는 이 날부터 유효하다
      * @param pendingEntityIds 이 요청이 함께 등록하는 개체의 식별자
@@ -195,13 +196,26 @@ public final class RelationRegistration {
         TreeMap<String, Ended> ended = new TreeMap<>(LinkOrder.STRINGS);
         if (sourceStored) {
             TreeMap<String, Relation> valid = new TreeMap<>(LinkOrder.STRINGS);
-            for (Relation relation : relations.relationsAsOf(read.source().id(), effectiveDate)) {
+            // 그 날 유효한 것과 그 뒤에 시작하는 것을 함께 본다 (카드 C-32, D2 AD-536).
+            for (Relation relation : relations.relationsInEffectFrom(read.source().id(), effectiveDate)) {
                 if (relation.sourceEntityId().equals(read.source().id()) && relation.relationType().equals(relationType)) {
                     valid.put(relation.id(), relation);
                 }
             }
             for (Relation relation : valid.values()) {
                 boolean same = relation.targetEntityId().equals(read.target().id());
+                if (relation.period().from().isAfter(effectiveDate)) {
+                    // 적용일 뒤에 시작하는 관계다. 같은 관계이면 그 날부터 두 줄이 된다: 받지 않는다. 도착이 다른 관계는
+                    // 겹침이 아니다: 바꾸는 등록이어도 아직 시작하지 않은 것은 건드리지 않는다.
+                    if (same) {
+                        throw new DirectRegistration.RejectedException("RELATION_NOT_ENDABLE", "effectiveDate",
+                                "같은 관계가 이 등록의 적용일 (" + effectiveDate + ") 뒤인 " + relation.period().from()
+                                        + " 에 시작하게 이미 들어 있습니다 (입력 자료 " + relation.provenance().inputSourceId() + " 의 "
+                                        + relation.provenance().editionNo() + "번째 판). 지금 넣으면 그 날부터 같은 관계가 둘이 됩니다."
+                                        + " 적용일을 그 날 뒤로 다시 보내거나, 그 입력 자료에서 그 관계를 고치세요.");
+                    }
+                    continue;
+                }
                 if (!same && !replaceExisting) {
                     continue;
                 }

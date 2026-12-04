@@ -176,6 +176,30 @@ class RelationRegistrationTest {
     }
 
     @Test
+    void 적용일_뒤에_시작하는_같은_관계가_이미_있으면_등록을_받지_않는다() {
+        // 파일의 판이 뒤의 날에 시작하는 관계를 넣어 두었다.
+        PackDefinition pack = pack("rr-later", "since");
+        dated(pack, 1, D1, "B-1,첫째,O-1,2026-08-01\nB-2,둘째,O-2,\n");
+        assertThat(targets("rr-later|Base|B-1", D2)).isEmpty();
+
+        // 그 앞의 날로 같은 관계를 등록하면 그 날부터 두 줄이 된다: 받지 않고 무엇과 겹치는지 알린다.
+        assertThatThrownBy(() -> prepare(pack, "B-1", "O-1", false, D2))
+            .isInstanceOfSatisfying(DirectRegistration.RejectedException.class, e -> {
+                assertThat(e.code()).isEqualTo("RELATION_NOT_ENDABLE");
+                assertThat(e.field()).isEqualTo("effectiveDate");
+                assertThat(e.getMessage()).contains("2026-08-01").contains("src");
+            });
+        // 그 관계가 시작한 날에도 받지 않는다 (그 날 시작한 관계는 끝낼 수 없다). 그 뒤의 날에는 끝내고 넣는다.
+        assertRejected(() -> prepare(pack, "B-1", "O-1", false, D4), "RELATION_NOT_ENDABLE", "effectiveDate");
+        assertThat(prepare(pack, "B-1", "O-1", false, D5).ended()).hasSize(1);
+        // 도착이 다른 관계는 겹침이 아니다: 바꾸는 등록이어도 뒤에 시작할 관계는 건드리지 않는다.
+        RelationRegistration.Registration other = prepare(pack, "B-1", "O-2", true, D2);
+        assertThat(other.ended()).isEmpty();
+        assertThat(together(pack, other, D2, 100).get(0).outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(targets("rr-later|Base|B-1", D2)).hasSize(1).first().asString().startsWith("rr-later|Other|O-2");
+    }
+
+    @Test
     void 같은_관계를_등록하면_앞의_것을_끝내고_그_날부터_새로_넣으며_파일의_판은_조용히_지난다() {
         PackDefinition pack = pack("rr-same");
         file(pack, 1, D1, "B-1,첫째,O-1\n");

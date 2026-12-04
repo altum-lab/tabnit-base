@@ -10,7 +10,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 시점 조회: 기준 날짜에 유효한 관계만 돌려준다 (보드 CORE-03, D3 5절).
+ * 시점 조회: 기준 날짜에 유효한 관계만 돌려준다 (보드 CORE-03, D3 5절). 기준 날짜부터 유효한 것 (그 날 유효한 것과 그
+ * 뒤에 시작하는 것)을 묻는 조회도 있다 (D2 AD-536).
  *
  * <p>기준 날짜는 반드시 받는다. 이 클래스에는 "오늘"이라는 기본값이 없다.
  */
@@ -30,6 +31,21 @@ public class RelationQuery {
               and (valid_to is null or ? < valid_to)
             order by relation_type collate "C",
                      (case when source_entity_id = ? then target_entity_id else source_entity_id end) collate "C",
+                     id collate "C\"""";
+
+    /**
+     * 기준 날짜부터 유효한 관계: 그 날 유효한 것과 그 뒤에 시작하는 것이다. 그 날까지 끝난 것은 아니다 (종료일 제외).
+     * 순서는 관계 유형, 반대쪽 개체, 시작일, 식별자의 글자 코드 순이다.
+     */
+    private static final String RELATIONS_IN_EFFECT_FROM = """
+            select id, pack_id, source_entity_id, target_entity_id, relation_type,
+                   valid_from, valid_to, input_source_id, edition_no, recorded_at
+            from relation
+            where (source_entity_id = ? or target_entity_id = ?)
+              and (valid_to is null or ? < valid_to)
+            order by relation_type collate "C",
+                     (case when source_entity_id = ? then target_entity_id else source_entity_id end) collate "C",
+                     valid_from,
                      id collate "C\"""";
 
     /** 기준 날짜에 유효한 관계의 수. 조건은 {@link #RELATIONS_AS_OF} 와 같다. */
@@ -82,6 +98,37 @@ public class RelationQuery {
         }
         catch (DataAccessException e) {
             throw new CoreStorageException("관계를 조회하지 못했습니다. 개체: " + entityId + ", 기준 날짜: " + asOf
+                    + ". 값을 확인하고, 문제가 없으면 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
+    }
+
+    /**
+     * 개체 하나의 관계 가운데 기준 날짜부터 유효한 것을 돌려준다: 그 날 유효한 것과, 그 뒤에 시작하는 것이다
+     * (D3 5절 "기준 날짜부터 유효한 것", D2 AD-536). 그 날까지 끝난 것 (종료일이 기준 날짜와 같거나 앞)은 들지 않는다.
+     * 속성 값의 {@link AttributeValueQuery#valuesInEffectFrom} 과 같은 뜻이다. 넣으려는 것이 뒤의 것과 겹치는지를
+     * 부르는 쪽이 가릴 때 쓴다.
+     *
+     * @param entityId 개체의 식별자
+     * @param from 기준 날짜
+     * @return 그 날부터 유효한 관계. 관계 유형, 반대쪽 개체, 시작일, 식별자의 글자 코드 순이다. 없으면 빈 목록
+     * @throws EntityNotFoundException 그런 개체가 없을 때
+     * @throws CoreStorageException 저장소에서 읽지 못했을 때
+     * @throws IllegalArgumentException 기준 날짜가 받는 범위(0001-01-01 ~ 9999-12-31) 밖이거나, 개체의 식별자가 비었거나
+     *         쓸 수 없는 글자(NUL, 짝 없는 대리 문자)를 담았을 때 (D5 3절, D2 AD-370)
+     */
+    public List<Relation> relationsInEffectFrom(String entityId, LocalDate from) {
+        Objects.requireNonNull(entityId, "개체의 식별자는 반드시 있어야 합니다");
+        Identifiers.requireNotBlank(entityId, "개체의 식별자");
+        StorableDates.requireAsOf(from);
+        try {
+            Integer found = jdbc.queryForObject("select count(*) from entity where id = ?", Integer.class, entityId);
+            if (found == null || found == 0) {
+                throw new EntityNotFoundException(entityId);
+            }
+            return jdbc.query(RELATIONS_IN_EFFECT_FROM, RelationQuery::toRelation, entityId, entityId, from, entityId);
+        }
+        catch (DataAccessException e) {
+            throw new CoreStorageException("관계를 조회하지 못했습니다. 개체: " + entityId + ", 기준 날짜: " + from
                     + ". 값을 확인하고, 문제가 없으면 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
         }
     }

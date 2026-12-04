@@ -369,6 +369,72 @@ class RelationAsOfQueryTest {
             .isInstanceOf(IllegalArgumentException.class);
     }
 
+    // ── 기준 날짜부터 유효한 관계 (카드 C-32, D3 5절 "기준 날짜부터 유효한 것", D2 AD-536) ───────────────
+
+    @Test
+    void 기준_날짜부터_유효한_관계는_그_날_유효한_것과_그_뒤에_시작하는_것이고_그_날까지_끝난_것은_아니다() {
+        EntityRef a = entity("pack-from", "a");
+        EntityRef b = entity("pack-from", "b");
+        EntityRef c = entity("pack-from", "c");
+        String past = relation(a, b, "r", "2026-01-01", "2026-03-01");
+        String touching = relation(a, b, "s", "2026-01-01", "2026-03-02");
+        String open = relation(a, c, "r", "2026-02-01", null);
+        String later = relation(a, b, "t", "2026-06-01", null);
+        String laterBounded = relation(c, a, "r", "2026-07-01", "2026-08-01");
+        // 다른 개체의 관계는 들지 않는다.
+        relation(b, c, "r", "2026-01-01", null);
+
+        // 종료일은 제외다: 종료일이 기준 날짜인 것은 그 날 유효하지 않으므로 들지 않고, 그 다음 날인 것은 든다.
+        assertThat(idsFrom(a, "2026-03-01")).containsExactlyInAnyOrder(touching, open, later, laterBounded)
+            .doesNotContain(past);
+        assertThat(idsFrom(a, "2026-02-28")).contains(past);
+        assertThat(idsFrom(a, "2026-03-02")).containsExactlyInAnyOrder(open, later, laterBounded);
+        // 뒤에 시작하는 것도 든다. 그 날 유효한 것만 주는 조회와 다르다.
+        assertThat(idsAsOf(a, "2026-03-01")).containsExactlyInAnyOrder(touching, open);
+        // 끝난 뒤의 날짜에는 들지 않는다.
+        assertThat(idsFrom(a, "2026-08-01")).containsExactlyInAnyOrder(open, later);
+        // 아주 뒤의 날짜: 열려 있는 것만.
+        assertThat(idsFrom(a, "9999-12-31")).containsExactlyInAnyOrder(open, later);
+    }
+
+    @Test
+    void 기준_날짜부터_유효한_관계의_순서는_정해져_있고_두_번_물어도_같다() {
+        EntityRef a = entity("pack-from-order", "a");
+        EntityRef b = entity("pack-from-order", "b");
+        EntityRef c = entity("pack-from-order", "c");
+        String second = relation(a, b, "r", "2026-05-01", null);
+        String first = relation(a, b, "r", "2026-01-01", "2026-04-01");
+        String third = relation(a, c, "r", "2026-01-01", null);
+        String fourth = relation(c, a, "s", "2026-01-01", null);
+
+        // 관계 유형, 반대쪽 개체, 시작일, 식별자의 순이다.
+        assertThat(idsFrom(a, "2026-01-01")).containsExactly(first, second, third, fourth);
+        assertThat(idsFrom(a, "2026-01-01")).isEqualTo(idsFrom(a, "2026-01-01"));
+    }
+
+    @Test
+    void 기준_날짜부터_유효한_관계도_없는_개체와_틀린_날짜와_깨진_식별자는_받지_않고_관계가_없으면_빈_목록이다() {
+        EntityRef a = entity("pack-from-bad", "a");
+
+        assertThat(query.relationsInEffectFrom(a.id(), date("2026-03-01"))).isEmpty();
+        assertThatThrownBy(() -> query.relationsInEffectFrom("pack-from-bad|T|missing", date("2026-03-01")))
+            .isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> query.relationsInEffectFrom(a.id(), null)).isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("기준 날짜");
+        assertThatThrownBy(() -> query.relationsInEffectFrom(null, date("2026-03-01"))).isInstanceOf(NullPointerException.class);
+        for (LocalDate bad : List.of(LocalDate.MAX, LocalDate.MIN, LocalDate.of(10000, 1, 1), LocalDate.of(0, 12, 31))) {
+            assertThatThrownBy(() -> query.relationsInEffectFrom(a.id(), bad)).as(bad.toString())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("기준 날짜");
+        }
+        assertThatThrownBy(() -> query.relationsInEffectFrom("pack\u0000", date("2026-03-01")))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private List<String> idsFrom(EntityRef entity, String from) {
+        return query.relationsInEffectFrom(entity.id(), date(from)).stream().map(Relation::id).toList();
+    }
+
     private EntityRef entity(String pack, String key) {
         EntityRef ref = new EntityRef(pack, "T", key);
         store.saveEntity(ref, RECORDED_AT);

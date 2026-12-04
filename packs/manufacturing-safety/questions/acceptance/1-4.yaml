@@ -199,6 +199,7 @@
           }
         ]
       },
+      "confirmed": "2026-12-04",
       "sources": [
         "questions/acceptance/data/safety-sheet-defects.csv 를 2026-12-20 의 판으로 올린다 (1-4-a 가 돌려 본 그 파일). 격리된 행은 1-4-a 의 정답과 같다: 2, 3, 16, 17행",
         "판정을 남긴다 (remember): 2행 (SDS-01) 승인, 3행 (SDS-02) 반려, 17행 (SDS-94) 반려",

@@ -407,6 +407,8 @@ class ActionAssigneeApiTests {
 			.andExpect(jsonPath("$.notifications[0].actor").value(nullValue()))
 			.andExpect(jsonPath("$.notifications[0].readAt").value(nullValue()))
 			.andExpect(jsonPath("$.notifications[0].mailStatus").value("NOT_SENT"))
+			// 모의 발송을 켜지 않았다 (설치 설정을 적지 않았다): 보낸 때가 없다 (D2 AD-508).
+			.andExpect(jsonPath("$.notifications[0].mailSentAt").value(nullValue()))
 			.andExpect(jsonPath("$.notifications[0].title").value(org.hamcrest.Matchers.containsString("배정")))
 			.andExpect(jsonPath("$.notifications[0].body").value(org.hamcrest.Matchers.containsString("기한")))
 			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);

@@ -23,6 +23,7 @@ import com.altumlab.tabnit.pack.RelationTypeDefinition;
 import com.altumlab.tabnit.pack.RuleChangeKind;
 import com.altumlab.tabnit.rules.ActionGeneration;
 import com.altumlab.tabnit.rules.ActionGenerator;
+import com.altumlab.tabnit.rules.MailDelivery;
 import com.altumlab.tabnit.rules.ActionStorageException;
 import com.altumlab.tabnit.rules.BasisEdition;
 import com.altumlab.tabnit.rules.RuleChange;
@@ -103,6 +104,14 @@ class EditionProcessing {
 	 * @param maxFileBytes 받는 파일 크기의 한도 (바이트). 설치 설정에서 읽어 넘긴다
 	 */
 	EditionProcessing(DataSource dataSource, Clock clock, long maxFileBytes) {
+		this(dataSource, clock, maxFileBytes, MailDelivery.NONE);
+	}
+
+	/**
+	 * @param maxFileBytes 받는 파일 크기의 한도 (바이트). 설치 설정에서 읽어 넘긴다
+	 * @param mailDelivery 조치를 만들 때 생기는 알림의 메일을 어떻게 다루는가. 설치 설정에서 읽어 넘긴다 (D2 AD-508)
+	 */
+	EditionProcessing(DataSource dataSource, Clock clock, long maxFileBytes, MailDelivery mailDelivery) {
 		this.maxFileBytes = maxFileBytes;
 		this.dataSource = Objects.requireNonNull(dataSource, "데이터 원본은 반드시 있어야 합니다");
 		this.clock = Objects.requireNonNull(clock, "시계는 반드시 있어야 합니다");
@@ -111,7 +120,7 @@ class EditionProcessing {
 		this.editions = new EditionRecords(dataSource);
 		this.changeEvents = new ChangeEvents(dataSource);
 		this.impact = new ImpactQuery(dataSource);
-		this.actions = new ActionGenerator(dataSource);
+		this.actions = new ActionGenerator(dataSource, mailDelivery);
 		for (int i = 0; i < this.localLocks.length; i++) {
 			this.localLocks[i] = new ReentrantLock();
 		}

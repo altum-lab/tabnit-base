@@ -18,6 +18,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.altumlab.tabnit.pack.PackDefinitions;
 import com.altumlab.tabnit.pack.PackSignaturePolicy;
 import com.altumlab.tabnit.rules.ActionDecisions;
+import com.altumlab.tabnit.rules.MailDelivery;
 import com.altumlab.tabnit.rules.ActionRecords;
 import com.altumlab.tabnit.link.EditionRecords;
 import org.springframework.util.unit.DataSize;
@@ -298,7 +299,7 @@ class ApiConfiguration implements WebMvcConfigurer {
 
 	/** 판을 투입하고 그 변동을 조치까지 잇는다 (D2 AD-233). */
 	@Bean
-	EditionProcessing editionProcessing(DataSource dataSource, Clock clock,
+	EditionProcessing editionProcessing(DataSource dataSource, Clock clock, MailDelivery mailDelivery,
 			@Value("${spring.servlet.multipart.max-file-size:20MB}") DataSize maxFileSize) {
 		// 파일 크기의 한도는 설정 하나로 정한다. 서버가 요청을 받을 때와 link 가 투입할 때 같은 값을 쓴다 (D7 5절).
 		if (maxFileSize.toBytes() <= 0) {
@@ -306,7 +307,7 @@ class ApiConfiguration implements WebMvcConfigurer {
 			throw new IllegalStateException("spring.servlet.multipart.max-file-size 는 0 보다 커야 합니다: " + maxFileSize
 					+ ". 올리는 파일 크기의 한도를 정해 다시 실행하세요 (예: 20MB).");
 		}
-		return new EditionProcessing(dataSource, clock, maxFileSize.toBytes());
+		return new EditionProcessing(dataSource, clock, maxFileSize.toBytes(), mailDelivery);
 	}
 
 	@Bean
@@ -337,14 +338,23 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new com.altumlab.tabnit.link.QuarantinedRows(dataSource);
 	}
 
+	/**
+	 * 알림의 메일을 어떻게 다루는가 (D2 AD-508). 설치 설정 tabnit.mail.mock-delivery 가 true 이면 모의 발송이다: 알림마다
+	 * 보낸 것으로 적는다. 실제 메일 서버로 보내는 길은 없다. 적지 않으면 보내지 않는다 (앞과 같다).
+	 */
+	@Bean
+	MailDelivery mailDelivery(@Value("${tabnit.mail.mock-delivery:false}") boolean mockDelivery) {
+		return mockDelivery ? MailDelivery.MOCK : MailDelivery.NONE;
+	}
+
 	@Bean
 	ActionRecords actionRecords(DataSource dataSource) {
 		return new ActionRecords(dataSource);
 	}
 
 	@Bean
-	ActionDecisions actionDecisions(DataSource dataSource) {
-		return new ActionDecisions(dataSource);
+	ActionDecisions actionDecisions(DataSource dataSource, MailDelivery mailDelivery) {
+		return new ActionDecisions(dataSource, mailDelivery);
 	}
 
 	@Bean
@@ -353,8 +363,8 @@ class ApiConfiguration implements WebMvcConfigurer {
 	}
 
 	@Bean
-	com.altumlab.tabnit.rules.ActionAssignments actionAssignments(DataSource dataSource) {
-		return new com.altumlab.tabnit.rules.ActionAssignments(dataSource);
+	com.altumlab.tabnit.rules.ActionAssignments actionAssignments(DataSource dataSource, MailDelivery mailDelivery) {
+		return new com.altumlab.tabnit.rules.ActionAssignments(dataSource, mailDelivery);
 	}
 
 	@Bean

@@ -38,12 +38,24 @@ public class ActionAssignments {
 
     private final JdbcTemplate jdbc;
 
+    /** 알림의 메일을 어떻게 다루는가. */
+    private final MailDelivery delivery;
+
     private final TransactionTemplate transaction;
 
     private final ActionRecords records;
 
+    /** 메일을 보내지 않는 것으로 만든다 ({@link MailDelivery#NONE}). */
     public ActionAssignments(DataSource dataSource) {
+        this(dataSource, MailDelivery.NONE);
+    }
+
+    /**
+     * @param delivery 알림의 메일을 어떻게 다루는가. 설치 설정이 정한 것을 부르는 쪽이 넘긴다 (D2 AD-508)
+     */
+    public ActionAssignments(DataSource dataSource, MailDelivery delivery) {
         Objects.requireNonNull(dataSource, "데이터 원본은 반드시 있어야 합니다");
+        this.delivery = Objects.requireNonNull(delivery, "메일을 다루는 방식은 반드시 있어야 합니다");
         this.jdbc = new JdbcTemplate(dataSource);
         this.transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         this.records = new ActionRecords(dataSource);
@@ -141,7 +153,7 @@ public class ActionAssignments {
                 ActionWithHistory changed = records.detail(actionId)
                     .orElseThrow(() -> new IllegalStateException("방금 바꾼 조치 " + actionId + " 을(를) 읽지 못했습니다."));
                 // 새 담당자와 옛 담당자에게 알린다 (D2 AD-455). 같은 트랜잭션이다.
-                ActionNotifier.reassigned(jdbc, changed.action(), now, assignee, assignedBy, when);
+                ActionNotifier.reassigned(jdbc, delivery, changed.action(), now, assignee, assignedBy, when);
                 return changed;
             });
         }

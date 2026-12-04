@@ -1485,8 +1485,8 @@ feature("4-4", "알림", "관리 화면의 알림, 모의 메일 발송 기록 (
           user=notified, notificationKind="ASSIGNED", expect={"count": by_assignee[notified]}),
     check("4-4-b", "알림마다 메일을 보낸 기록이 있다", "notification-mail",
           ["기준의 '모의 메일 발송 기록': 알림마다 메일을 보낸 것으로 기록되어야 한다 (D2 AD-461 의 (5))",
-           "보낸 기록의 값의 이름은 정하지 않는다: 규격의 '보내지 않았다' (NOT_SENT)가 아니어야 한다는 것만 요구한다"],
-          status="not-yet", reason="제품은 메일을 보내지 않고 보낼 내용과 '보내지 않았다'를 남긴다 (D2 AD-455, AD-456)",
+           "보낸 기록의 값의 이름은 정하지 않는다: 규격의 '보내지 않았다' (NOT_SENT)가 아니어야 한다는 것만 요구한다",
+           "실행기는 제품을 설치 설정 tabnit.mail.mock-delivery=true 로 띄운다 (D2 AD-508): 알림마다 '모의 발송됨'과 보낸 때가 남는다"],
           user=notified, expect={"mailStatusIsNot": "NOT_SENT"}),
 ], users=[{"loginId": a, "roles": ["FIELD_OFFICER"]} for a in assignees])
 

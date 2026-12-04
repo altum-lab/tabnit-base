@@ -46,6 +46,8 @@ services:
       TABNIT_PACK_LOAD_APPROVAL_REQUIRED: ${TABNIT_PACK_LOAD_APPROVAL_REQUIRED:-false}
       # 예약한 수집을 보는 주기 (D7 9절 "수집의 예약과 증분", D2 AD-499). 30s, 1m 의 꼴이다. 0 이면 예약이 돌지 않는다.
       TABNIT_SOURCES_SCHEDULE_TICK: ${TABNIT_SOURCES_SCHEDULE_TICK:-30s}
+      # 메일의 모의 발송 (D7 7절 "모의 발송함", D2 AD-508). true 면 알림마다 보낸 것으로 적는다. 실제로 보내지 않는다.
+      TABNIT_MAIL_MOCK_DELIVERY: ${TABNIT_MAIL_MOCK_DELIVERY:-false}
     ports:
       # 이 PC 에서만 열린다.
       - "127.0.0.1:${TABNIT_PORT:-8088}:8080"

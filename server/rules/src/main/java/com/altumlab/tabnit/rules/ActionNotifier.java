@@ -12,7 +12,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *
  * <p>그 일을 한 사람 자신에게는 알리지 않는다. 받을 사람이 없으면 (미배정) 알림이 없다. 넣는 차례는 정해져 있다:
  * 조치를 만들 때는 조치의 차례, 상태가 바뀔 때는 받는 사람의 아이디의 글자 코드 순, 담당자가 바뀔 때는 새 담당자 다음에
- * 옛 담당자다. 메일은 보내지 않는다: 보낼 내용이 될 제목과 본문을 남긴다. 사유는 옮기지 않는다 (사람의 이름 같은
+ * 옛 담당자다. 메일은 실제로 보내지 않는다: 보낼 내용이 될 제목과 본문을 남기고, 설치 설정이 모의 발송이면 보낸 것으로
+ * 적는다 ({@link MailDelivery}). 사유는 옮기지 않는다 (사람의 이름 같은
  * 것이 들 수 있다).
  */
 final class ActionNotifier {
@@ -24,18 +25,18 @@ final class ActionNotifier {
     }
 
     /** 조치를 만들 때 표가 정한 담당자들에게 알린다. 누가는 없다. */
-    static void assignedOnCreation(JdbcTemplate jdbc, List<Action> actions, OffsetDateTime when) {
+    static void assignedOnCreation(JdbcTemplate jdbc, MailDelivery delivery, List<Action> actions, OffsetDateTime when) {
         List<Object[]> rows = new ArrayList<>();
         for (Action action : actions) {
             if (action.assignee() != null) {
                 rows.add(row(action.assignee(), ActionNotification.Kind.ASSIGNED, action, null, when, null));
             }
         }
-        insert(jdbc, rows);
+        insert(jdbc, delivery, rows);
     }
 
     /** 담당자가 바뀌었다: 새 담당자와 옛 담당자에게 알린다. */
-    static void reassigned(JdbcTemplate jdbc, Action action, String oldAssignee, String newAssignee, String actor,
+    static void reassigned(JdbcTemplate jdbc, MailDelivery delivery, Action action, String oldAssignee, String newAssignee, String actor,
             OffsetDateTime when) {
         List<Object[]> rows = new ArrayList<>();
         if (!newAssignee.equals(actor)) {
@@ -44,7 +45,7 @@ final class ActionNotifier {
         if (oldAssignee != null && !oldAssignee.equals(actor) && !oldAssignee.equals(newAssignee)) {
             rows.add(row(oldAssignee, ActionNotification.Kind.UNASSIGNED, action, actor, when, newAssignee));
         }
-        insert(jdbc, rows);
+        insert(jdbc, delivery, rows);
     }
 
     /**
@@ -52,7 +53,7 @@ final class ActionNotifier {
      *
      * @param confirmedBy 그 조치를 마지막으로 확정한 사람. 완료가 아니거나 없으면 null
      */
-    static void statusChanged(JdbcTemplate jdbc, Action action, ActionStatus to, String confirmedBy, String actor,
+    static void statusChanged(JdbcTemplate jdbc, MailDelivery delivery, Action action, ActionStatus to, String confirmedBy, String actor,
             OffsetDateTime when) {
         TreeSet<String> recipients = new TreeSet<>(RulesOrder.STRINGS);
         if (action.assignee() != null) {
@@ -74,17 +75,17 @@ final class ActionNotifier {
         for (String recipient : recipients) {
             rows.add(row(recipient, kind, action, actor, when, null));
         }
-        insert(jdbc, rows);
+        insert(jdbc, delivery, rows);
     }
 
     /** 변동의 철회를 되돌려 조치가 되살아났다: 담당자에게 알린다 (D2 AD-460). 되돌린 사람 자신에게는 알리지 않는다. */
-    static void restored(JdbcTemplate jdbc, Action action, String actor, OffsetDateTime when) {
+    static void restored(JdbcTemplate jdbc, MailDelivery delivery, Action action, String actor, OffsetDateTime when) {
         if (action.assignee() == null || action.assignee().equals(actor)) {
             return;
         }
         List<Object[]> rows = new ArrayList<>();
         rows.add(row(action.assignee(), ActionNotification.Kind.RESTORED, action, actor, when, null));
-        insert(jdbc, rows);
+        insert(jdbc, delivery, rows);
     }
 
     private static Object[] row(String recipient, ActionNotification.Kind kind, Action action, String actor, OffsetDateTime when,
@@ -113,14 +114,31 @@ final class ActionNotifier {
                 cut(what + ": " + action.actionText()), body.toString()};
     }
 
-    private static void insert(JdbcTemplate jdbc, List<Object[]> rows) {
+    /**
+     * 알림을 넣는다. 모의 발송이면 같은 줄에 "모의 발송됨"과 보낸 때를 함께 적는다 (D2 AD-508): 알림과 모의 발송의 기록은
+     * 함께 저장되거나 함께 저장되지 않는다. 보낸 때는 그 일이 일어난 때다 (현재 시각을 읽지 않는다). 실제로 보내는 것은 없다.
+     */
+    private static void insert(JdbcTemplate jdbc, MailDelivery delivery, List<Object[]> rows) {
         if (rows.isEmpty()) {
             return;
         }
-        jdbc.batchUpdate("""
+        boolean mock = switch (delivery) {
+            case NONE -> false;
+            case MOCK -> true;
+        };
+        // 다섯째 인자가 그 일이 일어난 때다: 모의 발송이면 보낸 때로도 쓴다.
+        jdbc.batchUpdate(mock ? """
+                insert into action_notification (recipient, kind, action_id_hash, actor, created_at, title, body, mail_status,
+                                                 mail_sent_at)
+                values (?, ?, ?, ?, ?, ?, ?, 'MOCK_SENT', ?)
+                """ : """
                 insert into action_notification (recipient, kind, action_id_hash, actor, created_at, title, body)
                 values (?, ?, ?, ?, ?, ?, ?)
-                """, rows);
+                """, mock ? rows.stream().map(row -> {
+                    Object[] with = java.util.Arrays.copyOf(row, row.length + 1);
+                    with[row.length] = row[4];
+                    return with;
+                }).toList() : rows);
     }
 
     private static String cut(String title) {

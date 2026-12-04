@@ -55,6 +55,7 @@ bash install.sh
 | `TABNIT_FEED_SIGNATURE_PUBLIC_KEYS` | 변동 피드를 보내는 쪽의 공개 열쇠. 적는 법은 위의 열쇠와 같고, 그 열쇠와 따로다 | 변동 피드를 받지 않는다 (거부의 코드 `FEED_NO_TRUSTED_KEY`) |
 | `TABNIT_PACK_LOAD_APPROVAL_REQUIRED` | `true` 면 Pack 을 올린 사람과 다른 사람이 승인해야 적재된다. 요청과 승인은 로그인한 사용자만 한다: 토큰으로는 Pack 을 적재하지 못한다. 켜려면 Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다 (한 명뿐이면 요청할 때 화면이 알린다) | 바로 적재된다 |
 | `TABNIT_SOURCES_SCHEDULE_TICK` | 예약한 수집을 보는 주기 (`30s`, `1m` 의 꼴). 소스에 적은 간격이 찼는지를 이 주기마다 본다. `0` 이면 예약이 돌지 않는다 | 30초 |
+| `TABNIT_MAIL_MOCK_DELIVERY` | `true` 면 알림마다 메일을 모의로 보낸 것으로 적는다 ("모의 발송됨"과 보낸 때). 시스템 운영자가 메뉴의 모의 발송함에서 본다. **실제 메일 서버로 보내는 것은 없다.** 켜기 전에 생긴 알림은 그대로다 | false |
 
 열쇠가 틀렸으면 앱이 뜨지 않는다: `bash install.sh logs` 에 까닭이 나온다. 서명 때문에 거부한 변동 피드는 감사 기록에 거부의 코드와 사유의 문구가 남는다.
 
@@ -201,6 +202,7 @@ bash install.sh restore backups/tabnit-날짜-시각.dump
 | `tabnit.time-zone` | "오늘"과 화면의 시각을 정하는 시간대 | Asia/Seoul |
 | `tabnit.packs-dir` | Pack 을 둔 폴더 | 컨테이너 안의 `/app/packs` |
 | `tabnit.sources.schedule-tick` | 예약한 수집을 보는 주기. 소스에 적은 간격이 찼는지를 이 주기마다 본다. 0 이면 예약이 돌지 않는다. 설치한 서버에서는 `.env` 의 `TABNIT_SOURCES_SCHEDULE_TICK` 으로 준다 (2절) | 30초 |
+| `tabnit.mail.mock-delivery` | true 면 알림마다 메일을 모의로 보낸 것으로 적는다. 실제로 보내지 않는다. 설치한 서버에서는 `.env` 의 `TABNIT_MAIL_MOCK_DELIVERY` 로 준다 (2절) | false |
 | `tabnit.pack-load.approval-required` | Pack 을 적재할 때 승인을 요구하는가. 켜면 올린 사람이 적재를 요청하고, Pack 관리 권한이 있는 다른 사람이 승인해야 적재된다. Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다 | false (요구하지 않는다) |
 | `tabnit.login.max-failures`, `tabnit.login.lock-duration` | 로그인을 몇 번 틀리면 얼마 동안 막는가 | 5번, 15분 |
 | `tabnit.exports.max-rows` | 한 번에 내보내는 행의 한도 | 100,000 |

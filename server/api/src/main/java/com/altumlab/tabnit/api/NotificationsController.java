@@ -43,13 +43,13 @@ class NotificationsController {
 
 	/** 규격의 Notification. */
 	record Item(long id, String kind, String actionId, String packId, String changeEventId, String actor, Instant createdAt,
-			Instant readAt, String title, String body, String mailStatus) {
+			Instant readAt, String title, String body, String mailStatus, Instant mailSentAt) {
 
 		static Item of(ActionNotification notification) {
 			return new Item(notification.id(), notification.kind().name(), notification.actionId(), notification.packId(),
 					notification.changeEventId(), notification.actor(),
 					notification.createdAt(), notification.readAt(), notification.title(), notification.body(),
-					notification.mailStatus().name());
+					notification.mailStatus().name(), notification.mailSentAt());
 		}
 	}
 

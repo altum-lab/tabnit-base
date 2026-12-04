@@ -117,6 +117,7 @@ class RolesApiTests {
 				new Guarded("규칙 돌려 보기", get("/api/v1/rule-simulation").param("changeEventId", "없는-변동"), null),
 				new Guarded("철회의 차례 보기", get("/api/v1/change-event-withdrawals").param("changeEventId", "없는-변동"), null),
 				new Guarded("자기 수신함", get("/api/v1/notifications"), null),
+				new Guarded("모의 발송함", get("/api/v1/mock-mails"), operator),
 				new Guarded("소스의 목록", get("/api/v1/sources").param("packId", "없는-pack"), null),
 				new Guarded("수신함의 읽음 표시", json("/api/v1/notification-reads"), null),
 				// 판 올리기: 데이터 관리자.

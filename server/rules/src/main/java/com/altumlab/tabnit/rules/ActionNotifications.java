@@ -63,18 +63,11 @@ public class ActionNotifications {
                         recipient);
                 List<ActionNotification> items = jdbc.query("""
                         select n.id, n.recipient, n.kind, a.id as action_id, a.pack_id, s.change_event_id, n.actor, n.created_at,
-                               n.read_at, n.title, n.body, n.mail_status
+                               n.read_at, n.title, n.body, n.mail_status, n.mail_sent_at
                           from action_notification n
                           join action a on a.id_hash = n.action_id_hash
                           join impact_scope s on s.change_event_hash = a.change_event_hash
-                        """ + where + " order by n.created_at desc, n.id desc limit ? offset ?",
-                        (rs, row) -> new ActionNotification(rs.getLong("id"), rs.getString("recipient"),
-                                ActionNotification.Kind.valueOf(rs.getString("kind")), rs.getString("action_id"),
-                                rs.getString("pack_id"), rs.getString("change_event_id"), rs.getString("actor"), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                                rs.getObject("read_at", OffsetDateTime.class) == null ? null
-                                        : rs.getObject("read_at", OffsetDateTime.class).toInstant(),
-                                rs.getString("title"), rs.getString("body"),
-                                ActionNotification.MailStatus.valueOf(rs.getString("mail_status"))),
+                        """ + where + " order by n.created_at desc, n.id desc limit ? offset ?", ActionNotifications::read,
                         recipient, limit, offset);
                 return new NotificationPage(items, total == null ? 0 : total, unread == null ? 0 : unread);
             });
@@ -82,6 +75,54 @@ public class ActionNotifications {
         catch (DataAccessException | TransactionException e) {
             throw new ActionStorageException("알림을 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
         }
+    }
+
+    /**
+     * 모의 발송함: 모의로 보낸 메일을 받는 사람을 가리지 않고 나눠 읽는다 (D2 AD-508). 가장 최근에 보낸 것부터다: 보낸 때의
+     * 내림차순, 같으면 번호의 내림차순 (번호는 겹치지 않는다). 보내지 않은 알림은 없다. 읽기만 한다: 읽음 표시와 무관하다.
+     *
+     * <p>남의 알림의 제목과 본문이 들어 있다. 누가 볼 수 있는지는 부르는 쪽이 정한다.
+     *
+     * @param offset 건너뛸 수. 0 이상
+     * @param limit 한 번에 받을 수. 1 이상. 위쪽 한도는 부르는 쪽이 정한다
+     */
+    public MockMailPage mockMails(int offset, int limit) {
+        if (offset < 0) {
+            throw new IllegalArgumentException("건너뛸 수는 0 이상이어야 합니다. 받은 값: " + offset + ".");
+        }
+        if (limit < 1) {
+            throw new IllegalArgumentException("한 번에 받을 수는 1 이상이어야 합니다. 받은 값: " + limit + ".");
+        }
+        try {
+            return snapshot.execute(tx -> {
+                Integer total = jdbc.queryForObject("select count(*) from action_notification n where n.mail_status = 'MOCK_SENT'",
+                        Integer.class);
+                List<ActionNotification> items = jdbc.query("""
+                        select n.id, n.recipient, n.kind, a.id as action_id, a.pack_id, s.change_event_id, n.actor, n.created_at,
+                               n.read_at, n.title, n.body, n.mail_status, n.mail_sent_at
+                          from action_notification n
+                          join action a on a.id_hash = n.action_id_hash
+                          join impact_scope s on s.change_event_hash = a.change_event_hash
+                         where n.mail_status = 'MOCK_SENT'
+                         order by n.mail_sent_at desc, n.id desc limit ? offset ?
+                        """, ActionNotifications::read, limit, offset);
+                return new MockMailPage(items, total == null ? 0 : total);
+            });
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new ActionStorageException("모의 발송함을 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
+    }
+
+    private static ActionNotification read(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        OffsetDateTime readAt = rs.getObject("read_at", OffsetDateTime.class);
+        OffsetDateTime mailSentAt = rs.getObject("mail_sent_at", OffsetDateTime.class);
+        return new ActionNotification(rs.getLong("id"), rs.getString("recipient"),
+                ActionNotification.Kind.valueOf(rs.getString("kind")), rs.getString("action_id"), rs.getString("pack_id"),
+                rs.getString("change_event_id"), rs.getString("actor"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(), readAt == null ? null : readAt.toInstant(),
+                rs.getString("title"), rs.getString("body"), ActionNotification.MailStatus.valueOf(rs.getString("mail_status")),
+                mailSentAt == null ? null : mailSentAt.toInstant());
     }
 
     /** 그 사람의 안 읽은 알림의 수. 화면의 위 띠가 묻는다: 알림의 내용은 읽지 않는다. */

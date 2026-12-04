@@ -14,7 +14,8 @@ import { Badge } from "../Badge";
 // - 알림을 거르거나 다시 정렬하거나 세지 않는다. 줄과 순서(가장 최근 것부터), 전체 수, 안 읽은 수는 서버가 준 것이다.
 // - 누구의 알림인지는 서버가 로그인한 사람으로 정한다. 화면은 받는 사람을 보내지 않는다.
 // - 보는 것으로 읽음이 되지 않는다: 읽음으로 표시하는 단추를 눌러야 한다.
-// - 메일은 보내지 않는다. 알림의 제목과 본문이 메일로 보낼 내용이고, 서버가 보내지 않았다고 알려 준다.
+// - 메일은 실제로 보내지 않는다. 알림의 제목과 본문이 메일로 보낼 내용이고, 서버가 보내지 않았다고 (NOT_SENT) 또는
+//   모의로 보냈다고 (MOCK_SENT, 설치 설정으로 모의 발송을 켠 동안. D2 AD-508) 알려 준다. 화면은 그 값을 옮겨 적는다.
 
 // 안 읽은 수가 바뀌었다고 위 띠에 알린다. 위 띠는 이 일을 받으면 서버에 다시 묻는다.
 export const INBOX_CHANGED = "tabnit:inbox-changed";
@@ -89,7 +90,7 @@ export function InboxPage() {
       <h1 id="inbox-title">수신함</h1>
       <p>
         내가 담당자인 조치가 배정되거나, 담당자가 바뀌거나, 상태가 바뀔 때 생기는 알림입니다. 가장 최근 것부터 보입니다. 내가
-        한 일은 나에게 알리지 않습니다. 메일은 보내지 않습니다: 알림의 내용이 메일로 보낼 내용입니다.
+        한 일은 나에게 알리지 않습니다. 실제 메일은 보내지 않습니다: 알림의 내용이 메일로 보낼 내용입니다.
       </p>
       <p>
         <label>
@@ -188,9 +189,21 @@ export function InboxPage() {
                           <td colSpan={6} data-body-of={item.id}>
                             <pre>{item.body}</pre>
                             <small data-testid="mail-status">
-                              {item.mailStatus === "NOT_SENT"
-                                ? "메일로 보낼 내용입니다. 메일은 보내지 않았습니다."
-                                : `메일의 상태: ${item.mailStatus}`}
+                              {item.mailStatus === "NOT_SENT" ? (
+                                "메일로 보낼 내용입니다. 메일은 보내지 않았습니다."
+                              ) : item.mailStatus === "MOCK_SENT" && item.mailSentAt !== null ? (
+                                <>
+                                  <Badge value="MOCK_SENT" tone="accent">
+                                    모의 발송됨
+                                  </Badge>{" "}
+                                  <time dateTime={item.mailSentAt} title={`협정 세계시 ${item.mailSentAt}`}>
+                                    {formatInstant(item.mailSentAt, timeZone)}
+                                  </time>
+                                  에 모의로 보냈습니다. 실제로 나간 메일은 없습니다.
+                                </>
+                              ) : (
+                                `메일의 상태: ${item.mailStatus}`
+                              )}
                             </small>
                           </td>
                         </tr>

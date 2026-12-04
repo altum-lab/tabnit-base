@@ -153,6 +153,9 @@ class SecurityConfiguration {
 			.hasAnyAuthority(holding(Permission.USER_MANAGE))
 			.requestMatchers("/actuator/**")
 			.hasAnyAuthority(holding(Permission.SYSTEM))
+			// 시스템: 모의 발송함 (D2 AD-508). 모든 사람의 알림의 내용이 들어 있다.
+			.requestMatchers(MockMailsController.PATH)
+			.hasAnyAuthority(holding(Permission.SYSTEM))
 			// 시스템: 소스를 등록하고, 고치고, 연결을 시험한다 (D2 AD-489). 소스의 목록을 보는 것은 "보기"다.
 			.requestMatchers(HttpMethod.POST, SourcesController.PATH, SourcesController.UPDATES_PATH,
 					SourcesController.CONNECTION_TESTS_PATH)

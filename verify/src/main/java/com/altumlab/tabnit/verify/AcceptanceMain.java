@@ -319,6 +319,8 @@ public final class AcceptanceMain {
             settings.put("tabnit.feed-signature.public-keys", signer.publicKeySetting());
             // 예약한 수집을 보는 확인 (1-2)이 쓴다: 예약을 보는 주기를 짧게 둔다 (기본은 30초다).
             settings.put("tabnit.sources.schedule-tick", "200ms");
+            // 메일의 모의 발송을 보는 확인 (4-4-b)이 쓴다: 설치 설정으로 켠다 (기본은 꺼져 있다, D2 AD-508).
+            settings.put("tabnit.mail.mock-delivery", "true");
             settings.put("spring.main.banner-mode", "off");
             settings.put("logging.level.root", "WARN");
             AtomicLong seconds = new AtomicLong();

@@ -140,6 +140,8 @@ class ApiTokensHttpTests {
 		// 감사 보기는 된다. Pack 관리는 안 된다.
 		assertThat(bearer("Bearer " + token, "GET", "/api/v1/audit-records", null).statusCode()).isEqualTo(200);
 		assertThat(bearer("Bearer " + token, "POST", "/api/v1/pack-loads", "{}").statusCode()).isEqualTo(403);
+		// 모의 발송함은 시스템 권한이다: 토큰에는 그 권한을 줄 수 없으므로 토큰으로는 볼 수 없다 (D2 AD-508).
+		assertThat(bearer("Bearer " + token, "GET", "/api/v1/mock-mails", null).statusCode()).isEqualTo(403);
 		// 조치 결정만 가진 토큰: 권한을 지나 입력 때문에 거부된다 (403 이 아니다). 위조 요청 방어의 토큰은 필요 없다.
 		String decide = issue(admin, "tk-decide", "\"READ\", \"ACTION_DECIDE\"");
 		HttpResponse<String> decided = bearer("Bearer " + decide, "POST", "/api/v1/action-decisions", "{}");

@@ -681,11 +681,20 @@ final class EditionPlanner {
             // 적힌 시작일이 더 앞이면 적용일부터 넣고, 적힌 종료일이 적용일과 같거나 앞이면 넣지 않는다. 둘 다 알린다.
             // 함께 묶인 행들은 넣을 기간이 같을 뿐 적힌 기간은 다를 수 있으므로, 알림은 행마다 따로 가린다.
             boolean past = alreadyPast(head);
+            // "적용일부터 넣었다"는 알림은 넣을지가 정해진 뒤에 남긴다: 직접 등록한 값이 있어 넣지 않는 값에는 남기지
+            // 않는다 (카드 C-28).
+            List<IngestNotice> adjusted = new ArrayList<>();
             for (Statement statement : same) {
                 if (past || !period.equals(statement.period())) {
-                    notices.add(new IngestNotice("PERIOD_ADJUSTED", statement.row().rowNo,
+                    IngestNotice notice = new IngestNotice("PERIOD_ADJUSTED", statement.row().rowNo,
                             past ? "ALREADY_PAST" : "STARTS_AT_EFFECTIVE_DATE", statement.noticeSubject(),
-                            statement.stated()));
+                            statement.stated());
+                    if (past) {
+                        notices.add(notice);
+                    }
+                    else {
+                        adjusted.add(notice);
+                    }
                 }
             }
             if (past) {
@@ -711,7 +720,12 @@ final class EditionPlanner {
             // 끝난 것)과 기간이 겹치면 넣지 않고 알린다. 판의 나머지는 받는다. 이 행이 만든 것으로 적지 않으므로
             // 다음 판이 다시 가린다 (D2 AD-322, AD-344).
             // 넣으려는 것과 값, 기간, 출처가 모두 같은 것은 겹침이 아니다: 같은 판을 다시 넣은 것이고 core 가 그대로 둔다.
+            // 직접 등록한 값과 겹칠 때는 따로 가린다 (카드 C-28, D3 6절 "직접 등록", D2 AD-468, AD-534): 손으로 넣은 값을
+            // 파일의 판이 조용히 덮지 않는다. 같은 값이면 알리지도 않고 둔다. 다른 값이면 그 값만 넣지 않고 전용 코드로 알린다.
             List<String> overlapping = new ArrayList<>();
+            List<String> registered = new ArrayList<>();
+            boolean onlyRegistered = true;
+            boolean sameAsRegistered = true;
             for (AttributeValue value : stored) {
                 Period there = new Period(value.period().from(), value.period().to());
                 boolean sameAsNew = head.kind() == ItemOutput.Kind.ATTRIBUTE_VALUE && value.value().equals(head.value())
@@ -719,8 +733,28 @@ final class EditionPlanner {
                 if (!live.containsKey(value.id()) && !sameAsNew && period.overlaps(there)) {
                     overlapping.add(value.value() + " (" + there.shown() + ", 입력 자료 "
                             + value.provenance().inputSourceId() + " 의 " + value.provenance().editionNo() + "번째 판)");
+                    if (DirectRegistration.isDirect(value.provenance().inputSourceId())) {
+                        registered.add(value.value() + " (" + there.shown() + ", " + value.provenance().inputSourceId() + " 의 "
+                                + value.provenance().editionNo() + "번째 등록)");
+                        sameAsRegistered &= head.kind() == ItemOutput.Kind.ATTRIBUTE_VALUE && value.value().equals(head.value());
+                    }
+                    else {
+                        onlyRegistered = false;
+                    }
                 }
             }
+            if (!overlapping.isEmpty() && onlyRegistered && !DirectRegistration.isDirect(provenance.inputSourceId())) {
+                if (!sameAsRegistered) {
+                    for (Statement statement : same) {
+                        notices.add(new IngestNotice("ATTRIBUTE_CONFLICT", statement.row().rowNo, "DIRECTLY_REGISTERED_VALUE",
+                                statement.noticeSubject(), statement.value() + " (" + period.shown() + "). 직접 등록한 값: "
+                                        + String.join(", ", registered)));
+                    }
+                }
+                // 같은 값이든 다른 값이든 넣지 않는다: 저장된 것은 직접 등록한 값 그대로다.
+                continue;
+            }
+            notices.addAll(adjusted);
             if (!overlapping.isEmpty()) {
                 for (Statement statement : same) {
                     notices.add(new IngestNotice("ATTRIBUTE_CONFLICT", statement.row().rowNo, "OVERLAPS_STORED_VALUE",

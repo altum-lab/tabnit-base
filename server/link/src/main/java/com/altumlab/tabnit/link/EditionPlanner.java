@@ -338,10 +338,16 @@ final class EditionPlanner {
         carriedRowNo.forEach((itemKey, rowNo) -> {
             PreviousItem before = previous.get(itemKey);
             // 앞 판의 내용 해시와 만든 것을 그대로 옮겨 적는다. 행 번호는 이 파일에서 그 키가 처음 나온 행이다.
+            // 등록이 끝냈고 파일에 맡긴 관계는 옮겨 적지 않는다 (카드 C-33): 끝난 것이고, 이 입력 자료의 것으로 남겨 두면
+            // 같은 내용의 파일을 올릴 때마다 계획을 세우게 된다.
+            List<OutputDetail> kept = registered.released().isEmpty() ? before.outputs()
+                    : before.outputs()
+                        .stream()
+                        .filter(d -> d.kind() != ItemOutput.Kind.RELATION || !registered.released().contains(d.objectId()))
+                        .toList();
             items.put(itemKey,
                     new PlannedItem(new IngestedItem(itemKey, rowNo, before.contentHash(), before.primaryEntityId(),
-                            before.outputs().stream().map(d -> new ItemOutput(d.kind(), d.objectId())).toList()),
-                            before.outputs()));
+                            kept.stream().map(d -> new ItemOutput(d.kind(), d.objectId())).toList()), kept));
         });
         plan.items.addAll(items.values());
         plan.outcome = new MappingOutcome(plan.items.stream().map(PlannedItem::item).toList(), List.copyOf(notices),
@@ -532,6 +538,23 @@ final class EditionPlanner {
             registered.endNow().forEach((relationId, end) -> {
                 plan.relationsToEnd.add(relationId);
                 notices.add(new IngestNotice("ENDED_RELATION", FIRST_DATA_ROW, end.code(), end.subject(), end.detail()));
+                if ("ENDED".equals(end.code())) {
+                    // 끝내기의 줄은 관계를 넣지 않는다. 끝낸 관계를 그 줄이 만든 것으로 적어 둔다: 같은 대상을 다시 끝낼
+                    // 때도 그 항목이 바뀐 것이 되어 변동 이벤트가 생긴다 (카드 C-33). 등록이 끝낸 것은 다음 계획에서
+                    // 열려 있는 것으로 보지 않으므로 다시 끝내려 들지 않는다.
+                    // 그 줄의 앞 항목이 그 관계를 넣어 둔 것 (직접 등록한 관계)이면 적지 않는다: 앞에는 있고 뒤에는 없어야
+                    // 그 관계 유형이 바뀐 것으로 적힌다 (그 유형으로 가리는 규칙이 돈다).
+                    for (RowPlan row : rows.values()) {
+                        PreviousItem before = previous == null ? null : previous.get(row.itemKey);
+                        boolean ownedBefore = before != null && before.outputs()
+                            .stream()
+                            .anyMatch(o -> o.kind() == ItemOutput.Kind.RELATION && o.objectId().equals(relationId));
+                        if (!ownedBefore) {
+                            row.made(new OutputDetail(ItemOutput.Kind.RELATION, relationId, end.planSubject(),
+                                    hash("ended|" + relationId), end.validFrom(), effectiveDate, null));
+                        }
+                    }
+                }
             });
         }
         if (previous != null) {
@@ -542,6 +565,11 @@ final class EditionPlanner {
                     }
                     if (directRelation && (registered.endedBy().containsKey(detail.objectId())
                             || registered.endNow().containsKey(detail.objectId()))) {
+                        continue;
+                    }
+                    if (!directRelation && registered.released().contains(detail.objectId())) {
+                        // 등록이 끝냈지만 파일에 맡긴 관계다 (카드 C-33): 앞 판이 넣어 둔 것으로 보지 않는다. 그 관계를 적은
+                        // 줄은 새로 넣을 것이 되고, 적지 않으면 그대로 끝난 채다 (다시 끝내지 않는다).
                         continue;
                     }
                     liveBySubject.computeIfAbsent(detail.subject(), k -> new TreeMap<>(LinkOrder.STRINGS))

@@ -57,6 +57,8 @@ class RelationRegistrationTest {
 
     private final RelationQuery relations = new RelationQuery(LinkTestDatabase.dataSource());
 
+    private final RegisteredRelationEnds ends = new RegisteredRelationEnds(LinkTestDatabase.dataSource());
+
     @Test
     void 관계_하나의_등록은_그_관계의_직접_등록_입력_자료의_변경_묶음_하나이고_추가의_변동이_된다() {
         PackDefinition pack = pack("rr-add");
@@ -197,6 +199,138 @@ class RelationRegistrationTest {
         assertThat(other.ended()).isEmpty();
         assertThat(together(pack, other, D2, 100).get(0).outcome()).isEqualTo(IngestOutcome.ACCEPTED);
         assertThat(targets("rr-later|Base|B-1", D2)).hasSize(1).first().asString().startsWith("rr-later|Other|O-2");
+    }
+
+    // ── 끝내기와 파일에 맡기기 (카드 C-33, D3 6절 "직접 등록", D2 AD-537) ─────────────────
+
+    @Test
+    void 관계를_끝내면_누가_넣은_것이든_적용일로_끝나고_파일의_판이_되살리지_않으며_파일에_맡기면_다시_들어온다() {
+        PackDefinition pack = pack("rr-end");
+        file(pack, 1, D1, "B-1,첫째,O-1\nB-2,둘째,O-2\n");
+
+        RelationRegistration.Registration end = RelationRegistration.prepareEnd(pack, "uses", "Base", "B-1", "Other", "O-1", D2,
+                entities, relations);
+        assertThat(end.ended()).extracting(e -> e.relation().provenance().inputSourceId(), RelationRegistration.Ended::endedOn)
+            .containsExactly(tuple("src", D2));
+        IngestResult result = together(pack, end, D2, 100).get(0);
+        assertThat(result.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(result.mapping().notices()).extracting(IngestNotice::kind, IngestNotice::code)
+            .containsExactly(tuple("ENDED_RELATION", "ENDED"));
+        // 종료일은 제외다. 변동 이벤트가 하나 생긴다 (주 개체는 출발 개체).
+        assertThat(targets("rr-end|Base|B-1", D2.minusDays(1))).containsExactly("rr-end|Other|O-1 ← src");
+        assertThat(targets("rr-end|Base|B-1", D2)).isEmpty();
+        assertThat(records.changeEvents(result.editionId())).extracting(ChangeEvent::primaryEntityId)
+            .containsExactly("rr-end|Base|B-1");
+
+        // 파일은 여전히 그 관계를 적는다: 되살리지 않고 알린다. 막힌 대상의 목록에 보인다.
+        IngestResult still = file(pack, 2, D3, "B-1,첫째,O-1\nB-2,둘째 고침,O-2\n");
+        assertThat(still.mapping().notices()).extracting(IngestNotice::code).containsExactly("ENDED_BY_REGISTRATION");
+        assertThat(targets("rr-end|Base|B-1", D3)).isEmpty();
+        assertThat(ends.blockedOf("rr-end", "rr-end|Base|B-1")).extracting(RegisteredRelationEnds.Blocked::targetEntityId,
+                RegisteredRelationEnds.Blocked::relationType, RegisteredRelationEnds.Blocked::endedOn)
+            .containsExactly(tuple("rr-end|Other|O-1", "uses", D2));
+
+        // 파일에 맡긴다: 누가 언제 풀었는지가 남고, 목록에서 빠지고, 다음 판부터 파일이 적은 대로 들어간다.
+        assertThat(ends.release(pack, "uses", "Base", "B-1", "Other", "O-1", "reviewer-1", AT.plusSeconds(5000))).isEqualTo(1);
+        assertThat(ends.blockedOf("rr-end", "rr-end|Base|B-1")).isEmpty();
+        IngestResult back = file(pack, 3, D4, "B-1,첫째,O-1\nB-2,둘째 또 고침,O-2\n");
+        assertThat(back.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(back.mapping().notices()).isEmpty();
+        assertThat(targets("rr-end|Base|B-1", D4)).containsExactly("rr-end|Other|O-1 ← src");
+        assertThat(targets("rr-end|Base|B-1", D4.minusDays(1))).isEmpty();
+        // 그 뒤의 판에서도 그대로다 (다시 끝내거나 다시 넣지 않는다).
+        IngestResult after = file(pack, 4, D5, "B-1,첫째,O-1\nB-2,둘째 세 번째 고침,O-2\n");
+        assertThat(after.mapping().notices()).isEmpty();
+        assertThat(relations.relationsAsOf("rr-end|Base|B-1", D5)).hasSize(1).first()
+            .satisfies(relation -> assertThat(relation.period().from()).isEqualTo(D4));
+        // 맡길 것이 없으면 받지 않는다.
+        assertThatThrownBy(() -> ends.release(pack, "uses", "Base", "B-1", "Other", "O-1", "reviewer-1", AT.plusSeconds(6000)))
+            .isInstanceOfSatisfying(DirectRegistration.RejectedException.class,
+                    e -> assertThat(e.code()).isEqualTo("NOTHING_TO_RELEASE"));
+    }
+
+    @Test
+    void 파일에_맡긴_뒤에는_같은_파일을_그대로_다시_올려도_들어오고_그_관계를_또_끝내면_다시_막힌다() {
+        PackDefinition pack = pack("rr-end-again");
+        String rows = "B-1,첫째,O-1\nB-2,둘째,O-2\n";
+        file(pack, 1, D1, rows);
+        together(pack, RelationRegistration.prepareEnd(pack, "uses", "Base", "B-1", "Other", "O-1", D2, entities, relations), D2,
+                100);
+        ends.release(pack, "uses", "Base", "B-1", "Other", "O-1", "reviewer-1", AT.plusSeconds(1500));
+
+        // 같은 파일을 그대로 다시 올린다 (바이트가 앞 판과 같다): 맡긴 관계가 있으므로 "내용이 같다"로 끝내지 않는다.
+        IngestResult back = file(pack, 2, D3, rows);
+        assertThat(back.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(targets("rr-end-again|Base|B-1", D3)).containsExactly("rr-end-again|Other|O-1 ← src");
+        // 한 번 더 그대로 올리면 이제는 내용이 같다.
+        assertThat(file(pack, 3, D4, rows).outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+
+        // 다시 끝낸다: 끝나고, 변동 이벤트가 생기고, 다시 막힌다.
+        RelationRegistration.Registration again = RelationRegistration.prepareEnd(pack, "uses", "Base", "B-1", "Other", "O-1", D4,
+                entities, relations);
+        IngestResult ended = together(pack, again, D4, 5000).get(0);
+        assertThat(ended.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(records.changeEvents(ended.editionId())).extracting(ChangeEvent::primaryEntityId)
+            .containsExactly("rr-end-again|Base|B-1");
+        assertThat(targets("rr-end-again|Base|B-1", D4)).isEmpty();
+        assertThat(ends.blockedOf("rr-end-again", "rr-end-again|Base|B-1")).extracting(RegisteredRelationEnds.Blocked::endedOn)
+            .containsExactly(D4);
+        IngestResult still = file(pack, 4, D5, "B-1,첫째,O-1\nB-2,둘째 고침,O-2\n");
+        assertThat(still.mapping().notices()).extracting(IngestNotice::code).containsExactly("ENDED_BY_REGISTRATION");
+        assertThat(targets("rr-end-again|Base|B-1", D5)).isEmpty();
+    }
+
+    @Test
+    void 맡긴_관계의_행이_건너뛰어_이어_둔_것이어도_같은_파일을_올릴_때마다_판이_생기지_않는다() {
+        PackDefinition pack = pack("rr-end-carried");
+        file(pack, 1, D1, "B-1,첫째,O-1\nB-2,둘째,O-2\n");
+        together(pack, RelationRegistration.prepareEnd(pack, "uses", "Base", "B-1", "Other", "O-1", D2, entities, relations), D2,
+                100);
+        ends.release(pack, "uses", "Base", "B-1", "Other", "O-1", "reviewer-1", AT.plusSeconds(1500));
+
+        // B-1 의 행이 두 번 나와 건너뛴다 (키가 겹친다): 그 항목은 앞 판의 것을 이어 둔다. 맡긴 관계는 다시 들어가지 않는다.
+        String duplicated = "B-1,첫째,O-1\nB-1,첫째,O-1\nB-2,둘째 고침,O-2\n";
+        IngestResult skipped = file(pack, 2, D3, duplicated);
+        assertThat(skipped.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(targets("rr-end-carried|Base|B-1", D3)).isEmpty();
+        // 같은 파일을 그대로 다시 올리면 내용이 같다: 올릴 때마다 판이 생기지 않는다.
+        assertThat(file(pack, 3, D4, duplicated).outcome()).isEqualTo(IngestOutcome.UNCHANGED);
+        // 파일을 바로잡으면 그 관계가 들어간다.
+        IngestResult fixed = file(pack, 4, D5, "B-1,첫째,O-1\nB-2,둘째 고침,O-2\n");
+        assertThat(fixed.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(targets("rr-end-carried|Base|B-1", D5)).containsExactly("rr-end-carried|Other|O-1 ← src");
+    }
+
+    @Test
+    void 직접_등록한_관계도_끝내고_다시_등록할_수_있으며_끝낼_것이_없거나_끝낼_수_없으면_받지_않는다() {
+        PackDefinition pack = pack("rr-end-direct");
+        file(pack, 1, D1, "B-1,첫째,O-1\nB-2,둘째,O-2\n");
+        together(pack, prepare(pack, "B-1", "O-2", false, D2), D2, 100);
+
+        // 그 날 시작한 관계는 끝낼 수 없다. 그 날 유효한 관계가 없으면 끝낼 것이 없다.
+        assertRejected(() -> RelationRegistration.prepareEnd(pack, "uses", "Base", "B-1", "Other", "O-2", D2, entities, relations),
+                "RELATION_NOT_ENDABLE", "effectiveDate");
+        assertRejected(() -> RelationRegistration.prepareEnd(pack, "uses", "Base", "B-2", "Other", "O-1", D3, entities, relations),
+                "RELATION_NOT_FOUND", "to.key");
+        assertRejected(() -> RelationRegistration.prepareEnd(pack, "uses", "Base", "B-9", "Other", "O-1", D3, entities, relations),
+                "RELATION_END_NOT_FOUND", "from.key");
+
+        RelationRegistration.Registration end = RelationRegistration.prepareEnd(pack, "uses", "Base", "B-1", "Other", "O-2", D3,
+                entities, relations);
+        IngestResult result = together(pack, end, D3, 200).get(0);
+        assertThat(result.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(targets("rr-end-direct|Base|B-1", D3)).containsExactly("rr-end-direct|Other|O-1 ← src");
+        // 변동 이벤트에 바뀐 관계 유형이 적힌다: 그 유형으로 가리는 규칙이 이 끝내기에 돈다.
+        assertThat(records.changeEvents(result.editionId())).extracting(ChangeEvent::changedRelationTypes)
+            .containsExactly(List.of("uses"));
+        // 이미 끝난 것을 또 끝낼 수는 없다.
+        assertRejected(() -> RelationRegistration.prepareEnd(pack, "uses", "Base", "B-1", "Other", "O-2", D4, entities, relations),
+                "RELATION_NOT_FOUND", "to.key");
+        // 다시 등록한다: 새로 들어간다. 막힌 대상의 목록에서도 빠진다 (같은 관계가 다시 열려 있다).
+        assertThat(ends.blockedOf("rr-end-direct", "rr-end-direct|Base|B-1")).hasSize(1);
+        assertThat(together(pack, prepare(pack, "B-1", "O-2", false, D4), D4, 300).get(0).outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+        assertThat(targets("rr-end-direct|Base|B-1", D4)).hasSize(2);
+        assertThat(ends.blockedOf("rr-end-direct", "rr-end-direct|Base|B-1")).isEmpty();
     }
 
     @Test

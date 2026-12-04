@@ -338,6 +338,12 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new com.altumlab.tabnit.link.QuarantinedRows(dataSource);
 	}
 
+	/** 등록이 끝내 막아 둔 관계의 대상과 파일에 맡기기 (카드 C-33). */
+	@Bean
+	com.altumlab.tabnit.link.RegisteredRelationEnds registeredRelationEnds(DataSource dataSource) {
+		return new com.altumlab.tabnit.link.RegisteredRelationEnds(dataSource);
+	}
+
 	/** 남긴 판정 (카드 C-29). */
 	@Bean
 	com.altumlab.tabnit.link.QuarantineRules quarantineRules(DataSource dataSource) {

@@ -263,6 +263,101 @@ class RelationRegistrationApiTests {
 			.andExpect(jsonPath("$.relations", hasSize(0)));
 	}
 
+	// ── 끝내기와 파일에 맡기기 (카드 C-33, D7 4절 "관계 끝내기", D2 AD-537) ─────────────────
+
+	@Test
+	void 관계를_끝내면_파일의_판이_되살리지_않고_막힌_대상이_목록에_보이며_파일에_맡기면_다시_들어온다() throws Exception {
+		String packId = "rel-end";
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		upload(packId, "program", "2026-01-01", PROGRAMS).andExpect(status().isOk());
+		upload(packId, "guideline", "2026-01-01", GUIDELINES).andExpect(status().isOk());
+		upload(packId, "guideline-program", "2026-01-01", "지침번호,사업코드\nG-01,P-01\nG-01,P-02\n").andExpect(status().isOk());
+		String relation = "\"packId\": \"rel-end\", \"relationType\": \"지침적용\", \"from\": { \"entityType\": \"운영지침\", \"key\": \"G-01\" },"
+				+ " \"to\": { \"entityType\": \"의료사업\", \"key\": \"P-01\" }";
+
+		// 끝낼 것이 없는 날, 그 날 시작한 관계, 틀린 요청.
+		end("{ " + relation + ", \"effectiveDate\": \"2025-12-01\" }").andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("RELATION_NOT_FOUND"));
+		end("{ " + relation + ", \"effectiveDate\": \"2026-01-01\" }").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("RELATION_NOT_ENDABLE"));
+		end("{ \"packId\": \"rel-end\", \"from\": { \"entityType\": \"운영지침\", \"key\": \"G-01\" } }")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("MISSING_RELATION_TYPE"));
+
+		// 끝낸다.
+		end("{ " + relation + ", \"effectiveDate\": \"2026-05-01\" }").andExpect(status().isCreated())
+			.andExpect(jsonPath("$.packId").value(packId))
+			.andExpect(jsonPath("$.asOf").value("2026-05-01"))
+			.andExpect(jsonPath("$.relationType").value("지침적용"))
+			.andExpect(jsonPath("$.from.entityId").value("rel-end|운영지침|G-01"))
+			.andExpect(jsonPath("$.to.entityId").value("rel-end|의료사업|P-01"))
+			.andExpect(jsonPath("$.endedRelations", hasSize(1)))
+			.andExpect(jsonPath("$.endedRelations[0].inputSourceId").value("guideline-program"))
+			.andExpect(jsonPath("$.endedRelations[0].endedOn").value("2026-05-01"))
+			.andExpect(jsonPath("$.basis.inputSourceId").value(SOURCE))
+			.andExpect(jsonPath("$.editionId").isString())
+			.andExpect(jsonPath("$.changeEventId").isString())
+			.andExpect(jsonPath("$.processing.status").value("PROCESSED"))
+			.andExpect(jsonPath("$.processingNotStarted").value(false));
+		assertThat(targets("rel-end|운영지침|G-01", "2026-04-30")).hasSize(2);
+		assertThat(targets("rel-end|운영지침|G-01", "2026-05-01")).containsExactly("rel-end|의료사업|P-02 ← guideline-program");
+
+		// 막힌 대상의 목록: 그 개체의 것. 조회 시점을 주지 않으면 오늘이고 답에 담긴다.
+		this.mvc.perform(get("/api/v1/relation-ends").param("entityId", "rel-end|운영지침|G-01").param("asOf", "2026-06-01"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.entityId").value("rel-end|운영지침|G-01"))
+			.andExpect(jsonPath("$.asOf").value("2026-06-01"))
+			.andExpect(jsonPath("$.blocked", hasSize(1)))
+			.andExpect(jsonPath("$.blocked[0].relationType").value("지침적용"))
+			.andExpect(jsonPath("$.blocked[0].from.entityId").value("rel-end|운영지침|G-01"))
+			.andExpect(jsonPath("$.blocked[0].to.entityId").value("rel-end|의료사업|P-01"))
+			.andExpect(jsonPath("$.blocked[0].to.displayName").value("지어낸 사업 하나"))
+			.andExpect(jsonPath("$.blocked[0].endedOn").value("2026-05-01"))
+			.andExpect(jsonPath("$.blocked[0].endedByInputSourceId").value(SOURCE))
+			.andExpect(jsonPath("$.blocked[0].endedByEditionNo").value(1));
+		this.mvc.perform(get("/api/v1/relation-ends")).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("MISSING_ENTITY_ID"));
+		this.mvc.perform(get("/api/v1/relation-ends").param("entityId", "rel-end|운영지침|없음")).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("ENTITY_NOT_FOUND"));
+
+		// 파일은 여전히 그 관계를 적는다: 되살리지 않고 알린다.
+		String file = "지침번호,사업코드\nG-01,P-01\nG-01,P-02\nG-02,P-02\n";
+		upload(packId, "guideline-program", "2026-07-01", file).andExpect(status().isOk())
+			.andExpect(jsonPath("$.notices", hasSize(1)))
+			.andExpect(jsonPath("$.notices[0].code").value("ENDED_BY_REGISTRATION"));
+		assertThat(targets("rel-end|운영지침|G-01", "2026-07-01")).hasSize(1);
+
+		// 파일에 맡긴다. 두 번 맡기지는 못한다. 목록에서 빠진다.
+		release("{ " + relation + " }").andExpect(status().isOk())
+			.andExpect(jsonPath("$.packId").value(packId))
+			.andExpect(jsonPath("$.relationType").value("지침적용"))
+			.andExpect(jsonPath("$.fromEntityId").value("rel-end|운영지침|G-01"))
+			.andExpect(jsonPath("$.toEntityId").value("rel-end|의료사업|P-01"))
+			.andExpect(jsonPath("$.released").value(1));
+		release("{ " + relation + " }").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("NOTHING_TO_RELEASE"));
+		this.mvc.perform(get("/api/v1/relation-ends").param("entityId", "rel-end|운영지침|G-01"))
+			.andExpect(jsonPath("$.blocked", hasSize(0)))
+			.andExpect(jsonPath("$.asOf").isString());
+
+		// 다음 파일의 판: 파일이 적은 대로 들어간다. 알림이 없다.
+		upload(packId, "guideline-program", "2026-08-01", file + "G-02,P-01\n").andExpect(status().isOk())
+			.andExpect(jsonPath("$.notices", hasSize(0)));
+		assertThat(targets("rel-end|운영지침|G-01", "2026-08-01")).containsExactly("rel-end|의료사업|P-01 ← guideline-program",
+				"rel-end|의료사업|P-02 ← guideline-program");
+		assertThat(targets("rel-end|운영지침|G-01", "2026-07-31")).hasSize(1);
+	}
+
+	private ResultActions end(String body) throws Exception {
+		return this.mvc.perform(post("/api/v1/relation-ends").contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
+	private ResultActions release(String body) throws Exception {
+		return this.mvc.perform(post("/api/v1/relation-releases").contentType(MediaType.APPLICATION_JSON)
+			.content(body)
+			.principal(new org.springframework.security.authentication.TestingAuthenticationToken("rel-reviewer", "x")));
+	}
+
 	// ── 도우미 ──────────────────────────────────────────────────
 
 	private ResultActions register(String body) throws Exception {

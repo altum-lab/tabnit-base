@@ -284,7 +284,8 @@ public class EditionIngest {
                     Edition previous = latest.get(0);
                     previousId[0] = previous.id();
                     // 돌려 보기는 전체 판으로 돌려 본다. 앞 판이 같은 바이트의 변경 묶음이면 내용이 같은 것이 아니다.
-                    if (previous.kind() == EditionKind.FULL && previous.contentHash().equals(contentHash)) {
+                    if (previous.kind() == EditionKind.FULL && previous.contentHash().equals(contentHash)
+                            && !holdsReleased(pack.packId(), previous.id())) {
                         return new IngestPreview(IngestOutcome.UNCHANGED, null, previous.id(), null, null, null);
                     }
                     if (!effectiveDate.isAfter(previous.effectiveDate())) {
@@ -327,6 +328,26 @@ public class EditionIngest {
                 || !receivedAt.isBefore(LATEST.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant())) {
             throw new IllegalArgumentException("받은 때는 0001 년부터 9999 년까지만 받습니다: " + receivedAt + ".");
         }
+    }
+
+    /**
+     * 그 판의 항목이 넣어 둔 것 가운데, 등록이 끝냈지만 파일에 맡긴 관계가 있는가 (카드 C-33). 있으면 같은 내용의 파일도
+     * 계획을 세운다: 그 관계를 적은 줄이 새로 들어간다. 다시 들어간 뒤에는 그 판의 항목에 그 관계가 없으므로 그 다음부터는
+     * 같은 내용이면 판을 만들지 않는다. 맡긴 것이 하나도 없으면 판의 항목을 읽지 않는다.
+     */
+    private boolean holdsReleased(String packId, String previousEditionId) {
+        java.util.TreeSet<String> released = RegisteredRelations.load(jdbc, packId).released();
+        if (released.isEmpty()) {
+            return false;
+        }
+        for (EditionPlan.PreviousItem item : EditionRecords.previousItems(jdbc, previousEditionId)) {
+            for (EditionPlan.OutputDetail output : item.outputs()) {
+                if (output.kind() == ItemOutput.Kind.RELATION && released.contains(output.objectId())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** 그 입력 자료의 가장 뒤의 판. 없으면 비어 있다. */
@@ -375,7 +396,9 @@ public class EditionIngest {
             // 관계의 등록은 내용이 앞의 등록과 같아도 계획을 세워 본다 (카드 C-27): 같은 관계를 다시 등록하면 앞의 것을 끝내고
             // 새로 넣고, 그 사이 다른 등록이 그 관계를 끝냈으면 새로 넣는다. 바뀌는 것이 없으면 계획이 그렇게 답한다.
             if (previous.kind() == attempt.kind() && previous.contentHash().equals(attempt.contentHash())
-                    && !RelationRegistration.isDirectRelation(attempt.inputSourceId())) {
+                    && !RelationRegistration.isDirectRelation(attempt.inputSourceId())
+                    // 파일에 맡긴 관계가 앞 판의 것이면 같은 내용이어도 계획을 세운다 (카드 C-33): 그 관계를 다시 넣어야 한다.
+                    && !holdsReleased(attempt.packId(), previous.id())) {
                 // 내용이 바로 앞 판과 같으면 적용일이 달라도 판을 만들지 않는다 (D2 AD-155). 종류도 같아야 한다:
                 // 같은 바이트라도 전체 판과 변경 묶음은 뜻이 다르다 (전체 판은 담기지 않은 행을 지운다). 종류가 다르면
                 // 계획을 세워 본다.

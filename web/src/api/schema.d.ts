@@ -25,6 +25,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/relation-ends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 개체의 관계 가운데 등록이 끝내 막아 둔 것을 본다
+         * @description 등록 (바꾸는 등록, 같은 관계의 다시 등록, 끝내기)이 관계를 끝내면 그 대상 (출발, 도착, 유형)은 파일의 판이 다시 넣지 못한다. 그 개체가 출발이거나 도착인 것 가운데 지금 막혀 있는 것을 준다: 파일에 맡기지 않았고 (releaseRelation), 같은 관계가 다시 등록되어 열려 있지 않은 것이다. 관계 유형, 출발, 도착의 글자 코드 순이다. 나눠 주지 않는다. 조회 시점은 개체의 표시 이름을 읽는 날이다. 보기 권한 (READ)이 있어야 부른다
+         */
+        get: operations["listRelationEnds"];
+        put?: never;
+        /**
+         * 관계 하나를 끝낸다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 그 날 유효한 그 관계 (출발, 도착, 유형이 같다)를 누가 넣었든 모두 끝낸다: 종료일을 넣는다 (지우지 않는다). 그 날부터 유효하지 않다. 끝내기도 그 관계의 "직접 등록" 입력 자료의 변경 묶음 하나다: 판이 하나 생기고 변동 이벤트 하나가 판 올리기와 같은 차례로 처리된다. 끝낸 것은 답의 endedRelations 와 그 판의 알림 (ENDED_RELATION, 코드 ENDED)에 있다. 끝낸 대상은 파일의 판이 다시 넣지 못한다 (파일이 적은 대로 다시 넣으려면 releaseRelation). 그 날 유효한 그 관계가 없으면 404 RELATION_NOT_FOUND, 그 날 시작했거나 종료일이 이미 적혀 있으면 409 RELATION_NOT_ENDABLE 이다
+         */
+        post: operations["endRelation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/relation-releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 등록이 끝내 막아 둔 관계의 대상을 파일에 맡긴다
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 그 대상 (출발, 도착, 유형)의 막음을 푼다: 다음 파일의 판부터 파일이 그 관계를 적은 대로 넣는다 (적지 않으면 끝난 채다). 저장된 관계는 건드리지 않는다. 누가 언제 맡겼는지가 남는다. 맡길 것이 없으면 (등록이 그 대상의 관계를 끝낸 적이 없거나 이미 맡겼다) 409 NOTHING_TO_RELEASE 다
+         */
+        post: operations["releaseRelation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/constraint-violations": {
         parameters: {
             query?: never;
@@ -2887,6 +2931,77 @@ export interface components {
                 actionCount: number;
             } | null;
         };
+        /** @description 관계 하나를 끝낸 결과 */
+        RelationEnding: {
+            packId: string;
+            /**
+             * Format: date
+             * @description 조회 시점. 끝낸 날이다. 그 날부터 그 관계는 유효하지 않다
+             */
+            asOf: string;
+            relationType: string;
+            from: components["schemas"]["EntityRef"];
+            to: components["schemas"]["EntityRef"];
+            /** @description 끝낸 관계. 같은 관계를 여러 입력 자료가 넣어 두었으면 여럿이다. 관계의 식별자의 글자 코드 순이다 */
+            endedRelations: components["schemas"]["EndedRelation"][];
+            /** @description 근거. 어느 입력 자료의 어느 판으로 들어갔는가 */
+            basis: {
+                inputSourceId: string;
+                inputSourceLabel: string;
+                editionNo: number;
+                /** Format: date */
+                effectiveDate: string;
+            };
+            /** @description 이 끝내기가 만든 판 (변경 묶음)의 id */
+            editionId: string;
+            /** @description 이 끝내기의 변동 이벤트의 id. 읽지 못했으면 null (끝내기는 됐다) */
+            changeEventId: string | null;
+            /** @description 그 변동 이벤트의 처리 결과. 변동 이벤트를 읽지 못했으면 null */
+            processing: {
+                /** @enum {string} */
+                status: "PENDING" | "PROCESSED" | "FAILED" | "WITHDRAWN";
+                failedStage: string | null;
+                failureCode: string | null;
+                actionCount: number;
+            } | null;
+            /** @description 끝내기는 됐는데 변동의 처리를 시작하지 못했는가. 그러면 변동은 대기로 남아 다음 처리에서 처리된다 */
+            processingNotStarted: boolean;
+        };
+        /** @description 등록이 끝내 막아 둔 대상 하나. 파일의 판이 그 관계를 다시 넣지 못한다 */
+        BlockedRelation: {
+            /** @description 끝낸 관계. 그 대상에서 가장 뒤에 끝낸 것이다 */
+            relationId: string;
+            relationType: string;
+            from: components["schemas"]["EntityRef"];
+            to: components["schemas"]["EntityRef"];
+            /**
+             * Format: date
+             * @description 끝낸 날 (제외)
+             */
+            endedOn: string;
+            /** @description 끝낸 등록의 입력 자료 */
+            endedByInputSourceId: string;
+            endedByInputSourceLabel: string;
+            endedByEditionNo: number;
+        };
+        BlockedRelationList: {
+            entityId: string;
+            /**
+             * Format: date
+             * @description 조회 시점. 개체의 표시 이름은 이 날짜의 값이다
+             */
+            asOf: string;
+            blocked: components["schemas"]["BlockedRelation"][];
+        };
+        /** @description 대상 하나를 파일에 맡긴 결과 */
+        RelationRelease: {
+            packId: string;
+            relationType: string;
+            fromEntityId: string;
+            toEntityId: string;
+            /** @description 맡긴 기록의 수 (그 대상의 관계를 등록이 끝낸 횟수 가운데 아직 맡기지 않은 것) */
+            released: number;
+        };
         /** @description 관계 하나를 등록한 결과 */
         RelationRegistration: {
             packId: string;
@@ -3472,7 +3587,7 @@ export interface components {
         };
         /** @description 투입의 알림 하나. 종류와 이유의 코드와 값, 그리고 그것을 풀어 쓴 문구다 */
         EditionNotice: {
-            /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED, QUARANTINED_ROW (점수가 기준에 못 미쳐 격리한 행. 코드 BELOW_THRESHOLD), AUTO_DECIDED_ROW (남긴 판정으로 자동으로 처리한 행. 코드 RULE_APPROVED 그 판에 넣었다, RULE_REJECTED 넣지 않았다), ENDED_RELATION (관계의 등록이 자동으로 끝낸 관계. 코드 SAME_RELATION 같은 관계를 다시 등록했다, REPLACED 바꾸는 등록이다). 등록이 끝낸 관계를 파일의 판이 여전히 적으면 RELATION_CONFLICT 의 코드 ENDED_BY_REGISTRATION 이고, 직접 등록한 값과 다른 값을 가져온 속성은 ATTRIBUTE_CONFLICT 의 코드 DIRECTLY_REGISTERED_VALUE 다 */
+            /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED, QUARANTINED_ROW (점수가 기준에 못 미쳐 격리한 행. 코드 BELOW_THRESHOLD), AUTO_DECIDED_ROW (남긴 판정으로 자동으로 처리한 행. 코드 RULE_APPROVED 그 판에 넣었다, RULE_REJECTED 넣지 않았다), ENDED_RELATION (관계의 등록이나 끝내기가 끝낸 관계. 코드 SAME_RELATION 같은 관계를 다시 등록했다, REPLACED 바꾸는 등록이다, ENDED 끝내기다). 등록이 끝낸 관계를 파일의 판이 여전히 적으면 RELATION_CONFLICT 의 코드 ENDED_BY_REGISTRATION 이고, 직접 등록한 값과 다른 값을 가져온 속성은 ATTRIBUTE_CONFLICT 의 코드 DIRECTLY_REGISTERED_VALUE 다 */
             kind: string;
             /** @description 걸린 행의 번호 */
             rowNo: number;
@@ -3506,7 +3621,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -3609,6 +3724,111 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listRelationEnds: {
+        parameters: {
+            query: {
+                entityId: string;
+                /** @description 조회 시점. 없으면 설치 설정의 시간대에서의 오늘. 0001-01-01 부터 9999-12-31 까지의 날짜만 받는다 */
+                asOf?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 막혀 있는 대상 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockedRelationList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    endRelation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    relationType: string;
+                    from: components["schemas"]["RelationEnd"];
+                    to: components["schemas"]["RelationEnd"];
+                    /**
+                     * Format: date
+                     * @description 끝내는 날 (제외). 이 날부터 유효하지 않다. 없으면 설치 설정의 시간대에서의 오늘. 0001-01-02 부터 9999-12-31 까지. 같은 관계 유형과 양 끝의 유형의 앞 등록의 적용일보다 앞설 수 없다
+                     */
+                    effectiveDate?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 끝냈다. 끝낸 관계, 조회 시점 (끝낸 날), 근거, 변동 이벤트와 그 처리 결과 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationEnding"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    releaseRelation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    relationType: string;
+                    from: components["schemas"]["RelationEnd"];
+                    to: components["schemas"]["RelationEnd"];
+                };
+            };
+        };
+        responses: {
+            /** @description 맡겼다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationRelease"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

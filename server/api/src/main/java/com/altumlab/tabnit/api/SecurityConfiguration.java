@@ -167,7 +167,7 @@ class SecurityConfiguration {
 					SourceCollectionRunsController.PATH, SourceCollectionRunsController.SCHEDULES_PATH,
 					EntityRegistrationController.PATH, QuarantinedRowsController.DECISIONS_PATH,
 					QuarantineRulesController.UPDATES_PATH, ChangeFeedsController.PATH,
-					RelationRegistrationController.PATH)
+					RelationRegistrationController.PATH, RelationEndsController.PATH, RelationEndsController.RELEASES_PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.
 			.requestMatchers(HttpMethod.POST, ACTION_DECISIONS_PATH, ACTION_BULK_DECISIONS_PATH, ACTION_ASSIGNMENTS_PATH)

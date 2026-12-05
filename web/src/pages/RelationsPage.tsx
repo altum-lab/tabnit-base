@@ -297,6 +297,8 @@ export function RelationsPage() {
             hidden={mapFilter}
             onHidden={setMapFilter}
             foundPath={foundPath}
+            onPathFrom={setPathFrom}
+            onPathTo={setPathTo}
           />
           <EntityValues entityId={view.map.centerEntityId} asOf={view.map.asOf} />
           <Result result={view.relations} onMove={(offset) => void movePage(view.map, offset)} paging={paging} />

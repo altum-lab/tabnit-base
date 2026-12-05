@@ -1046,3 +1046,21 @@ table.constraint-violations th:nth-child(5) {
 .pack-loader h2 {
   line-height: 24px;
 }
+
+/* 관계 지도의 살펴보기 (카드 D-40): 고른 개체 하나를 지도 아래에 테를 둘러 보인다. */
+.map-inspector {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.map-inspector h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.map-inspector table {
+  margin: 6px 0;
+}

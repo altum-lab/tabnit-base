@@ -1,5 +1,5 @@
-import { type FormEvent, useRef, useState } from "react";
-import { Link } from "react-router";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { api, type EntityImpact } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
@@ -24,8 +24,13 @@ type View =
   | { kind: "failed"; message: string };
 
 export function EntityImpactAsker() {
-  const [entityId, setEntityId] = useState("");
-  const [asOf, setAsOf] = useState("");
+  // 다른 화면이 개체와 조회 시점을 주소에 담아 넘겨줄 수 있다 (관계 지도의 살펴보기의 "영향 범위 보기", 카드 D-40:
+  // ?impactEntityId=…&impactAsOf=…). 처음 열릴 때 한 번 그 값으로 묻는다.
+  const [params] = useSearchParams();
+  const givenEntityId = params.get("impactEntityId") ?? "";
+  const givenAsOf = params.get("impactAsOf") ?? "";
+  const [entityId, setEntityId] = useState(givenEntityId);
+  const [asOf, setAsOf] = useState(givenAsOf);
   const [includePreviousDay, setIncludePreviousDay] = useState(false);
   const [maxDepth, setMaxDepth] = useState("");
   const [view, setView] = useState<View>({ kind: "idle" });
@@ -68,6 +73,17 @@ export function EntityImpactAsker() {
       }
     }
   }
+
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !givenEntityId) {
+      return;
+    }
+    opened.current = true;
+    void load({ entityId: givenEntityId, asOf: givenAsOf, includePreviousDay: false, maxDepth: "" }, 0);
+    // 처음 열릴 때의 주소만 본다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -61,6 +61,12 @@ class QualityGateApiTests {
 	@Autowired
 	DataSource dataSource;
 
+	@Autowired
+	com.altumlab.tabnit.common.UserAccounts accounts;
+
+	@Autowired
+	com.altumlab.tabnit.rules.ActionNotifications notifications;
+
 	@TempDir
 	Path temp;
 
@@ -148,6 +154,8 @@ class QualityGateApiTests {
 			.andExpect(jsonPath("$.rows[0].allowedDecisions", hasSize(2)));
 
 		// 승인: 그 판의 적용일로 변경 묶음 하나가 되어 들어오고, 변동이 처리된다.
+		this.accounts.create("qg-watcher", "qg-password-0123456789", java.util.Set.of(com.altumlab.tabnit.common.Role.RULE_MANAGER),
+				java.time.Instant.parse("2026-07-01T00:00:00Z"));
 		decide("{ \"quarantinedRowId\": \"qg-flow|guideline|1|3\", \"decision\": \"APPROVE\", \"note\": \"현장에서 확인했다\" }")
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.row.status").value("APPROVED"))
@@ -160,6 +168,14 @@ class QualityGateApiTests {
 			.andExpect(jsonPath("$.released.editionId").value(packId + "|guideline|2"))
 			.andExpect(jsonPath("$.released.changeEventIds", hasSize(1)))
 			.andExpect(jsonPath("$.released.processingNotStarted").value(false));
+		// 승인해 넣은 판에서 변동이 나왔다: 판 올리기와 같게 규칙 관리자에게 알린다 (카드 E-35, D2 AD-560).
+		assertThat(this.notifications.inbox("qg-watcher", false, 0, 200).items())
+			.filteredOn(item -> (packId + "|guideline|2").equals(item.editionId()))
+			.singleElement()
+			.satisfies(item -> {
+				assertThat(item.kind()).isEqualTo(com.altumlab.tabnit.rules.ActionNotification.Kind.CHANGE_DETECTED);
+				assertThat(item.actor()).isEqualTo("qg-reviewer");
+			});
 		EditionRecords editions = new EditionRecords(this.dataSource);
 		assertThat(editions.findEdition(packId + "|guideline|2").orElseThrow().kind()).isEqualTo(EditionKind.PARTIAL);
 		assertThat(editions.findEdition(packId + "|guideline|2").orElseThrow().effectiveDate()).isEqualTo(LocalDate.parse("2026-01-01"));

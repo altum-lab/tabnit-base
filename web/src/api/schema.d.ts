@@ -2550,7 +2550,7 @@ export interface components {
             limit: number;
             notifications: components["schemas"]["Notification"][];
         };
-        /** @description 알림 하나. 조치에 일어난 일을 받는 사람에게 알린다 */
+        /** @description 알림 하나. 조치에 일어난 일을 받는 사람에게 알린다. kind 가 CHANGE_DETECTED 인 것은 조치가 아니라 판의 알림이다 (D2 AD-560): actionId 와 changeEventId 가 null 이고 inputSourceId 와 editionId 가 있다 */
         Notification: {
             /**
              * Format: int64
@@ -2558,17 +2558,21 @@ export interface components {
              */
             id: number;
             /**
-             * @description 무엇을 알리는가. ASSIGNED 조치의 담당자가 됐다, UNASSIGNED 내 조치의 담당자가 다른 사람으로 바뀌었다, CONFIRMED 확정됐다, DONE 완료됐다 (담당자와 그 조치를 확정한 사람이 받는다), ON_HOLD 보류됐다, REJECTED 반려됐다, WITHDRAWN 철회됐다
+             * @description 무엇을 알리는가. ASSIGNED 조치의 담당자가 됐다, UNASSIGNED 내 조치의 담당자가 다른 사람으로 바뀌었다, CONFIRMED 확정됐다, DONE 완료됐다 (담당자, 그 조치를 확정한 사람, 그리고 규칙 관리자의 역할을 가진, 쓰고 있는 사용자가 받는다: D2 AD-560), ON_HOLD 보류됐다, REJECTED 반려됐다, WITHDRAWN 철회됐다, RESTORED 변동의 철회를 되돌려 되살아났다, CHANGE_DETECTED 받아들인 판 (파일, 수집, 변동 피드, 격리된 행의 승인)에서 변동이 감지됐다 (변동이 나온 판마다 하나. 규칙 관리자와 데이터 관리자의 역할을 가진, 쓰고 있는 사용자가 받는다. 그 판을 넣은 사람 자신은 받지 않는다: D2 AD-560)
              * @enum {string}
              */
-            kind: "ASSIGNED" | "UNASSIGNED" | "CONFIRMED" | "DONE" | "ON_HOLD" | "REJECTED" | "WITHDRAWN" | "RESTORED";
-            /** @description 어느 조치의 알림인가. 조치의 id */
-            actionId: string;
-            /** @description 그 조치의 Pack 의 id */
+            kind: "ASSIGNED" | "UNASSIGNED" | "CONFIRMED" | "DONE" | "ON_HOLD" | "REJECTED" | "WITHDRAWN" | "RESTORED" | "CHANGE_DETECTED";
+            /** @description 어느 조치의 알림인가. 조치의 id. 판의 알림 (CHANGE_DETECTED)이면 null */
+            actionId: string | null;
+            /** @description 그 조치의 (판의 알림이면 그 판의) Pack 의 id */
             packId: string;
-            /** @description 그 조치를 낳은 변동 이벤트의 id. 조치의 목록에서 그 조치를 찾아가는 데 쓴다 (listActions 의 changeEventId) */
-            changeEventId: string;
-            /** @description 누가 그 일을 했는가. Pack 의 배정 표가 정한 배정이면 null */
+            /** @description 그 조치를 낳은 변동 이벤트의 id. 조치의 목록에서 그 조치를 찾아가는 데 쓴다 (listActions 의 changeEventId). 판의 알림이면 null */
+            changeEventId: string | null;
+            /** @description 판의 알림이면 그 판의 입력 자료의 id. 조치의 알림이면 null */
+            inputSourceId: string | null;
+            /** @description 판의 알림이면 그 판의 id (listEditions 의 editionId). 조치의 알림이면 null */
+            editionId: string | null;
+            /** @description 누가 그 일을 했는가. Pack 의 배정 표가 정한 배정이면, 그리고 사람이 넣지 않은 판 (예약 수집)이면 null */
             actor: string | null;
             /**
              * Format: date-time
@@ -2617,12 +2621,16 @@ export interface components {
              * @description 무엇을 알리는가. 알림의 kind 와 같다
              * @enum {string}
              */
-            kind: "ASSIGNED" | "UNASSIGNED" | "CONFIRMED" | "DONE" | "ON_HOLD" | "REJECTED" | "WITHDRAWN" | "RESTORED";
-            /** @description 어느 조치의 알림인가 */
-            actionId: string;
+            kind: "ASSIGNED" | "UNASSIGNED" | "CONFIRMED" | "DONE" | "ON_HOLD" | "REJECTED" | "WITHDRAWN" | "RESTORED" | "CHANGE_DETECTED";
+            /** @description 어느 조치의 알림인가. 판의 알림 (CHANGE_DETECTED)이면 null */
+            actionId: string | null;
             packId: string;
-            /** @description 그 조치를 낳은 변동 이벤트 */
-            changeEventId: string;
+            /** @description 그 조치를 낳은 변동 이벤트. 판의 알림이면 null */
+            changeEventId: string | null;
+            /** @description 판의 알림이면 그 판의 입력 자료. 조치의 알림이면 null */
+            inputSourceId: string | null;
+            /** @description 판의 알림이면 그 판. 조치의 알림이면 null */
+            editionId: string | null;
             /** @description 메일의 제목 (한 줄) */
             title: string;
             /** @description 메일의 내용 (여러 줄) */

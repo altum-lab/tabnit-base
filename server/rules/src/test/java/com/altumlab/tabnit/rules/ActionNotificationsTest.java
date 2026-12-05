@@ -108,6 +108,163 @@ class ActionNotificationsTest {
         assertThat(notifications.inbox(p + "-nobody", false, 0, 50).total()).isZero();
     }
 
+    // ── E-35: 변동이 감지된 판의 알림, 완료를 지켜보는 사람 (D2 AD-560) ─────────────
+
+    @Test
+    void 변동이_감지된_판의_알림은_받는_사람마다_하나이고_조치가_아니라_판을_가리킨다() {
+        String p = "nt-change";
+        ChangeNotice notice = new ChangeNotice(p, p + "-src", p + "-ed-2", 2, D, 3, 2, 1, p + "-uploader");
+
+        // 받는 사람은 준 차례와 무관하고 겹친 것은 한 번이다. 올린 사람 자신에게는 알리지 않는다.
+        int made = notifications.changeDetected(notice, List.of(p + "-b", p + "-a", p + "-b", p + "-uploader"), WHEN);
+
+        assertThat(made).isEqualTo(2);
+        assertThat(notifications.inbox(p + "-uploader", false, 0, 50).total()).isZero();
+        for (String recipient : List.of(p + "-a", p + "-b")) {
+            NotificationPage inbox = notifications.inbox(recipient, false, 0, 50);
+            assertThat(inbox.total()).isEqualTo(1);
+            assertThat(inbox.unread()).isEqualTo(1);
+            ActionNotification item = inbox.items().get(0);
+            assertThat(item.kind()).isEqualTo(ActionNotification.Kind.CHANGE_DETECTED);
+            // 조치와 변동 이벤트는 없고 판이 있다.
+            assertThat(item.actionId()).isNull();
+            assertThat(item.changeEventId()).isNull();
+            assertThat(item.packId()).isEqualTo(p);
+            assertThat(item.inputSourceId()).isEqualTo(p + "-src");
+            assertThat(item.editionId()).isEqualTo(p + "-ed-2");
+            assertThat(item.actor()).isEqualTo(p + "-uploader");
+            assertThat(item.createdAt()).isEqualTo(WHEN.truncatedTo(ChronoUnit.MICROS));
+            assertThat(item.mailStatus()).isEqualTo(ActionNotification.MailStatus.NOT_SENT);
+            // 제목과 본문에 어느 입력 자료의 몇 번째 판인지와 변동의 수가 있다.
+            assertThat(item.title()).contains(p + "-src").contains("2판").contains("6건");
+            assertThat(item.body()).contains("추가 3건").contains("변경 2건").contains("삭제 1건").contains("2026-06-01");
+        }
+        // 읽음으로 표시하는 것은 다른 알림과 같다.
+        long id = notifications.inbox(p + "-a", false, 0, 50).items().get(0).id();
+        assertThat(notifications.markRead(p + "-a", List.of(id), WHEN)).isEqualTo(1);
+        assertThat(notifications.unreadCount(p + "-a")).isZero();
+    }
+
+    @Test
+    void 변동이_감지된_판의_알림은_사람이_올린_것이_아니면_누가가_없고_변동이_없거나_받는_사람이_없으면_만들지_않는다() {
+        String p = "nt-change-none";
+        // 예약 수집처럼 사람이 없이 들어온 판.
+        assertThat(notifications.changeDetected(new ChangeNotice(p, p + "-src", p + "-ed-1", 1, D, 1, 0, 0, null),
+                List.of(p + "-a"), WHEN)).isEqualTo(1);
+        ActionNotification item = notifications.inbox(p + "-a", false, 0, 50).items().get(0);
+        assertThat(item.actor()).isNull();
+        assertThat(item.body()).contains("예약 수집");
+        // 받는 사람이 없다.
+        assertThat(notifications.changeDetected(new ChangeNotice(p, p + "-src", p + "-ed-2", 2, D, 1, 0, 0, null), List.of(), WHEN))
+            .isZero();
+        // 변동이 없는 판은 알릴 것이 없다: 부르는 쪽의 잘못이다.
+        assertThatThrownBy(() -> notifications.changeDetected(new ChangeNotice(p, p + "-src", p + "-ed-3", 3, D, 0, 0, 0, null),
+                List.of(p + "-a"), WHEN))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(notifications.inbox(p + "-a", false, 0, 50).total()).isEqualTo(1);
+    }
+
+    @Test
+    void 모의_발송을_켜면_변동이_감지된_판의_알림도_모의_발송함에_있다() {
+        String p = "nt-change-mock";
+        ActionNotifications mock = new ActionNotifications(RulesTestDatabase.dataSource(), MailDelivery.MOCK);
+        mock.changeDetected(new ChangeNotice(p, p + "-src", p + "-ed-1", 1, D, 2, 0, 0, null), List.of(p + "-a"), WHEN);
+
+        ActionNotification item = notifications.inbox(p + "-a", false, 0, 50).items().get(0);
+        assertThat(item.mailStatus()).isEqualTo(ActionNotification.MailStatus.MOCK_SENT);
+        assertThat(item.mailSentAt()).isEqualTo(WHEN.truncatedTo(ChronoUnit.MICROS));
+        assertThat(notifications.mockMails(0, 500).items()).extracting(ActionNotification::id).contains(item.id());
+    }
+
+    @Test
+    void 완료는_지켜보는_사람들에게도_알리고_완료한_사람_자신에게는_알리지_않으며_다른_상태는_알리지_않는다() {
+        String p = "nt-watch";
+        String ga = p + "-ga";
+        List<Action> made = make(p, 2, ga, true).stream().filter(a -> a.assignee() != null).toList();
+        // 지켜보는 사람: 담당자와 겹치는 사람, 완료한 사람이 섞여 있다.
+        ActionDecisions watched = new ActionDecisions(RulesTestDatabase.dataSource(), MailDelivery.NONE,
+                () -> List.of(p + "-w2", p + "-w1", ga, p + "-doer"));
+
+        watched.confirm(made.get(0).id(), p + "-boss", null, WHEN);
+        // 확정은 지켜보는 사람에게 알리지 않는다.
+        assertThat(notifications.inbox(p + "-w1", false, 0, 50).total()).isZero();
+
+        watched.complete(made.get(0).id(), p + "-doer", null, WHEN.plusSeconds(1));
+
+        for (String watcher : List.of(p + "-w1", p + "-w2")) {
+            NotificationPage inbox = notifications.inbox(watcher, false, 0, 50);
+            assertThat(inbox.items()).extracting(ActionNotification::kind, ActionNotification::actionId, ActionNotification::actor)
+                .containsExactly(tuple(ActionNotification.Kind.DONE, made.get(0).id(), p + "-doer"));
+        }
+        // 담당자는 지켜보는 사람이기도 하지만 완료의 알림은 하나다.
+        assertThat(notifications.inbox(ga, false, 0, 50).items()).filteredOn(item -> item.kind() == ActionNotification.Kind.DONE)
+            .hasSize(1);
+        // 완료한 사람 자신에게는 알리지 않는다.
+        assertThat(notifications.inbox(p + "-doer", false, 0, 50).total()).isZero();
+    }
+
+    @Test
+    void 여러_조치를_한_번에_완료하면_지켜보는_사람은_한_번만_묻고_조치마다_하나씩_알린다() {
+        String p = "nt-watch-bulk";
+        List<Action> made = make(p, 3, p + "-ga", true).stream().filter(a -> a.assignee() != null).toList();
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        ActionDecisions watched = new ActionDecisions(RulesTestDatabase.dataSource(), MailDelivery.NONE, () -> {
+            asked.incrementAndGet();
+            return List.of(p + "-w");
+        });
+        List<ActionDecisions.Seen> confirmed = watched
+            .transitionAll(made.stream().map(a -> new ActionDecisions.Seen(a.id(), a.revision())).toList(), ActionStatus.CONFIRMED,
+                    p + "-boss", null, WHEN)
+            .stream().map(done -> new ActionDecisions.Seen(done.action().id(), done.action().revision())).toList();
+        // 확정은 묻지 않는다.
+        assertThat(asked).hasValue(0);
+
+        watched.transitionAll(confirmed, ActionStatus.DONE, p + "-doer", null, WHEN.plusSeconds(1));
+
+        assertThat(asked).hasValue(1);
+        assertThat(notifications.inbox(p + "-w", false, 0, 50).items()).extracting(ActionNotification::kind)
+            .containsOnly(ActionNotification.Kind.DONE).hasSize(3);
+
+        // 같은 사람이 같은 묶음을 다시 보내면 바꿀 것이 없다: 묻지 않고 알림도 늘지 않는다.
+        watched.transitionAll(confirmed, ActionStatus.DONE, p + "-doer", null, WHEN.plusSeconds(2));
+        assertThat(asked).hasValue(1);
+        assertThat(notifications.inbox(p + "-w", false, 0, 50).total()).isEqualTo(3);
+    }
+
+    @Test
+    void 지켜보는_사람을_읽지_못하거나_쓸_수_없는_아이디를_받으면_완료하지_않는다() {
+        String p = "nt-watch-fail";
+        Action action = make(p, 1, p + "-ga", true).stream().filter(a -> a.assignee() != null).findFirst().orElseThrow();
+        Action confirmed = decisions.confirm(action.id(), p + "-boss", null, WHEN).action();
+        ActionDecisions broken = new ActionDecisions(RulesTestDatabase.dataSource(), MailDelivery.NONE, () -> {
+            throw new IllegalStateException("지어낸 실패");
+        });
+        ActionDecisions blank = new ActionDecisions(RulesTestDatabase.dataSource(), MailDelivery.NONE, () -> List.of(" "));
+
+        assertThatThrownBy(() -> broken.complete(action.id(), p + "-doer", null, WHEN.plusSeconds(1)))
+            .isInstanceOf(ActionStorageException.class).hasMessageContaining("완료하지 않았습니다");
+        assertThatThrownBy(() -> blank.complete(action.id(), p + "-doer", null, WHEN.plusSeconds(1)))
+            .isInstanceOf(ActionStorageException.class).hasMessageContaining("완료하지 않았습니다");
+
+        // 조치는 확정인 채다. 완료의 알림도 없다.
+        assertThat(new ActionRecords(RulesTestDatabase.dataSource()).detail(action.id()).orElseThrow().action().status())
+            .isEqualTo(confirmed.status());
+        assertThat(notifications.inbox(p + "-ga", false, 0, 50).items()).extracting(ActionNotification::kind)
+            .doesNotContain(ActionNotification.Kind.DONE);
+    }
+
+    @Test
+    void 변동의_철회로_거두고_되살릴_때는_지켜보는_사람에게_알리지_않는다() {
+        String p = "nt-watch-withdraw";
+        make(p, 2, p + "-ga", true);
+        ActionDecisions watched = new ActionDecisions(RulesTestDatabase.dataSource(), MailDelivery.NONE, () -> List.of(p + "-w"));
+
+        watched.withdrawForChange(p + "-ev", p + "-op", "지어낸 사유", WHEN);
+        watched.restoreForChange(p + "-ev", p + "-op", "지어낸 사유", WHEN.plusSeconds(1));
+
+        assertThat(notifications.inbox(p + "-w", false, 0, 50).total()).isZero();
+    }
+
     @Test
     void 상태가_바뀔_때마다_담당자에게_알리고_완료는_확정한_사람에게도_알리며_자기가_한_일은_자기에게_알리지_않는다() {
         String p = "nt-status";

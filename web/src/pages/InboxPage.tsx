@@ -29,6 +29,7 @@ const KIND_LABEL: Record<NotificationList["notifications"][number]["kind"], stri
   REJECTED: "반려",
   WITHDRAWN: "철회",
   RESTORED: "되살아남",
+  CHANGE_DETECTED: "변동 감지",
 };
 
 type View = { kind: "loading" } | { kind: "loaded"; list: NotificationList } | { kind: "failed"; message: string };
@@ -156,13 +157,18 @@ export function InboxPage() {
                         <td>
                           {item.readAt === null ? <strong>{item.title}</strong> : item.title}
                           <br />
-                          <Link
-                            to={`/actions?${new URLSearchParams({ packId: item.packId, status: "ALL", changeEventId: item.changeEventId })}`}
-                          >
-                            그 변동의 조치 보기
-                          </Link>
+                          {/* 판의 알림 (변동 감지)은 조치가 아니라 판을 가리킨다: 변동 감지 화면의 그 Pack 으로 간다. */}
+                          {item.actionId !== null && item.changeEventId !== null ? (
+                            <Link
+                              to={`/actions?${new URLSearchParams({ packId: item.packId, status: "ALL", changeEventId: item.changeEventId })}`}
+                            >
+                              그 변동의 조치 보기
+                            </Link>
+                          ) : (
+                            <Link to={`/changes?${new URLSearchParams({ packId: item.packId })}`}>그 Pack 의 변동 보기</Link>
+                          )}
                         </td>
-                        <td>{item.actor ?? "배정 표"}</td>
+                        <td>{item.actor ?? (item.kind === "CHANGE_DETECTED" ? "예약 수집" : "배정 표")}</td>
                         <td data-testid="read-state">
                           {item.readAt === null ? (
                             <button type="button" onClick={() => void markRead({ ids: [item.id] })}>

@@ -8,10 +8,59 @@
 {
   "feature": "4-1",
   "title": "규칙 팩 관리",
-  "criterion": null,
+  "criterion": "규칙을 고쳐 버전을 올려 적재하면 바뀐 것이 이력에 남고, 앞의 적재로 되돌리면 그 버전의 규칙이 된다",
   "scenario": "S-01",
-  "note": "GS 사전상담 자료 11쪽에 이 기능의 합격 기준의 줄이 없다 (5쪽: 등록, 수정, 활성화, 버전). 기능 리스트를 낼 때 채운다",
+  "note": "기준의 글은 GS 사전상담 자료 11쪽에 없다 (5쪽: 등록, 수정, 활성화, 버전): 우리가 적은 초안이다 (D2 AD-557)",
   "users": [],
-  "checks": [],
+  "checks": [
+    {
+      "id": "4-1-a",
+      "title": "규칙 하나의 이름표를 고쳐 버전을 올려 적재하면 앞뒤의 버전과 바뀐 규칙이 이력에 남는다",
+      "kind": "load-history",
+      "status": "pass",
+      "edits": [
+        {
+          "file": "rules/rules.ttl",
+          "find": "    rdfs:label \"자료 변경에 따른 인원 교육\" ;",
+          "replace": "    rdfs:label \"자료 변경에 따른 인원 교육 (고쳐 적재)\" ;"
+        },
+        {
+          "file": "pack.ttl",
+          "find": "    tabnit:packVersion \"1.0.1\" ;",
+          "replace": "    tabnit:packVersion \"1.0.2\" ;"
+        }
+      ],
+      "expect": {
+        "packVersion": "1.0.2",
+        "previousVersion": "1.0.1",
+        "changes": [
+          {
+            "kind": "RULE",
+            "change": "CHANGED"
+          }
+        ]
+      },
+      "sources": [
+        "rules/rules.ttl 의 규칙 0001 의 rdfs:label 줄: 이 확인이 이름표의 끝에 글자를 더한다",
+        "pack.ttl 의 tabnit:packVersion 줄: 1.0.1 을 1.0.2 로 올린다 (1-5-a 가 1.0.0 에서 1.0.1 로 올린 뒤다)",
+        "정답은 이 확인이 고친 것 그대로다: 바뀐 것은 규칙 하나다"
+      ]
+    },
+    {
+      "id": "4-1-b",
+      "title": "바로 앞의 적재로 되돌리면 버전과 그 규칙의 이름표가 고치기 전의 것이 되고 이력에 되돌리기로 남는다",
+      "kind": "load-rollback",
+      "status": "pass",
+      "ruleNo": "0001",
+      "expect": {
+        "packVersion": "1.0.1",
+        "ruleLabel": "자료 변경에 따른 인원 교육"
+      },
+      "sources": [
+        "4-1-a 가 고쳐 적재한 것을 바로 앞의 적재 (버전 1.0.1)로 되돌린다. 되돌리기는 적재할 때 보관한 정의로 한다 (폴더를 보지 않는다)",
+        "정답: 버전은 1.0.1, 규칙 0001 의 이름표는 rules/rules.ttl 에 적힌 그대로다"
+      ]
+    }
+  ],
   "unwritten": []
 }

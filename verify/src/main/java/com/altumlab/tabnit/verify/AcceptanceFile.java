@@ -60,6 +60,7 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             Map.entry("pack-loaded", List.of("expect.packVersion")),
             Map.entry("load-history", List.of("edits", "expect.packVersion", "expect.previousVersion", "expect.changes")),
             Map.entry("load-rejected", List.of("edits", "expect.status")),
+            Map.entry("load-rollback", List.of("ruleNo", "expect.packVersion", "expect.ruleLabel")),
             Map.entry("entity-search", List.of("entityType", "asOf", "expect.keys")),
             Map.entry("relation-path", List.of("from", "to", "asOf", "expect.found")),
             Map.entry("schema", List.of("path", "operationId", "query")),

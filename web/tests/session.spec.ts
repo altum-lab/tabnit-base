@@ -78,3 +78,33 @@ test("쓰는 도중에 세션이 끝나면 다음 요청에서 로그인 화면�
   await expect(page.getByRole("heading", { name: "로그인" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("다시 로그인");
 });
+
+// 카드 E-37 (D2 AD-559): 요청 하나가 401 을 받았다고 곧바로 로그인이 끝난 것으로 보지 않는다. 내 정보를 한 번 다시 물어
+// 로그인이 살아 있으면 화면을 그대로 둔다 (비밀번호를 바꾸는 순간 옛 세션 번호로 가던 요청이 401 을 받는다).
+test("요청 하나가 401 을 받아도 로그인이 살아 있으면 화면이 로그인 화면으로 바뀌지 않는다", async ({ page }) => {
+  await page.goto("/glossary");
+  await signIn(page, E2E_USER.loginId, E2E_USER.password);
+  await expect(page.getByRole("navigation", { name: "화면" })).toBeVisible();
+  // Pack 의 목록을 묻는 요청 한 번만 401 로 답하게 한다. 세션은 그대로 살아 있다.
+  let answered = 0;
+  await page.route("**/api/v1/packs", async (route) => {
+    answered += 1;
+    if (answered === 1) {
+      await route.fulfill({
+        status: 401,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ type: "about:blank", title: "인증 필요", status: 401, code: "UNAUTHENTICATED", detail: "로그인이 끝났습니다." }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  const asked = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session" && response.request().method() === "GET");
+  await page.getByRole("link", { name: "조치" }).click();
+  // 내 정보를 다시 묻는다. 답이 200 이라 화면은 그대로다.
+  expect((await asked).status()).toBe(200);
+  await expect(page.getByRole("navigation", { name: "화면" })).toBeVisible();
+  await expect(page.getByTestId("session-user")).toBeVisible();
+  await expect(page.getByRole("button", { name: "로그인" })).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

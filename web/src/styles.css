@@ -143,6 +143,60 @@ body {
   margin: 0;
 }
 
+/* 위 띠의 개체 찾기 (카드 D-38). 후보는 칸 아래에 뜬다. */
+.global-search {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.global-search input[type="search"] {
+  width: 15rem;
+}
+
+.global-search select {
+  max-width: 11rem;
+}
+
+.global-search > p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.global-search-found {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  min-width: 100%;
+  margin-top: 4px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.global-search-found ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.global-search-found li button {
+  width: 100%;
+  text-align: left;
+}
+
+.global-search-found p {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--ink2);
+}
+
 /* 수신함, 로그인한 사람, 로그아웃: 오른쪽 끝. */
 #root > header > .session {
   margin-left: auto;

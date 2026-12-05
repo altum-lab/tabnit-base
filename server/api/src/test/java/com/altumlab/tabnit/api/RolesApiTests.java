@@ -125,6 +125,7 @@ class RolesApiTests {
 				new Guarded("매핑에 돌려 보기", multipart("/api/v1/mapping-tests"), data),
 				new Guarded("개체 등록", json("/api/v1/entities"), data),
 				new Guarded("격리된 행의 판정", json("/api/v1/quarantine-decisions"), data),
+				new Guarded("읽지 못한 행의 확인", json("/api/v1/unreadable-row-acknowledgements"), data),
 				new Guarded("남긴 판정 끄기", json("/api/v1/quarantine-rule-updates"), data),
 				new Guarded("관계 등록", json("/api/v1/relations"), data),
 				new Guarded("관계 끝내기", json("/api/v1/relation-ends"), data),

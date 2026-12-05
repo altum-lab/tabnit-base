@@ -49,6 +49,7 @@ export type InputSourceSummary = components["schemas"]["InputSourceSummary"];
 export type EditionSubmission = components["schemas"]["EditionSubmission"];
 export type MappingTest = components["schemas"]["MappingTest"];
 export type QuarantinedRow = components["schemas"]["QuarantinedRow"];
+export type UnreadableRow = components["schemas"]["UnreadableRow"];
 export type QuarantinedRowSummary = components["schemas"]["QuarantinedRowSummary"];
 export type QuarantineDecisionResult = components["schemas"]["QuarantineDecisionResult"];
 export type RuleSimulation = components["schemas"]["RuleSimulation"];

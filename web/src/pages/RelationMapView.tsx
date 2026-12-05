@@ -2,6 +2,7 @@ import { type ComponentType, useEffect, useMemo, useRef, useState } from "react"
 import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject } from "react-force-graph-2d";
 import { api, type RelationMap, type RelationPath } from "../api/client";
 import { ExportButtons } from "./ExportButtons";
+import { MapInspector } from "./MapInspector";
 import {
   buildGraph,
   type Drawable,
@@ -79,11 +80,16 @@ export function RelationMapView({
   hidden,
   onHidden,
   foundPath = null,
+  onPathFrom,
+  onPathTo,
 }: {
   map: RelationMap;
   onCenter: (entityId: string) => void;
   // 경로 찾기가 찾은 경로. 있으면 지도 위에 겹쳐 그린다 (카드 D-39). 조회 시점이 지도와 같을 때만 그린다.
   foundPath?: RelationPath | null;
+  // 살펴보기에서 고른 개체를 경로 찾기의 출발과 도착에 넣는다 (카드 D-40).
+  onPathFrom?: (entityId: string) => void;
+  onPathTo?: (entityId: string) => void;
   view: MapView;
   onView: (view: MapView) => void;
   hidden: MapFilter;
@@ -143,6 +149,16 @@ export function RelationMapView({
   const overlaid = useMemo(() => withPath(shown, sameDate ? foundPath : null), [shown, foundPath, sameDate]);
   const drawn = overlaid.drawn;
   const onPath = overlaid.marks.nodes.size > 0;
+  // 살펴보기에 올린 개체 (카드 D-40). 지도가 바뀌면 가운데 개체로 돌아간다. 고른 개체가 지금의 그림에 없으면 (유형을 가렸다)
+  // 가운데 개체를 보인다.
+  const [selectedId, setSelectedId] = useState(map.centerEntityId);
+  useEffect(() => {
+    setSelectedId(map.centerEntityId);
+  }, [map]);
+  const selected =
+    drawn.nodes.find((node) => node.entityId === selectedId) ??
+    map.nodes.find((node) => node.entityId === map.centerEntityId) ??
+    null;
 
   return (
     <section
@@ -272,8 +288,10 @@ export function RelationMapView({
           찾은 경로는 조회 시점 {foundPath.asOf} 의 것이라 이 지도 (조회 시점 {map.asOf})에 겹쳐 그리지 않았습니다.
         </p>
       )}
-      {drawn.nodes.length > 0 && view === "2d" && <Graph2D map={drawn} onCenter={onCenter} path={overlaid.marks} />}
-      {drawn.nodes.length > 0 && view === "3d" && Graph3D && <Graph3D map={drawn} onCenter={onCenter} path={overlaid.marks} />}
+      {drawn.nodes.length > 0 && view === "2d" && <Graph2D map={drawn} onCenter={setSelectedId} path={overlaid.marks} />}
+      {drawn.nodes.length > 0 && view === "3d" && Graph3D && (
+        <Graph3D map={drawn} onCenter={setSelectedId} path={overlaid.marks} />
+      )}
       {/* 그릴 것이 없으면 그림의 코드를 받는 중인지, 받지 못했는지를 알리지 않는다: 받아도 그릴 것이 없다. */}
       {shown.nodes.length > 0 && view === "3d" && !Graph3D && loading3D === "loading" && (
         <p data-testid="map-3d-loading">3D 그림을 불러오는 중입니다…</p>
@@ -286,9 +304,19 @@ export function RelationMapView({
       <p>
         <small>
           붉은 점이 가운데 개체입니다{onPath && " (경로 위에 있으면 주황색입니다)"}. 화살표는 관계에 적힌 방향(출발에서
-          도착)입니다. 점을 누르면 그 개체를 가운데로 옮깁니다.
+          도착)입니다. 점을 누르면 그 개체가 아래의 살펴보기에 나옵니다: 거기서 가운데로 옮깁니다.
         </small>
       </p>
+      {selected && (
+        <MapInspector
+          entity={selected.entity}
+          asOf={map.asOf}
+          isCenter={selected.entityId === map.centerEntityId}
+          onCenter={onCenter}
+          onPathFrom={onPathFrom}
+          onPathTo={onPathTo}
+        />
+      )}
       <ul aria-label="지도의 노드" style={{ maxHeight: "14rem", overflowY: "auto" }}>
         {drawn.nodes.map((node, index) => (
           <li
@@ -303,7 +331,10 @@ export function RelationMapView({
             {/* 지도에 없던 것을 경로 때문에 더한 개체에는 깊이가 없다. */}
             <small>{index >= shown.nodes.length ? "경로의 개체 (이 지도에 없던 것)" : node.depth === 0 ? "가운데" : `깊이 ${node.depth}`}</small>{" "}
             {overlaid.marks.nodes.has(node.entityId) && <small style={{ color: PATH_COLOR }}>경로</small>}{" "}
-            {node.depth !== 0 && (
+            <button type="button" onClick={() => setSelectedId(node.entityId)} aria-pressed={selected?.entityId === node.entityId}>
+              살펴보기
+            </button>{" "}
+            {node.entityId !== map.centerEntityId && (
               <button type="button" onClick={() => onCenter(node.entityId)}>
                 가운데로
               </button>

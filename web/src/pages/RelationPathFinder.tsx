@@ -1,7 +1,9 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api, type RelationPath } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { EntityName } from "./EntityName";
+import { Graph2D } from "./RelationMapView";
+import { pathOnly } from "./relationMapGraph";
 
 // 두 개체 사이의 가장 짧은 경로를 찾는 칸 (카드 A-18, D7 4절 "두 개체 사이의 경로", D2 AD-413).
 // 서버의 getRelationPath (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -24,10 +26,22 @@ type Props = {
   onTo: (entityId: string) => void;
   // 화면의 조회 시점. 비어 있으면 보내지 않는다.
   asOf: string;
+  // 찾은 경로를 알린다 (지도 위에 겹쳐 그리게, 카드 D-39). 찾지 못했거나 결과를 비우면 null 이다.
+  onPath?: (path: RelationPath | null) => void;
+  // 경로의 그림에서 개체를 누르면 그 개체를 지도의 가운데로 연다.
+  onOpen?: (entityId: string) => void;
 };
 
-export function RelationPathFinder({ from, to, onFrom, onTo, asOf }: Props) {
+export function RelationPathFinder({ from, to, onFrom, onTo, asOf, onPath, onOpen }: Props) {
   const [found, setFound] = useState<Found>({ kind: "idle" });
+  // 결과가 바뀔 때마다 부르는 쪽에 알린다: 찾은 경로이거나, 없다.
+  const notify = useRef(onPath);
+  useEffect(() => {
+    notify.current = onPath;
+  });
+  useEffect(() => {
+    notify.current?.(found.kind === "loaded" && found.path.found ? found.path : null);
+  }, [found]);
   // 늦게 온 답이 새 답을 덮지 않게 한다.
   const latest = useRef(0);
 
@@ -98,12 +112,12 @@ export function RelationPathFinder({ from, to, onFrom, onTo, asOf }: Props) {
 
       {found.kind === "loading" && <p>경로를 찾는 중입니다…</p>}
       {found.kind === "failed" && <p role="alert">{found.message}</p>}
-      {found.kind === "loaded" && <PathResult path={found.path} />}
+      {found.kind === "loaded" && <PathResult path={found.path} onOpen={onOpen} />}
     </section>
   );
 }
 
-function PathResult({ path }: { path: RelationPath }) {
+function PathResult({ path, onOpen }: { path: RelationPath; onOpen?: (entityId: string) => void }) {
   const asOf = <span data-testid="path-as-of">{path.asOf}</span>;
   if (!path.found) {
     return path.limitReached ? (
@@ -146,6 +160,28 @@ function PathResult({ path }: { path: RelationPath }) {
           <small>화살표는 관계에 적힌 방향(출발에서 도착)입니다. 길이가 같은 경로가 여럿이면 서버가 정한 하나입니다.</small>
         </p>
       )}
+      {/* 경로의 그림 (카드 D-39): 걸음의 차례대로 한 줄에 놓는다. 아래에 관계 지도가 떠 있으면 그 지도 위에도 겹쳐 그린다. */}
+      {path.steps.length > 0 && <PathDrawing path={path} onOpen={onOpen} />}
     </>
+  );
+}
+
+function PathDrawing({ path, onOpen }: { path: RelationPath; onOpen?: (entityId: string) => void }) {
+  const drawn = useMemo(() => pathOnly(path), [path]);
+  const marks = useMemo(
+    () => ({
+      nodes: new Set(path.entities.map((entity) => entity.entityId)),
+      relations: new Set(path.steps.map((step) => step.relation.id)),
+    }),
+    [path],
+  );
+  return (
+    <Graph2D
+      map={drawn}
+      path={marks}
+      label="경로의 그림. 같은 내용이 위의 걸음의 목록에 있습니다."
+      height={200}
+      onCenter={(entityId) => onOpen?.(entityId)}
+    />
   );
 }

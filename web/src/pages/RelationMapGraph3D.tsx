@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import ForceGraph3D, { type ForceGraphMethods, type LinkObject, type NodeObject } from "react-force-graph-3d";
 import { CanvasTexture, Sprite, SpriteMaterial } from "three";
-import type { RelationMap } from "../api/client";
-import { buildGraph, type GraphLink, type GraphNode } from "./relationMapGraph";
+import { buildGraph, type Drawable, type GraphLink, type GraphNode, NO_PATH, PATH_COLOR, type PathMarks } from "./relationMapGraph";
 
 // 관계 지도의 3D 그림 (D-14, D2 AD-361). 2D 그림과 같은 답을 같은 규칙으로 그린다.
 //
@@ -39,7 +38,15 @@ function label(text: string): Sprite {
   return sprite;
 }
 
-export default function RelationMapGraph3D({ map, onCenter }: { map: RelationMap; onCenter: (entityId: string) => void }) {
+export default function RelationMapGraph3D({
+  map,
+  onCenter,
+  path = NO_PATH,
+}: {
+  map: Drawable;
+  onCenter: (entityId: string) => void;
+  path?: PathMarks;
+}) {
   const graph = useRef<ForceGraphMethods<Node, Link> | undefined>(undefined);
   const data = useMemo(() => buildGraph(map, 3), [map]);
 
@@ -84,13 +91,14 @@ export default function RelationMapGraph3D({ map, onCenter }: { map: RelationMap
         enableNodeDrag={false}
         nodeRelSize={4}
         nodeOpacity={1}
-        nodeColor={(node) => (node.depth === 0 ? "#b3261e" : "#3b6ea5")}
+        nodeColor={(node) => (path.nodes.has(String(node.id)) ? PATH_COLOR : node.depth === 0 ? "#b3261e" : "#3b6ea5")}
         nodeLabel={(node) => `${node.label} (${node.typeLabel})`}
         nodeThreeObjectExtend={true}
         nodeThreeObject={(node) => label(node.label)}
         linkLabel={(link) => link.relationType}
         linkCurvature={(link) => link.curvature}
-        linkColor={() => "#6f6f6f"}
+        linkColor={(link) => (path.relations.has(String(link.id)) ? PATH_COLOR : "#6f6f6f")}
+        linkWidth={(link) => (path.relations.has(String(link.id)) ? 2 : 0)}
         linkOpacity={0.9}
         linkDirectionalArrowLength={4}
         linkDirectionalArrowRelPos={1}

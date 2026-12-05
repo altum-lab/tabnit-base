@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { api, type RelationMap, type RelationsAsOf } from "../api/client";
+import { api, type RelationMap, type RelationPath, type RelationsAsOf } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { addDays } from "../time";
 import { EntityName } from "./EntityName";
@@ -44,6 +44,8 @@ export function RelationsPage() {
   const [entityId, setEntityId] = useState(givenEntityId);
   const [asOf, setAsOf] = useState(givenAsOf);
   const [depth, setDepth] = useState<number>(1);
+  // 경로 찾기가 찾은 경로. 지도가 떠 있으면 그 위에 겹쳐 그린다 (카드 D-39).
+  const [foundPath, setFoundPath] = useState<RelationPath | null>(null);
   const [view, setView] = useState<View>({ kind: "idle" });
   // 지도를 2D 로 그릴지 3D 로 그릴지. 화면을 열어 둔 동안 유지한다 (다시 받아도, 가운데를 옮겨도). D2 AD-361.
   const [mapView, setMapView] = useState<MapView>("2d");
@@ -209,7 +211,15 @@ export function RelationsPage() {
         typeFilter={typeFilter}
         onClearTypeFilter={() => setTypeFilter(null)}
       />
-      <RelationPathFinder from={pathFrom} to={pathTo} onFrom={setPathFrom} onTo={setPathTo} asOf={asOf} />
+      <RelationPathFinder
+        from={pathFrom}
+        to={pathTo}
+        onFrom={setPathFrom}
+        onTo={setPathTo}
+        asOf={asOf}
+        onPath={setFoundPath}
+        onOpen={pick}
+      />
 
       <form onSubmit={search}>
         <p>
@@ -286,6 +296,7 @@ export function RelationsPage() {
             onCenter={center}
             hidden={mapFilter}
             onHidden={setMapFilter}
+            foundPath={foundPath}
           />
           <EntityValues entityId={view.map.centerEntityId} asOf={view.map.asOf} />
           <Result result={view.relations} onMove={(offset) => void movePage(view.map, offset)} paging={paging} />

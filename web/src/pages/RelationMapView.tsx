@@ -1,8 +1,17 @@
 import { type ComponentType, useEffect, useMemo, useRef, useState } from "react";
 import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject } from "react-force-graph-2d";
-import { api, type RelationMap } from "../api/client";
+import { api, type RelationMap, type RelationPath } from "../api/client";
 import { ExportButtons } from "./ExportButtons";
-import { buildGraph, type GraphLink, type GraphNode } from "./relationMapGraph";
+import {
+  buildGraph,
+  type Drawable,
+  type GraphLink,
+  type GraphNode,
+  NO_PATH,
+  PATH_COLOR,
+  type PathMarks,
+  withPath,
+} from "./relationMapGraph";
 
 // 관계 지도의 그림 (D-08, D2 AD-352, AD-353). 관계 지도 API 의 답을 그대로 그린다.
 //
@@ -50,7 +59,14 @@ function toggled(names: string[], name: string, on: boolean) {
 type Node = NodeObject<GraphNode>;
 type Link = LinkObject<GraphNode, GraphLink>;
 
-type GraphProps = { map: RelationMap; onCenter: (entityId: string) => void };
+type GraphProps = {
+  map: Drawable;
+  onCenter: (entityId: string) => void;
+  path?: PathMarks;
+  label?: string;
+  // 그림의 높이. 경로만의 그림은 낮게 그린다.
+  height?: number;
+};
 
 // 3D 그림은 고를 때 내려받는다 (D2 AD-361). 한 번 받은 것은 화면을 열어 둔 동안 다시 받지 않는다.
 let loaded3D: ComponentType<GraphProps> | null = null;
@@ -62,7 +78,12 @@ export function RelationMapView({
   onCenter,
   hidden,
   onHidden,
-}: GraphProps & {
+  foundPath = null,
+}: {
+  map: RelationMap;
+  onCenter: (entityId: string) => void;
+  // 경로 찾기가 찾은 경로. 있으면 지도 위에 겹쳐 그린다 (카드 D-39). 조회 시점이 지도와 같을 때만 그린다.
+  foundPath?: RelationPath | null;
   view: MapView;
   onView: (view: MapView) => void;
   hidden: MapFilter;
@@ -116,6 +137,12 @@ export function RelationMapView({
   const absentRelationTypes = hidden.relationTypes.filter((name) => !relationTypes.includes(name));
   const shown = useMemo(() => filterMap(map, hidden), [map, hidden]);
   const filtered = shown !== map && (shown.nodes.length !== map.nodes.length || shown.edges.length !== map.edges.length);
+  // 경로는 가린 뒤의 지도에 겹친다: 경로의 개체와 관계는 유형을 가려 두었어도 그린다. 조회 시점이 다른 경로는 그리지 않는다
+  // (지도와 경로가 다른 날짜의 것을 한 그림에 놓지 않는다).
+  const sameDate = foundPath !== null && foundPath.asOf === map.asOf;
+  const overlaid = useMemo(() => withPath(shown, sameDate ? foundPath : null), [shown, foundPath, sameDate]);
+  const drawn = overlaid.drawn;
+  const onPath = overlaid.marks.nodes.size > 0;
 
   return (
     <section
@@ -233,8 +260,20 @@ export function RelationMapView({
       {shown.nodes.length === 0 && (
         <p data-testid="map-empty">켜 둔 유형의 개체가 없어 지도에 보일 것이 없습니다. "보일 것"에서 유형을 켜세요.</p>
       )}
-      {shown.nodes.length > 0 && view === "2d" && <Graph2D map={shown} onCenter={onCenter} />}
-      {shown.nodes.length > 0 && view === "3d" && Graph3D && <Graph3D map={shown} onCenter={onCenter} />}
+      {onPath && (
+        <p data-testid="map-path">
+          <span style={{ color: PATH_COLOR }}>●</span> 찾은 경로를 지도 위에 주황색으로 그렸습니다: 경로의 개체{" "}
+          {overlaid.marks.nodes.size}개, 관계 {overlaid.marks.relations.size}개.
+          {overlaid.added > 0 && ` 이 지도에 없던 개체 ${overlaid.added}개를 바깥에 더해 그렸습니다.`}
+        </p>
+      )}
+      {foundPath !== null && foundPath.found && foundPath.steps.length > 0 && !sameDate && (
+        <p data-testid="map-path-other-date">
+          찾은 경로는 조회 시점 {foundPath.asOf} 의 것이라 이 지도 (조회 시점 {map.asOf})에 겹쳐 그리지 않았습니다.
+        </p>
+      )}
+      {drawn.nodes.length > 0 && view === "2d" && <Graph2D map={drawn} onCenter={onCenter} path={overlaid.marks} />}
+      {drawn.nodes.length > 0 && view === "3d" && Graph3D && <Graph3D map={drawn} onCenter={onCenter} path={overlaid.marks} />}
       {/* 그릴 것이 없으면 그림의 코드를 받는 중인지, 받지 못했는지를 알리지 않는다: 받아도 그릴 것이 없다. */}
       {shown.nodes.length > 0 && view === "3d" && !Graph3D && loading3D === "loading" && (
         <p data-testid="map-3d-loading">3D 그림을 불러오는 중입니다…</p>
@@ -246,18 +285,24 @@ export function RelationMapView({
       )}
       <p>
         <small>
-          붉은 점이 가운데 개체입니다. 화살표는 관계에 적힌 방향(출발에서 도착)입니다. 점을 누르면 그 개체를 가운데로
-          옮깁니다.
+          붉은 점이 가운데 개체입니다{onPath && " (경로 위에 있으면 주황색입니다)"}. 화살표는 관계에 적힌 방향(출발에서
+          도착)입니다. 점을 누르면 그 개체를 가운데로 옮깁니다.
         </small>
       </p>
       <ul aria-label="지도의 노드" style={{ maxHeight: "14rem", overflowY: "auto" }}>
-        {shown.nodes.map((node) => (
-          <li key={node.entityId} data-node-id={node.entityId}>
+        {drawn.nodes.map((node, index) => (
+          <li
+            key={node.entityId}
+            data-node-id={node.entityId}
+            data-on-path={overlaid.marks.nodes.has(node.entityId) ? "true" : undefined}
+          >
             <span>{node.entity.displayName ?? node.entity.entityKey}</span>{" "}
             <small>
               ({node.entity.entityTypeLabel} {node.entity.entityKey})
             </small>{" "}
-            <small>{node.depth === 0 ? "가운데" : `깊이 ${node.depth}`}</small>{" "}
+            {/* 지도에 없던 것을 경로 때문에 더한 개체에는 깊이가 없다. */}
+            <small>{index >= shown.nodes.length ? "경로의 개체 (이 지도에 없던 것)" : node.depth === 0 ? "가운데" : `깊이 ${node.depth}`}</small>{" "}
+            {overlaid.marks.nodes.has(node.entityId) && <small style={{ color: PATH_COLOR }}>경로</small>}{" "}
             {node.depth !== 0 && (
               <button type="button" onClick={() => onCenter(node.entityId)}>
                 가운데로
@@ -271,7 +316,13 @@ export function RelationMapView({
 }
 
 // 2D 그림. 처음 자리는 서버가 준 순서로 깊이마다 둥글게 놓고, 힘 배치를 정해진 횟수만 돌린 뒤 멈춘다.
-function Graph2D({ map, onCenter }: GraphProps) {
+export function Graph2D({
+  map,
+  onCenter,
+  path = NO_PATH,
+  label = "관계 지도 그림. 같은 내용이 아래의 노드 목록에 있습니다.",
+  height = HEIGHT,
+}: GraphProps) {
   const graph = useRef<ForceGraphMethods<Node, Link> | undefined>(undefined);
   const data = useMemo(() => buildGraph(map, 2), [map]);
 
@@ -294,17 +345,17 @@ function Graph2D({ map, onCenter }: GraphProps) {
   }, [data]);
 
   return (
-    <div role="img" aria-label="관계 지도 그림. 같은 내용이 아래의 노드 목록에 있습니다.">
+    <div role="img" aria-label={label}>
       <ForceGraph2D
         ref={graph}
         graphData={data}
         width={WIDTH}
-        height={HEIGHT}
+        height={height}
         warmupTicks={WARMUP_TICKS}
         cooldownTicks={0}
         enableNodeDrag={false}
         nodeRelSize={5}
-        nodeColor={(node) => (node.depth === 0 ? "#b3261e" : "#3b6ea5")}
+        nodeColor={(node) => (path.nodes.has(String(node.id)) ? PATH_COLOR : node.depth === 0 ? "#b3261e" : "#3b6ea5")}
         nodeLabel={(node) => `${node.label} (${node.typeLabel})`}
         nodeCanvasObjectMode={() => "after"}
         nodeCanvasObject={(node, context, scale) => {
@@ -325,7 +376,8 @@ function Graph2D({ map, onCenter }: GraphProps) {
         }}
         linkLabel={(link) => link.relationType}
         linkCurvature={(link) => link.curvature}
-        linkColor={() => "#8a8a8a"}
+        linkColor={(link) => (path.relations.has(String(link.id)) ? PATH_COLOR : "#8a8a8a")}
+        linkWidth={(link) => (path.relations.has(String(link.id)) ? 3 : 1)}
         linkDirectionalArrowLength={5}
         linkDirectionalArrowRelPos={1}
         onNodeClick={(node) => onCenter(String(node.id))}

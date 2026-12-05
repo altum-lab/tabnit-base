@@ -908,6 +908,22 @@ GET  /api/v1/change-event-withdrawals?changeEventId={변동 이벤트의 id}
 - 승인한 행을 넣은 판은 지난 판의 목록에 변경 묶음으로 보인다. 화면의 검증 질문 실행 (`getVerificationResults`)은 시나리오에 없는 판이 있으면 돌지 않으므로, 승인한 행의 판이 있는 Pack 에서는 돌지 않는다 (직접 등록의 판과 같다).
 - 하지 않은 것: 여러 행을 한 번에 판정하는 것 (행마다 판이 하나씩 생긴다), 값을 고쳐 넣는 판정, 남긴 판정을 다시 켜는 것.
 
+### 읽지 못한 행
+
+판에 담겨 왔지만 읽지 못해 건너뛴 행 (키가 비었다, 값의 형식이 틀렸다, 키가 겹친다 따위)을 목록으로 보고, 확인으로 닫는다. link 의 `UnreadableRows` 를 연다. [AD-562]
+
+| 주소 | 하는 일 | 권한 |
+|---|---|---|
+| `GET /api/v1/unreadable-rows?packId=&status=&offset=&limit=` (`listUnreadableRows`) | 그 Pack 의 읽지 못한 행. 입력 자료의 식별자, 뒤의 판부터, 행 번호 순. `status` 는 `PENDING`, `ACKNOWLEDGED`, `SUPERSEDED` | 보기 |
+| `POST /api/v1/unreadable-row-acknowledgements` (`acknowledgeUnreadableRow`) | 본문 `{unreadableRowId, note}`. 확인을 기다리는 행을 확인해 닫는다. 답은 그 행이다 | **판 올리기** |
+
+- **그 판의 알림을 읽은 것이다**: 건너뛴 행은 판을 올린 답과 지난 판의 `notices` (`SKIPPED_ROW`)에 이미 있다. 이 목록은 그것을 행마다 하나로 묶어, 사람이 닫을 수 있게 보인다. `reasons` 는 그 알림 그대로다 (코드, 걸린 열, 걸린 값, 문구).
+- **승인은 없다.** 읽지 못한 행은 넣을 수 있는 행이 아니다: 원본을 고쳐 다음 판에 담아 올린다. 격리된 행 (위)과 다른 목록이다.
+- **상태**: `PENDING` 확인을 기다린다. `ACKNOWLEDGED` 사람이 확인했다 (`acknowledgedBy`, `acknowledgedAt`, `note`). `SUPERSEDED` 확인하기 전에 같은 입력 자료에 뒤의 **전체 판**이 들어왔다 (`closedByEditionId` 가 그 판이다). 변경 묶음은 닫지 않는다 (격리된 행의 승인이 만든 것도). 확인한 행은 뒤에 판이 들어와도 `ACKNOWLEDGED` 다. 상태는 저장하지 않고 읽을 때 정한다. 확인과 새 전체 판이 같은 때에 겹치면 먼저 끝난 쪽이 정한다: 확인이 먼저 저장되면 확인됨이고 (뒤의 판이 닫지 않는다), 판이 먼저 들어오면 확인은 409 로 거부된다. 어느 쪽이든 그 행은 닫힌다.
+- **확인**: `PENDING` 인 행만 (`canAcknowledge`). 이미 확인했거나 닫혔으면 409 `UNREADABLE_ROW_ALREADY_CLOSED`, 그런 행이 없으면 (없는 판, 건너뛴 행이 아닌 행, 모양이 틀린 id) 404 `UNREADABLE_ROW_NOT_FOUND`. id 가 없으면 400 `MISSING_UNREADABLE_ROW_ID`, 사유가 글자가 아니거나 1,000자를 넘으면 400 `INVALID_NOTE`. 사유는 감사 기록에 남기지 않는다. 감사 기록: `listUnreadableRows`, `acknowledgeUnreadableRow`.
+- **보이지 않는 것**: 판이 되지 않은 투입 (거부된 파일, 바꾸는 것이 없는 변경 묶음)의 건너뛴 행은 저장되지 않는다. 올리지 않고 돌려 본 것도 그렇다.
+- 화면: 변동 감지 화면의 "격리된 행" 아래 "읽지 못한 행". 확인을 기다리는 행만 보거나 모두 본다. 행마다 입력 자료, 판, 행 번호, 까닭, 상태를 보이고 판 올리기 권한이 있는 사람에게는 "확인" 단추.
+
 ### 처리되지 않은 변동과 다시 처리
 
 변동의 처리(영향 범위 계산, 규칙 실행)가 실패하면 그 변동은 실패로 남는다. 무엇이 왜 실패했는지를 보고, 고친 뒤에 변동 관리의 권한이 있는 사람 (시스템 운영자)이 다시 처리한다. [AD-321] [AD-345]

@@ -172,10 +172,12 @@ class SecurityConfiguration {
 			.hasAnyAuthority(holding(Permission.SYSTEM))
 			// 판 올리기: 판을 올린다, 올리지 않고 매핑에 돌려 본다, 소스에서 읽어 온다, 개체를 하나씩 등록한다 (변경 묶음
 			// 하나다, D2 AD-495), 격리된 행을 판정한다 (승인은 행을 넣는 일이다, D2 AD-496),
+			// 읽지 못한 행을 확인해 닫는다 (판을 올린 사람의 일이다, D2 AD-562),
 			// 서명이 붙은 변동 피드를 넣는다 (변경 묶음이다, D2 AD-497).
 			.requestMatchers(HttpMethod.POST, EDITIONS_PATH, MAPPING_TESTS_PATH, SourceCollectionsController.PATH,
 					SourceCollectionRunsController.PATH, SourceCollectionRunsController.SCHEDULES_PATH,
 					EntityRegistrationController.PATH, QuarantinedRowsController.DECISIONS_PATH,
+					UnreadableRowsController.ACKNOWLEDGEMENTS_PATH,
 					QuarantineRulesController.UPDATES_PATH, ChangeFeedsController.PATH,
 					RelationRegistrationController.PATH, RelationEndsController.PATH, RelationEndsController.RELEASES_PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))

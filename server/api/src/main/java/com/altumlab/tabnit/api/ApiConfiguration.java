@@ -334,6 +334,11 @@ class ApiConfiguration implements WebMvcConfigurer {
 	}
 
 	@Bean
+	com.altumlab.tabnit.link.UnreadableRows unreadableRows(DataSource dataSource) {
+		return new com.altumlab.tabnit.link.UnreadableRows(dataSource);
+	}
+
+	@Bean
 	com.altumlab.tabnit.link.QuarantinedRows quarantinedRows(DataSource dataSource) {
 		return new com.altumlab.tabnit.link.QuarantinedRows(dataSource);
 	}

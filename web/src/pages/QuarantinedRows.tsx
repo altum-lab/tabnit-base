@@ -6,6 +6,7 @@ import { can } from "../roles";
 import { formatInstant } from "../time";
 import { Pager } from "./Pager";
 import { Badge } from "../Badge";
+import { UnreadableRows } from "./UnreadableRows";
 
 // 격리된 행의 목록과 판정 (D7 5절 "품질 게이트와 격리", D2 AD-471, AD-496).
 // 서버의 listQuarantinedRows 와 decideQuarantinedRow (docs/api/openapi.yaml) 의 값을 보여 준다.
@@ -329,6 +330,8 @@ export function QuarantinedRows({
       )}
 
       <QuarantineRulesList packId={packId} refreshKey={refreshKey + rulesKey} mayDisable={mayDecide} />
+      {/* 읽지 못한 행 (카드 C-37, D2 AD-562): 넣을 수 없는 행이라 따로 보인다. 판을 올리거나 판정하면 다시 받는다. */}
+      <UnreadableRows packId={packId} refreshKey={refreshKey + rulesKey} mayAcknowledge={mayDecide} />
     </section>
   );
 }

@@ -1166,6 +1166,7 @@ GET /api/v1/audit-record-exports?actor=&action=&outcome=&from=&to=&maxId=&format
 GET /api/v1/relation-exports?entityId={개체의 id}&asOf={조회 시점}&format={csv|json}
 GET /api/v1/action-exports?packId={Pack}&status={상태}&changeEventId={변동 이벤트}&format={csv|json}
 GET /api/v1/impact-target-exports?changeEventId={변동 이벤트}&format={csv|json}
+GET /api/v1/relation-map-node-exports?entityId={가운데 개체의 id}&asOf={조회 시점}&depth={깊이}&format={csv|json}
 ```
 
 - **인자와 순서는 그 목록의 API 와 같다** (4절의 시점 조회, 이 절의 조치 목록과 변동의 영향 범위). `offset` 과 `limit` 이 없다: 나누지 않고 그 조건의 전체를 담는다. 그래서 **파일의 행 수가 목록의 전체 수(`total`)와 같다.** 전체 수와 행은 한 시점의 것으로 읽는다.
@@ -1178,10 +1179,11 @@ GET /api/v1/impact-target-exports?changeEventId={변동 이벤트}&format={csv|j
   - 관계: 조회 시점, 관계 id, 관계 유형, 출발 개체 id, 출발 유형, 출발 키, 출발 이름, 도착 개체 id, 도착 유형, 도착 키, 도착 이름, 시작일, 종료일, 입력 자료, 판, 기록한 때. 조회 시점은 모든 행에 적힌다.
   - 조치: 조치 id, 변동 이벤트 id, 규칙 번호, 규칙 이름, 할 일, 우선순위, 기한, 상태, 대상 개체 id, 대상 유형, 대상 키, 대상 이름, 근거 개체 id, 근거 유형, 근거 키, 근거 이름, 근거 입력 자료, 근거 판, 근거 판의 적용일, 만든 때. 조치에는 조회 시점이 없다: 근거가 된 판의 적용일을 적는다.
   - 영향 대상: 변동 이벤트 id, 적용일 전날, 적용일, 영향 대상 id, 유형, 키, 이름, 깊이, 경로가 시작한 개체 id, 경로의 날짜, 근거 경로, 최대 깊이, 최대 깊이에서 잘림. 근거 경로는 한 칸의 글이다: 단계마다 `출발 id -[관계 유형]-> 도착 id` 를 ` ; ` 로 잇는다. **최대 깊이에서 잘림**은 `예` 나 `아니오` 다 (영향 범위의 `truncated`): `예` 이면 최대 깊이 너머에 찾지 못한 대상이 더 있다. 파일이 전체 목록으로 읽히지 않도록 모든 행에 적는다 [AD-425]. 영향 대상이 하나도 없으면 머리 행뿐이라 이 값이 파일에 없다: 그때는 JSON 을 본다.
+  - 관계 지도의 노드 (`exportRelationMapNodes`, 카드 D-37) [AD-558]: 조회 시점, 개체 id, 유형, 키, 이름, 깊이. 인자와 노드의 차례는 관계 지도 (`getRelationMap`)와 같고 **파일의 행 수가 지도의 노드의 수다**: 노드의 한도를 넘어 잘린 지도는 잘린 만큼만 담는다 (행의 한도 `EXPORT_TOO_LARGE` 는 걸리지 않는다). 화면에서 유형을 가려 둔 것은 따르지 않는다. JSON 은 지도의 답과 같은 모양이다 (`RelationMap`: 간선도 함께 있다). 파일 이름은 `relation-map-nodes-{조회 시점}` 이다. 개체에는 유효기간이 없어 (유효기간은 관계와 속성 값의 것이다) 시연 앱의 노드 목록에 있는 유효기간의 열은 없다.
   - 유형은 유형의 이름표, 이름은 표시 이름이다 (2절 "개체"). 표시 이름이 없으면 빈 칸이다.
 - **수식으로 읽히는 값.** CSV 에서 `=`, `+`, `-`, `@`, 탭, CR 로 시작하는 칸은 앞에 작은따옴표(`'`)를 붙인다. 앞의 빈칸, 줄바꿈, 제어 문자를 건너뛴 첫 글자가 `=`, `+`, `-`, `@` 인 칸과, 그 넷의 전각 글자(`＝`, `＋`, `－`, `＠`)로 시작하는 칸도 그렇게 한다 [AD-425]: 앞의 빈칸을 잘라 읽거나 전각을 반각으로 바꿔 읽는 프로그램이 있다. 표 계산 프로그램이 값을 수식으로 실행하지 않게 한다. 그런 칸은 저장된 값과 한 글자 다르다. JSON 에는 붙이지 않는다: 값을 그대로 다시 읽으려면 JSON 을 받는다.
 - 틀린 입력과 없는 대상의 오류는 그 목록의 API 와 같다 (`MISSING_ENTITY_ID`, `ENTITY_NOT_FOUND`, `PACK_NOT_FOUND`, `INVALID_STATUS`, `IMPACT_SCOPE_NOT_FOUND` 따위).
-- 내보내기도 감사 기록에 남는다 (기능 이름 `exportRelations`, `exportActions`, `exportImpactTargets`. 대상에 형식이 함께 적힌다).
+- 내보내기도 감사 기록에 남는다 (기능 이름 `exportRelations`, `exportActions`, `exportImpactTargets`, `exportRelationMapNodes`. 대상에 형식이 함께 적힌다).
 
 - **조치의 답에는 담당자가 온다** (`assignee`: 사용자의 아이디. 미배정이면 null). 조치가 만들어질 때 Pack 의 배정 표로 정해진 값이다 (D8 5절). 목록(`listActions`)과 내보내기(`exportActions`)를 `assignee` 와 `unassigned` 로 거른다: 거르는 조건은 답에 되돌려 준다. 내보낸 CSV 에 "담당자" 열이 있다 (미배정은 빈 칸). 화면의 "내 조치"는 로그인한 사람의 아이디를 `assignee` 로 보내는 것이다. Pack 의 정의(`getPackDefinition`)에 규칙의 `assigneeRole`, `assigneeScopeProperty` 와 배정 표 `assignments` 가 온다. 담당자를 손으로 바꾸는 것은 7절 "담당자 바꾸기"다. [AD-450]
 

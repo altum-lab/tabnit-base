@@ -1213,6 +1213,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/relation-map-node-exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 관계 지도에 그려지는 노드의 목록을 파일로 내보낸다
+         * @description 인자와 노드의 차례는 getRelationMap 과 같다. 파일의 행 수가 지도의 노드의 수다: 한도를 넘어 잘린 지도는 잘린 만큼만 담는다 (화면에서 유형을 가려 둔 것은 따르지 않는다: 가리기 전의 노드다). 보기 권한 (READ)이 있어야 부른다
+         */
+        get: operations["exportRelationMapNodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/relation-exports": {
         parameters: {
             query?: never;
@@ -6050,6 +6070,40 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ActionDecisionConflictProblem"];
                 };
             };
+            500: components["responses"]["Problem"];
+        };
+    };
+    exportRelationMapNodes: {
+        parameters: {
+            query: {
+                /** @description 가운데에 둘 개체의 id */
+                entityId: string;
+                /** @description 조회 시점. 없으면 설치 설정의 시간대에서의 오늘이고, 그 날짜가 파일과 파일 이름에 적힌다 */
+                asOf?: string;
+                /** @description 깊이. getRelationMap 과 같다 */
+                depth?: number;
+                /** @description 파일의 형식. csv 또는 json */
+                format: "csv" | "json";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 노드의 파일이다 (Content-Disposition 이 attachment 이고 파일 이름을 준다). json 은 지도의 답과 같은 모양이다 (간선도 함께 있다). csv 는 UTF-8 (맨 앞에 BOM), 쉼표, CRLF 이고 첫 행이 머리 행이다: 조회 시점, 개체 id, 유형 (이름표), 키, 이름, 깊이. 같은 지도에서는 글자까지 같은 파일이다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationMap"];
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

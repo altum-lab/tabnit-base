@@ -53,6 +53,37 @@ class RelationMapController {
 	@Audited(action = "getRelationMap", params = "entityId")
 	RelationMapResponse relationMap(@RequestParam(required = false) String entityId,
 			@RequestParam(required = false) String asOf, @RequestParam(required = false) String depth) {
+		return read(entityId, asOf, depth);
+	}
+
+	/**
+	 * 관계 지도에 그려지는 노드의 목록을 파일로 내보낸다 (규격의 exportRelationMapNodes, D7 "목록 내보내기", D2 AD-558,
+	 * 카드 D-37). 인자와 노드의 차례는 지도의 조회와 같다: 파일의 행 수가 지도의 노드의 수다 (한도를 넘어 잘린 지도는 잘린
+	 * 만큼만 담는다).
+	 */
+	@GetMapping("/api/v1/relation-map-node-exports")
+	@Audited(action = "exportRelationMapNodes", params = { "entityId", "format" })
+	org.springframework.http.ResponseEntity<Object> exportNodes(@RequestParam(required = false) String entityId,
+			@RequestParam(required = false) String asOf, @RequestParam(required = false) String depth,
+			@RequestParam(required = false) String format) {
+		ListExports.Format wanted = ListExports.format(format);
+		RelationMapResponse map = read(entityId, asOf, depth);
+		String name = "relation-map-nodes-" + map.asOf();
+		if (wanted == ListExports.Format.JSON) {
+			return ListExports.json(name, map);
+		}
+		java.util.List<java.util.List<String>> rows = new java.util.ArrayList<>();
+		for (RelationMapResponse.NodeItem node : map.nodes()) {
+			rows.add(java.util.Arrays.asList(map.asOf(), node.entityId(), node.entity().entityTypeLabel(), node.entity().entityKey(),
+					node.entity().displayName(), String.valueOf(node.depth())));
+		}
+		return ListExports.csv(name, NODE_COLUMNS, rows);
+	}
+
+	/** 노드의 CSV 의 머리 행. */
+	private static final java.util.List<String> NODE_COLUMNS = java.util.List.of("조회 시점", "개체 id", "유형", "키", "이름", "깊이");
+
+	private RelationMapResponse read(String entityId, String asOf, String depth) {
 		if (entityId == null || entityId.isEmpty()) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_ENTITY_ID", "entityId",
 					"개체의 id 가 없습니다. entityId 에 가운데에 둘 개체의 id 를 넣어 다시 보내세요.");

@@ -1,6 +1,7 @@
 import { type ComponentType, useEffect, useMemo, useRef, useState } from "react";
 import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject } from "react-force-graph-2d";
-import type { RelationMap } from "../api/client";
+import { api, type RelationMap } from "../api/client";
+import { ExportButtons } from "./ExportButtons";
 import { buildGraph, type GraphLink, type GraphNode } from "./relationMapGraph";
 
 // 관계 지도의 그림 (D-08, D2 AD-352, AD-353). 관계 지도 API 의 답을 그대로 그린다.
@@ -216,6 +217,18 @@ export function RelationMapView({
           가린 것이 있습니다. {map.truncated ? "위의 수와 아래의 관계 목록은" : "아래의 관계 목록은"} 가리기 전의 것
           그대로입니다.
         </p>
+      )}
+      {map.nodes.length > 0 && (
+        <ExportButtons
+          label="지도의 노드 내보내기"
+          request={(format) =>
+            api.GET("/api/v1/relation-map-node-exports", {
+              // 서버가 답한 조회 시점과 깊이로 받는다: 화면의 지도와 같은 노드다 (가려 둔 유형도 담긴다).
+              params: { query: { entityId: map.centerEntityId, asOf: map.asOf, depth: map.depth, format } },
+              parseAs: "blob",
+            })
+          }
+        />
       )}
       {shown.nodes.length === 0 && (
         <p data-testid="map-empty">켜 둔 유형의 개체가 없어 지도에 보일 것이 없습니다. "보일 것"에서 유형을 켜세요.</p>

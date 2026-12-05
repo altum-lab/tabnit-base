@@ -22,7 +22,7 @@ import java.util.function.Function;
 final class AcceptanceChecks {
 
     /** 저장된 것을 바꾸는 확인. 다른 확인이 끝난 뒤에 돌린다. */
-    static final Set<String> MUTATING = Set.of("load-history", "load-rejected", "transitions");
+    static final Set<String> MUTATING = Set.of("load-history", "load-rejected", "load-rollback", "transitions");
 
     /**
      * 확인 하나의 결과.
@@ -118,6 +118,7 @@ final class AcceptanceChecks {
                 case "pack-loaded" -> packLoaded(check, context);
                 case "load-history" -> loadHistory(check, context);
                 case "load-rejected" -> loadRejected(check, context);
+                case "load-rollback" -> loadRollback(check, context);
                 case "entity-search" -> entitySearch(check, context);
                 case "relation-path" -> relationPath(check, context);
                 case "schema" -> schema(check, context);
@@ -519,6 +520,63 @@ final class AcceptanceChecks {
         }
     }
 
+    /**
+     * 적재된 Pack 을 바로 앞의 적재로 되돌린 뒤의 버전과 규칙 하나의 이름표 (D4 3절의 load-rollback, 기능 4-1, D2 AD-557).
+     * 앞에서 Pack 을 고쳐 다시 적재한 확인 (load-history)의 뒤에 돈다: 적재가 둘 이상 있어야 한다. 폴더는 건드리지 않는다
+     * (되돌리기는 보관한 정의로 한다).
+     */
+    private static Outcome loadRollback(AcceptanceFile.Check check, Context context) {
+        String pack = "packId=" + HttpProduct.encoded(context.packId());
+        Product.Reply history = context.admin().get("/api/v1/pack-loads?" + pack + "&limit=200");
+        if (history.status() != 200) {
+            return Outcome.fail("적재 이력을 읽지 못했습니다: HTTP " + history.status());
+        }
+        // 가장 뒤의 적재와 그 바로 앞의 적재. 차례 (seq)로 가린다.
+        int latest = 0;
+        for (Object load : list(field(history.body(), "loads"))) {
+            latest = Math.max(latest, number(field(load, "seq")));
+        }
+        if (latest < 2) {
+            return Outcome.fail("되돌릴 앞의 적재가 없습니다: 적재가 " + latest + "번뿐입니다.");
+        }
+        int target = latest - 1;
+        Product.Reply rolled = context.admin().postJson("/api/v1/pack-rollbacks",
+                "{\"packId\":" + HttpProduct.quoted(context.packId()) + ",\"seq\":" + target + "}");
+        if (rolled.status() != 200 || !"ROLLED_BACK".equals(field(rolled.body(), "outcome"))) {
+            return Outcome.fail("되돌리지 못했습니다: HTTP " + rolled.status() + " " + rolled.body());
+        }
+        Map<String, Object> expect = map(check.body().get("expect"));
+        String version = packVersion(context);
+        if (!Objects.equals(expect.get("packVersion"), version)) {
+            return Outcome.fail("되돌린 뒤의 버전: 정답 " + expect.get("packVersion") + " / 제품 " + version);
+        }
+        Product.Reply definition = context.admin().get("/api/v1/pack-definition?" + pack);
+        if (definition.status() != 200) {
+            return Outcome.fail("Pack 의 정의를 읽지 못했습니다: HTTP " + definition.status());
+        }
+        Object label = null;
+        for (Object rule : list(field(definition.body(), "rules"))) {
+            if (text(check, "ruleNo").equals(field(rule, "ruleNo"))) {
+                label = field(rule, "label");
+            }
+        }
+        if (!Objects.equals(expect.get("ruleLabel"), label)) {
+            return Outcome.fail("되돌린 뒤의 규칙 " + text(check, "ruleNo") + " 의 이름표: 정답 " + expect.get("ruleLabel") + " / 제품 " + label);
+        }
+        // 이력의 가장 뒤의 줄이 되돌리기이고 어느 적재로 되돌렸는지가 남는다.
+        Product.Reply after = context.admin().get("/api/v1/pack-loads?" + pack + "&limit=200");
+        Object last = null;
+        for (Object load : list(field(after.body(), "loads"))) {
+            if (last == null || number(field(load, "seq")) > number(field(last, "seq"))) {
+                last = load;
+            }
+        }
+        if (last == null || !"ROLLED_BACK".equals(field(last, "outcome")) || number(field(last, "rolledBackToSeq")) != target) {
+            return Outcome.fail("이력의 가장 뒤의 줄이 그 적재로의 되돌리기가 아닙니다: " + last);
+        }
+        return Outcome.pass();
+    }
+
     private static Outcome loadRejected(AcceptanceFile.Check check, Context context) throws IOException {
         String versionBefore = packVersion(context);
         Map<String, String> before = applyEdits(check, context);
@@ -798,9 +856,14 @@ final class AcceptanceChecks {
                 return Outcome.fail("이력의 " + (i + 1) + "째 줄의 차례, 누가, 언제가 맞지 않습니다: " + line);
             }
             last = at;
-            actual.add(field(line, "fromStatus") + " → " + field(line, "toStatus"));
+            // 정답이 그 줄의 사유를 적었으면 사유도 견준다 (기능 4-7, D2 AD-557). 적지 않은 줄은 앞뒤만 본다.
+            boolean noted = i < wanted.size() && map(wanted.get(i)).containsKey("note");
+            actual.add(field(line, "fromStatus") + " → " + field(line, "toStatus") + (noted ? " (" + field(line, "note") + ")" : ""));
         }
-        List<String> expected = wanted.stream().map(line -> map(line).get("from") + " → " + map(line).get("to")).toList();
+        List<String> expected = wanted.stream()
+            .map(line -> map(line).get("from") + " → " + map(line).get("to")
+                    + (map(line).containsKey("note") ? " (" + map(line).get("note") + ")" : ""))
+            .toList();
         return expected.equals(actual) ? Outcome.pass() : Outcome.fail("이력: 정답 " + expected + " / 제품 " + actual);
     }
 

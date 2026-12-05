@@ -1421,7 +1421,21 @@ feature("2-6", "내보내기", "파일 건수 = 화면 건수 (2-5 와 한 줄)"
 ])
 
 # 3-1
-feature("3-1", "데이터 변동 이벤트", None, note="GS 사전상담 자료 11쪽에 이 기능의 합격 기준의 줄이 없다. 기능 리스트를 낼 때 채운다")
+# 기준의 글은 GS 사전상담 자료에 없다: 우리가 적은 초안이다 (D2 AD-557). 자료에는 docs/gs-material-fixes.md 대로 채운다.
+_kinds = {"ADDED": "추가", "CHANGED": "변경", "REMOVED": "삭제"}
+feature("3-1", "데이터 변동 이벤트", "판을 올리면 바뀐 항목마다 변동 이벤트가 하나씩 생기고 종류 (추가·변경·삭제)와 수가 정답과 일치", [
+    check("3-1-a", "둘째 판부터의 모든 판에서 나온 변동 이벤트의 항목과 종류가 정답과 같다", "questions",
+          ["시나리오의 둘째 판부터의 파일을 앞 판과 항목의 키로 견줘 나온 변동: %d건 (추가 %d, 변경 %d, 삭제 %d)"
+           % (len(all_events_31 := [(s, e) for s in sorted(EVENTS) for e in EVENTS[s]]),
+              sum(1 for _, e in all_events_31 if e[1] == "ADDED"), sum(1 for _, e in all_events_31 if e[1] == "CHANGED"),
+              sum(1 for _, e in all_events_31 if e[1] == "REMOVED")),
+           "판마다의 변동을 전수 대조 X-C 가 항목의 키와 종류까지 견준다 (%s ~ %s). 확정된 질문 Q-06, Q-07, Q-08 도 함께 본다" % (XC[sorted(EVENTS)[0]], XC[sorted(EVENTS)[-1]]),
+           "판마다의 수:"]
+          + ["%d단계: 변동 %d건 (%s)" % (s, len(EVENTS[s]),
+                                      ", ".join("%s %d" % (_kinds[k], sum(1 for e in EVENTS[s] if e[1] == k)) for k in ("ADDED", "CHANGED", "REMOVED") if any(e[1] == k for e in EVENTS[s])) or "없다")
+             for s in sorted(EVENTS)],
+          ids=["Q-06", "Q-07", "Q-08"] + [XC[s] for s in sorted(EVENTS)]),
+], note="기준의 글은 GS 사전상담 자료 11쪽에 없다: 우리가 적은 초안이다 (D2 AD-557)")
 
 # 3-2, 3-3
 feature("3-2", "구조화 문서 반입·버전 등록", "구조화 문서 두 판 (JSON, 16항목): 버전 등록 (3-4 와 한 줄)", [
@@ -1486,7 +1500,29 @@ feature("3-6", "영향 목록·이력", "이력 조회 가능 (3-5 와 한 줄)"
 ])
 
 # 4-1
-feature("4-1", "규칙 팩 관리", None, note="GS 사전상담 자료 11쪽에 이 기능의 합격 기준의 줄이 없다 (5쪽: 등록, 수정, 활성화, 버전). 기능 리스트를 낼 때 채운다")
+# 기준의 글은 GS 사전상담 자료에 없다: 우리가 적은 초안이다 (D2 AD-557). 1-5-a 가 Pack 을 고쳐 버전을 한 번 올린 뒤에 돈다.
+_rules_text = open(os.path.join(OUT, "rules", "rules.ttl"), encoding="utf-8").read()
+_rule_label_lines = [l for l in _rules_text.split("\n") if l.strip().startswith("rdfs:label ")]
+_rule_label_line = _rule_label_lines[0]
+assert _rules_text.count(_rule_label_line) == 1, "rules.ttl 의 첫 규칙의 이름표의 줄이 하나여야 한다"
+_rule_label = _rule_label_line.split('"')[1]
+_rule_no_first = [l for l in _rules_text.split("\n") if l.strip().startswith("tabnit:ruleNo ")][0].split('"')[1]
+assert _rules_text.index("tabnit:ruleNo \"%s\"" % _rule_no_first) < _rules_text.index(_rule_label_line) < _rules_text.index("tabnit:ruleNo", _rules_text.index("tabnit:ruleNo \"%s\"" % _rule_no_first) + 1), "첫 이름표의 줄이 첫 규칙의 것이어야 한다"
+third_version = "%s.%s.%d" % (major, minor, int(patch) + 2)
+_version_after_15 = version_line[0].replace(old_version, new_version)
+feature("4-1", "규칙 팩 관리", "규칙을 고쳐 버전을 올려 적재하면 바뀐 것이 이력에 남고, 앞의 적재로 되돌리면 그 버전의 규칙이 된다", [
+    check("4-1-a", "규칙 하나의 이름표를 고쳐 버전을 올려 적재하면 앞뒤의 버전과 바뀐 규칙이 이력에 남는다", "load-history",
+          ["rules/rules.ttl 의 규칙 %s 의 rdfs:label 줄: 이 확인이 이름표의 끝에 글자를 더한다" % _rule_no_first,
+           "pack.ttl 의 tabnit:packVersion 줄: %s 을 %s 로 올린다 (1-5-a 가 %s 에서 %s 로 올린 뒤다)" % (new_version, third_version, old_version, new_version),
+           "정답은 이 확인이 고친 것 그대로다: 바뀐 것은 규칙 하나다"],
+          edits=[{"file": "rules/rules.ttl", "find": _rule_label_line, "replace": _rule_label_line.replace(_rule_label, _rule_label + " (고쳐 적재)")},
+                 {"file": "pack.ttl", "find": _version_after_15, "replace": _version_after_15.replace(new_version, third_version)}],
+          expect={"packVersion": third_version, "previousVersion": new_version, "changes": [{"kind": "RULE", "change": "CHANGED"}]}),
+    check("4-1-b", "바로 앞의 적재로 되돌리면 버전과 그 규칙의 이름표가 고치기 전의 것이 되고 이력에 되돌리기로 남는다", "load-rollback",
+          ["4-1-a 가 고쳐 적재한 것을 바로 앞의 적재 (버전 %s)로 되돌린다. 되돌리기는 적재할 때 보관한 정의로 한다 (폴더를 보지 않는다)" % new_version,
+           "정답: 버전은 %s, 규칙 %s 의 이름표는 rules/rules.ttl 에 적힌 그대로다" % (new_version, _rule_no_first)],
+          ruleNo=_rule_no_first, expect={"packVersion": new_version, "ruleLabel": _rule_label}),
+], note="기준의 글은 GS 사전상담 자료 11쪽에 없다 (5쪽: 등록, 수정, 활성화, 버전): 우리가 적은 초안이다 (D2 AD-557)")
 
 # 4-2, 4-3
 def entity_src(entity, day=EV_DAY):
@@ -1561,7 +1597,23 @@ feature("4-6", "규칙 시뮬레이션", "비활성 규칙으로 쓰기 없이: 
 ])
 
 # 4-7
-feature("4-7", "조치 이력·근거", None, note="GS 사전상담 자료 11쪽에 이 기능의 합격 기준의 줄이 없다. 기능 리스트를 낼 때 채운다")
+# 기준의 글은 GS 사전상담 자료에 없다: 우리가 적은 초안이다 (D2 AD-557). 4-5-a 가 쓴 조치와 다른 조치를 쓴다.
+_h_due, _h_priority, _h_no, _h_target, _, _, _, _ = EV_ACTIONS[1]
+assert (_h_no, _h_target) != (t_no, t_target), "4-5-a 와 다른 조치여야 한다"
+feature("4-7", "조치 이력·근거", "조치의 상태를 바꾼 이력 (누가, 무엇에서 무엇으로, 사유)과 근거 (조항, 판, 경로)가 정답과 일치", [
+    check("4-7-a", "조치 하나를 보류했다가 반려하면 이력에 그 차례대로 누가, 언제, 앞뒤가 남는다", "transitions",
+          ["조치: %s 의 변동에서 규칙 %s 이(가) 대상 %s (%s)에 만든 것 (4-5-a 가 쓴 조치와 다른 것이다)" % (event_src(STEP_A, SDS_KEY), _h_no, _h_target.split("|", 1)[1], entity_src(_h_target)),
+           "정답은 이 확인이 한 조작의 차례 그대로다: 대기 → 보류 → 반려. 누가는 조작한 사용자, 언제는 있고 뒤로 가지 않는 것을 본다",
+           "보류와 반려에는 사유를 적어 보낸다 (없으면 제품이 받지 않는다). 이력의 줄마다 그 사유가 보낸 글 그대로 남았는지도 견준다"],
+          user=OFFICER, change={"step": STEP_A, "itemKey": SDS_KEY.split("|")}, ruleNo=_h_no, target=kref(_h_target),
+          decisions=[{"decision": "HOLD", "note": "합격 기준의 시험: 보류한다"}, {"decision": "REJECT", "note": "합격 기준의 시험: 반려한다"}],
+          expect={"history": [{"from": "PENDING", "to": "ON_HOLD", "note": "합격 기준의 시험: 보류한다"},
+                              {"from": "ON_HOLD", "to": "REJECTED", "note": "합격 기준의 시험: 반려한다"}]}),
+    check("4-7-b", "모든 변동의 조치마다 근거 (변동이 생긴 개체와 그 판, 대상에 닿은 경로)가 정답과 같다", "questions",
+          ["변동마다의 조치를 전수 대조 X-A 가 규칙, 대상, 기한, 근거까지 견준다 (%d개). 확정된 질문 Q-12 도 함께 본다" % len(XA),
+           "근거: 변동이 생긴 개체와 그 입력 자료의 판. 영향 대상에 건 조치는 변동 대상에서 그 대상까지의 경로"],
+          ids=["Q-12"] + [XA[k] for k in sorted(XA)]),
+], users=[{"loginId": OFFICER, "roles": FORMER_OFFICER}], note="기준의 글은 GS 사전상담 자료 11쪽에 없다: 우리가 적은 초안이다 (D2 AD-557)")
 
 # 5-1: 정답은 Pack 의 값이 아니라 D7 의 역할의 규칙이다.
 feature("5-1", "로그인·사용자·권한", "읽기만 하는 토큰의 쓰기 호출, 권한 밖 역할의 건강정보 조회: 역할별 허용 표와 일치, 가린 필드 미노출", [

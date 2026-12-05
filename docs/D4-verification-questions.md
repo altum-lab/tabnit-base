@@ -281,6 +281,7 @@ GS 합격 기준(안)을 기능마다 시험으로 확인하려고, Pack 은 **�
   | `pack-loaded` | 적재된 Pack 의 버전 | `expect.packVersion` |
   | `load-history` | Pack 의 사본을 고쳐 (`edits`) 다시 적재한 뒤의 적재 이력 | `expect`: `packVersion`, `previousVersion`, `changes` (적은 항목만 견준다: `kind`, `change`, `before`, `after`) |
   | `load-rejected` | Pack 의 사본을 고쳐 (`edits`) 적재하면 거부하고 적재된 Pack 이 그대로인가. 고친 것은 되돌린다 | `expect.status` |
+  | `load-rollback` | 적재된 Pack 을 바로 앞의 적재로 되돌린 뒤의 버전과 규칙 하나 (`ruleNo`)의 이름표, 그리고 이력의 가장 뒤의 줄이 그 적재로의 되돌리기인가. 고쳐 다시 적재한 확인 (`load-history`)의 뒤에 둔다 (적재가 둘 이상 있어야 한다). 폴더는 건드리지 않는다 [AD-557] | `expect`: `packVersion`, `ruleLabel` |
   | `entity-search` | 유형 (`entityType`)으로 거른 개체의 집합 (`asOf`) | `expect.keys` |
   | `relation-path` | 두 개체 (`from`, `to`) 사이의 가장 짧은 경로 (`asOf`) | `expect`: `found`, `length` |
   | `schema` | 조회 하나 (`path`, `query`)의 답이 API 규격 파일의 그 `operationId` 의 200 응답의 모양과 맞는가. 적은 항목이 답에 있는가 (`present`), 물은 값과 같은가 (`equal`), 목록 (`each`. 적지 않으면 `targets`)의 항목이 `atLeast` 개 (적지 않으면 1) 이상이고 항목마다 적은 것 (`eachPresent`. 점으로 안쪽을 가리킨다)이 있고 비어 있지 않은가 | 규격 파일 |
@@ -288,7 +289,7 @@ GS 합격 기준(안)을 기능마다 시험으로 확인하려고, Pack 은 **�
   | `impact-history` | 변동 이벤트의 목록의 수, 변동마다의 영향 대상의 수, 그 영향 범위를 읽을 수 있는가 | `expect`: `total`, `changes` (`step`, `itemKey`, `targets`) |
   | `notifications` | 그 사용자 (`user`)의 수신함의 그 종류 (`notificationKind`)의 알림의 수 | `expect.count` |
   | `notification-mail` | 그 사용자의 알림이 하나 이상이고 모두 메일의 기록이 있는가: 메일의 상태가 그 값이 아니다 (보낸 기록의 값의 이름은 정하지 않는다) | `expect.mailStatusIsNot` |
-  | `transitions` | 조치 하나 (`change`, `ruleNo`, `target`)에 그 사용자 (`user`)가 차례로 한 결정 (`decisions`) 뒤의 이력: 차례, 누가, 언제 (있고 뒤로 가지 않는다), 앞뒤 | `expect.history` (`from`, `to`) |
+  | `transitions` | 조치 하나 (`change`, `ruleNo`, `target`)에 그 사용자 (`user`)가 차례로 한 결정 (`decisions`) 뒤의 이력: 차례, 누가, 언제 (있고 뒤로 가지 않는다), 앞뒤 | `expect.history` (`from`, `to`. 줄에 `note` 를 적으면 이력의 그 줄에 남은 사유도 견준다 [AD-557]) |
   | `simulation` | 규칙 (`ruleNo`)을 꺼 둔 Pack (`variant`)에서 꺼 둔 규칙을 켠 것으로 돌려 본 조치 (조치의 목록의 차례로 놓고 견준다: 돌려 본 것은 만드는 차례로 온다). 그 규칙의 조치가 저장되지 않았고, 돌려 본 뒤에도 그 변동의 저장된 조치가 그대로인가 | `expectFrom`: 전수 대조의 그 변동의 조치. 고치지 않은 Pack 의 실행에서 저장된 조치도 같은 정답과 견준다 |
   | `role-table` | 역할마다의 사용자 (`usersByRole`)가 줄마다의 요청 (`rows`: `method`, `path`, `body`)을 권한 때문에 막히는가. 허용은 200 이나 권한을 지난 뒤의 거부 (400, 409, 415, 422. 415 는 파일 없이 보낸 판 올리기다: E-29), 거부는 403 이다. 그 밖의 답은 어느 쪽으로도 치지 않는다 (실패) | 줄마다 역할의 `allowed` 또는 `forbidden` |
   | `audit-complete` | 그 사용자 (`user`)로 보낸 요청 (`requests`: `method`, `path`, `body`, `status`)이 적은 상태로 답했고, 빠짐없이 감사 기록의 조회 결과에 있는가: 요청마다 시작과 결과의 두 줄이거나 거부의 한 줄이고, 줄에 적힌 응답의 상태가 보낸 요청의 것과 짝이 맞는다 | 요청마다의 `status` |

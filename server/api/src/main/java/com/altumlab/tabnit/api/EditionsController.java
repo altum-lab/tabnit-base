@@ -63,9 +63,12 @@ class EditionsController {
 
 	private final com.altumlab.tabnit.link.QuarantinedRows quarantined;
 
+	private final ChangeNotices changeNotices;
+
 	EditionsController(EditionProcessing processing, EditionRecords editions, PackDefinitions packs,
 			EntityViews entityViews, ActionRecords actions, EditionComparisons comparisons,
-			com.altumlab.tabnit.link.QuarantinedRows quarantined) {
+			com.altumlab.tabnit.link.QuarantinedRows quarantined, ChangeNotices changeNotices) {
+		this.changeNotices = changeNotices;
 		this.quarantined = quarantined;
 		this.comparisons = comparisons;
 		this.entityViews = entityViews;
@@ -277,6 +280,13 @@ class EditionsController {
 		}
 		Edition edition = this.editions.findEdition(ingest.editionId())
 			.orElseThrow(() -> new IllegalStateException("투입한 판 " + ingest.editionId() + " 을 읽지 못했습니다."));
+		if (ingest.outcome() == IngestOutcome.ACCEPTED) {
+			// 새 판에서 변동이 나왔으면 규칙 관리자와 데이터 관리자에게 알린다: 판마다 하나다 (카드 E-35, D2 AD-560).
+			// 넣은 사람은 이 요청의 로그인이다. 예약 수집처럼 로그인이 없이 들어온 판이면 없다.
+			org.springframework.security.core.Authentication who = org.springframework.security.core.context.SecurityContextHolder
+				.getContext().getAuthentication();
+			this.changeNotices.detected(edition, result.editionChanges(), who == null ? null : who.getName());
+		}
 		// 바뀐 값에 붙일 속성의 이름표는 Pack 의 정의에서 읽는다 (D2 AD-367).
 		// 개체는 유형, 키, 표시 이름과 함께 준다. 표시 이름은 그 판의 적용일의 값이다 (D2 AD-349, AD-381).
 		Map<String, EntityViews.Item> entities = this.entityViews

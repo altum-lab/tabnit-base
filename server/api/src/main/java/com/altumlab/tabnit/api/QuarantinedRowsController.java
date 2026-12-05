@@ -30,6 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class QuarantinedRowsController {
 
+	private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(QuarantinedRowsController.class);
+
 	static final String PATH = "/api/v1/quarantined-rows";
 
 	static final String DECISIONS_PATH = "/api/v1/quarantine-decisions";
@@ -42,7 +44,14 @@ class QuarantinedRowsController {
 
 	private final EditionProcessing processing;
 
-	QuarantinedRowsController(QuarantinedRows rows, PackDefinitions packs, EditionProcessing processing) {
+	private final com.altumlab.tabnit.link.EditionRecords editions;
+
+	private final ChangeNotices changeNotices;
+
+	QuarantinedRowsController(QuarantinedRows rows, PackDefinitions packs, EditionProcessing processing,
+			com.altumlab.tabnit.link.EditionRecords editions, ChangeNotices changeNotices) {
+		this.editions = editions;
+		this.changeNotices = changeNotices;
 		this.rows = rows;
 		this.packs = packs;
 		this.processing = processing;
@@ -182,6 +191,12 @@ class QuarantinedRowsController {
 		AuditTrail.detail("outcome", outcome.result().ingest().outcome().name());
 		if (accepted) {
 			AuditTrail.detail("editionId", outcome.result().ingest().editionId());
+			// 승인해 넣은 행도 판이다: 변동이 나왔으면 판 올리기와 같게 알린다 (카드 E-35, D2 AD-560).
+			this.editions.findEdition(outcome.result().ingest().editionId())
+				.ifPresentOrElse(edition -> this.changeNotices.detected(edition, outcome.result().editionChanges(),
+						authentication.getName()),
+						() -> log.error("승인해 넣은 판 {} 을 읽지 못해 변동을 알리지 못했습니다. 판과 변동의 처리는 저장되어 있습니다.",
+								outcome.result().ingest().editionId()));
 		}
 		return new DecisionResponse(row,
 				new Released(outcome.result().ingest().outcome().name(), accepted ? outcome.result().ingest().editionId() : null,

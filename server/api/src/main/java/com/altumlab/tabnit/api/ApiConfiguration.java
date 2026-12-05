@@ -365,13 +365,20 @@ class ApiConfiguration implements WebMvcConfigurer {
 	}
 
 	@Bean
-	ActionDecisions actionDecisions(DataSource dataSource, MailDelivery mailDelivery) {
-		return new ActionDecisions(dataSource, mailDelivery);
+	ActionDecisions actionDecisions(DataSource dataSource, MailDelivery mailDelivery, ChangeNotices changeNotices) {
+		// 조치가 완료되면 규칙 관리자에게도 알린다 (D2 AD-560). 누구인지는 완료할 때마다 묻는다.
+		return new ActionDecisions(dataSource, mailDelivery, changeNotices::completionWatchers);
 	}
 
 	@Bean
-	com.altumlab.tabnit.rules.ActionNotifications actionNotifications(DataSource dataSource) {
-		return new com.altumlab.tabnit.rules.ActionNotifications(dataSource);
+	com.altumlab.tabnit.rules.ActionNotifications actionNotifications(DataSource dataSource, MailDelivery mailDelivery) {
+		return new com.altumlab.tabnit.rules.ActionNotifications(dataSource, mailDelivery);
+	}
+
+	/** 변동이 감지된 판의 알림과 완료의 알림을 누가 받는지 (카드 E-35, D2 AD-560). */
+	@Bean
+	ChangeNotices changeNotices(UserAccounts accounts, com.altumlab.tabnit.rules.ActionNotifications notifications) {
+		return new ChangeNotices(accounts, notifications);
 	}
 
 	@Bean

@@ -35,11 +35,12 @@ class MockMailsController {
 	}
 
 	/** 규격의 MockMail. */
-	record Item(long id, String recipient, String kind, String actionId, String packId, String changeEventId, String title,
-			String body, Instant sentAt, String mailStatus) {
+	record Item(long id, String recipient, String kind, String actionId, String packId, String changeEventId, String inputSourceId,
+			String editionId, String title, String body, Instant sentAt, String mailStatus) {
 		static Item of(ActionNotification notification) {
 			return new Item(notification.id(), notification.recipient(), notification.kind().name(), notification.actionId(),
-					notification.packId(), notification.changeEventId(), notification.title(), notification.body(),
+					notification.packId(), notification.changeEventId(), notification.inputSourceId(), notification.editionId(),
+					notification.title(), notification.body(),
 					notification.mailSentAt(), notification.mailStatus().name());
 		}
 	}

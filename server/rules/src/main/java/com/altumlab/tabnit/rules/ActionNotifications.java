@@ -30,9 +30,25 @@ public class ActionNotifications {
     /** 전체 수, 안 읽은 수, 그 쪽을 한 시점의 것으로 읽는다. */
     private final TransactionTemplate snapshot;
 
+    /** 판의 알림을 넣는 트랜잭션: 받는 사람 모두에게 생기거나 아무에게도 생기지 않는다. */
+    private final TransactionTemplate write;
+
+    /** 판의 알림을 만들 때 메일을 어떻게 다루는가. */
+    private final MailDelivery delivery;
+
+    /** 메일을 보내지 않는 것으로 만든다 ({@link MailDelivery#NONE}). */
     public ActionNotifications(DataSource dataSource) {
+        this(dataSource, MailDelivery.NONE);
+    }
+
+    /**
+     * @param delivery 판의 알림의 메일을 어떻게 다루는가. 설치 설정이 정한 것을 부르는 쪽이 넘긴다 (D2 AD-508)
+     */
+    public ActionNotifications(DataSource dataSource, MailDelivery delivery) {
         Objects.requireNonNull(dataSource, "데이터 원본은 반드시 있어야 합니다");
+        this.delivery = Objects.requireNonNull(delivery, "메일을 다루는 방식은 반드시 있어야 합니다");
         this.jdbc = new JdbcTemplate(dataSource);
+        this.write = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         this.snapshot = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         this.snapshot.setReadOnly(true);
         this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -62,11 +78,12 @@ public class ActionNotifications {
                         "select count(*) from action_notification n where n.recipient = ? and n.read_at is null", Integer.class,
                         recipient);
                 List<ActionNotification> items = jdbc.query("""
-                        select n.id, n.recipient, n.kind, a.id as action_id, a.pack_id, s.change_event_id, n.actor, n.created_at,
+                        select n.id, n.recipient, n.kind, a.id as action_id, coalesce(a.pack_id, n.pack_id) as pack_id,
+                               s.change_event_id, n.input_source_id, n.edition_id, n.actor, n.created_at,
                                n.read_at, n.title, n.body, n.mail_status, n.mail_sent_at
                           from action_notification n
-                          join action a on a.id_hash = n.action_id_hash
-                          join impact_scope s on s.change_event_hash = a.change_event_hash
+                          left join action a on a.id_hash = n.action_id_hash
+                          left join impact_scope s on s.change_event_hash = a.change_event_hash
                         """ + where + " order by n.created_at desc, n.id desc limit ? offset ?", ActionNotifications::read,
                         recipient, limit, offset);
                 return new NotificationPage(items, total == null ? 0 : total, unread == null ? 0 : unread);
@@ -74,6 +91,33 @@ public class ActionNotifications {
         }
         catch (DataAccessException | TransactionException e) {
             throw new ActionStorageException("알림을 읽지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
+    }
+
+    /**
+     * 변동이 감지된 판을 알린다 (D2 AD-560): 받는 사람마다 알림 하나다. 그 판을 넣은 사람 자신에게는 알리지 않는다. 받는
+     * 사람이 겹치면 한 번만 알린다. 누가 받는지는 부르는 쪽이 정한다 (이 모듈은 사용자와 역할을 모른다). 같은 판으로 두 번
+     * 부르면 두 번 생긴다: 판마다 한 번 부르는 것은 부르는 쪽이 지킨다.
+     *
+     * @param when 그 판을 받은 때. 밖에서 받는다
+     * @return 만든 알림의 수
+     * @throws IllegalArgumentException 변동이 하나도 없는 판일 때, 받는 사람의 아이디가 비었거나 저장할 수 없을 때
+     */
+    public int changeDetected(ChangeNotice notice, Collection<String> recipients, Instant when) {
+        Objects.requireNonNull(notice, "알릴 판은 반드시 있어야 합니다");
+        Objects.requireNonNull(recipients, "받는 사람은 반드시 있어야 합니다");
+        Objects.requireNonNull(when, "받은 때는 반드시 있어야 합니다");
+        if (notice.total() == 0) {
+            throw new IllegalArgumentException("변동이 없는 판은 알리지 않습니다. 변동이 있는 판만 넘기세요.");
+        }
+        recipients.forEach(ActionNotifications::requireRecipient);
+        try {
+            Integer made = write.execute(tx -> ActionNotifier.changeDetected(jdbc, delivery, notice, recipients,
+                    OffsetDateTime.ofInstant(when.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC)));
+            return made == null ? 0 : made;
+        }
+        catch (DataAccessException | TransactionException e) {
+            throw new ActionStorageException("변동이 감지된 판의 알림을 저장하지 못했습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
         }
     }
 
@@ -98,11 +142,12 @@ public class ActionNotifications {
                 Integer total = jdbc.queryForObject("select count(*) from action_notification n where n.mail_status = 'MOCK_SENT'",
                         Integer.class);
                 List<ActionNotification> items = jdbc.query("""
-                        select n.id, n.recipient, n.kind, a.id as action_id, a.pack_id, s.change_event_id, n.actor, n.created_at,
+                        select n.id, n.recipient, n.kind, a.id as action_id, coalesce(a.pack_id, n.pack_id) as pack_id,
+                               s.change_event_id, n.input_source_id, n.edition_id, n.actor, n.created_at,
                                n.read_at, n.title, n.body, n.mail_status, n.mail_sent_at
                           from action_notification n
-                          join action a on a.id_hash = n.action_id_hash
-                          join impact_scope s on s.change_event_hash = a.change_event_hash
+                          left join action a on a.id_hash = n.action_id_hash
+                          left join impact_scope s on s.change_event_hash = a.change_event_hash
                          where n.mail_status = 'MOCK_SENT'
                          order by n.mail_sent_at desc, n.id desc limit ? offset ?
                         """, ActionNotifications::read, limit, offset);
@@ -119,7 +164,8 @@ public class ActionNotifications {
         OffsetDateTime mailSentAt = rs.getObject("mail_sent_at", OffsetDateTime.class);
         return new ActionNotification(rs.getLong("id"), rs.getString("recipient"),
                 ActionNotification.Kind.valueOf(rs.getString("kind")), rs.getString("action_id"), rs.getString("pack_id"),
-                rs.getString("change_event_id"), rs.getString("actor"),
+                rs.getString("change_event_id"), rs.getString("input_source_id"), rs.getString("edition_id"),
+                rs.getString("actor"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(), readAt == null ? null : readAt.toInstant(),
                 rs.getString("title"), rs.getString("body"), ActionNotification.MailStatus.valueOf(rs.getString("mail_status")),
                 mailSentAt == null ? null : mailSentAt.toInstant());

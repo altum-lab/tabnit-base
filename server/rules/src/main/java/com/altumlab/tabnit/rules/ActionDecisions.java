@@ -55,6 +55,9 @@ public class ActionDecisions {
 
     private final ActionRecords records;
 
+    /** 완료를 지켜보는 사람들을 주는 곳 (D2 AD-560). */
+    private final java.util.function.Supplier<? extends java.util.Collection<String>> completionWatchers;
+
     /** 메일을 보내지 않는 것으로 만든다 ({@link MailDelivery#NONE}). */
     public ActionDecisions(DataSource dataSource) {
         this(dataSource, MailDelivery.NONE);
@@ -64,7 +67,18 @@ public class ActionDecisions {
      * @param delivery 알림의 메일을 어떻게 다루는가. 설치 설정이 정한 것을 부르는 쪽이 넘긴다 (D2 AD-508)
      */
     public ActionDecisions(DataSource dataSource, MailDelivery delivery) {
+        this(dataSource, delivery, List::of);
+    }
+
+    /**
+     * @param delivery 알림의 메일을 어떻게 다루는가. 설치 설정이 정한 것을 부르는 쪽이 넘긴다 (D2 AD-508)
+     * @param completionWatchers 조치가 완료될 때 담당자와 확정한 사람에 더해 알릴 사람들의 아이디를 주는 곳 (D2 AD-560).
+     *        완료하는 요청마다 한 번 묻는다 (여러 조치를 한 번에 완료해도 한 번). 읽지 못하면 완료하지 않는다. 이 모듈은 사용자와 역할을 모른다: 누구인지는 부르는 쪽이 정한다
+     */
+    public ActionDecisions(DataSource dataSource, MailDelivery delivery,
+            java.util.function.Supplier<? extends java.util.Collection<String>> completionWatchers) {
         Objects.requireNonNull(dataSource, "데이터 원본은 반드시 있어야 합니다");
+        this.completionWatchers = Objects.requireNonNull(completionWatchers, "완료를 지켜보는 사람들을 주는 곳은 반드시 있어야 합니다");
         this.delivery = Objects.requireNonNull(delivery, "메일을 다루는 방식은 반드시 있어야 합니다");
         this.jdbc = new JdbcTemplate(dataSource);
         this.transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
@@ -279,12 +293,47 @@ public class ActionDecisions {
     /** 잠근 조치의 상태를 바꾸고 이력과 알림을 남긴다. 트랜잭션 안에서, {@link #inspect} 가 된다고 한 것에만 부른다. */
     private ActionWithHistory change(String actionId, String hash, Inspected now, ActionStatus to, String decidedBy, String note,
             OffsetDateTime when) {
-        return change(actionId, hash, now, to, decidedBy, note, when, null);
+        return change(actionId, hash, now, to, decidedBy, note, when, null, watchers(to));
     }
 
-    /** 위와 같고, 변동 이벤트에 한 일 때문에 바뀌는 것이면 그 까닭을 이력에 남긴다 (D2 AD-460). */
+    /**
+     * 그 상태로 바뀔 때 함께 알릴 "지켜보는 사람들" (D2 AD-560). 완료일 때만 묻는다. 트랜잭션마다 한 번만 부른다: 여러 조치를
+     * 한 번에 완료할 때 조치마다 받는 사람이 달라지지 않는다.
+     *
+     * <p>읽지 못하거나 받은 아이디가 쓸 수 없는 것이면 완료하지 않는다: 조치와 알림은 함께 저장되거나 함께 저장되지 않는다.
+     */
+    /** 알림의 받는 사람의 길이의 한도 (D5 action_notification 의 recipient). */
+    private static final int MAX_RECIPIENT_LENGTH = 200;
+
+    private List<String> watchers(ActionStatus to) {
+        if (to != ActionStatus.DONE) {
+            return List.of();
+        }
+        List<String> watchers;
+        try {
+            watchers = new ArrayList<>(completionWatchers.get());
+        }
+        catch (RuntimeException e) {
+            throw new ActionStorageException("완료를 알릴 사람을 읽지 못해 조치를 완료하지 않았습니다. 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+        }
+        for (String watcher : watchers) {
+            if (watcher == null || watcher.isBlank() || !ActionGenerator.storable(watcher)
+                    || watcher.length() > MAX_RECIPIENT_LENGTH) {
+                throw new ActionStorageException("완료를 알릴 사람의 아이디가 비었거나, 너무 길거나, 저장할 수 없는 글자가 있어 조치를 완료하지 않았습니다."
+                        + " 사용자의 아이디를 확인한 뒤 다시 시도하세요.", null);
+            }
+        }
+        return watchers;
+    }
+
+    /** 위와 같고, 변동 이벤트에 한 일 때문에 바뀌는 것이면 그 까닭을 이력에 남긴다 (D2 AD-460). 지켜보는 사람에게는 알리지 않는다. */
     private ActionWithHistory change(String actionId, String hash, Inspected now, ActionStatus to, String decidedBy, String note,
             OffsetDateTime when, ActionDecision.Cause cause) {
+        return change(actionId, hash, now, to, decidedBy, note, when, cause, List.of());
+    }
+
+    private ActionWithHistory change(String actionId, String hash, Inspected now, ActionStatus to, String decidedBy, String note,
+            OffsetDateTime when, ActionDecision.Cause cause, List<String> watchers) {
         jdbc.update("update action set status = ? where id_hash = ? and id = ?", to.name(), hash, actionId);
         jdbc.update("""
                 insert into action_history (action_id_hash, seq, from_status, to_status, decided_by, decided_at, note, cause)
@@ -307,7 +356,8 @@ public class ActionDecisions {
             ActionNotifier.restored(jdbc, delivery, changed.action(), decidedBy, when);
         }
         else {
-            ActionNotifier.statusChanged(jdbc, delivery, changed.action(), to, confirmedBy, decidedBy, when);
+            // 완료면 지켜보는 사람들에게도 알린다 (D2 AD-560).
+            ActionNotifier.statusChanged(jdbc, delivery, changed.action(), to, confirmedBy, decidedBy, when, watchers);
         }
         return changed;
     }
@@ -493,6 +543,10 @@ public class ActionDecisions {
                     return new ActionBulkRejectedException(to, seen.size(), refusals);
                 }
                 List<ActionWithHistory> changed = new ArrayList<>();
+                // 지켜보는 사람들은 한 번만 묻는다: 이 묶음의 모든 조치가 같은 사람들에게 알린다. 바꿀 조치가 하나도 없으면
+                // (모두 다시 보낸 것이다) 묻지 않는다: 하나씩 바꿀 때와 같다.
+                boolean anyToChange = seen.stream().anyMatch(item -> !inspected.get(item.actionId()).resend());
+                List<String> watchers = anyToChange ? watchers(to) : List.of();
                 for (Seen item : seen) {
                     Inspected now = inspected.get(item.actionId());
                     if (now.resend()) {
@@ -500,7 +554,8 @@ public class ActionDecisions {
                             .orElseThrow(() -> new IllegalStateException("조치 " + item.actionId() + " 을(를) 읽지 못했습니다.")));
                     }
                     else {
-                        changed.add(change(item.actionId(), hashById.get(item.actionId()), now, to, decidedBy, note, when));
+                        changed.add(change(item.actionId(), hashById.get(item.actionId()), now, to, decidedBy, note, when, null,
+                                watchers));
                     }
                 }
                 return changed;

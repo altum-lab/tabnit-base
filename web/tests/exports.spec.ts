@@ -160,6 +160,29 @@ test("영향 대상을 받으면 행의 수가 화면의 영향 대상의 수와
   expect(json.targets.length).toBe(total);
 });
 
+// D-37 (D2 AD-558): 관계 지도에 그려진 노드의 목록을 받는다. 파일의 행 수 = 지도의 노드의 수.
+test("지도의 노드를 CSV 로 받으면 행의 수와 차례가 지도의 노드와 같다", async ({ page }) => {
+  await page.goto("/relations");
+  await page.getByLabel("개체 id").fill("e2e|T|many");
+  await page.getByLabel("조회 시점").fill("2026-03-01");
+  await page.getByRole("button", { name: "조회" }).click();
+  await expect(page.getByTestId("relation-map")).toBeVisible();
+  const shown = await page
+    .getByRole("list", { name: "지도의 노드" })
+    .locator("li")
+    .evaluateAll((items) => items.map((item) => item.getAttribute("data-node-id")));
+  expect(shown.length).toBeGreaterThan(50);
+
+  const file = await download(page, "지도의 노드 내보내기", "CSV");
+
+  expect(file.name).toBe("relation-map-nodes-2026-03-01.csv");
+  const rows = csv(file.text);
+  expect(rows[0]).toEqual(["조회 시점", "개체 id", "유형", "키", "이름", "깊이"]);
+  expect(rows.slice(1).map((row) => row[1])).toEqual(shown);
+  const json = JSON.parse((await download(page, "지도의 노드 내보내기", "JSON")).text) as { nodes: { entityId: string }[] };
+  expect(json.nodes.map((node) => node.entityId)).toEqual(shown);
+});
+
 test("받지 못하면 서버가 알린 까닭을 보이고 다시 받을 수 있다", async ({ page }) => {
   await page.goto("/relations");
   await page.getByLabel("개체 id").fill("e2e|T|me");

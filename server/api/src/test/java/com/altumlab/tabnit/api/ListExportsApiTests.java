@@ -108,6 +108,63 @@ class ListExportsApiTests {
 				"종료일", "입력 자료", "판");
 	}
 
+	// D-37 (D2 AD-558): 관계 지도에 그려진 노드의 목록을 내보낸다. 파일의 행 수 = 지도의 노드의 수.
+	@Test
+	void 관계_지도의_노드를_내보낸_파일은_지도의_노드와_수와_순서가_같다() throws Exception {
+		String packId = "ex-map-nodes";
+		load(packId);
+		String entityId = packId + "|의료사업|P-01";
+		String map = this.mvc
+			.perform(get("/api/v1/relation-map").with(OFFICER).param("entityId", entityId).param("asOf", "2026-02-01")
+				.param("depth", "2"))
+			.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		List<String> nodes = JsonPath.read(map, "$.nodes[*].entityId");
+		List<Integer> depths = JsonPath.read(map, "$.nodes[*].depth");
+		assertThat(nodes).as("노드가 둘 이상이어야 이 시험에 뜻이 있다").hasSizeGreaterThan(1);
+
+		MockHttpServletResponse response = this.mvc
+			.perform(get("/api/v1/relation-map-node-exports").with(OFFICER).param("entityId", entityId)
+				.param("asOf", "2026-02-01").param("depth", "2").param("format", "csv"))
+			.andExpect(status().isOk())
+			.andExpect(header().string("Content-Type", "text/csv;charset=UTF-8"))
+			.andExpect(header().string("Content-Disposition", "attachment; filename=\"relation-map-nodes-2026-02-01.csv\""))
+			.andReturn().getResponse();
+		List<List<String>> rows = csv(response.getContentAsByteArray());
+		List<String> header = rows.get(0);
+		List<List<String>> data = rows.subList(1, rows.size());
+		assertThat(header).containsExactly("조회 시점", "개체 id", "유형", "키", "이름", "깊이");
+		assertThat(data).extracting(row -> row.get(1)).containsExactlyElementsOf(nodes);
+		assertThat(data).extracting(row -> row.get(5)).containsExactlyElementsOf(depths.stream().map(String::valueOf).toList());
+		assertThat(data).extracting(row -> row.get(0)).containsOnly("2026-02-01");
+		assertThat(data).allSatisfy(row -> assertThat(row).hasSameSizeAs(header));
+		// 가운데 개체가 첫 줄이고 깊이는 0 이다. 유형의 이름표와 키가 적힌다.
+		assertThat(data.get(0).get(1)).isEqualTo(entityId);
+		assertThat(data.get(0).get(5)).isEqualTo("0");
+		assertThat(data.get(0).get(3)).isEqualTo("P-01");
+
+		// JSON 은 지도의 답과 같은 모양이다 (간선도 함께). 두 번 받아도 같은 바이트다.
+		String url = "/api/v1/relation-map-node-exports?entityId=" + entityId + "&asOf=2026-02-01&depth=2&format=json";
+		String json = this.mvc.perform(get(url).with(OFFICER)).andExpect(status().isOk())
+			.andExpect(header().string("Content-Disposition", "attachment; filename=\"relation-map-nodes-2026-02-01.json\""))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		assertThat(JsonPath.<List<String>>read(json, "$.nodes[*].entityId")).containsExactlyElementsOf(nodes);
+		assertThat(JsonPath.<String>read(json, "$.centerEntityId")).isEqualTo(entityId);
+		assertThat(this.mvc.perform(get(url).with(OFFICER)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8))
+			.isEqualTo(json);
+
+		// 틀린 요청은 지도의 조회와 같게 거부한다.
+		this.mvc.perform(get("/api/v1/relation-map-node-exports").with(OFFICER).param("format", "csv"))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code", is("MISSING_ENTITY_ID")));
+		this.mvc.perform(get("/api/v1/relation-map-node-exports").with(OFFICER).param("entityId", entityId).param("depth", "9")
+				.param("format", "csv"))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code", is("INVALID_DEPTH")));
+		this.mvc.perform(get("/api/v1/relation-map-node-exports").with(OFFICER).param("entityId", entityId)
+				.param("format", "xml"))
+			.andExpect(status().isBadRequest());
+		this.mvc.perform(get("/api/v1/relation-map-node-exports").param("entityId", entityId).param("format", "csv"))
+			.andExpect(status().isUnauthorized());
+	}
+
 	@Test
 	void 두_번_받은_파일은_글자까지_같다() throws Exception {
 		String packId = "ex-twice";

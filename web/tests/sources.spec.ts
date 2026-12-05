@@ -144,6 +144,8 @@ test("소스 화면은 예약을 보이기만 하고, 수집의 이력을 편다
     for (const source of body.sources) {
       if (source.name === name) {
         source.scheduleMinutes = 90;
+        // 서버의 답의 모양 그대로다: 간격의 예약이면 종류가 INTERVAL 이다 (카드 C-36, D2 AD-561).
+        source.scheduleKind = "INTERVAL";
         source.scheduledBy = "e2e-someone";
       }
     }

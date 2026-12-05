@@ -100,7 +100,13 @@ class ScheduledCollectionApiTests {
 		System.setProperty(SECRET + "SCH_DB_WRONG", "wrong-made-up-secret-26");
 		System.setProperty(SECRET + "SCH_DB_WRONG_TARGET", target);
 		// 다른 시험이 남긴 소스의 예약이 이 시험에서 돌지 않게, 예약을 모두 지운다 (이 시험의 것은 시험마다 다시 적는다).
-		this.jdbc.update("update connect_source set schedule_minutes = null, scheduled_by = null where schedule_minutes is not null");
+		// (예약의 열이 늘어 함께 비운다: 카드 C-36, V48 의 제약.)
+		this.jdbc.update("""
+				update connect_source
+				   set schedule_minutes = null, scheduled_by = null, schedule_kind = null, schedule_weekday = null,
+				       schedule_hour = null, schedule_minute = null, scheduled_at = null
+				 where schedule_kind is not null
+				""");
 	}
 
 	@AfterEach
@@ -387,6 +393,85 @@ class ScheduledCollectionApiTests {
 		assertThat(versionOf(sourceId)).isEqualTo(seen + 1);
 		// 다시 읽은 버전으로는 된다.
 		schedule(sourceId, seen + 1, "5", DATA_MANAGER).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(seen + 2));
+	}
+
+	// ── C-36: 매시, 매일, 매주의 예약 (D2 AD-561) ───────────────────────────
+
+	@Test
+	void 매시_매일_매주로_예약하면_그_때가_지나야_돌고_틀린_값은_어느_항목인지와_함께_거부한다() throws Exception {
+		String packId = "sch-calendar";
+		Path pack = PackCopies.load(this.dataSource, this.temp.resolve("cal"), packId, text -> text);
+		tableFrom("program_cal", pack.resolve("data/program-v1.csv"));
+		String sourceId = register(sourceBody(packId, "calendar-table", "program_cal", "SCH_DB"));
+
+		long mark = this.audit.lastId();
+		calendar(sourceId, "\"scheduleKind\": \"DAILY\", \"scheduleHour\": 2, \"scheduleMinute\": 0").andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleKind").value("DAILY"))
+			.andExpect(jsonPath("$.scheduleHour").value(2))
+			.andExpect(jsonPath("$.scheduleMinute").value(0))
+			.andExpect(jsonPath("$.scheduleWeekday").doesNotExist())
+			// 간격의 예약이 아니다.
+			.andExpect(jsonPath("$.scheduleMinutes").doesNotExist())
+			.andExpect(jsonPath("$.scheduledBy").value("sch-data"));
+		assertThat(this.audit.after(mark).stream().map(row -> row.action() + " " + row.detail()).toList())
+			.anySatisfy(line -> assertThat(line).startsWith("scheduleSource").contains("scheduleKind=DAILY").contains("scheduleHour=2")
+				.contains("scheduleMinute=0"));
+		this.mvc.perform(get("/api/v1/sources").param("packId", packId).with(OFFICER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.sources[0].scheduleKind").value("DAILY"));
+
+		// 설치의 시간대 (Asia/Seoul)의 02:00 이 지나야 돈다. 예약하기 전에 지나간 오늘의 02:00 으로는 돌지 않는다.
+		java.time.ZoneId seoul = java.time.ZoneId.of("Asia/Seoul");
+		java.time.ZonedDateTime now = Instant.now().atZone(seoul);
+		java.time.ZonedDateTime first = now.toLocalDate().atTime(2, 0).atZone(seoul);
+		if (!first.isAfter(now)) {
+			first = first.plusDays(1);
+		}
+		assertThat(this.scheduler.runDue(first.toInstant().minusSeconds(1))).extracting(CollectionRun::sourceId).doesNotContain(sourceId);
+		assertThat(this.scheduler.runDue(first.toInstant())).extracting(CollectionRun::sourceId).containsExactly(sourceId);
+		// 돌았으면 다음 날의 02:00 까지 돌지 않는다.
+		assertThat(this.scheduler.runDue(first.toInstant().plusSeconds(23 * 3600))).isEmpty();
+		assertThat(this.scheduler.runDue(first.plusDays(1).toInstant())).extracting(CollectionRun::sourceId).containsExactly(sourceId);
+
+		// 매시와 매주도 받는다. 간격으로 되돌릴 수 있다.
+		calendar(sourceId, "\"scheduleKind\": \"HOURLY\", \"scheduleMinute\": 0").andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleKind").value("HOURLY"))
+			.andExpect(jsonPath("$.scheduleHour").doesNotExist());
+		calendar(sourceId, "\"scheduleKind\": \"WEEKLY\", \"scheduleWeekday\": 1, \"scheduleHour\": 6, \"scheduleMinute\": 0")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleKind").value("WEEKLY"))
+			.andExpect(jsonPath("$.scheduleWeekday").value(1))
+			.andExpect(jsonPath("$.scheduleHour").value(6));
+		schedule(sourceId, "10", DATA_MANAGER).andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleKind").value("INTERVAL"))
+			.andExpect(jsonPath("$.scheduleMinutes").value(10))
+			.andExpect(jsonPath("$.scheduleMinute").doesNotExist());
+		calendar(sourceId, "\"scheduleKind\": \"INTERVAL\", \"scheduleMinutes\": 15").andExpect(status().isOk())
+			.andExpect(jsonPath("$.scheduleMinutes").value(15));
+
+		// 틀린 값: 어느 항목인지와 함께 거부한다. 예약은 그대로다.
+		String[][] bad = { { "\"scheduleKind\": \"MONTHLY\"", "scheduleKind" }, { "\"scheduleKind\": 3", "scheduleKind" },
+				{ "\"scheduleKind\": \"DAILY\", \"scheduleMinute\": 0", "scheduleHour" },
+				{ "\"scheduleKind\": \"DAILY\", \"scheduleHour\": 24, \"scheduleMinute\": 0", "scheduleHour" },
+				{ "\"scheduleKind\": \"DAILY\", \"scheduleHour\": \"2\", \"scheduleMinute\": 0", "scheduleHour" },
+				{ "\"scheduleKind\": \"HOURLY\", \"scheduleMinute\": 60", "scheduleMinute" },
+				{ "\"scheduleKind\": \"HOURLY\"", "scheduleMinute" },
+				{ "\"scheduleKind\": \"HOURLY\", \"scheduleMinute\": 0, \"scheduleMinutes\": 5", "scheduleMinutes" },
+				{ "\"scheduleKind\": \"WEEKLY\", \"scheduleWeekday\": 8, \"scheduleHour\": 6, \"scheduleMinute\": 0", "scheduleWeekday" },
+				{ "\"scheduleKind\": \"INTERVAL\"", "scheduleMinutes" },
+				{ "\"scheduleHour\": 2, \"scheduleMinute\": 0", "scheduleKind" } };
+		for (String[] one : bad) {
+			calendar(sourceId, one[0]).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_SOURCE"))
+				.andExpect(jsonPath("$.field").value(one[1]));
+		}
+		this.mvc.perform(get("/api/v1/sources").param("packId", packId).with(OFFICER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.sources[0].scheduleMinutes").value(15));
+	}
+
+	/** 달력의 예약을 적는다. fields 는 JSON 의 항목들 그대로다. */
+	private ResultActions calendar(String sourceId, String fields) throws Exception {
+		return raw("/api/v1/source-schedules",
+				"{ \"sourceId\": \"" + sourceId + "\", \"version\": " + versionOf(sourceId) + ", " + fields + " }", DATA_MANAGER);
 	}
 
 	@Test

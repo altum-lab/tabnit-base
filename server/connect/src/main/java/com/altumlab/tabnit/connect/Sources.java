@@ -20,7 +20,8 @@ import org.springframework.jdbc.core.RowMapper;
 public class Sources {
 
     private static final String COLUMNS = "id, pack_id, name, kind, database_kind, host, port, database_name, table_name, username,"
-            + " url, secret_name, input_source_id, order_columns, enabled, version, created_at, schedule_minutes, scheduled_by";
+            + " url, secret_name, input_source_id, order_columns, enabled, version, created_at, schedule_minutes, scheduled_by,"
+            + " schedule_kind, schedule_weekday, schedule_hour, schedule_minute";
 
     private static final RowMapper<Source> ROW = Sources::read;
 
@@ -86,12 +87,18 @@ public class Sources {
                        set name = ?, database_kind = ?, host = ?, port = ?, database_name = ?, table_name = ?, username = ?,
                            url = ?, secret_name = ?, input_source_id = ?, order_columns = ?, enabled = ?,
                            schedule_minutes = case when ? then schedule_minutes end,
-                           scheduled_by = case when ? then scheduled_by end, version = version + 1
+                           scheduled_by = case when ? then scheduled_by end,
+                           schedule_kind = case when ? then schedule_kind end,
+                           schedule_weekday = case when ? then schedule_weekday end,
+                           schedule_hour = case when ? then schedule_hour end,
+                           schedule_minute = case when ? then schedule_minute end,
+                           scheduled_at = case when ? then scheduled_at end, version = version + 1
                      where id = ? and version = ?
                     """, definition.name(), definition.databaseKind() == null ? null : definition.databaseKind().name(),
                     definition.host(), definition.port(), definition.database(), definition.table(), definition.username(),
                     definition.url(), definition.secretName(), definition.inputSourceId(), joined(definition.orderColumns()), enabled,
-                    keepSchedule, keepSchedule, Long.valueOf(stored.id()),
+                    keepSchedule, keepSchedule, keepSchedule, keepSchedule, keepSchedule, keepSchedule, keepSchedule,
+                    Long.valueOf(stored.id()),
                     expectedVersion);
         }
         catch (DuplicateKeyException e) {
@@ -143,15 +150,38 @@ public class Sources {
      * @throws SourceRejectedException SOURCE_NOT_FOUND, INVALID_SOURCE (간격이 틀렸다), SOURCE_CHANGED (본 뒤에 달라졌다)
      */
     public Source schedule(String id, Integer scheduleMinutes, String scheduledBy, int expectedVersion) {
+        requireSchedule(scheduleMinutes);
+        return schedule(id, scheduleMinutes == null ? null : SourceSchedule.interval(scheduleMinutes), scheduledBy, expectedVersion,
+                null);
+    }
+
+    /**
+     * 위와 같고, 간격이 아닌 달력의 예약 (매시, 매일, 매주)도 받는다 (카드 C-36, D2 AD-561). 앞의 예약은 남지 않는다.
+     *
+     * @param schedule 예약. null 이면 예약을 지운다
+     * @param scheduledAt 예약한 때. 부르는 쪽이 준다. 달력의 예약은 이 뒤의 때부터 돈다: 예약하기 전에 지나간 때로는 돌리지
+     *        않는다. 달력의 예약에는 반드시 있어야 한다. 간격의 예약은 없어도 된다 (예약한 바로 뒤에 돈다)
+     * @throws SourceRejectedException SOURCE_NOT_FOUND, SOURCE_CHANGED (본 뒤에 달라졌다)
+     */
+    public Source schedule(String id, SourceSchedule schedule, String scheduledBy, int expectedVersion, Instant scheduledAt) {
         Source stored = find(id).orElseThrow(() -> new SourceRejectedException("SOURCE_NOT_FOUND", "sourceId",
                 "그런 소스가 없습니다. 소스의 목록을 다시 읽어 확인하세요."));
-        requireSchedule(scheduleMinutes);
-        if (scheduleMinutes != null && (scheduledBy == null || scheduledBy.isBlank() || scheduledBy.indexOf('\u0000') >= 0)) {
+        if (schedule != null && (scheduledBy == null || scheduledBy.isBlank() || scheduledBy.indexOf('\u0000') >= 0)) {
             throw new IllegalArgumentException("누가 예약했는지는 반드시 있어야 합니다");
         }
-        int updated = this.jdbc.update(
-                "update connect_source set schedule_minutes = ?, scheduled_by = ?, version = version + 1 where id = ? and version = ?",
-                scheduleMinutes, scheduleMinutes == null ? null : scheduledBy, Long.valueOf(stored.id()), expectedVersion);
+        if (schedule != null && schedule.kind() != SourceSchedule.Kind.INTERVAL && scheduledAt == null) {
+            throw new IllegalArgumentException("달력의 예약 (매시, 매일, 매주)에는 예약한 때가 반드시 있어야 합니다");
+        }
+        int updated = this.jdbc.update("""
+                update connect_source
+                   set schedule_minutes = ?, scheduled_by = ?, schedule_kind = ?, schedule_weekday = ?, schedule_hour = ?,
+                       schedule_minute = ?, scheduled_at = ?, version = version + 1
+                 where id = ? and version = ?
+                """, schedule == null ? null : schedule.minutes(), schedule == null ? null : scheduledBy,
+                schedule == null ? null : schedule.kind().name(), schedule == null ? null : schedule.weekday(),
+                schedule == null ? null : schedule.hour(), schedule == null ? null : schedule.minute(),
+                schedule == null || scheduledAt == null ? null : Timestamp.from(scheduledAt), Long.valueOf(stored.id()),
+                expectedVersion);
         if (updated == 0) {
             throw new SourceRejectedException("SOURCE_CHANGED", "version",
                     "그 사이 이 소스가 달라졌습니다. 소스의 목록을 다시 읽어 확인한 뒤 예약하세요.");
@@ -170,9 +200,48 @@ public class Sources {
      * @param now 지금. 부르는 쪽이 준다
      */
     public List<Source> due(Instant now) {
+        return due(now, java.time.ZoneOffset.UTC);
+    }
+
+    /**
+     * 위와 같고, 달력의 예약 (매시, 매일, 매주)도 본다 (카드 C-36, D2 AD-561). 식별자의 차례다.
+     *
+     * <p>달력의 예약은, 지금이거나 그 앞의 가장 가까운 예약의 때가 예약한 때보다 뒤이고, 그 때부터 예약이 돌린 수집이 아직
+     * 없으면 돌릴 것이다. 예약하기 전에 지나간 때로는 돌리지 않는다. 놓친 때가 여럿이어도 한 번만 돈다. 사람이 돌린 수집과
+     * 건너뛴 것 (SKIPPED)은 간격의 예약과 같게 본다.
+     *
+     * @param now 지금. 부르는 쪽이 준다
+     * @param zone 설치의 시간대. 달력의 때는 이 시간대의 것이다. 간격의 예약은 시간대와 무관하다
+     */
+    public List<Source> due(Instant now, java.time.ZoneId zone) {
+        java.util.Objects.requireNonNull(now, "지금은 반드시 있어야 합니다");
+        java.util.Objects.requireNonNull(zone, "시간대는 반드시 있어야 합니다");
+        java.util.TreeMap<Long, Source> due = new java.util.TreeMap<>();
+        for (Source source : intervalDue(now)) {
+            due.put(Long.valueOf(source.id()), source);
+        }
+        this.jdbc.query("select " + COLUMNS + """
+                , s.scheduled_at,
+                       (select max(r.started_at) from connect_collection_run r
+                         where r.source_id = s.id and r.trigger_kind = 'SCHEDULED' and r.outcome <> 'SKIPPED') as last_scheduled_run
+                  from connect_source s
+                 where s.enabled and s.schedule_kind in ('HOURLY', 'DAILY', 'WEEKLY')
+                 order by s.id
+                """, row -> {
+            Source source = read(row, 0);
+            Instant at = source.schedule().latestAtOrBefore(now, zone);
+            Timestamp last = row.getTimestamp("last_scheduled_run");
+            if (at.isAfter(row.getTimestamp("scheduled_at").toInstant()) && (last == null || last.toInstant().isBefore(at))) {
+                due.put(Long.valueOf(source.id()), source);
+            }
+        });
+        return List.copyOf(due.values());
+    }
+
+    private List<Source> intervalDue(Instant now) {
         return this.jdbc.query("select " + COLUMNS + """
                   from connect_source s
-                 where s.enabled and s.schedule_minutes is not null
+                 where s.enabled and s.schedule_kind = 'INTERVAL'
                    and not exists (select 1 from connect_collection_run r
                                     where r.source_id = s.id and r.trigger_kind = 'SCHEDULED' and r.outcome <> 'SKIPPED'
                                       and r.started_at > ?::timestamptz - make_interval(mins => s.schedule_minutes))
@@ -183,7 +252,7 @@ public class Sources {
     /** 예약이 있는 쓰는 소스가 하나라도 있는가. 예약을 보는 쪽이 지금 시각을 읽기 전에 묻는다. */
     public boolean anyScheduled() {
         return Boolean.TRUE.equals(this.jdbc.queryForObject(
-                "select exists (select 1 from connect_source where enabled and schedule_minutes is not null)", Boolean.class));
+                "select exists (select 1 from connect_source where enabled and schedule_kind is not null)", Boolean.class));
     }
 
     private static void requireSchedule(Integer scheduleMinutes) {
@@ -227,7 +296,11 @@ public class Sources {
                 split(row.getString("order_columns")));
         int minutes = row.getInt("schedule_minutes");
         Integer schedule = row.wasNull() ? null : minutes;
+        String kind = row.getString("schedule_kind");
+        SourceSchedule calendar = kind == null ? null
+                : new SourceSchedule(SourceSchedule.Kind.valueOf(kind), schedule, (Integer) row.getObject("schedule_weekday"),
+                        (Integer) row.getObject("schedule_hour"), (Integer) row.getObject("schedule_minute"));
         return new Source(String.valueOf(row.getLong("id")), definition, row.getBoolean("enabled"), row.getInt("version"),
-                row.getTimestamp("created_at").toInstant(), schedule, row.getString("scheduled_by"));
+                row.getTimestamp("created_at").toInstant(), schedule, row.getString("scheduled_by"), calendar);
     }
 }

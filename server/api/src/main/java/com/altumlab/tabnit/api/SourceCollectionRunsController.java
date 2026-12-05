@@ -106,6 +106,19 @@ class SourceCollectionRunsController {
 		return Run.of(run);
 	}
 
+	private static final java.util.Set<String> SCHEDULE_FIELDS = java.util.Set.of("sourceId", "version", "scheduleMinutes",
+			"scheduleKind", "scheduleWeekday", "scheduleHour", "scheduleMinute");
+
+	/** 예약의 수 하나. 없거나 null 이면 null. 수여야 한다: 글자, 소수, 참·거짓을 수로 바꿔 받지 않는다. 범위는 connect 가 본다. */
+	private static Integer scheduleNumber(Map<String, Object> body, String field, String label, String range) {
+		Object given = body.get(field);
+		if (given != null && !(given instanceof Integer)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SOURCE", field,
+					"예약의 " + label + "(" + field + ")이 틀렸습니다. " + range + " 사이의 수로 따옴표 없이 넣어 다시 보내세요.");
+		}
+		return (Integer) given;
+	}
+
 	/**
 	 * 소스에 예약을 적거나 지운다 (규격의 scheduleSource). **판 올리기 권한의 일이다**: 예약은 그 소스에서 읽어 온 것을 사람의
 	 * 요청 없이 판으로 넣게 하는 것이다. 소스를 등록하고 고치는 것 (시스템 권한)과 나눈다 (D2 AD-499).
@@ -114,9 +127,10 @@ class SourceCollectionRunsController {
 	@Audited(action = "scheduleSource")
 	SourcesController.SourceView schedule(@RequestBody Map<String, Object> body, Authentication authentication) {
 		for (String field : new TreeSet<>(body.keySet())) {
-			if (!field.equals("sourceId") && !field.equals("scheduleMinutes") && !field.equals("version")) {
+			if (!SCHEDULE_FIELDS.contains(field)) {
 				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SCHEDULE", null,
-						"받지 않는 항목이 있습니다. sourceId (소스의 식별자), version (본 소스의 버전), scheduleMinutes (몇 분마다)만 넣어"
+						"받지 않는 항목이 있습니다. sourceId (소스의 식별자), version (본 소스의 버전), scheduleMinutes (몇 분마다),"
+								+ " scheduleKind (예약의 종류), scheduleWeekday (요일), scheduleHour (시), scheduleMinute (분)만 넣어"
 								+ " 다시 보내세요.");
 			}
 		}
@@ -140,9 +154,46 @@ class SourceCollectionRunsController {
 							+ " 사이의 수로 따옴표 없이 넣거나, 예약을 지우려면 빼고 다시 보내세요.");
 		}
 		Integer minutes = (Integer) given;
+		// 예약의 종류 (카드 C-36, D2 AD-561). 없으면 앞과 같다: 간격이 있으면 간격의 예약이고 없으면 예약을 지운다.
+		Object kindGiven = body.get("scheduleKind");
+		Integer weekday = scheduleNumber(body, "scheduleWeekday", "요일", "1 (월요일) 에서 7 (일요일)");
+		Integer hour = scheduleNumber(body, "scheduleHour", "시", "0 에서 23");
+		Integer minute = scheduleNumber(body, "scheduleMinute", "분", "0 에서 59");
+		if (kindGiven == null) {
+			if (weekday != null || hour != null || minute != null) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SOURCE", "scheduleKind",
+						"예약의 종류(scheduleKind)가 없습니다. 요일, 시, 분으로 예약하려면 HOURLY (매시), DAILY (매일), WEEKLY (매주)"
+								+ " 가운데 하나를 함께 넣어 다시 보내세요.");
+			}
+			AuditTrail.detail("scheduleMinutes", minutes == null ? "" : minutes.toString());
+			try {
+				return SourcesController.view(this.sources.schedule(sourceId, minutes, authentication.getName(), version));
+			}
+			catch (com.altumlab.tabnit.connect.SourceRejectedException e) {
+				throw SourcesController.problem(e);
+			}
+		}
+		com.altumlab.tabnit.connect.SourceSchedule.Kind kind = null;
+		for (com.altumlab.tabnit.connect.SourceSchedule.Kind known : com.altumlab.tabnit.connect.SourceSchedule.Kind.values()) {
+			if (known.name().equals(kindGiven)) {
+				kind = known;
+			}
+		}
+		if (kind == null) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SOURCE", "scheduleKind",
+					"예약의 종류(scheduleKind)가 틀렸습니다. INTERVAL (몇 분마다), HOURLY (매시), DAILY (매일), WEEKLY (매주) 가운데"
+							+ " 하나를 넣어 다시 보내세요.");
+		}
+		AuditTrail.detail("scheduleKind", kind.name());
 		AuditTrail.detail("scheduleMinutes", minutes == null ? "" : minutes.toString());
+		AuditTrail.detail("scheduleWeekday", weekday == null ? "" : weekday.toString());
+		AuditTrail.detail("scheduleHour", hour == null ? "" : hour.toString());
+		AuditTrail.detail("scheduleMinute", minute == null ? "" : minute.toString());
 		try {
-			return SourcesController.view(this.sources.schedule(sourceId, minutes, authentication.getName(), version));
+			// 범위와 종류에 맞는 항목인지는 connect 가 본다. 예약한 때는 여기서 읽어 넘긴다: 달력의 예약은 이 뒤의 때부터 돈다.
+			return SourcesController.view(this.sources.schedule(sourceId,
+					new com.altumlab.tabnit.connect.SourceSchedule(kind, minutes, weekday, hour, minute), authentication.getName(),
+					version, this.clock.instant()));
 		}
 		catch (com.altumlab.tabnit.connect.SourceRejectedException e) {
 			throw SourcesController.problem(e);

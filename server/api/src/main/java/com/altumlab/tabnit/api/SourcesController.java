@@ -62,7 +62,8 @@ class SourcesController {
 	/** 규격의 Source. 비밀 값은 없다: 이름뿐이다. */
 	record SourceView(String id, String packId, String name, String kind, String databaseKind, String host, Integer port,
 			String database, String table, String username, String url, String secretName, String inputSourceId,
-			List<String> orderColumns, boolean enabled, int version, String createdAt, Integer scheduleMinutes, String scheduledBy) {
+			List<String> orderColumns, boolean enabled, int version, String createdAt, Integer scheduleMinutes, String scheduledBy,
+			String scheduleKind, Integer scheduleWeekday, Integer scheduleHour, Integer scheduleMinute) {
 	}
 
 	/** 규격의 SourceList. 이름의 글자 코드 순이다 (connect 가 준 순서 그대로). */
@@ -143,7 +144,7 @@ class SourcesController {
 			}
 			Source updated = this.sources.update(id, definition, enabled, version);
 			// 읽는 곳이나 넣는 곳을 고치면 connect 가 예약을 지운다 (카드 C-26, D2 AD-499). 지워졌으면 남긴다.
-			if (stored.scheduleMinutes() != null && updated.scheduleMinutes() == null) {
+			if (stored.schedule() != null && updated.schedule() == null) {
 				AuditTrail.detail("scheduleCleared", "true");
 			}
 			return view(updated);
@@ -337,6 +338,9 @@ class SourcesController {
 				definition.databaseKind() == null ? null : definition.databaseKind().name(), definition.host(), definition.port(),
 				definition.database(), definition.table(), definition.username(), definition.url(), definition.secretName(),
 				definition.inputSourceId(), definition.orderColumns(), source.enabled(), source.version(), source.createdAt().toString(),
-				source.scheduleMinutes(), source.scheduledBy());
+				source.scheduleMinutes(), source.scheduledBy(), source.schedule() == null ? null : source.schedule().kind().name(),
+				source.schedule() == null ? null : source.schedule().weekday(),
+				source.schedule() == null ? null : source.schedule().hour(),
+				source.schedule() == null ? null : source.schedule().minute());
 	}
 }

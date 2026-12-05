@@ -457,8 +457,8 @@ class ApiConfiguration implements WebMvcConfigurer {
 	 */
 	@Bean
 	SourceCollectionScheduler sourceCollectionScheduler(com.altumlab.tabnit.connect.Sources sources, SourceCollectionRuns runs,
-			Clock clock, @Value("${tabnit.sources.schedule-tick:30s}") java.time.Duration tick) {
-		return new SourceCollectionScheduler(sources, runs, clock, tick);
+			Clock clock, @Value("${tabnit.sources.schedule-tick:30s}") java.time.Duration tick, ZoneId installationZone) {
+		return new SourceCollectionScheduler(sources, runs, clock, tick, installationZone);
 	}
 
 	/**

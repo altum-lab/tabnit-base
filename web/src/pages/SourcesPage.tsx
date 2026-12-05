@@ -7,6 +7,7 @@ import { SourceCollectionRuns } from "./SourceCollectionRuns";
 import { formatInstant } from "../time";
 import { Badge } from "../Badge";
 import { useLastPack } from "../lastPack";
+import { scheduleText } from "./scheduleText";
 
 // 소스 (카드 C-23, D7 "소스", D2 AD-485, AD-489). 시스템 권한이 있는 사람이 밖의 시스템 (데이터베이스, REST API)에서 읽을
 // 것을 등록하고, 연결을 시험하고, 쓰지 않음으로 바꾼다. 서버의 listSources, createSource, updateSource,
@@ -186,7 +187,7 @@ export function SourcesPage() {
           message:
             (enabled ? `소스 ${data.name} 을(를) 다시 씁니다.` : `소스 ${data.name} 을(를) 쓰지 않음으로 바꿨습니다.`) +
             // 서버가 준 것을 견줘 알린다: 읽는 곳이나 넣는 곳을 고치면 서버가 예약을 지운다.
-            (source.scheduleMinutes !== null && data.scheduleMinutes === null ? " 예약이 지워졌습니다." : ""),
+            (source.scheduleKind !== null && data.scheduleKind === null ? " 예약이 지워졌습니다." : ""),
         });
       } else {
         setResult({ ok: false, message: messageOf(error, response.status) });
@@ -388,12 +389,12 @@ export function SourcesPage() {
                   <td data-testid="source-enabled">
                     <Badge tone={source.enabled ? "ok" : "neutral"}>{source.enabled ? "씀" : "쓰지 않음"}</Badge>
                   </td>
-                  <td data-testid="source-schedule" data-minutes={source.scheduleMinutes ?? ""}>
-                    {source.scheduleMinutes === null ? (
+                  <td data-testid="source-schedule" data-minutes={source.scheduleMinutes ?? ""} data-kind={source.scheduleKind ?? ""}>
+                    {source.scheduleKind === null ? (
                       "없음"
                     ) : (
                       <>
-                        {source.scheduleMinutes}분마다 <small>(예약한 사람: {source.scheduledBy})</small>
+                        {scheduleText(source)} <small>(예약한 사람: {source.scheduledBy})</small>
                         {!source.enabled && <small> 쓰지 않는 소스라 돌지 않습니다</small>}
                       </>
                     )}

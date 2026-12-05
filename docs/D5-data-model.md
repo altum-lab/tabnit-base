@@ -979,7 +979,10 @@ connect 는 엔진 밖의 모듈이다 (밖의 시스템에 붙는 코드). [AD-
 | `created_at` | timestamptz | 등록한 때. 부르는 쪽이 준 값이다 | [AD-489] |
 | `order_columns` | text, 없을 수 있음 | 데이터베이스의 소스에서 행의 차례를 정하는 열의 이름을 쉼표로 이어 적은 것 (스키마 V36). 읽어 올 때 그 열들의 값의 글자 코드 순으로 행을 놓는다. 없으면 읽어 오지 못한다. REST API 의 소스에는 없다 (`connect_source_order_columns_ck`) | [AD-492] |
 
-| `schedule_minutes` | integer, 없을 수 있음 | 예약의 간격: 몇 분마다 수집하는가 (스키마 V40). 1 에서 525,600 (한 해)까지. 없으면 예약하지 않는다 (`connect_source_schedule_ck`). 소스가 읽는 곳이나 넣는 곳을 고치면 지운다 | [AD-499] |
+| `schedule_minutes` | integer, 없을 수 있음 | 예약의 간격: 몇 분마다 수집하는가 (스키마 V40). 1 에서 525,600 (한 해)까지. 간격의 예약 (`schedule_kind` = `INTERVAL`)에만 있다 (`connect_source_schedule_ck`, `connect_source_schedule_kind_ck`). 소스가 읽는 곳이나 넣는 곳을 고치면 지운다 | [AD-499] |
+| `schedule_kind` | text, 없을 수 있음 | 예약의 종류 (스키마 V48): `INTERVAL` 몇 분마다, `HOURLY` 매시, `DAILY` 매일, `WEEKLY` 매주. 없으면 예약하지 않는다. 종류마다 있어야 하는 열과 없어야 하는 열을 제약 `connect_source_schedule_kind_ck` 가 지킨다 | [AD-561] |
+| `schedule_weekday`, `schedule_hour`, `schedule_minute` | integer, 없을 수 있음 | 달력의 예약의 때 (스키마 V48): 요일 (1 월 ~ 7 일. 매주에만), 시 (0 ~ 23. 매일과 매주에만), 분 (0 ~ 59. 매시, 매일, 매주). 설치의 시간대의 것이다 | [AD-561] |
+| `scheduled_at` | timestamptz, 없을 수 있음 | 예약한 때 (스키마 V48). 달력의 예약에는 반드시 있다: 그 뒤에 오는 때부터 돈다. 간격의 예약에는 없을 수 있다 | [AD-561] |
 | `scheduled_by` | text, 없을 수 있음 | 누가 예약했는가 (판 올리기 권한이 있는 사람). 예약이 있을 때만 있다 (`connect_source_scheduled_by_ck`) | [AD-499] |
 
 - **비밀 값 (비밀번호, 접속 키)을 담는 열은 없다.** 값은 설치 설정에 있고 여기에는 이름만 있다.

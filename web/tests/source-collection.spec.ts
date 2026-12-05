@@ -107,7 +107,15 @@ test("읽어 오기의 자리에서 소스에 예약을 적고 지운다", async
     scheduleMinutes = body.scheduleMinutes;
     const listed = await (await page.request.get(`/api/v1/sources?packId=${PACK}`)).json();
     const source = listed.sources.find((one: { id: string }) => one.id === body.sourceId);
-    return route.fulfill({ json: { ...source, scheduleMinutes, scheduledBy: scheduleMinutes === null ? null : E2E_OTHER_USER.loginId } });
+    // 서버의 답의 모양 그대로다: 간격의 예약이면 종류가 INTERVAL 이다 (카드 C-36, D2 AD-561).
+    return route.fulfill({
+      json: {
+        ...source,
+        scheduleMinutes,
+        scheduleKind: scheduleMinutes === null ? null : "INTERVAL",
+        scheduledBy: scheduleMinutes === null ? null : E2E_OTHER_USER.loginId,
+      },
+    });
   });
   await login(context, E2E_OTHER_USER);
   await choose(page);
@@ -135,6 +143,71 @@ test("읽어 오기의 자리에서 소스에 예약을 적고 지운다", async
   await expect(row.getByTestId("collector-schedule-result")).toContainText("예약을 지웠습니다");
   await expect(row.getByTestId("collector-schedule")).toContainText("없음");
   expect(sent.map((body) => (body as { scheduleMinutes: number | null }).scheduleMinutes)).toEqual([0, 60, null]);
+});
+
+// C-36 수용 기준 (D2 AD-561): 예약을 매시, 매일, 매주로 적는다. 서버의 답을 지어낸다 (위와 같은 까닭). 그 때에 도는 것과
+// 틀린 값의 거부는 서버의 시험 (ScheduledCollectionApiTests, CollectionRunsTest)이 본다.
+test("예약 방식을 매시, 매일, 매주로 골라 그 때를 적어 저장한다", async ({ context, page }) => {
+  type Sent = { scheduleKind?: string; scheduleHour?: number; scheduleMinute?: number; scheduleWeekday?: number; scheduleMinutes?: number | null };
+  const sent: Sent[] = [];
+  await page.route("**/api/v1/source-schedules", async (route) => {
+    const body = route.request().postDataJSON() as Sent & { sourceId: string };
+    sent.push(body);
+    const listed = await (await page.request.get(`/api/v1/sources?packId=${PACK}`)).json();
+    const source = listed.sources.find((one: { id: string }) => one.id === body.sourceId);
+    return route.fulfill({
+      json: {
+        ...source,
+        scheduleMinutes: null,
+        scheduleKind: body.scheduleKind,
+        scheduleWeekday: body.scheduleWeekday ?? null,
+        scheduleHour: body.scheduleHour ?? null,
+        scheduleMinute: body.scheduleMinute ?? null,
+        scheduledBy: E2E_OTHER_USER.loginId,
+      },
+    });
+  });
+  await login(context, E2E_OTHER_USER);
+  await choose(page);
+  const row = page.getByTestId("source-collector").locator(`li[data-source-name="${SOURCE}"]`);
+  const kind = row.getByLabel(`${SOURCE} 의 예약 방식`);
+  const save = row.getByRole("button", { name: "예약 저장" });
+  await expect(kind).toHaveValue("INTERVAL");
+  await expect(save).toBeDisabled();
+
+  // 매일 02:00.
+  await kind.selectOption("DAILY");
+  await expect(row.getByLabel(`${SOURCE} 의 예약 간격 (분)`)).toHaveCount(0);
+  await row.getByLabel(`${SOURCE} 의 예약 시각`).fill("02:00");
+  await save.click();
+  await expect(row.getByTestId("collector-schedule-result")).toContainText("매일 02:00에 수집하도록 예약했습니다");
+  await expect(row.getByTestId("collector-schedule")).toHaveAttribute("data-kind", "DAILY");
+  await expect(row.getByTestId("collector-schedule")).toContainText("매일 02:00");
+  await expect(row.getByTestId("collector-schedule")).toContainText(E2E_OTHER_USER.loginId);
+  // 저장한 값이 칸에 남는다.
+  await expect(kind).toHaveValue("DAILY");
+  await expect(row.getByLabel(`${SOURCE} 의 예약 시각`)).toHaveValue("02:00");
+
+  // 매주 월요일 06:00.
+  await kind.selectOption("WEEKLY");
+  await row.getByLabel(`${SOURCE} 의 예약 요일`).selectOption("1");
+  await row.getByLabel(`${SOURCE} 의 예약 시각`).fill("06:00");
+  await save.click();
+  await expect(row.getByTestId("collector-schedule")).toContainText("매주 월요일 06:00");
+
+  // 매시 정각.
+  await kind.selectOption("HOURLY");
+  await row.getByLabel(`${SOURCE} 의 예약 분`).fill("0");
+  await save.click();
+  await expect(row.getByTestId("collector-schedule")).toContainText("매시 정각");
+
+  expect(sent.map(({ scheduleKind, scheduleWeekday, scheduleHour, scheduleMinute }) => ({ scheduleKind, scheduleWeekday, scheduleHour, scheduleMinute }))).toEqual([
+    { scheduleKind: "DAILY", scheduleWeekday: undefined, scheduleHour: 2, scheduleMinute: 0 },
+    { scheduleKind: "WEEKLY", scheduleWeekday: 1, scheduleHour: 6, scheduleMinute: 0 },
+    { scheduleKind: "HOURLY", scheduleWeekday: undefined, scheduleHour: undefined, scheduleMinute: 0 },
+  ]);
+  // 달력의 예약에는 간격을 함께 보내지 않는다.
+  expect(sent.every((body) => !("scheduleMinutes" in body))).toBe(true);
 });
 
 // D-35 수용 기준: 변동 감지 화면에서 소스의 수집을 지금 돌리고 (바뀐 것만, 적용일은 오늘), 결과를 한국어로 본다.

@@ -40,7 +40,11 @@ class SourceCollectionScheduler implements SmartLifecycle {
 
 	private ScheduledExecutorService worker;
 
-	SourceCollectionScheduler(Sources sources, SourceCollectionRuns runs, Clock clock, Duration tick) {
+	/** 설치의 시간대. 매시, 매일, 매주의 예약의 때는 이 시간대의 것이다 (카드 C-36, D2 AD-561). */
+	private final java.time.ZoneId zone;
+
+	SourceCollectionScheduler(Sources sources, SourceCollectionRuns runs, Clock clock, Duration tick, java.time.ZoneId zone) {
+		this.zone = java.util.Objects.requireNonNull(zone, "설치의 시간대는 반드시 있어야 합니다");
 		if (tick.isNegative() || (!tick.isZero() && tick.toMillis() < 1)) {
 			throw new IllegalStateException("설치 설정 tabnit.sources.schedule-tick 이 틀렸습니다. 0 (예약을 돌리지 않는다)이나"
 					+ " 1밀리초 이상의 시간 (예: 30s)을 적으세요.");
@@ -59,7 +63,7 @@ class SourceCollectionScheduler implements SmartLifecycle {
 	 */
 	List<CollectionRun> runDue(Instant now) {
 		List<CollectionRun> done = new ArrayList<>();
-		for (Source source : this.sources.due(now)) {
+		for (Source source : this.sources.due(now, this.zone)) {
 			try {
 				done.add(this.runs.scheduled(source, now));
 			}

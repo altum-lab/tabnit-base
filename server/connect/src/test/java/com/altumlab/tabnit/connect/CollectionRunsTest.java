@@ -173,6 +173,123 @@ class CollectionRunsTest {
         assertThat(due(pack, late.plusSeconds(3600))).contains("hourly");
     }
 
+    // ── C-36: 매시, 매일, 매주의 예약 (D2 AD-561) ───────────────────────────
+
+    private static final java.time.ZoneId SEOUL = java.time.ZoneId.of("Asia/Seoul");
+
+    /** 서울의 그 날 그 때. 2026-01-05 는 월요일이다. */
+    private static Instant seoul(String localDateTime) {
+        return java.time.LocalDateTime.parse(localDateTime).atZone(SEOUL).toInstant();
+    }
+
+    private List<String> due(String packId, Instant now, java.time.ZoneId zone) {
+        return this.sources.due(now, zone).stream().filter(one -> one.definition().packId().equals(packId))
+            .map(one -> one.definition().name()).toList();
+    }
+
+    @Test
+    void 매시_매일_매주의_예약을_적고_읽으며_틀린_값은_거부한다() {
+        Source plain = this.sources.register(database("run-calendar-set", "items"), AT);
+        Instant set = seoul("2026-01-05T10:00:00");
+
+        Source hourly = this.sources.schedule(plain.id(), SourceSchedule.hourly(0), "run-data-manager", plain.version(), set);
+        assertThat(hourly.schedule()).isEqualTo(SourceSchedule.hourly(0));
+        // 간격의 예약이 아니다.
+        assertThat(hourly.scheduleMinutes()).isNull();
+        assertThat(hourly.scheduledBy()).isEqualTo("run-data-manager");
+        Source daily = this.sources.schedule(plain.id(), SourceSchedule.daily(2, 0), "run-data-manager", hourly.version(), set);
+        assertThat(daily.schedule()).isEqualTo(SourceSchedule.daily(2, 0));
+        Source weekly = this.sources.schedule(plain.id(), SourceSchedule.weekly(1, 6, 0), "run-data-manager", daily.version(), set);
+        assertThat(weekly.schedule()).isEqualTo(SourceSchedule.weekly(1, 6, 0));
+        // 간격으로 바꾸면 앞의 것이 남지 않는다. 간격의 예약도 같은 모양으로 읽힌다.
+        Source interval = this.sources.schedule(plain.id(), 10, "run-data-manager", weekly.version());
+        assertThat(interval.scheduleMinutes()).isEqualTo(10);
+        assertThat(interval.schedule()).isEqualTo(SourceSchedule.interval(10));
+        // 지운다.
+        Source cleared = this.sources.schedule(plain.id(), (SourceSchedule) null, "run-data-manager", interval.version(), set);
+        assertThat(cleared.schedule()).isNull();
+        assertThat(cleared.scheduledBy()).isNull();
+
+        // 틀린 값: 분, 시, 요일의 범위.
+        assertThatThrownBy(() -> SourceSchedule.hourly(60)).isInstanceOf(SourceRejectedException.class);
+        assertThatThrownBy(() -> SourceSchedule.hourly(-1)).isInstanceOf(SourceRejectedException.class);
+        assertThatThrownBy(() -> SourceSchedule.daily(24, 0)).isInstanceOf(SourceRejectedException.class);
+        assertThatThrownBy(() -> SourceSchedule.weekly(0, 6, 0)).isInstanceOf(SourceRejectedException.class);
+        assertThatThrownBy(() -> SourceSchedule.weekly(8, 6, 0)).isInstanceOf(SourceRejectedException.class);
+        // 달력의 예약은 예약한 때가 있어야 한다.
+        assertThatThrownBy(() -> this.sources.schedule(plain.id(), SourceSchedule.hourly(0), "run-data-manager", cleared.version(), null))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 매시_매일_매주의_예약은_그_때가_지나야_돌릴_것이고_예약하기_전의_때로는_돌리지_않는다() {
+        String pack = "run-calendar-due";
+        // 월요일 10:00 에 예약한다: 매시 정각, 매일 02:00, 매주 월 06:00.
+        Instant set = seoul("2026-01-05T10:00:00");
+        Source hourly = this.sources.register(database(pack, "a-hourly"), AT);
+        hourly = this.sources.schedule(hourly.id(), SourceSchedule.hourly(0), "run-data-manager", hourly.version(), set);
+        Source daily = this.sources.register(database(pack, "b-daily"), AT);
+        daily = this.sources.schedule(daily.id(), SourceSchedule.daily(2, 0), "run-data-manager", daily.version(), set);
+        Source weekly = this.sources.register(database(pack, "c-weekly"), AT);
+        weekly = this.sources.schedule(weekly.id(), SourceSchedule.weekly(1, 6, 0), "run-data-manager", weekly.version(), set);
+
+        // 예약한 바로 뒤에는 아무것도 돌리지 않는다: 오늘 02:00 과 06:00 은 예약하기 전이다 (간격의 예약과 다르다).
+        assertThat(due(pack, set.plusSeconds(1), SEOUL)).isEmpty();
+        assertThat(due(pack, seoul("2026-01-05T10:59:59"), SEOUL)).isEmpty();
+        // 11:00 부터 매시의 것이 돈다. 두 번 물어도 같다.
+        assertThat(due(pack, seoul("2026-01-05T11:00:00"), SEOUL)).containsExactly("a-hourly");
+        assertThat(due(pack, seoul("2026-01-05T11:00:00"), SEOUL)).containsExactly("a-hourly");
+        this.runs.record(run(hourly, CollectionRun.Trigger.SCHEDULED, seoul("2026-01-05T11:00:20"), CollectionRun.Outcome.ACCEPTED));
+        // 돌았으면 다음 정각까지 돌리지 않는다.
+        assertThat(due(pack, seoul("2026-01-05T11:59:59"), SEOUL)).isEmpty();
+        assertThat(due(pack, seoul("2026-01-05T12:00:00"), SEOUL)).containsExactly("a-hourly");
+        // 놓친 때가 여럿이어도 한 번만 돈다.
+        this.runs.record(run(hourly, CollectionRun.Trigger.SCHEDULED, seoul("2026-01-06T01:30:00"), CollectionRun.Outcome.FAILED));
+        assertThat(due(pack, seoul("2026-01-06T01:59:59"), SEOUL)).isEmpty();
+
+        // 다음 날 02:00 에 매일의 것이 돈다.
+        assertThat(due(pack, seoul("2026-01-06T02:00:00"), SEOUL)).containsExactly("a-hourly", "b-daily");
+        // 건너뛴 것은 돈 것이 아니다. 사람이 돌린 것은 예약의 때를 바꾸지 않는다.
+        this.runs.record(run(daily, CollectionRun.Trigger.SCHEDULED, seoul("2026-01-06T02:00:10"), CollectionRun.Outcome.SKIPPED));
+        this.runs.record(run(daily, CollectionRun.Trigger.MANUAL, seoul("2026-01-06T02:00:20"), CollectionRun.Outcome.ACCEPTED));
+        assertThat(due(pack, seoul("2026-01-06T02:01:00"), SEOUL)).contains("b-daily");
+        this.runs.record(run(daily, CollectionRun.Trigger.SCHEDULED, seoul("2026-01-06T02:01:10"), CollectionRun.Outcome.UNCHANGED));
+        assertThat(due(pack, seoul("2026-01-07T01:59:59"), SEOUL)).doesNotContain("b-daily");
+        assertThat(due(pack, seoul("2026-01-07T02:00:00"), SEOUL)).contains("b-daily");
+
+        // 매주의 것은 다음 월요일 06:00 에 돈다: 그 전의 날들에는 돌리지 않는다.
+        assertThat(due(pack, seoul("2026-01-11T23:59:59"), SEOUL)).doesNotContain("c-weekly");
+        assertThat(due(pack, seoul("2026-01-12T05:59:59"), SEOUL)).doesNotContain("c-weekly");
+        assertThat(due(pack, seoul("2026-01-12T06:00:00"), SEOUL)).contains("c-weekly");
+
+        // 때는 설치의 시간대의 것이다: 같은 순간이라도 시간대가 다르면 02:00 이 아니다.
+        this.runs.record(run(daily, CollectionRun.Trigger.SCHEDULED, seoul("2026-01-07T02:00:10"), CollectionRun.Outcome.ACCEPTED));
+        Instant utcTwo = Instant.parse("2026-01-08T02:00:00Z");
+        assertThat(due(pack, utcTwo, java.time.ZoneOffset.UTC)).contains("b-daily");
+        assertThat(due(pack, seoul("2026-01-07T17:00:00"), SEOUL)).doesNotContain("b-daily");
+
+        // 쓰지 않는 소스는 돌리지 않는다.
+        this.sources.disable(weekly.id(), weekly.version());
+        assertThat(due(pack, seoul("2026-01-12T06:00:00"), SEOUL)).doesNotContain("c-weekly");
+        assertThat(this.sources.anyScheduled()).isTrue();
+    }
+
+    @Test
+    void 달력의_예약도_읽는_곳을_고치면_지워지고_이름을_고치면_그대로다() {
+        Source source = this.sources.register(database("run-calendar-keep", "items"), AT);
+        source = this.sources.schedule(source.id(), SourceSchedule.daily(2, 0), "run-data-manager", source.version(),
+                seoul("2026-01-05T10:00:00"));
+        SourceDefinition renamed = database("run-calendar-keep", "items-2");
+
+        Source kept = this.sources.update(source.id(), renamed, true, source.version());
+        assertThat(kept.schedule()).isEqualTo(SourceSchedule.daily(2, 0));
+        SourceDefinition moved = SourceDefinition.database("run-calendar-keep", "items-2", DatabaseKind.POSTGRESQL, "db.example.invalid",
+                5432, "erp", "public.other", "reader", "ERP_DB", "items");
+        Source cleared = this.sources.update(source.id(), moved, true, kept.version());
+        assertThat(cleared.schedule()).isNull();
+        assertThat(cleared.scheduledBy()).isNull();
+    }
+
     @Test
     void 수집의_이력은_새것부터이고_적은_그대로_읽는다() {
         Source source = this.sources.register(database("run-history", "items"), AT);

@@ -9,18 +9,20 @@ import java.time.Instant;
  * @param enabled 쓰는가. 소스는 지우지 않는다: 쓰지 않는 것은 거짓으로 둔다
  * @param version 고친 횟수. 고칠 때 요청이 본 값과 다르면 거부한다
  * @param createdAt 등록한 때. 부르는 쪽이 준 값이다
- * @param scheduleMinutes 몇 분마다 수집하는가 (카드 C-26, D2 AD-499). 예약하지 않았으면 null
+ * @param scheduleMinutes 몇 분마다 수집하는가 (카드 C-26, D2 AD-499). 예약하지 않았거나 간격의 예약이 아니면 null
  * @param scheduledBy 누가 예약했는가. 예약하지 않았으면 null
+ * @param schedule 예약 (카드 C-36, D2 AD-561): 간격이거나 매시, 매일, 매주. 예약하지 않았으면 null. 간격의 예약이면
+ *        그 분이 scheduleMinutes 와 같다
  */
 public record Source(String id, SourceDefinition definition, boolean enabled, int version, Instant createdAt,
-        Integer scheduleMinutes, String scheduledBy) {
+        Integer scheduleMinutes, String scheduledBy, SourceSchedule schedule) {
 
     /** 예약의 간격으로 받는 가장 큰 값: 한 해. */
     public static final int SCHEDULE_MINUTES_MAX = 525_600;
 
     /** 예약하지 않은 소스. */
     public Source(String id, SourceDefinition definition, boolean enabled, int version, Instant createdAt) {
-        this(id, definition, enabled, version, createdAt, null, null);
+        this(id, definition, enabled, version, createdAt, null, null, null);
     }
 
     /**

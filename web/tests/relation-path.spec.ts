@@ -154,3 +154,37 @@ test("출발이나 도착을 고치면 앞의 결과를 비운다", async ({ pag
   await expect(finder(page).getByRole("list", { name: "경로의 걸음" })).toHaveCount(0);
   await expect(finder(page).getByTestId("path-as-of")).toHaveCount(0);
 });
+
+// D-39 수용 기준 (D2 AD-558 의 (3)): 찾은 경로를 그림으로 보이고, 관계 지도가 떠 있으면 그 지도 위에 경로를 겹쳐 그린다.
+// 그림은 캔버스라 그 안을 읽지 못한다: 그림이 있고 비어 있지 않은지와, 지도의 노드 목록에 붙는 표시로 본다.
+test("찾은 경로를 그림으로 보이고, 떠 있는 관계 지도 위에 겹쳐 그린다", async ({ page, request }) => {
+  const answer = (await (
+    await request.get("/api/v1/relation-path", { params: { fromEntityId: FROM, toEntityId: TO, asOf: "2026-02-01" } })
+  ).json()) as Answer & { entities: { entityId: string }[] };
+  expect(answer.found).toBe(true);
+  const onPath = answer.entities.map((entity) => entity.entityId);
+
+  // 지도가 없을 때: 경로만의 그림이 나온다.
+  await find(page, FROM, TO, "2026-02-01");
+  const drawing = finder(page).getByRole("img", { name: /경로의 그림/ });
+  await expect(drawing).toBeVisible();
+  await expect(drawing.locator("canvas")).toBeVisible();
+  await expect(page.getByTestId("relation-map")).toHaveCount(0);
+
+  // 출발 개체의 지도를 연다 (깊이 1): 경로의 개체 가운데 지도에 없던 것이 더해지고, 경로의 개체마다 표시가 붙는다.
+  await page.getByLabel("개체 id").fill(FROM);
+  await page.getByRole("button", { name: "조회" }).click();
+  const map = page.getByTestId("relation-map");
+  await expect(map).toBeVisible();
+  await expect(map.getByTestId("map-path")).toContainText(`경로의 개체 ${onPath.length}개`);
+  const marked = await map
+    .getByRole("list", { name: "지도의 노드" })
+    .locator('li[data-on-path="true"]')
+    .evaluateAll((items) => items.map((item) => item.getAttribute("data-node-id")));
+  expect([...marked].sort()).toEqual([...onPath].sort());
+
+  // 경로를 지우면 (출발을 고치면) 지도의 표시도 없어진다.
+  await finder(page).getByLabel("경로의 출발").fill(`${FROM}-x`);
+  await expect(map.getByTestId("map-path")).toHaveCount(0);
+  await expect(map.getByRole("list", { name: "지도의 노드" }).locator('li[data-on-path="true"]')).toHaveCount(0);
+});

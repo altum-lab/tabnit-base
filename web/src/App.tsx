@@ -7,6 +7,7 @@ import { AuditPage } from "./pages/AuditPage";
 import { ChangesPage } from "./pages/ChangesPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { Brand } from "./Brand";
+import { GlobalSearch } from "./GlobalSearch";
 import { ImpactPage } from "./pages/ImpactPage";
 import { InboxPage, INBOX_CHANGED } from "./pages/InboxPage";
 import { MockMailsPage } from "./pages/MockMailsPage";
@@ -54,6 +55,14 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
   );
 }
 
+// 관계 지도는 주소의 개체가 바뀌면 새로 연다 (카드 D-38): 관계 지도를 보는 중에 위 띠의 개체 찾기로 다른 개체를 고르면
+// 주소만 바뀐다. 화면은 처음 열릴 때의 주소만 읽으므로 주소가 바뀌면 다시 만든다. 화면 안에서 바꾼 것은 주소에 적지
+// 않으니 그때는 다시 만들지 않는다.
+function RelationsRoute() {
+  const location = useLocation();
+  return <RelationsPage key={location.search} />;
+}
+
 // group: 메뉴에서 묶이는 자리. icon: 메뉴의 그림 (ICONS 의 이름).
 const SCREENS: {
   path: string;
@@ -67,7 +76,7 @@ const SCREENS: {
   { path: "/changes", label: "변동 감지", element: <ChangesPage />, needs: null, group: "변동 대응", icon: "bolt" },
   { path: "/impact", label: "영향 범위", element: <ImpactPage />, needs: null, group: "변동 대응", icon: "scope" },
   { path: "/actions", label: "조치", element: <ActionsPage />, needs: null, group: "변동 대응", icon: "check" },
-  { path: "/relations", label: "관계 지도", element: <RelationsPage />, needs: null, group: "관계와 정의", icon: "map" },
+  { path: "/relations", label: "관계 지도", element: <RelationsRoute />, needs: null, group: "관계와 정의", icon: "map" },
   { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, needs: null, group: "관계와 정의", icon: "layers" },
   { path: "/glossary", label: "용어 사전", element: <GlossaryPage />, needs: null, group: "관계와 정의", icon: "book" },
   { path: "/audit", label: "감사 기록", element: <AuditPage />, needs: "AUDIT_READ", group: "운영", icon: "shield" },
@@ -242,6 +251,7 @@ export function App() {
     <>
       <header>
         <Brand />
+        <GlobalSearch />
         <p className="session">
           <InboxLink />{" "}
           <span data-testid="session-user" className="user-chip">

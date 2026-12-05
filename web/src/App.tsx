@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 import { api, SESSION_ENDED, type Session } from "./api/client";
 import { CONNECTION_FAILED, messageOf } from "./api/problem";
@@ -134,6 +134,9 @@ function RememberPack({ loginId }: { loginId: string }) {
 
 const SESSION_ENDED_NOTICE = "로그인이 끝났습니다. 다시 로그인하세요.";
 
+// 401 을 받고 내 정보를 다시 물었을 때도 401 이면, 이만큼 기다렸다가 한 번 더 묻는다 (카드 E-37).
+const SESSION_RECHECK_WAIT_MS = 500;
+
 // 확인하고 있음, 로그인하지 않음, 로그인함, 확인하지 못함.
 type SessionState =
   | { kind: "checking" }
@@ -165,12 +168,39 @@ export function App() {
     void check(null);
   }, [check]);
 
-  // 쓰는 도중에 세션이 끝났다: 로그인 화면으로 돌아가고 까닭을 알린다.
+  // 쓰는 도중에 어느 요청이 401 을 받았다. 곧바로 로그인이 끝난 것으로 보지 않고 내 정보를 한 번 다시 묻는다
+  // (카드 E-37, D2 AD-559): 비밀번호를 바꾸면 서버가 세션의 번호를 새로 내주어, 그 순간 옛 번호로 가던 요청은 401 을
+  // 받지만 로그인은 살아 있다. 내 정보의 답이 401 일 때만 로그인 화면으로 돌아가고 까닭을 알린다. 답을 받지 못했으면
+  // (연결이 끊겼다) 그대로 둔다: 다음 요청이 다시 알린다.
+  const rechecking = useRef(false);
   useEffect(() => {
-    const ended = () =>
-      setState((current) => (current.kind === "signedIn" ? { kind: "anonymous", notice: SESSION_ENDED_NOTICE } : current));
-    window.addEventListener(SESSION_ENDED, ended);
-    return () => window.removeEventListener(SESSION_ENDED, ended);
+    const ended = async () => {
+      if (rechecking.current) {
+        return;
+      }
+      rechecking.current = true;
+      try {
+        let { data, response } = await api.GET("/api/v1/session");
+        if (!data && response.status === 401) {
+          // 한 번 더 묻는다: 비밀번호를 바꾼 답 (새 세션 쿠키)이 도착하기 직전에 물었다면 이 물음도 옛 번호로 갔다.
+          await new Promise((resolve) => window.setTimeout(resolve, SESSION_RECHECK_WAIT_MS));
+          ({ data, response } = await api.GET("/api/v1/session"));
+        }
+        if (data) {
+          const session = data;
+          setState((current) => (current.kind === "signedIn" ? { kind: "signedIn", session } : current));
+        } else if (response.status === 401) {
+          setState((current) => (current.kind === "signedIn" ? { kind: "anonymous", notice: SESSION_ENDED_NOTICE } : current));
+        }
+      } catch {
+        // 연결하지 못했다. 로그인이 끝났는지 알 수 없으니 화면을 바꾸지 않는다.
+      } finally {
+        rechecking.current = false;
+      }
+    };
+    const listener = () => void ended();
+    window.addEventListener(SESSION_ENDED, listener);
+    return () => window.removeEventListener(SESSION_ENDED, listener);
   }, []);
 
   async function logout() {

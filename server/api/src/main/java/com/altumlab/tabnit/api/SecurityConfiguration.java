@@ -81,6 +81,16 @@ class SecurityConfiguration {
 	private static final Logger log = LoggerFactory.getLogger(SecurityConfiguration.class);
 
 	/** 로그인한 사람을 세션에 담고 읽는 곳. 로그인 API 와 필터가 같은 것을 쓴다. */
+	/**
+	 * 세션마다 자물쇠 하나를 정해 둔다 (카드 E-37, D2 AD-559). 스스로 비밀번호를 바꾸는 일과 로그인을 확인하는 일이 같은
+	 * 세션에서 겹칠 때 같은 것을 잡게 한다: 이것이 없으면 자물쇠는 세션의 객체 자체이고, 요청마다 같은 객체인지는 서버의
+	 * 구현에 달려 있다.
+	 */
+	@Bean
+	org.springframework.web.util.HttpSessionMutexListener sessionMutexListener() {
+		return new org.springframework.web.util.HttpSessionMutexListener();
+	}
+
 	@Bean
 	SecurityContextRepository securityContextRepository() {
 		return new HttpSessionSecurityContextRepository();
@@ -247,9 +257,32 @@ class SecurityConfiguration {
 						.collect(java.util.stream.Collectors.toSet())
 						.equals(held)).orElse(false);
 					// 세대가 같아도 역할이 다르면 끝낸다: 세대만으로 놓치는 틈이 있어도 옛 역할로 일하지 못한다.
-					if (state.isEmpty() || !state.get().active() || state.get().sessionEpoch() != epoch || !sameRole) {
+					// 세대가 다르면 이 세션의 자물쇠를 잡고 세션의 세대를 한 번 다시 읽는다 (카드 E-37, D2 AD-559): 이 세션이
+					// 스스로 비밀번호를 바꾸는 중이면 계정의 세대가 먼저 오르고 세션의 세대는 같은 자물쇠 안에서 바로 뒤에
+					// 적힌다. 그 사이의 요청이 이 로그인을 끊지 않게 한다. 다른 까닭으로 세대가 오른 세션은 다시 읽어도 옛
+					// 세대라 그대로 끝난다.
+					boolean sameEpoch = state.isPresent() && state.get().sessionEpoch() == epoch;
+					if (state.isPresent() && !sameEpoch) {
+						try {
+							synchronized (org.springframework.web.util.WebUtils.getSessionMutex(session)) {
+								sameEpoch = session.getAttribute(SessionController.SESSION_EPOCH) instanceof Integer written
+										&& written == state.get().sessionEpoch();
+							}
+						}
+						catch (IllegalStateException e) {
+							// 그 사이에 세션이 끝났다: 아래에서 끝난 것으로 답한다.
+							sameEpoch = false;
+						}
+					}
+					if (state.isEmpty() || !state.get().active() || !sameEpoch || !sameRole) {
 						// 역할이나 비밀번호가 바뀌었거나 쓰지 않음으로 바뀌었다. 이 로그인을 끝낸다.
-						session.invalidate();
+						try {
+							session.invalidate();
+						}
+						catch (IllegalStateException e) {
+							// 같은 로그인의 다른 요청이 방금 끝냈다. 끝난 것은 같다: 아래의 답 (401)을 그대로 준다.
+							// (잡지 않으면 함께 온 요청 가운데 뒤의 것이 500 으로 답했다. 카드 E-37.)
+						}
 						org.springframework.security.core.context.SecurityContextHolder.clearContext();
 						problems.resolveException(request, response, null, new ApiProblemException(HttpStatus.UNAUTHORIZED,
 								"UNAUTHENTICATED", null, "로그인이 끝났습니다. 계정이 바뀌었을 수 있습니다. 다시 로그인하세요."));

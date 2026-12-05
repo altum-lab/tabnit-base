@@ -127,19 +127,40 @@ class SessionController {
 					"새 비밀번호가 없습니다. 새 비밀번호를 넣어 다시 시도하세요.");
 		}
 		AuditTrail.target("loginId", authentication.getName());
-		int epoch;
-		try {
-			epoch = this.accounts.changeOwnPassword(authentication.getName(), current, chosen, this.clock.instant());
-		}
-		catch (com.altumlab.tabnit.common.UserAccountRejectedException e) {
-			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "PASSWORD_CHANGE_REJECTED", null, e.getMessage());
-		}
-		// 이 로그인은 이어 간다: 바꾼 것과 함께 읽은 새 세대를 적는다. 다른 곳에 열린 로그인은 옛 세대라 끝난다.
-		// 세션의 번호도 새로 받는다: 비밀번호를 바꾸기 전의 세션 쿠키는 더 쓰이지 않는다.
 		HttpSession session = request.getSession(false);
-		if (session != null) {
-			session.setAttribute(SESSION_EPOCH, epoch);
-			request.changeSessionId();
+		// 계정의 세대를 올리는 것과 이 세션에 새 세대를 적는 것을 이 세션의 자물쇠 하나로 묶는다 (카드 E-37, D2 AD-559).
+		// 묶지 않으면 그 사이의 틈에 온 같은 로그인의 다른 요청 (화면이 뒤에서 보내는 것)이 세대가 다르다고 이 로그인을
+		// 끊었다. 로그인을 확인하는 쪽은 세대가 다르면 같은 자물쇠를 잡고 세션의 세대를 다시 읽는다. 지금의 비밀번호가
+		// 틀린 요청은 세대를 올리지 못하므로 아무것도 적지 않는다: 다른 곳에서 세대가 오르면 이 세션은 그대로 끝난다.
+		Object mutex;
+		try {
+			mutex = session == null ? new Object() : org.springframework.web.util.WebUtils.getSessionMutex(session);
+		}
+		catch (IllegalStateException e) {
+			// 로그인을 확인한 뒤 여기까지 오는 사이에 이 세션이 끝났다 (다른 곳에서 계정이 바뀌었다).
+			throw new ApiProblemException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", null,
+					"로그인이 끝났습니다. 계정이 바뀌었을 수 있습니다. 다시 로그인하세요.");
+		}
+		synchronized (mutex) {
+			int epoch;
+			try {
+				epoch = this.accounts.changeOwnPassword(authentication.getName(), current, chosen, this.clock.instant());
+			}
+			catch (com.altumlab.tabnit.common.UserAccountRejectedException e) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "PASSWORD_CHANGE_REJECTED", null, e.getMessage());
+			}
+			// 이 로그인은 이어 간다: 바꾼 것과 함께 읽은 새 세대를 적는다. 다른 곳에 열린 로그인은 옛 세대라 끝난다.
+			// 세션의 번호도 새로 받는다: 비밀번호를 바꾸기 전의 세션 쿠키는 더 쓰이지 않는다.
+			if (session != null) {
+				try {
+					session.setAttribute(SESSION_EPOCH, epoch);
+					request.changeSessionId();
+				}
+				catch (IllegalStateException e) {
+					// 그 사이에 이 세션이 끝났다 (다른 곳에서 계정이 바뀌었다). 비밀번호는 바뀌었다: 다음 요청이 다시
+					// 로그인하라고 답한다.
+				}
+			}
 		}
 		return response(authentication);
 	}

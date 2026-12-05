@@ -275,6 +275,118 @@ class UsersHttpTests {
 		assertThat(get(here, "/api/v1/packs").statusCode()).isEqualTo(401);
 	}
 
+	// 카드 E-37 (D2 AD-559): 비밀번호를 바꾸는 요청이 가는 동안 같은 로그인의 다른 요청이 와도 그 로그인이 끊기지 않는다.
+	// 계정의 세대가 오른 뒤 이 세션에 새 세대가 적히기 전의 틈에 온 요청이 그 세션을 끊던 것을 본다. 틈을 맞추는 시험이라
+	// 여러 번 되풀이한다: 한 번이라도 끊기면 실패다.
+	@Test
+	void 비밀번호를_바꾸는_동안_같은_로그인의_다른_요청이_와도_그_로그인이_끊기지_않는다() throws Exception {
+		java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
+		for (int round = 0; round < 30; round++) {
+			String loginId = "um-race-" + round;
+			this.accounts.create(loginId, HttpTestSession.PASSWORD, TestRoles.OFFICER, CREATED);
+			HttpTestSession here = login(loginId, HttpTestSession.PASSWORD);
+			// 화면이 뒤에서 보내는 요청의 흉내: 바꾸기 전의 세션 쿠키로 쉬지 않고 묻는다.
+			String cookie = "JSESSIONID=" + here.cookie("JSESSIONID");
+			java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+			java.util.List<Thread> askers = new java.util.ArrayList<>();
+			for (int i = 0; i < 6; i++) {
+				Thread asker = new Thread(() -> {
+					while (!stop.get()) {
+						try {
+							client.send(java.net.http.HttpRequest
+								.newBuilder(java.net.URI.create("http://localhost:" + this.port + "/api/v1/notification-count"))
+								.header("Cookie", cookie)
+								.GET()
+								.build(), HttpResponse.BodyHandlers.discarding());
+						}
+						catch (Exception e) {
+							return;
+						}
+					}
+				});
+				asker.start();
+				askers.add(asker);
+			}
+			HttpResponse<String> changed;
+			try {
+				changed = post(here, "/api/v1/password-changes",
+						"{ \"currentPassword\": \"" + HttpTestSession.PASSWORD + "\", \"newPassword\": \"" + CHOSEN + "\" }");
+			}
+			finally {
+				stop.set(true);
+				for (Thread asker : askers) {
+					asker.join();
+				}
+			}
+			assertThat(changed.statusCode()).as(round + "번째: " + changed.body()).isEqualTo(200);
+			// 바꾼 로그인은 이어진다 (새 세션 쿠키로).
+			assertThat(get(here, "/api/v1/packs").statusCode()).as(round + "번째의 바꾼 뒤").isEqualTo(200);
+		}
+	}
+
+	// 카드 E-37 의 보안 검토가 짚은 것: 지금의 비밀번호를 모르는 사람이 (훔친 세션으로) 틀린 비밀번호의 바꾸기 요청을
+	// 쉬지 않고 보내고 있어도, 다른 곳에서 비밀번호가 바뀌면 그 세션은 끝난다. 바꾸기 요청이 세션을 살려 두지 못한다.
+	@Test
+	void 틀린_비밀번호의_바꾸기_요청을_보내고_있는_로그인도_다른_곳에서_비밀번호가_바뀌면_끝난다() throws Exception {
+		this.accounts.create("um-stolen", HttpTestSession.PASSWORD, TestRoles.OFFICER, CREATED);
+		HttpTestSession stolen = login("um-stolen", HttpTestSession.PASSWORD);
+		String cookie = "JSESSIONID=" + stolen.cookie("JSESSIONID") + "; XSRF-TOKEN=" + stolen.cookie("XSRF-TOKEN");
+		java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
+		java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+		// 틀린 비밀번호라 거부된 답 (400)을 받은 수. 다른 까닭 (위조 요청 방어, 로그인 없음)으로 거부된 것은 세지 않는다.
+		java.util.concurrent.atomic.AtomicInteger rejected = new java.util.concurrent.atomic.AtomicInteger();
+		java.util.List<Thread> senders = new java.util.ArrayList<>();
+		for (int i = 0; i < 4; i++) {
+			Thread sender = new Thread(() -> {
+				while (!stop.get()) {
+					try {
+						if (client.send(java.net.http.HttpRequest
+							.newBuilder(java.net.URI.create("http://localhost:" + this.port + "/api/v1/password-changes"))
+							.header("Cookie", cookie)
+							.header("X-XSRF-TOKEN", stolen.cookie("XSRF-TOKEN"))
+							.header("Content-Type", "application/json")
+							.POST(java.net.http.HttpRequest.BodyPublishers
+								.ofString("{ \"currentPassword\": \"모르는-비밀번호-0000\", \"newPassword\": \"" + CHOSEN + "\" }"))
+							.build(), HttpResponse.BodyHandlers.ofString())
+							.body()
+							.contains("\"code\":\"PASSWORD_CHANGE_REJECTED\"")) {
+							rejected.incrementAndGet();
+						}
+					}
+					catch (Exception e) {
+						return;
+					}
+				}
+			});
+			sender.start();
+			senders.add(sender);
+		}
+		try {
+			// 틀린 비밀번호의 바꾸기 요청이 실제로 그 까닭으로 거부되고 있는 것을 본 뒤에 한다.
+			for (int waited = 0; rejected.get() < 2 && waited < 200; waited++) {
+				Thread.sleep(25);
+			}
+			assertThat(rejected.get()).as("틀린 비밀번호로 거부된 바꾸기 요청").isGreaterThanOrEqualTo(2);
+			// 다른 곳에서 비밀번호가 바뀐다 (서버의 명령). 세대가 오른다.
+			this.accounts.changePassword("um-stolen", TEMPORARY);
+			// 그 뒤로 그 세션의 요청은 받지 않는다. 틀린 바꾸기 요청이 오가는 중에도 그렇다.
+			for (int i = 0; i < 20; i++) {
+				assertThat(client.send(java.net.http.HttpRequest
+					.newBuilder(java.net.URI.create("http://localhost:" + this.port + "/api/v1/packs"))
+					.header("Cookie", cookie)
+					.GET()
+					.build(), HttpResponse.BodyHandlers.discarding()).statusCode()).as(i + "번째").isEqualTo(401);
+			}
+		}
+		finally {
+			stop.set(true);
+			for (Thread sender : senders) {
+				sender.join();
+			}
+		}
+		assertThat(get(stolen, "/api/v1/packs").statusCode()).isEqualTo(401);
+	}
+
 	@Test
 	void 너무_긴_아이디를_잘라_받지_않고_쓰지_않는_사용자의_로그인은_없는_아이디와_글자까지_같은_답이다() throws Exception {
 		HttpTestSession admin = admin("um-admin-5");

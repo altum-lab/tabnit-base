@@ -398,6 +398,21 @@ class BackupServiceTest {
 	}
 
 	@Test
+	void 앞의_복원이_남긴_넣어_본_데이터베이스가_틀로_표시되어_있어도_다음_복원이_된다() throws Exception {
+		// 손댄 백업은 넣어 본 데이터베이스를 "틀로 쓰는 데이터베이스"로 바꿔 지워지지 않게 할 수 있다. 그런 것이 남아 있는 꼴을
+		// 만들어 둔다: 다음 복원은 그것을 풀어 지우고 진행한다.
+		BackupService service = service(null);
+		BackupFiles.Entry made = service.backup("bk-operator");
+		String staged = postgres.getDatabaseName() + "_restore";
+		jdbc.execute("create database " + staged);
+		jdbc.execute("alter database " + staged + " with is_template true");
+
+		service.restore(made.name(), made.name(), "bk-operator");
+
+		assertThat(jdbc.queryForList("select datname from pg_database where datname = ?", String.class, staged)).isEmpty();
+	}
+
+	@Test
 	void 달라진_기본값이나_뷰가_든_백업도_복원하지_않는다() throws Exception {
 		BackupService service = service(null);
 		int now = users();

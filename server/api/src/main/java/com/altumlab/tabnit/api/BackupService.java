@@ -410,8 +410,8 @@ class BackupService {
 						throw new Stop("restoreFailed", "백업 파일이 상했습니다 (.summary 에 적힌 지문과 다릅니다).");
 					}
 					try (Connection maintenance = open("postgres"); Statement sql = maintenance.createStatement()) {
-						sql.execute("drop database if exists " + quoted(staged));
-						sql.execute("drop database if exists " + quoted(reference));
+						dropDatabase(sql, staged);
+						dropDatabase(sql, reference);
 						dropLoader(sql, loader);
 						// 백업 파일 안의 SQL 은 이 계정의 권한으로 실행된다: 서버의 명령을 부르거나 서버의 파일을 읽고 쓸 수 없고,
 						// 다른 데이터베이스의 것에 손대지 못한다. 넣어 볼 데이터베이스만 이 계정의 것이다.
@@ -465,9 +465,10 @@ class BackupService {
 						extra.removeAll(expected);
 						List<String> missing = new ArrayList<>(expected);
 						missing.removeAll(found);
+						// 이름은 백업을 만든 사람이 지은 글자다: 기록의 줄을 흩뜨리는 글자 (줄바꿈 따위)를 빼고 적는다.
 						log.error("백업 {} 의 구조가 이 버전의 것과 다릅니다. 더 있는 것 {}개 (앞의 몇 개: {}), 없는 것 {}개 (앞의 몇 개: {}).", name,
-								extra.size(), extra.subList(0, Math.min(5, extra.size())), missing.size(),
-								missing.subList(0, Math.min(5, missing.size())));
+								extra.size(), plain(extra.subList(0, Math.min(5, extra.size()))), missing.size(),
+								plain(missing.subList(0, Math.min(5, missing.size()))));
 						throw new Stop("schemaMismatch", "그 백업의 데이터베이스의 구조가 이 제품의 것과 다릅니다 (제품에 없는 함수, 트리거, 규칙,"
 								+ " 뷰 따위가 있거나 표의 모양이 다릅니다). 이 제품으로 뜬 백업만 복원합니다.");
 					}
@@ -484,7 +485,7 @@ class BackupService {
 						throw new Stop("copyFailed", "그 백업의 자료를 이 제품의 표에 옮겨 담지 못했습니다 (표나 열이 맞지 않습니다).");
 					}
 					try (Connection maintenance = open("postgres"); Statement sql = maintenance.createStatement()) {
-						sql.execute("drop database if exists " + quoted(staged));
+						dropDatabase(sql, staged);
 						dropLoader(sql, loader);
 					}
 					// 복원한 것을 그 안의 감사 기록에 남긴다.
@@ -578,12 +579,28 @@ class BackupService {
 			// 붙어 있는 것이 남아 있으면 지우지 못한다: 끊고 지운다.
 			sql.execute("select pg_terminate_backend(pid) from pg_stat_activity where datname in ('" + staged + "', '" + reference
 					+ "') and pid <> pg_backend_pid()");
-			sql.execute("drop database if exists " + quoted(staged));
-			sql.execute("drop database if exists " + quoted(reference));
+			dropDatabase(sql, staged);
+			dropDatabase(sql, reference);
 			dropLoader(sql, loader);
 		}
 		catch (SQLException e) {
 			log.warn("넣어 본 데이터베이스 {} 나 임시 계정 {} 을(를) 지우지 못했습니다: 다음에 복원할 때 지워집니다.", staged, loader, e);
+		}
+	}
+
+	/**
+	 * 넣어 보거나 견주려고 만든 데이터베이스를 지운다. 넣어 본 것은 그 주인 (임시 계정)이 백업 안의 문장으로 "틀로 쓰는
+	 * 데이터베이스"로 바꿔 둘 수 있다: 그러면 지워지지 않아 그 뒤의 복원이 모두 막힌다. 그 표시를 먼저 풀고, 붙어 있는 것이
+	 * 있어도 지운다. 없는 데이터베이스면 아무 일도 하지 않는다.
+	 */
+	private static void dropDatabase(Statement sql, String database) throws SQLException {
+		boolean exists;
+		try (ResultSet found = sql.executeQuery("select 1 from pg_catalog.pg_database where datname = '" + database + "'")) {
+			exists = found.next();
+		}
+		if (exists) {
+			sql.execute("alter database " + quoted(database) + " with is_template false");
+			sql.execute("drop database " + quoted(database) + " with (force)");
 		}
 	}
 
@@ -937,6 +954,17 @@ class BackupService {
 		catch (RuntimeException e) {
 			BackupService.log.error("{} 의 실패를 감사 기록에 남기지 못했습니다: {}", action, target, e);
 		}
+	}
+
+	/** 기록에 적을 글에서 제어 글자를 빈칸으로 바꾸고 너무 긴 것은 자른다. */
+	private static List<String> plain(List<String> lines) {
+		List<String> cleaned = new ArrayList<>();
+		for (String line : lines) {
+			String text = line.codePoints().map(c -> Character.isISOControl(c) ? ' ' : c)
+				.collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+			cleaned.add(text.length() > 200 ? text.substring(0, 200) + "…" : text);
+		}
+		return cleaned;
 	}
 
 	private static Path sibling(Path file, String suffix) {

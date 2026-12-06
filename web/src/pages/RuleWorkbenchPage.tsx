@@ -9,6 +9,7 @@ import {
   type RuleDraftState,
 } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
+import type { components } from "../api/schema";
 import { DecisionTables } from "./DecisionTables";
 import { useLastPack } from "../lastPack";
 import { can } from "../roles";
@@ -26,7 +27,7 @@ import { formatInstant } from "../time";
 type Problem = { file: string; item: string; message: string };
 type Notice = { ok: boolean; message: string; problems?: Problem[] } | null;
 
-const STATUS: Record<string, string> = { DRAFT: "초안", REVIEW: "검토를 기다림", APPROVED: "승인됨", REJECTED: "반려됨" };
+const STATUS: Record<string, string> = { DRAFT: "초안", REVIEW: "검토를 기다림", APPROVED: "승인됨", SHADOW: "섀도", REJECTED: "반려됨" };
 const STATE: Record<string, string> = { SAME: "배포본과 같음", ADDED: "더함", CHANGED: "고침" };
 const KIND: Record<string, string> = {
   ADDED: "더함",
@@ -184,6 +185,8 @@ export function RuleWorkbenchPage() {
       | "/api/v1/rule-draft-rules"
       | "/api/v1/rule-draft-rule-removals"
       | "/api/v1/rule-draft-tables"
+      | "/api/v1/rule-draft-shadows"
+      | "/api/v1/rule-draft-shadow-stops"
       | "/api/v1/rule-draft-table-removals"
       | "/api/v1/rule-draft-submissions"
       | "/api/v1/rule-draft-decisions"
@@ -352,7 +355,7 @@ export function RuleWorkbenchPage() {
                 {draft.decidedBy && `, 판정 ${draft.decidedBy}`}
                 {draft.decisionComment && `: ${draft.decisionComment}`})
                 {draft.baseVersion !== state.packVersion &&
-                  ` 이 작업 사본은 버전 ${draft.baseVersion} 에서 만든 것이라 배포할 수 없습니다: 버리고 새로 만드세요.`}
+                  ` 이 작업 사본은 버전 ${draft.baseVersion} 에서 만든 것이라 배포할 수 없습니다: 버리고 새로 만드세요.${draft.status === "SHADOW" ? " 섀도 평가도 멈췄습니다 (그 뒤의 변동은 평가하지 않습니다)." : ""}`}
               </>
             ) : (
               <span data-testid="workbench-none">작업 사본이 없습니다.</span>
@@ -420,9 +423,28 @@ export function RuleWorkbenchPage() {
                   사전 점검
                 </button>{" "}
                 {draft.status === "APPROVED" && (
-                  <button type="button" disabled={busy} onClick={deploy}>
-                    배포
-                  </button>
+                  <>
+                    <button type="button" disabled={busy} onClick={deploy}>
+                      배포
+                    </button>{" "}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => send("/api/v1/rule-draft-shadows", {}, "섀도로 걸었습니다. 적재된 규칙이 그대로 조치를 만들고, 이 작업 사본의 규칙은 새 변동마다 평가만 해 차이를 적습니다.")}
+                    >
+                      섀도로 걸기
+                    </button>
+                  </>
+                )}
+                {draft.status === "SHADOW" && (
+                  <>
+                    <button type="button" disabled={busy} onClick={deploy}>
+                      정식 전환 (배포)
+                    </button>{" "}
+                    <button type="button" disabled={busy} onClick={() => send("/api/v1/rule-draft-shadow-stops", {}, "섀도를 거뒀습니다. 섀도의 기록은 지웠습니다.")}>
+                      섀도 거두기
+                    </button>
+                  </>
                 )}{" "}
                 <button
                   type="button"
@@ -558,6 +580,7 @@ export function RuleWorkbenchPage() {
                   onCancel={() => setEditing(null)}
                 />
               )}
+              {draft.status === "SHADOW" && <ShadowEvaluations packId={packId} timeZone={timeZone} />}
               {definition && (
                 <DecisionTables
                   tables={draft.decisionTables}
@@ -585,6 +608,95 @@ export function RuleWorkbenchPage() {
             </>
           )}
         </div>
+      )}
+    </section>
+  );
+}
+
+type ShadowList = components["schemas"]["ShadowEvaluationList"];
+
+// 섀도 평가 (카드 B-41, D2 AD-569): 섀도인 동안 처리한 변동마다, 적재된 규칙이 실제로 만든 조치와 작업 사본의 규칙이
+// 만들었을 조치의 수와 다른 것을 서버가 준 그대로 보인다. 화면은 견주지 않는다.
+function ShadowEvaluations({ packId, timeZone }: { packId: string; timeZone: string | undefined }) {
+  const [list, setList] = useState<ShadowList | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [turn, setTurn] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    setFailed(null);
+    api
+      .GET("/api/v1/rule-draft-shadow-evaluations", { params: { query: { packId } } })
+      .then(({ data, error, response }) => {
+        if (!current) {
+          return;
+        }
+        if (data) {
+          setList(data);
+        } else {
+          setFailed(messageOf(error, response.status));
+        }
+      })
+      .catch(() => current && setFailed(CONNECTION_FAILED));
+    return () => {
+      current = false;
+    };
+  }, [packId, turn]);
+
+  return (
+    <section aria-label="섀도 평가" data-testid="shadow-evaluations" data-total={list?.total ?? ""}>
+      <h3>섀도 평가</h3>
+      <p>
+        <small>
+          섀도인 동안 적재된 규칙이 그대로 조치를 만듭니다. 아래는 그 변동을 이 작업 사본의 규칙으로 돌려 본 것입니다: 조치도 알림도
+          만들지 않습니다. "생김"은 이 규칙으로만 생기는 조치, "없어짐"은 이 규칙으로는 생기지 않는 조치입니다.
+        </small>{" "}
+        <button type="button" onClick={() => setTurn((count) => count + 1)}>
+          다시 읽기
+        </button>
+      </p>
+      {failed && <p role="alert">{failed}</p>}
+      {list && list.total === 0 && <p data-testid="shadow-empty">섀도를 건 뒤에 처리한 변동이 아직 없습니다.</p>}
+      {list && list.total > 0 && (
+        <>
+          <p>
+            평가한 변동 {list.total}건{list.total > list.evaluations.length && ` (가장 최근의 ${list.evaluations.length}건을 보입니다)`}.
+          </p>
+          <table aria-label="섀도 평가">
+            <thead>
+              <tr>
+                <th>평가한 때</th>
+                <th>변동 이벤트</th>
+                <th>실제의 조치</th>
+                <th>섀도의 조치</th>
+                <th>다른 것</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.evaluations.map((one) => (
+                <tr key={one.changeEventId} data-change-event-id={one.changeEventId} data-outcome={one.outcome}>
+                  <td>{formatInstant(one.evaluatedAt, timeZone)}</td>
+                  <td>{one.changeEventId}</td>
+                  <td>{one.actualCount}</td>
+                  <td>{one.outcome === "FAILED" ? `평가하지 못함 (${one.failureCode})` : one.shadowCount}</td>
+                  <td>
+                    {one.differences.length === 0
+                      ? one.outcome === "FAILED"
+                        ? "—"
+                        : "같음"
+                      : one.differences.map((difference, index) => (
+                          <div key={index} data-difference={difference.kind}>
+                            {difference.kind === "ADDED" ? "생김" : "없어짐"}: 규칙 {difference.ruleNo} ({difference.ruleLabel}) →{" "}
+                            {difference.targetEntityId}, {difference.actionText}
+                            {difference.dueDate && `, 기한 ${difference.dueDate}`}
+                          </div>
+                        ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </section>
   );

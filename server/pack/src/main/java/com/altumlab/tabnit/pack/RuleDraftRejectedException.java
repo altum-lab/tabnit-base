@@ -26,6 +26,8 @@ public class RuleDraftRejectedException extends RuntimeException {
         NOT_IN_REVIEW,
         /** 쓴 사람 (만든 사람, 고친 사람, 검토를 청한 사람)은 스스로 승인하지 못한다. */
         SAME_PERSON,
+        /** 섀도로 걸린 작업 사본이 아니다. */
+        NOT_SHADOW,
         /** 승인된 작업 사본이 아니다. */
         NOT_APPROVED,
         /** 작업 사본을 만든 뒤에 Pack 이 다시 적재됐거나, 보는 사이에 작업 사본이 바뀌었다. */

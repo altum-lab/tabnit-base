@@ -27,9 +27,12 @@ public record RuleDraft(String packId, String baseVersion, Status status, String
         decisionTables = List.copyOf(decisionTables);
     }
 
-    /** 초안, 검토를 기다림, 승인됨 (배포할 수 있다), 반려됨 (다시 고친다). */
+    /**
+     * 초안, 검토를 기다림, 승인됨 (배포하거나 섀도로 걸 수 있다), 섀도 (적재된 규칙이 그대로 걸리는 동안 이 규칙도 함께
+     * 평가해 기록만 한다: D2 AD-569), 반려됨 (다시 고친다).
+     */
     public enum Status {
-        DRAFT, REVIEW, APPROVED, REJECTED
+        DRAFT, REVIEW, APPROVED, SHADOW, REJECTED
     }
 
     public enum ChangeKind {

@@ -93,6 +93,12 @@ class EditionProcessing {
 	 */
 	private final ReentrantLock[] localLocks = new ReentrantLock[64];
 
+	/** 규칙의 작업 사본. 섀도로 걸린 것이 있는지와 그 규칙을 읽는다 (카드 B-41, D2 AD-569). */
+	private final com.altumlab.tabnit.pack.RuleDrafts ruleDrafts;
+
+	/** 섀도 평가의 기록. */
+	private final com.altumlab.tabnit.rules.ShadowEvaluations shadows;
+
 	/** 이 스레드가 지금 처리하고 있는 Pack. 겹쳐 부른 것을 알아보는 데 쓴다. */
 	private final ThreadLocal<String> current = new ThreadLocal<>();
 
@@ -121,6 +127,8 @@ class EditionProcessing {
 		this.changeEvents = new ChangeEvents(dataSource);
 		this.impact = new ImpactQuery(dataSource);
 		this.actions = new ActionGenerator(dataSource, mailDelivery);
+		this.ruleDrafts = new com.altumlab.tabnit.pack.RuleDrafts(dataSource);
+		this.shadows = new com.altumlab.tabnit.rules.ShadowEvaluations(dataSource);
 		for (int i = 0; i < this.localLocks.length; i++) {
 			this.localLocks[i] = new ReentrantLock();
 		}
@@ -627,9 +635,12 @@ class EditionProcessing {
 	private List<ProcessedChange> process(PackDefinition pack) {
 		Map<String, ImpactDirection> directions = directions(pack);
 		List<ProcessedChange> done = new ArrayList<>();
-		for (ChangeEvent event : this.changeEvents.unprocessed(pack.packId())) {
+		List<ChangeEvent> events = this.changeEvents.unprocessed(pack.packId());
+		// 섀도로 걸린 작업 사본의 규칙. 처리할 변동이 있을 때 한 번만 읽는다. 읽지 못해도 처리는 그대로 한다.
+		ShadowContext shadow = events.isEmpty() ? ShadowContext.NONE : shadowOf(pack.packId());
+		for (ChangeEvent event : events) {
 			try {
-				done.add(processOne(pack, directions, event));
+				done.add(processOne(pack, directions, event, shadow));
 			}
 			catch (RuntimeException e) {
 				// 처리됨이나 실패의 표시 자체를 하지 못했다 (저장소 오류 등). 그 변동의 상태는 바뀌지 않았다: 다음 처리에서
@@ -641,7 +652,8 @@ class EditionProcessing {
 		return done;
 	}
 
-	private ProcessedChange processOne(PackDefinition pack, Map<String, ImpactDirection> directions, ChangeEvent event) {
+	private ProcessedChange processOne(PackDefinition pack, Map<String, ImpactDirection> directions, ChangeEvent event,
+			ShadowContext shadow) {
 		Edition edition = this.editions.findEdition(event.editionId()).orElse(null);
 		if (edition == null) {
 			// 저장소가 어긋났다. 변동 이벤트는 판을 가리키므로 생기지 않아야 한다. 이 변동만 실패로 표시한다.
@@ -692,8 +704,82 @@ class EditionProcessing {
 		}
 		// 저장했거나 이미 저장되어 있었다. 저장한 뒤 표시하기 전에 멈췄던 변동은 여기서 표시만 된다 (D2 AD-228).
 		this.changeEvents.markProcessed(event.id());
+		shadowEvaluate(shadow, event, edition, scope, generation.actions());
 		return new ProcessedChange(event.id(), event.editionId(), event.itemKey(), true, null, null,
 				generation.actions().size());
+	}
+
+	/**
+	 * 이번 처리에서 쓸 섀도.
+	 *
+	 * @param drafted 섀도로 걸린 작업 사본의 규칙. 섀도가 없거나 (낡은 섀도 포함) 읽지 못했으면 null
+	 * @param unreadableHash 섀도가 걸려 있는데 그 규칙을 읽지 못했을 때의 그 작업 사본의 지문. 아니면 null
+	 */
+	private record ShadowContext(com.altumlab.tabnit.pack.RuleDrafts.Shadow drafted, String unreadableHash) {
+
+		static final ShadowContext NONE = new ShadowContext(null, null);
+	}
+
+	/** 섀도로 걸린 작업 사본의 규칙을 읽는다. 읽지 못해도 변동의 처리는 그대로 한다: 변동마다 실패의 줄을 적는다. */
+	private ShadowContext shadowOf(String packId) {
+		try {
+			return this.ruleDrafts.shadow(packId, this.clock.instant()).map(drafted -> new ShadowContext(drafted, null))
+				.orElse(ShadowContext.NONE);
+		}
+		catch (RuntimeException e) {
+			log.warn("Pack {} 의 섀도로 걸린 작업 사본을 읽지 못했습니다. 섀도 평가 없이 변동을 처리하고 실패로 적습니다.", packId, e);
+			try {
+				return this.ruleDrafts.shadowHash(packId).map(hash -> new ShadowContext(null, hash)).orElse(ShadowContext.NONE);
+			}
+			catch (RuntimeException again) {
+				log.error("Pack {} 의 섀도로 걸린 작업 사본의 지문도 읽지 못했습니다. 섀도 평가의 실패를 적지 못합니다.", packId, again);
+				return ShadowContext.NONE;
+			}
+		}
+	}
+
+	/**
+	 * 처리를 마친 변동 하나를 섀도의 규칙으로도 돌려 보고, 실제로 만든 조치와 견준 것을 적는다 (D8 10절 "섀도 평가",
+	 * D2 AD-569). <b>조치도 알림도 만들지 않는다.</b> 영향 범위는 처리할 때 계산한 것 그대로다: 달라지는 것은 규칙뿐이다.
+	 * 여기서 나는 오류는 변동의 처리에 닿지 않는다: 실패로 적거나, 적지도 못하면 기록 (로그)에 남긴다.
+	 */
+	private void shadowEvaluate(ShadowContext shadow, ChangeEvent event, Edition edition, ImpactScope scope,
+			List<com.altumlab.tabnit.rules.Action> actual) {
+		if (shadow.drafted() == null && shadow.unreadableHash() == null) {
+			return;
+		}
+		try {
+			Instant now = this.clock.instant();
+			String packId = edition.packId();
+			if (shadow.drafted() == null) {
+				// 섀도의 규칙을 읽지 못했다: 그 까닭을 변동마다 남긴다 (평가가 빠진 자리가 말없이 비지 않는다).
+				this.shadows.recordFailure(packId, event.id(), shadow.unreadableHash(), "SHADOW_UNREADABLE", actual.size(), now);
+				return;
+			}
+			com.altumlab.tabnit.pack.RuleDrafts.Shadow drafted = shadow.drafted();
+			com.altumlab.tabnit.rules.ActionSimulation simulation;
+			try {
+				simulation = this.actions.simulate(drafted.definition(), ruleChange(event, edition),
+						new BasisEdition(edition.inputSourceId(), edition.editionNo()), scope,
+						drafted.definition().defaultMaxDepth(), now);
+			}
+			catch (ActionStorageException e) {
+				// 저장소에서 읽지 못했다: 규칙이 거부한 것과 가려 적는다 (변동의 처리와 같은 이름이다).
+				log.warn("변동 이벤트 {} 의 섀도 평가를 저장소 때문에 하지 못했습니다.", event.id(), e);
+				this.shadows.recordFailure(packId, event.id(), drafted.contentHash(), "STORAGE_FAILURE", actual.size(), now);
+				return;
+			}
+			catch (RuntimeException e) {
+				log.warn("변동 이벤트 {} 의 섀도 평가를 하지 못했습니다. 변동의 처리와 조치는 그대로입니다.", event.id(), e);
+				this.shadows.recordFailure(packId, event.id(), drafted.contentHash(), "RULES_REJECTED", actual.size(), now);
+				return;
+			}
+			this.shadows.record(packId, event.id(), drafted.contentHash(), actual, simulation, now);
+		}
+		catch (RuntimeException e) {
+			// 평가는 했는데 적지 못했거나, 실패를 적지 못했다. 틀린 까닭을 적지 않고 기록 (로그)에만 남긴다.
+			log.error("변동 이벤트 {} 의 섀도 평가를 적지 못했습니다. 변동의 처리와 조치는 그대로입니다.", event.id(), e);
+		}
 	}
 
 	/** 실패로 표시한다. 까닭은 기록(로그)에 남기고, 변동 이벤트에는 단계와 이유의 코드를 적는다. */

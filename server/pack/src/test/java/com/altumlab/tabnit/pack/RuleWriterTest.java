@@ -50,12 +50,21 @@ class RuleWriterTest {
         RuleDefinition odd = new RuleDefinition(first.ruleNo(), "이름에 \"따옴표\" 와 \\ 역슬래시", first.priority(),
                 first.changeKinds(), first.appliesTo(), first.targetType(), first.conditions(), "첫 줄\n둘째 줄\t탭", first.dueInDays(),
                 first.inputSources(), first.changedAttributes(), first.changedRelationTypes(), first.dueFromSubject(),
-                first.dueFromAttribute(), false, first.assigneeRole(), first.assigneeScopeAttribute());
+                first.dueFromAttribute(), false, first.assigneeRole(), first.assigneeScopeAttribute(), 0, 2);
 
         replaceRules(copy, RuleWriter.write(pack.packId(), List.of(odd), pack));
         PackReader.Result again = PackReader.read(copy, AT);
         assertThat(again.problems()).isEmpty();
         assertThat(again.definition().rules()).containsExactly(odd);
+
+        // 되풀이의 창과 수는 함께 적는다: 하나만 적거나 범위를 벗어나면 읽지 않는다.
+        String text = RuleWriter.write(pack.packId(), List.of(odd), pack);
+        for (String wrong : List.of(text.replace("tabnit:repeatAtLeast 2", "tabnit:repeatAtLeast 1"),
+                text.replace("    tabnit:repeatAtLeast 2 ;\n", ""), text.replace("tabnit:repeatWithinDays 0", "tabnit:repeatWithinDays 3651"))) {
+            assertThat(wrong).isNotEqualTo(text);
+            replaceRules(copy, wrong);
+            assertThat(PackReader.read(copy, AT).problems()).isNotEmpty();
+        }
 
         replaceRules(copy, RuleWriter.write(pack.packId(), List.of(), pack));
         PackReader.Result none = PackReader.read(copy, AT);

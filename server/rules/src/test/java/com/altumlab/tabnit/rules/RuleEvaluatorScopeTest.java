@@ -466,6 +466,91 @@ class RuleEvaluatorScopeTest {
 
     // ── 도우미 ──────────────────────────────────────────────────
 
+    // ── B-42: 변동 이벤트를 창으로 세는 규칙 (D8 3절 "되풀이된 변동", D2 AD-570) ─────────────────
+
+    @Test
+    void 되풀이를_적은_규칙은_그_대상에_창_안의_변동이_적은_수_이상일_때만_걸린다() {
+        String p = "s-repeat";
+        EntityRef start = entity(p, "Base", "B-1");
+        link(start, entity(p, "Other", "O-1"));
+        // 30일 안에 3번 이상. 창은 적용일에서 30일 전부터 적용일까지다 (두 끝을 넣는다).
+        PackDefinition pack = pack(p, repeated("0001", 30, 3), rule("0002", IMPACT, "Other"));
+        LocalDate day = D;
+
+        // 이번 것을 넣어 셋: 걸린다. 30일 전의 날은 창 안이다.
+        assertThat(evaluator.select(pack, repeatedChange(start, day, List.of(day.minusDays(30), day.minusDays(1), day)),
+                scope(start)).matches()).extracting(RuleMatch::ruleNo).containsExactly("0001", "0002");
+        // 31일 전의 것은 창 밖이다: 둘뿐이라 걸리지 않는다. 되풀이를 적지 않은 규칙은 그대로 걸린다.
+        assertThat(evaluator.select(pack, repeatedChange(start, day, List.of(day.minusDays(31), day.minusDays(1), day)),
+                scope(start)).matches()).extracting(RuleMatch::ruleNo).containsExactly("0002");
+        // 이번 것뿐이면 걸리지 않는다.
+        assertThat(evaluator.select(pack, repeatedChange(start, day, List.of(day)), scope(start)).matches())
+            .extracting(RuleMatch::ruleNo).containsExactly("0002");
+        // 같은 날의 변동 여럿도 센다. 적용일 뒤의 날짜는 세지 않는다.
+        assertThat(evaluator.select(pack, repeatedChange(start, day, List.of(day, day, day, day.plusDays(1))), scope(start))
+            .matches()).extracting(RuleMatch::ruleNo).containsExactly("0001", "0002");
+        assertThat(evaluator.select(pack, repeatedChange(start, day, List.of(day, day, day.plusDays(1))), scope(start)).matches())
+            .extracting(RuleMatch::ruleNo).containsExactly("0002");
+    }
+
+    @Test
+    void 지난_변동을_모르는_변동에서_되풀이를_가리는_규칙은_건너뛰지_않고_실패로_알린다() {
+        String p = "s-repeat-unknown";
+        EntityRef start = entity(p, "Base", "B-1");
+        link(start, entity(p, "Other", "O-1"));
+        PackDefinition pack = pack(p, repeated("0001", 30, 2), rule("0002", IMPACT, "Other"));
+
+        RuleSelection selection = evaluator.select(pack, change(start, null, null, null), scope(start));
+
+        assertThat(selection.matches()).extracting(RuleMatch::ruleNo).containsExactly("0002");
+        assertThat(selection.failures()).containsExactly(new RuleFailure("0001", "CHANGE_HISTORY_UNKNOWN", null, null, null));
+    }
+
+    @Test
+    void 창이_0일이면_적용일의_변동만_세고_윤일을_건너는_창도_날짜로_센다() {
+        String p = "s-repeat-edge";
+        EntityRef start = entity(p, "Base", "B-1");
+        link(start, entity(p, "Other", "O-1"));
+        PackDefinition sameDay = pack(p, repeated("0001", 0, 2));
+        assertThat(evaluator.select(sameDay, repeatedChange(start, D, List.of(D.minusDays(1), D)), scope(start)).matches()).isEmpty();
+        assertThat(evaluator.select(sameDay, repeatedChange(start, D, List.of(D, D)), scope(start)).matches())
+            .extracting(RuleMatch::ruleNo).containsExactly("0001");
+        // 2028-03-01 에서 2일 전은 2028-02-28 이다 (2월 29일이 있다).
+        LocalDate march = LocalDate.parse("2028-03-01");
+        PackDefinition twoDays = pack(p, repeated("0001", 2, 2));
+        assertThat(evaluator.select(twoDays, repeatedChange(start, march, List.of(LocalDate.parse("2028-02-28"), march)),
+                scope(start)).matches()).extracting(RuleMatch::ruleNo).containsExactly("0001");
+        assertThat(evaluator.select(twoDays, repeatedChange(start, march, List.of(LocalDate.parse("2028-02-27"), march)),
+                scope(start)).matches()).isEmpty();
+    }
+
+    @Test
+    void 바뀐_것이_맞지_않는_변동에서는_지난_변동을_몰라도_실패가_아니라_걸리지_않는다() {
+        String p = "s-repeat-order";
+        EntityRef start = entity(p, "Base", "B-1");
+        link(start, entity(p, "Other", "O-1"));
+        RuleDefinition both = new RuleDefinition("0001", "규칙 0001", 1, ALL, IMPACT, "Other", List.of(), "할 일", 7, List.of(),
+                List.of("title"), List.of(), null, null, true, null, null, 30, 2);
+        PackDefinition pack = pack(p, both);
+
+        // 바뀐 것은 알지만 (다른 속성) 지난 변동은 모른다: 바뀐 것에서 먼저 걸러진다.
+        RuleSelection other = evaluator.select(pack, change(start, null, List.of("body"), List.of()), scope(start));
+        assertThat(other.matches()).isEmpty();
+        assertThat(other.failures()).isEmpty();
+        // 바뀐 것이 맞으면 지난 변동을 몰라 실패다.
+        RuleSelection same = evaluator.select(pack, change(start, null, List.of("title"), List.of()), scope(start));
+        assertThat(same.failures()).containsExactly(new RuleFailure("0001", "CHANGE_HISTORY_UNKNOWN", null, null, null));
+    }
+
+    private static RuleDefinition repeated(String ruleNo, int withinDays, int atLeast) {
+        return new RuleDefinition(ruleNo, "규칙 " + ruleNo, 1, ALL, IMPACT, "Other", List.of(), "할 일 " + ruleNo, 7, List.of(),
+                List.of(), List.of(), null, null, true, null, null, withinDays, atLeast);
+    }
+
+    private static RuleChange repeatedChange(EntityRef start, LocalDate effective, List<LocalDate> recent) {
+        return new RuleChange("ev-1", RuleChangeKind.CHANGED, start.id(), List.of(start.id()), effective, null, null, null, recent);
+    }
+
     private static RuleCondition effective(RuleSubject subject, RuleOperator operator) {
         return new RuleCondition(subject, null, "since", operator, List.of(), RuleCompareTo.EFFECTIVE_DATE, null, null);
     }

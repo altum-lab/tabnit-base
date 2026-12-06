@@ -29,19 +29,53 @@ import java.util.List;
  *        규칙의 조치는 미배정이다 (D2 AD-450)
  * @param assigneeScopeAttribute 배정 표의 범위 값과 견줄, 조치의 대상의 속성의 이름. 적지 않았으면 null 이고 그 역할의
  *        "그 밖"의 줄만 쓴다. assigneeRole 없이 있을 수 없다
+ * @param repeatWithinDays 되풀이된 변동에만 걸리는 규칙의 창의 길이 (일). 그 변동 대상에, 판의 적용일에서 이만큼 전의 날부터
+ *        적용일까지 (두 끝을 넣는다) 일어난 변동을 센다. 되풀이를 가리지 않으면 null (D2 AD-570)
+ * @param repeatAtLeast 그 창 안의 변동이 이 수 이상일 때 걸린다 (이번 변동을 넣어 센다). repeatWithinDays 와 함께 있거나 함께 없다
  */
 public record RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds,
         RuleSubject appliesTo, String targetType, List<RuleCondition> conditions, String actionText, int dueInDays,
         List<String> inputSources, List<String> changedAttributes, List<String> changedRelationTypes,
         RuleSubject dueFromSubject, String dueFromAttribute, boolean enabled, String assigneeRole,
-        String assigneeScopeAttribute) {
+        String assigneeScopeAttribute, Integer repeatWithinDays, Integer repeatAtLeast) {
+
+    /** 창의 길이의 한도 (일). */
+    public static final int MAX_REPEAT_WITHIN_DAYS = 3650;
+
+    /** 되풀이의 수의 범위. 한 번은 되풀이가 아니다. */
+    public static final int MIN_REPEAT_AT_LEAST = 2;
+
+    public static final int MAX_REPEAT_AT_LEAST = 1000;
 
     public RuleDefinition {
+        if ((repeatWithinDays == null) != (repeatAtLeast == null)) {
+            throw new IllegalArgumentException("되풀이의 창의 길이와 수는 함께 적거나 함께 비웁니다 (규칙 " + ruleNo + ").");
+        }
+        if (repeatWithinDays != null && (repeatWithinDays < 0 || repeatWithinDays > MAX_REPEAT_WITHIN_DAYS
+                || repeatAtLeast < MIN_REPEAT_AT_LEAST || repeatAtLeast > MAX_REPEAT_AT_LEAST)) {
+            throw new IllegalArgumentException("되풀이의 창은 0 부터 " + MAX_REPEAT_WITHIN_DAYS + " 일, 수는 " + MIN_REPEAT_AT_LEAST
+                    + " 부터 " + MAX_REPEAT_AT_LEAST + " 번까지입니다 (규칙 " + ruleNo + ").");
+        }
         changeKinds = List.copyOf(changeKinds);
         conditions = List.copyOf(conditions);
         inputSources = List.copyOf(inputSources);
         changedAttributes = List.copyOf(changedAttributes);
         changedRelationTypes = List.copyOf(changedRelationTypes);
+    }
+
+    /** 되풀이를 가리지 않는 규칙: 변동이 한 번이어도 걸린다. */
+    public RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds, RuleSubject appliesTo,
+            String targetType, List<RuleCondition> conditions, String actionText, int dueInDays, List<String> inputSources,
+            List<String> changedAttributes, List<String> changedRelationTypes, RuleSubject dueFromSubject,
+            String dueFromAttribute, boolean enabled, String assigneeRole, String assigneeScopeAttribute) {
+        this(ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText, dueInDays, inputSources,
+                changedAttributes, changedRelationTypes, dueFromSubject, dueFromAttribute, enabled, assigneeRole,
+                assigneeScopeAttribute, null, null);
+    }
+
+    /** 되풀이된 변동에만 걸리는 규칙인가. */
+    public boolean limitsRepeats() {
+        return repeatWithinDays != null;
     }
 
     /** 담당자를 정하지 않는 규칙: 그 조치는 미배정이다. */
@@ -67,7 +101,7 @@ public record RuleDefinition(String ruleNo, String label, int priority, List<Rul
         return enabled ? this
                 : new RuleDefinition(ruleNo, label, priority, changeKinds, appliesTo, targetType, conditions, actionText,
                         dueInDays, inputSources, changedAttributes, changedRelationTypes, dueFromSubject, dueFromAttribute, true,
-                        assigneeRole, assigneeScopeAttribute);
+                        assigneeRole, assigneeScopeAttribute, repeatWithinDays, repeatAtLeast);
     }
 
     /** 기한을 판의 적용일에서 세는 규칙. */

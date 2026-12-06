@@ -50,13 +50,13 @@ class RuleDslTest {
                         new RuleCondition(RuleSubject.LINKED_TARGET, "유형 둘", null, null, List.of(), RuleCompareTo.VALUE, null,
                                 null, "이어진 관계")),
                 "첫 줄\n둘째 줄", -45, List.of("자료 하나", "자료-둘"), List.of("속성-가"), List.of("관계 하나"),
-                RuleSubject.IMPACT_TARGET, "날짜", false, "역할 하나", "속성-나");
+                RuleSubject.IMPACT_TARGET, "날짜", false, "역할 하나", "속성-나", 30, 3);
 
         String text = RuleDsl.write(rule);
 
         assertThat(RuleDsl.parse(text)).isEqualTo(rule);
         // 한 줄이 한 절이다: 줄바꿈이 든 글도 한 줄에 적힌다.
-        assertThat(text.lines().count()).isEqualTo(18);
+        assertThat(text.lines().count()).isEqualTo(19);
     }
 
     @Test

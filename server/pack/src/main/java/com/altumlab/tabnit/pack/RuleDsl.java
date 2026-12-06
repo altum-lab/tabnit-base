@@ -21,6 +21,7 @@ import java.util.TreeMap;
  * 입력자료 "guideline"
  * 바뀐속성 속성하나, 속성둘
  * 바뀐관계 관계유형
+ * 되풀이 30일 3번
  * 대상 영향대상 유형
  * 만약 변동대상 유형 유형이름
  * 만약 영향대상 속성 >= "0.5"
@@ -82,6 +83,9 @@ public final class RuleDsl {
         }
         if (!rule.changedRelationTypes().isEmpty()) {
             lines.add("바뀐관계 " + String.join(", ", rule.changedRelationTypes().stream().map(RuleDsl::name).toList()));
+        }
+        if (rule.limitsRepeats()) {
+            lines.add("되풀이 " + rule.repeatWithinDays() + "일 " + rule.repeatAtLeast() + "번");
         }
         lines.add("대상 " + SUBJECTS.get(rule.appliesTo()) + " " + name(rule.targetType()));
         for (RuleCondition condition : rule.conditions()) {
@@ -220,6 +224,10 @@ public final class RuleDsl {
 
         String assigneeScope;
 
+        Integer repeatWithinDays;
+
+        Integer repeatAtLeast;
+
         void readLine(Tokens tokens) {
             String word = tokens.word("절의 이름");
             switch (word) {
@@ -253,6 +261,21 @@ public final class RuleDsl {
                 case "바뀐관계" -> {
                     once(Seen.CHANGED_RELATIONS, "바뀐관계");
                     changedRelationTypes = ordered(tokens.names("바뀐 관계 유형"));
+                }
+                case "되풀이" -> {
+                    once(Seen.REPEAT, "되풀이");
+                    String days = tokens.word("창의 길이");
+                    String times = tokens.word("변동의 수");
+                    if (!days.matches("[0-9]{1,9}일") || !times.matches("[0-9]{1,9}번")) {
+                        throw new Wrong("되풀이는 \"되풀이 30일 3번\" 처럼 창의 길이에 \"일\", 변동의 수에 \"번\"을 붙여 적으세요.");
+                    }
+                    repeatWithinDays = Integer.parseInt(days.substring(0, days.length() - 1));
+                    repeatAtLeast = Integer.parseInt(times.substring(0, times.length() - 1));
+                    if (repeatWithinDays > RuleDefinition.MAX_REPEAT_WITHIN_DAYS || repeatAtLeast < RuleDefinition.MIN_REPEAT_AT_LEAST
+                            || repeatAtLeast > RuleDefinition.MAX_REPEAT_AT_LEAST) {
+                        throw new Wrong("되풀이의 창은 0 부터 " + RuleDefinition.MAX_REPEAT_WITHIN_DAYS + "일, 수는 "
+                                + RuleDefinition.MIN_REPEAT_AT_LEAST + " 부터 " + RuleDefinition.MAX_REPEAT_AT_LEAST + "번까지 적습니다.");
+                    }
                 }
                 case "대상" -> {
                     once(Seen.TARGET, "대상");
@@ -289,7 +312,7 @@ public final class RuleDsl {
                     }
                 }
                 default -> throw new Wrong("모르는 절입니다: " + word + ". 쓸 수 있는 절: 규칙, 우선순위, 꺼짐, 켜짐, 변동, 입력자료, 바뀐속성,"
-                        + " 바뀐관계, 대상, 만약, 조치, 기한, 담당.");
+                        + " 바뀐관계, 되풀이, 대상, 만약, 조치, 기한, 담당.");
             }
             tokens.end();
         }
@@ -357,12 +380,12 @@ public final class RuleDsl {
             }
             return new RuleDefinition(ruleNo, label, priority, kinds, appliesTo, targetType, conditions, actionText, dueInDays,
                     inputSources, changedAttributes, changedRelationTypes, dueFromSubject, dueFromAttribute, enabled, assigneeRole,
-                    assigneeScope);
+                    assigneeScope, repeatWithinDays, repeatAtLeast);
         }
     }
 
     private enum Seen {
-        RULE, PRIORITY, KINDS, SOURCES, CHANGED_ATTRIBUTES, CHANGED_RELATIONS, TARGET, ACTION, DUE, ASSIGNEE
+        RULE, PRIORITY, KINDS, SOURCES, CHANGED_ATTRIBUTES, CHANGED_RELATIONS, REPEAT, TARGET, ACTION, DUE, ASSIGNEE
     }
 
     private static <K> K keyOf(Map<K, String> words, String word, String shown) {

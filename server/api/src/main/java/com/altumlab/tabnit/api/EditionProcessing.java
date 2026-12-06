@@ -589,7 +589,7 @@ class EditionProcessing {
 		}
 		com.altumlab.tabnit.rules.ActionSimulation simulation;
 		try {
-			simulation = this.actions.simulate(pack, ruleChange(event, edition),
+			simulation = this.actions.simulate(pack, ruleChange(event, edition, pack),
 					new BasisEdition(edition.inputSourceId(), edition.editionNo()), scope, pack.defaultMaxDepth(),
 					this.clock.instant(), includeDisabled);
 		}
@@ -625,10 +625,26 @@ class EditionProcessing {
 	 * 규칙에 넘기는 변동. 규칙이 입력 자료와 그 행에서 바뀐 것을 가릴 수 있게 함께 넘긴다 (D2 AD-290, AD-291).
 	 * 바뀐 것을 남기기 전에 만들어진 변동 이벤트는 그것을 모른다 (null): 그것을 가리는 규칙은 실패로 알려진다.
 	 */
-	private static RuleChange ruleChange(ChangeEvent event, Edition edition) {
+	private RuleChange ruleChange(ChangeEvent event, Edition edition, PackDefinition evaluated) {
+		// 되풀이된 변동에만 걸리는 규칙이 세는 것 (D2 AD-570): 그 주 개체에 그 판의 적용일까지 일어난 변동들의 적용일.
+		// 철회된 변동은 빠진다 (평가하는 이 변동은 철회됐어도 넣는다: 이번 것을 넣어 센다). 세는 것은 rules 가 한다.
+		// 평가할 정의에 되풀이를 적은 규칙 (꺼 둔 것도)이 있을 때만 읽는다: 없으면 지난 변동을 쓰는 규칙이 없어 모르는 것
+		// (null)으로 넘겨도 된다. 그런 규칙이 없는 Pack 의 변동마다 질의가 하나씩 더 들지 않는다.
+		List<LocalDate> recent = null;
+		if (evaluated.rules().stream().anyMatch(com.altumlab.tabnit.pack.RuleDefinition::limitsRepeats)) {
+			try {
+				recent = this.changeEvents.changeDatesOf(edition.packId(), event.primaryEntityId(), edition.effectiveDate(),
+						event.id());
+			}
+			catch (org.springframework.dao.DataAccessException e) {
+				// 저장소에서 읽지 못했다: 규칙이 거부한 것과 가려 알린다 (부르는 쪽이 저장소의 실패로 다룬다).
+				throw new ActionStorageException("변동 이벤트 " + event.id() + " 의 주 개체에 일어난 지난 변동을 읽지 못했습니다."
+						+ " 저장소의 상태를 확인한 뒤 다시 시도하세요.", e);
+			}
+		}
 		return new RuleChange(event.id(), RuleChangeKind.valueOf(event.kind().name()), event.primaryEntityId(),
 				event.targetEntityIds(), edition.effectiveDate(), edition.inputSourceId(), event.changedAttributes(),
-				event.changedRelationTypes());
+				event.changedRelationTypes(), recent);
 	}
 
 	/** 변동 하나가 실패해도 나머지는 계속 처리한다 (D2 AD-236). */
@@ -680,7 +696,7 @@ class EditionProcessing {
 		try {
 			// 저장하는 때는 변동마다 여기서 읽어 엔진에 값으로 넘긴다. 엔진은 시계를 읽지 않는다.
 			Instant now = this.clock.instant();
-			generation = this.actions.generate(pack, ruleChange(event, edition),
+			generation = this.actions.generate(pack, ruleChange(event, edition, pack),
 					new BasisEdition(edition.inputSourceId(), edition.editionNo()), scope, pack.defaultMaxDepth(), now);
 		}
 		catch (ActionStorageException e) {
@@ -759,7 +775,7 @@ class EditionProcessing {
 			com.altumlab.tabnit.pack.RuleDrafts.Shadow drafted = shadow.drafted();
 			com.altumlab.tabnit.rules.ActionSimulation simulation;
 			try {
-				simulation = this.actions.simulate(drafted.definition(), ruleChange(event, edition),
+				simulation = this.actions.simulate(drafted.definition(), ruleChange(event, edition, drafted.definition()),
 						new BasisEdition(edition.inputSourceId(), edition.editionNo()), scope,
 						drafted.definition().defaultMaxDepth(), now);
 			}

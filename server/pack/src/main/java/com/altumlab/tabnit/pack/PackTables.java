@@ -269,7 +269,7 @@ final class PackTables {
     private record RuleRow(String ruleNo, String label, int priority, boolean onAdded, boolean onChanged,
             boolean onRemoved, RuleSubject appliesTo, String targetType, String actionText, int dueInDays,
             RuleSubject dueFromSubject, String dueFromAttribute, boolean enabled, String assigneeRole,
-            String assigneeScopeAttribute) {
+            String assigneeScopeAttribute, Integer repeatWithinDays, Integer repeatAtLeast) {
     }
 
     private record ConditionRow(String ruleNo, int position, RuleSubject subject, String typeName,
@@ -281,7 +281,7 @@ final class PackTables {
         List<RuleRow> rows = jdbc.query("""
                 select rule_no, label, priority, on_added, on_changed, on_removed, applies_to, target_type,
                        action_text, due_in_days, due_from_subject, due_from_attribute, enabled, assignee_role,
-                       assignee_scope_attribute
+                       assignee_scope_attribute, repeat_within_days, repeat_at_least
                 from pack_rule where pack_id = ? order by rule_no""",
                 (rs, n) -> new RuleRow(rs.getString("rule_no"), rs.getString("label"), rs.getInt("priority"),
                         rs.getBoolean("on_added"), rs.getBoolean("on_changed"), rs.getBoolean("on_removed"),
@@ -290,7 +290,8 @@ final class PackTables {
                         rs.getString("due_from_subject") == null ? null
                                 : RuleSubject.valueOf(rs.getString("due_from_subject")),
                         rs.getString("due_from_attribute"), rs.getBoolean("enabled"), rs.getString("assignee_role"),
-                        rs.getString("assignee_scope_attribute")),
+                        rs.getString("assignee_scope_attribute"), (Integer) rs.getObject("repeat_within_days"),
+                        (Integer) rs.getObject("repeat_at_least")),
                 packId);
         List<ConditionRow> conditionRows = jdbc.query("""
                 select rule_no, position, subject, type_name, attribute_name, operator, compare_to, compare_subject,
@@ -342,7 +343,8 @@ final class PackTables {
                     row.dueInDays(), sources.getOrDefault(row.ruleNo(), List.of()),
                     changedAttributes.getOrDefault(row.ruleNo(), List.of()),
                     changedRelationTypes.getOrDefault(row.ruleNo(), List.of()), row.dueFromSubject(),
-                    row.dueFromAttribute(), row.enabled(), row.assigneeRole(), row.assigneeScopeAttribute()));
+                    row.dueFromAttribute(), row.enabled(), row.assigneeRole(), row.assigneeScopeAttribute(),
+                    row.repeatWithinDays(), row.repeatAtLeast()));
         }
         return rules;
     }
@@ -361,13 +363,14 @@ final class PackTables {
         jdbc.update("""
                 insert into pack_rule (pack_id, rule_no, label, priority, on_added, on_changed, on_removed, applies_to,
                                        target_type, action_text, due_in_days, due_from_subject, due_from_attribute,
-                                       enabled, assignee_role, assignee_scope_attribute)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", packId, rule.ruleNo(), rule.label(), rule.priority(),
+                                       enabled, assignee_role, assignee_scope_attribute, repeat_within_days, repeat_at_least)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", packId, rule.ruleNo(), rule.label(), rule.priority(),
                 rule.changeKinds().contains(RuleChangeKind.ADDED), rule.changeKinds().contains(RuleChangeKind.CHANGED),
                 rule.changeKinds().contains(RuleChangeKind.REMOVED), rule.appliesTo().name(), rule.targetType(),
                 rule.actionText(), rule.dueInDays(),
                 rule.dueFromSubject() == null ? null : rule.dueFromSubject().name(), rule.dueFromAttribute(),
-                rule.enabled(), rule.assigneeRole(), rule.assigneeScopeAttribute());
+                rule.enabled(), rule.assigneeRole(), rule.assigneeScopeAttribute(), rule.repeatWithinDays(),
+                rule.repeatAtLeast());
         for (int i = 0; i < rule.conditions().size(); i++) {
             RuleCondition condition = rule.conditions().get(i);
             jdbc.update("""

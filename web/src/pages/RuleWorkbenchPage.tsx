@@ -72,6 +72,8 @@ function emptyRule(definition: PackDefinition | null): PackRule {
     enabled: true,
     assigneeRole: null,
     assigneeScopeProperty: null,
+    repeatWithinDays: null,
+    repeatAtLeast: null,
     inputSources: [],
     changedAttributes: [],
     changedRelationTypes: [],
@@ -891,6 +893,29 @@ function RuleForm({
             {names(definition.entityTypes)}
           </select>
         </label>
+      </p>
+      <p role="group" aria-label="되풀이된 변동">
+        <label>
+          <input
+            type="checkbox"
+            checked={rule.repeatWithinDays !== null}
+            onChange={(e) => set(e.target.checked ? { repeatWithinDays: 30, repeatAtLeast: 2 } : { repeatWithinDays: null, repeatAtLeast: null })}
+          />{" "}
+          되풀이된 변동에만 건다
+        </label>{" "}
+        {rule.repeatWithinDays !== null && (
+          <>
+            <label>
+              창 (일){" "}
+              <input type="number" min={0} max={3650} value={rule.repeatWithinDays} onChange={(e) => set({ repeatWithinDays: Number(e.target.value) })} />
+            </label>{" "}
+            <label>
+              변동의 수 (이상){" "}
+              <input type="number" min={2} max={1000} value={rule.repeatAtLeast ?? 2} onChange={(e) => set({ repeatAtLeast: Number(e.target.value) })} />
+            </label>{" "}
+            <small>그 변동 대상에, 판의 적용일에서 창의 길이만큼 전의 날부터 적용일까지 일어난 변동을 셉니다 (이번 변동을 넣어).</small>
+          </>
+        )}
       </p>
       <fieldset>
         <legend>조건 (모두 만족해야 한다)</legend>

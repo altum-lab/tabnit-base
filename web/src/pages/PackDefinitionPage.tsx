@@ -410,7 +410,17 @@ function Definition({
                 ))}
               </td>
               <td>{rule.actionText}</td>
-              <td data-testid="rule-due">{dueText(rule)}</td>
+              <td data-testid="rule-due">
+                {dueText(rule)}
+                {rule.repeatWithinDays !== null && (
+                  <>
+                    <br />
+                    <small data-testid="rule-repeat">
+                      되풀이: {rule.repeatWithinDays}일 안에 {rule.repeatAtLeast}번 이상
+                    </small>
+                  </>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

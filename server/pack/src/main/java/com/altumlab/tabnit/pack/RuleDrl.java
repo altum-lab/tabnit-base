@@ -43,6 +43,9 @@ public final class RuleDrl {
             if (!changed.isEmpty()) {
                 change.add("changedItems containsAny (" + join(changed) + ")");
             }
+            if (rule.limitsRepeats()) {
+                change.add("repeatedOnTarget(withinDays " + rule.repeatWithinDays() + ") >= " + rule.repeatAtLeast());
+            }
             out.append("    $change : Change( ").append(String.join(", ", change)).append(change.isEmpty() ? ")\n" : " )\n");
             out.append("    $target : ").append(subject(rule.appliesTo())).append("( type == ").append(text(rule.targetType()))
                 .append(" )\n");

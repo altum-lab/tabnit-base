@@ -514,6 +514,14 @@ final class RuleReader {
                 }
             }
         }
+        // 되풀이된 변동에만 걸리는 규칙 (D8 3절 "되풀이된 변동", D2 AD-570). 둘을 함께 적거나 함께 뺀다.
+        Integer repeatWithinDays = optionalInteger(top, V + "repeatWithinDays", "tabnit:repeatWithinDays", item, 0,
+                RuleDefinition.MAX_REPEAT_WITHIN_DAYS);
+        Integer repeatAtLeast = optionalInteger(top, V + "repeatAtLeast", "tabnit:repeatAtLeast", item,
+                RuleDefinition.MIN_REPEAT_AT_LEAST, RuleDefinition.MAX_REPEAT_AT_LEAST);
+        if ((repeatWithinDays == null) != (repeatAtLeast == null) && problems.size() == before) {
+            problem(item, "tabnit:repeatWithinDays (창의 길이)와 tabnit:repeatAtLeast (변동의 수)는 함께 적거나 함께 뺍니다.");
+        }
         top.rejectOthers(item);
         if (problems.size() > before) {
             return null;
@@ -521,7 +529,8 @@ final class RuleReader {
         return new RuleDefinition(number, label, priority, List.copyOf(kinds), appliesTo, targetType,
                 List.copyOf(conditions), actionText, dueInDays, List.copyOf(sources), List.copyOf(changedAttributes),
                 List.copyOf(changedRelationTypes), dueFromAttribute == null ? null : dueFromSubject,
-                dueFromSubject == null ? null : dueFromAttribute, enabled, assigneeRole, assigneeScope);
+                dueFromSubject == null ? null : dueFromAttribute, enabled, assigneeRole, assigneeScope, repeatWithinDays,
+                repeatAtLeast);
     }
 
     /** 조건 하나를 읽는다. 문제가 있으면 알리고 null. */
@@ -1015,6 +1024,33 @@ final class RuleReader {
             try {
                 int value = Integer.parseInt(unsigned(node.getLiteralLexicalForm()));
                 if (value >= least) {
+                    return value;
+                }
+            }
+            catch (NumberFormatException e) {
+                // 아래에서 문제로 알린다. 너무 큰 수도 여기로 온다.
+            }
+        }
+        problem(item, shown + " 의 값 " + PackReader.show(node) + " 을(를) 쓸 수 없습니다. " + hint);
+        return null;
+    }
+
+    /** 없어도 되는 정수 하나. 없으면 null. 틀렸으면 문제를 남기고 null. */
+    private Integer optionalInteger(Block block, String predicate, String shown, String item, int least, int most) {
+        List<Node> nodes = block.take(predicate);
+        if (nodes.isEmpty()) {
+            return null;
+        }
+        String hint = least + " 부터 " + most + " 까지의 정수를 하나 적으세요.";
+        if (nodes.size() > 1) {
+            problem(item, shown + " 은(는) 하나만 적습니다 (지금 " + nodes.size() + "개). " + hint);
+            return null;
+        }
+        Node node = nodes.get(0);
+        if (node.isLiteral() && (XSD + "integer").equals(node.getLiteralDatatypeURI())) {
+            try {
+                int value = Integer.parseInt(unsigned(node.getLiteralLexicalForm()));
+                if (value >= least && value <= most) {
                     return value;
                 }
             }

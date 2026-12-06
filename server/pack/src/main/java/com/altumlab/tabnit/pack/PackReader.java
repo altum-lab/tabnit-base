@@ -299,8 +299,47 @@ final class PackReader {
                     String owner = s.oneName(RDFS + "domain", "rdfs:domain", name);
                     ValueFormat format = s.oneOf(RDFS + "range", "rdfs:range", FORMATS,
                             "xsd:string, xsd:integer, xsd:decimal, xsd:date, xsd:boolean", name);
-                    s.rejectOthers(ONTOLOGY_FILE, name, RDF_TYPE, LABEL, RDFS + "domain", RDFS + "range");
-                    attributes.put(name, new AttributeDefinition(name, label, owner, format));
+                    Integer mapGroupLevel = s.mapGroupLevel(name);
+                    s.rejectOthers(ONTOLOGY_FILE, name, RDF_TYPE, LABEL, RDFS + "domain", RDFS + "range", VOCAB + "mapGroupLevel");
+                    attributes.put(name, new AttributeDefinition(name, label, owner, format, mapGroupLevel));
+                }
+            }
+        }
+    }
+
+    /**
+     * 지도를 묶는 단계 (D2 AD-565): 단계는 1 부터 빠짐없이 적는다. 한 유형이 갖는 속성 (상위 유형의 것까지) 가운데 같은 단계의
+     * 것은 하나뿐이어야 한다: 둘이면 어느 값으로 묶을지 정할 수 없다. 상위 유형의 사슬이 돌아오지 않을 때만 부른다.
+     */
+    private void checkMapGroupLevels(Map<String, EntityTypeDefinition> entityTypes, Map<String, AttributeDefinition> attributes) {
+        Map<Integer, TreeSet<String>> byLevel = new TreeMap<>();
+        for (AttributeDefinition attribute : attributes.values()) {
+            if (attribute.mapGroupLevel() != null) {
+                byLevel.computeIfAbsent(attribute.mapGroupLevel(), level -> new TreeSet<>(PackOrder.STRINGS)).add(attribute.name());
+            }
+        }
+        for (Map.Entry<Integer, TreeSet<String>> entry : byLevel.entrySet()) {
+            for (int below = 1; below < entry.getKey(); below++) {
+                if (!byLevel.containsKey(below)) {
+                    problem(ONTOLOGY_FILE, entry.getValue().first(), "tabnit:mapGroupLevel " + entry.getKey() + " 을(를) 적었는데 그보다 바깥의"
+                            + " 단계 " + below + " 을(를) 적은 속성이 없습니다. 단계는 1 부터 빠짐없이 적으세요.");
+                    break;
+                }
+            }
+        }
+        for (EntityTypeDefinition type : entityTypes.values()) {
+            for (Map.Entry<Integer, TreeSet<String>> entry : byLevel.entrySet()) {
+                List<String> own = new ArrayList<>();
+                for (String name : entry.getValue()) {
+                    String owner = attributes.get(name).entityType();
+                    if (owner != null && entityTypes.containsKey(owner) && isSameOrAncestor(owner, type.name(), entityTypes)) {
+                        own.add(name);
+                    }
+                }
+                if (own.size() > 1) {
+                    problem(ONTOLOGY_FILE, type.name(), "이 유형이 갖는 속성 가운데 지도를 묶는 단계 " + entry.getKey() + " 을(를) 적은 것이 "
+                            + own.size() + "개입니다 (" + String.join(", ", own) + "). 한 유형에는 단계마다 하나만 적으세요 (상위 유형의"
+                            + " 속성도 그 유형의 것입니다).");
                 }
             }
         }
@@ -385,6 +424,7 @@ final class PackReader {
                             + String.join(", ", entry.getValue()) + ". 이 유형에 tabnit:displayNameProperty 를 직접 적으세요.");
                 }
             }
+            checkMapGroupLevels(entityTypes, attributes);
             return;
         }
         // 돌아오는 정의가 있다. 내려받는 값의 충돌은 이것부터 고친 뒤에 본다.
@@ -727,6 +767,22 @@ final class PackReader {
             }
             problem(PACK_FILE, item, "tabnit:formatVersion 은 1 이상의 정수 하나여야 합니다 (따옴표 없이 적습니다)." + how);
             return 0;
+        }
+
+        /** 지도를 묶는 단계 (D2 AD-565). 적지 않았으면 null. 틀리면 문제를 남기고 null. */
+        Integer mapGroupLevel(String item) {
+            List<Node> objects = objects(VOCAB + "mapGroupLevel");
+            if (objects.isEmpty()) {
+                return null;
+            }
+            if (objects.size() == 1 && objects.get(0).isLiteral()
+                    && (XSD + "integer").equals(objects.get(0).getLiteralDatatypeURI())
+                    && objects.get(0).getLiteralLexicalForm().matches("[1-" + AttributeDefinition.MAX_MAP_GROUP_LEVEL + "]")) {
+                return Integer.parseInt(objects.get(0).getLiteralLexicalForm());
+            }
+            problem(ONTOLOGY_FILE, item, "tabnit:mapGroupLevel 은 1 에서 " + AttributeDefinition.MAX_MAP_GROUP_LEVEL
+                    + " 사이의 정수 하나여야 합니다 (따옴표 없이 적습니다. 1 이 가장 바깥의 묶음입니다). 예: tabnit:mapGroupLevel 1");
+            return null;
         }
 
         int maxDepth(String item) {

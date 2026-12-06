@@ -1535,6 +1535,8 @@ export interface components {
             totalNodes: number;
             /** @description 노드가 한도를 넘어 잘렸는가. true 이면 nodes 는 가까운 것부터 maxNodes 개다 */
             truncated: boolean;
+            /** @description 지도를 묶는 단계의 수 (D2 AD-565): Pack 이 속성에 tabnit:mapGroupLevel 로 적은 가장 큰 단계. 적지 않은 Pack 이면 0 이고 노드의 groups 는 비어 있다. 화면은 이 값들로 노드를 상자로 묶어 그린다 (그 안에서는 유형으로 나눈다) */
+            groupLevels: number;
             nodes: components["schemas"]["RelationMapNode"][];
             edges: components["schemas"]["RelationMapEdge"][];
         };
@@ -1585,6 +1587,8 @@ export interface components {
             relations: number;
             /** @description 이어진 개체가 한도를 넘어 개체 하나하나를 담지 않았는가. true 이면 nodes 와 edges 가 비어 있다 */
             grouped: boolean;
+            /** @description 지도를 묶는 단계의 수. getRelationMap 의 groupLevels 와 같다 */
+            groupLevels: number;
             /** @description 유형마다의 이어진 개체의 수. 유형의 이름의 글자 코드 순이다. 개체에 적힌 유형 그대로다 */
             typeGroups: {
                 entityType: string;
@@ -1602,6 +1606,8 @@ export interface components {
             /** @description 이어진 개체. 유형, 식별자의 글자 코드 순이다. grouped 가 true 이면 비어 있다 */
             nodes: {
                 entityId: string;
+                /** @description 이 개체의 묶음의 값 (D7 4절 "지도의 묶음", D2 AD-565). 길이는 groupLevels 와 같고 단계의 차례다 (첫째가 가장 바깥). 값은 그 유형 (이나 상위 유형)의 속성 가운데 Pack 이 그 단계로 적은 것의 조회 시점의 값이다 (저장된 값 그대로). 그 단계의 속성이 그 유형에 없거나 조회 시점에 값이 없으면 null 이다 */
+                groups: (string | null)[];
                 /** @description 그 개체. 표시 이름은 조회 시점의 값이다 */
                 entity: components["schemas"]["EntityRef"];
             }[];
@@ -1610,6 +1616,8 @@ export interface components {
         };
         RelationMapNode: {
             entityId: string;
+            /** @description 이 개체의 묶음의 값 (D7 4절 "지도의 묶음", D2 AD-565). 길이는 groupLevels 와 같고 단계의 차례다 (첫째가 가장 바깥). 값은 그 유형 (이나 상위 유형)의 속성 가운데 Pack 이 그 단계로 적은 것의 조회 시점의 값이다 (저장된 값 그대로). 그 단계의 속성이 그 유형에 없거나 조회 시점에 값이 없으면 null 이다 */
+            groups: (string | null)[];
             /** @description 그 개체. 표시 이름은 조회 시점의 값이다 */
             entity: components["schemas"]["EntityRef"];
             /** @description 가운데 개체에서 건넌 관계의 수 가운데 가장 작은 것. 가운데 개체는 0 */
@@ -2331,6 +2339,8 @@ export interface components {
             entityType: string;
             /** @enum {string} */
             valueFormat: "STRING" | "INTEGER" | "DECIMAL" | "DATE" | "BOOLEAN";
+            /** @description 지도의 노드를 이 속성의 값으로 묶는 단계 (D6 5절, D2 AD-565). 1 이 가장 바깥이다. 묶지 않으면 null */
+            mapGroupLevel: number | null;
         };
         PackRelationType: {
             name: string;

@@ -104,6 +104,8 @@ class RelationMapController {
 			ids.add(node.entityId());
 		}
 		return RelationMapResponse.of(date, entityId, levels, MAX_NODES, map, this.entityViews.items(ids, date),
+				// 노드를 묶는 값 (카드 D-41): Pack 이 적은 속성의 조회 시점의 값이다.
+				this.entityViews.mapGroups(ids, date),
 				this.entityViews.inputSourceLabels());
 	}
 

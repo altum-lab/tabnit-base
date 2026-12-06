@@ -118,6 +118,52 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
         return Optional.empty();
     }
 
+    /** 지도를 묶는 단계의 수 (카드 D-41, D2 AD-565): 속성에 적힌 가장 큰 단계. 적은 속성이 없으면 0. */
+    public int mapGroupLevels() {
+        int levels = 0;
+        for (AttributeDefinition attribute : attributes) {
+            if (attribute.mapGroupLevel() != null) {
+                levels = Math.max(levels, attribute.mapGroupLevel());
+            }
+        }
+        return levels;
+    }
+
+    /**
+     * 그 유형의 개체를 지도에서 묶는 속성. 단계의 차례다 (첫째가 가장 바깥). 그 유형이나 그 상위 유형의 속성 가운데 그 단계를
+     * 적은 것이다 (적재된 정의에는 단계마다 하나뿐이다. 손으로 만든 정의에 여럿이면 이름의 글자 코드 순으로 앞의 것이다).
+     *
+     * @return 길이가 {@link #mapGroupLevels()} 인 목록. 그 단계의 속성이 없는 자리는 null 이다. 없는 유형이면 모두 null 이다
+     */
+    public List<String> mapGroupAttributesOf(String entityType) {
+        Objects.requireNonNull(entityType, "개체 유형의 이름은 반드시 있어야 합니다");
+        Map<String, EntityTypeDefinition> byName = new TreeMap<>(PackOrder.STRINGS);
+        entityTypes.forEach(type -> byName.put(type.name(), type));
+        // 그 유형과 그 위의 유형들.
+        TreeSet<String> lineage = new TreeSet<>(PackOrder.STRINGS);
+        List<String> level = List.of(entityType);
+        while (!level.isEmpty()) {
+            TreeSet<String> next = new TreeSet<>(PackOrder.STRINGS);
+            for (String name : level) {
+                EntityTypeDefinition type = byName.get(name);
+                if (type != null && lineage.add(name)) {
+                    next.addAll(type.parents());
+                }
+            }
+            level = List.copyOf(next);
+        }
+        String[] found = new String[mapGroupLevels()];
+        for (AttributeDefinition attribute : attributes) {
+            if (attribute.mapGroupLevel() != null && attribute.entityType() != null && lineage.contains(attribute.entityType())) {
+                int at = attribute.mapGroupLevel() - 1;
+                if (found[at] == null || PackOrder.STRINGS.compare(attribute.name(), found[at]) < 0) {
+                    found[at] = attribute.name();
+                }
+            }
+        }
+        return java.util.Collections.unmodifiableList(java.util.Arrays.asList(found));
+    }
+
     /** 개체 유형의 이름표 (화면에 보일 이름). 그런 유형이 없으면 비어 있다. */
     public Optional<String> entityTypeLabelOf(String entityType) {
         Objects.requireNonNull(entityType, "개체 유형의 이름은 반드시 있어야 합니다");

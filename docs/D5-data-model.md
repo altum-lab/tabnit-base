@@ -487,6 +487,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `label` | text | 화면에 보일 이름 | [D6 5절] |
 | `entity_type` | text | 이 속성을 갖는 개체 유형. 그 하위 유형도 갖는다 | [AD-88] |
 | `value_format` | text | `STRING`, `INTEGER`, `DECIMAL`, `DATE`, `BOOLEAN` 가운데 하나 | [AD-71] |
+| `map_group_level` | integer, 없을 수 있다 | 지도의 노드를 이 속성의 값으로 묶는 단계. 1, 2, 3 가운데 하나. 묶지 않으면 비어 있다 (V50) | [AD-565] [D6 5절] |
 
 - 기본 키: `(pack_id, name)`. 참조: `entity_type` 은 `pack_entity_type`.
 

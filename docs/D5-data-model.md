@@ -980,7 +980,7 @@ connect 는 엔진 밖의 모듈이다 (밖의 시스템에 붙는 코드). [AD-
 | `pack_id` | text | 어느 Pack 의 소스인가. pack 의 표를 가리키는 제약은 두지 않는다 (남의 모듈의 표다): 등록하고 고칠 때 api 가 그 Pack 이 적재되어 있는지 확인한다 | [AD-489] |
 | `name` | text | 화면에 보일 이름. Pack 안에서 하나뿐이다 (`connect_source_name_uq`). 100자 이내 | [AD-489] |
 | `kind` | text | `DATABASE`, `REST_API` | [AD-489] |
-| `database_kind` | text, 없을 수 있음 | 데이터베이스의 종류. 지금은 `POSTGRESQL` 하나다 (값의 목록은 표의 제약으로 묶지 않았다: 종류를 더할 때 스키마를 고치지 않는다. 규칙은 connect 가 지킨다) | [AD-489] |
+| `database_kind` | text, 없을 수 있음 | 데이터베이스의 종류. `POSTGRESQL` 또는 `ORACLE` [AD-563] (Oracle 이면 `database_name` 은 서비스 이름이다. 값의 목록은 표의 제약으로 묶지 않았다: 종류를 더할 때 스키마를 고치지 않는다. 규칙은 connect 가 지킨다) | [AD-489] |
 | `host`, `port`, `database_name`, `table_name` | text, integer, text, text. 없을 수 있음 | 데이터베이스의 소스가 읽을 곳. `table_name` 은 스키마의 이름을 점 하나로 붙일 수 있다 | [AD-489] |
 | `username` | text, 없을 수 있음 | 데이터베이스에 로그인할 이름 | [AD-489] |
 | `url` | text, 없을 수 있음 | REST API 의 소스가 읽을 주소. http 와 https 만. 주소에 아이디와 비밀번호, 물음표 뒤 (질의 문자열)를 적지 않는다 | [AD-489] |

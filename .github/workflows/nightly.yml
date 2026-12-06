@@ -31,6 +31,15 @@ jobs:
         working-directory: server
         run: ./gradlew test --rerun-tasks --no-daemon
 
+      # 실제 Oracle (Oracle Database Free 의 컨테이너)에 붙는 시험. 이미지가 크고 뜨는 데 오래 걸려 여기서만 돈다
+      # (카드 C-38, D2 AD-563). 평소의 빌드에서는 건너뛴다.
+      - name: Oracle 커넥터를 실제 Oracle 에 붙여 시험
+        if: hashFiles('server/gradlew') != ''
+        working-directory: server
+        env:
+          TABNIT_ORACLE_TESTS: 'yes'
+        run: ./gradlew :connect:test --tests '*OracleConnectorTest' --rerun-tasks --no-daemon
+
       - name: 검증 질문 실행
         if: hashFiles('verify/run.sh') != ''
         run: bash verify/run.sh

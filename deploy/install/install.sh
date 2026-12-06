@@ -111,7 +111,7 @@ ensure_secrets_file() {
 #
 #   TABNIT_SOURCE_SECRET_이름=값                 화면의 소스에 적은 "비밀 값의 이름"이 이름이다 (영어 대문자, 숫자, 밑줄)
 #   TABNIT_SOURCE_SECRET_이름_TARGET=보낼 곳      그 값을 보낼 수 있는 곳. 반드시 함께 적는다
-#                                               데이터베이스: postgresql://호스트:포트    REST API: https://호스트
+#                                               데이터베이스: postgresql://호스트:포트 (Oracle 은 oracle://호스트:포트)    REST API: https://호스트
 #
 # 적은 뒤 bash install.sh 로 다시 띄운다. 이 파일은 이 사용자만 읽게 둔다. 백업에 들어가지 않는다: 따로 옮긴다.
 SECRETS

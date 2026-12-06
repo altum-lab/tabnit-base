@@ -352,6 +352,35 @@ class SourcesApiTests {
 		}
 	}
 
+	// ── C-38: Oracle 의 소스 (D2 AD-563). 실제 Oracle 에 붙는 것은 connect 의 OracleConnectorTest 가 야간 실행에서 본다 ──
+
+	@Test
+	void Oracle_의_소스를_등록하면_서비스_이름과_함께_목록에_보이고_닿지_않는_곳의_연결_테스트는_까닭을_알린다() throws Exception {
+		String packId = loadPack("src-oracle");
+		int closed = closedPort();
+		String body = "{ \"packId\": \"" + packId + "\", \"name\": \"ora\", \"kind\": \"DATABASE\", \"databaseKind\": \"ORACLE\","
+				+ " \"host\": \"127.0.0.1\", \"port\": " + closed + ", \"database\": \"orcl.example.invalid\", \"table\": \"HR.EMPLOYEES\","
+				+ " \"username\": \"reader\", \"secretName\": null, \"inputSourceId\": \"program\" }";
+
+		String created = create(body).andExpect(status().isOk())
+			.andExpect(jsonPath("$.databaseKind").value("ORACLE"))
+			// 서비스 이름에는 점을 쓸 수 있다.
+			.andExpect(jsonPath("$.database").value("orcl.example.invalid"))
+			.andExpect(jsonPath("$.table").value("HR.EMPLOYEES"))
+			.andReturn().getResponse().getContentAsString();
+		this.mvc.perform(get("/api/v1/sources").param("packId", packId).with(DATA_MANAGER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.sources[0].databaseKind").value("ORACLE"));
+		// 드라이버가 들어 있다: 아무도 듣지 않는 포트는 "드라이버가 없다"가 아니라 닿지 않음이다.
+		connectionTest(JsonPath.read(created, "$.id")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.ok").value(false))
+			.andExpect(jsonPath("$.code").value("UNREACHABLE"));
+		// 틀린 서비스 이름. PostgreSQL 의 데이터베이스의 이름에는 여전히 점을 받지 않는다.
+		expectProblem(create(body.replace("\"ora\"", "\"ora-2\"").replace("orcl.example.invalid", "orcl/x")), 400, "INVALID_SOURCE",
+				"database");
+		expectProblem(create(body.replace("\"ora\"", "\"ora-3\"").replace("\"ORACLE\"", "\"POSTGRESQL\"")), 400, "INVALID_SOURCE",
+				"database");
+	}
+
 	@Test
 	void 연결_테스트는_시스템_권한이_있어야_하고_결과가_감사_기록에_남고_없는_소스는_404_다() throws Exception {
 		String packId = loadPack("src-test-audit");

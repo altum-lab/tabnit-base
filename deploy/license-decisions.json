@@ -68,6 +68,14 @@
       "accepted": true,
       "why": "글꼴의 라이선스다. 글꼴을 제품에 담아 함께 배포하는 것을 허용한다. 글꼴만 따로 팔 수 없고, 고쳐서 같은 이름으로 낼 수 없다: 고치지 않고 쓴다.",
       "decided": "2026-11-28 대표"
+    },
+    {
+      "kind": "서버",
+      "name": "com.oracle.database.jdbc:ojdbc11",
+      "license": "Oracle Free Use Terms and Conditions (FUTC)",
+      "accepted": true,
+      "why": "Oracle 의 데이터베이스에 붙는 드라이버다 (카드 C-38, D2 AD-563). 대표가 제품에 넣어 배포하기로 정했다. Maven Central 에 올라온 꾸러미의 명세 (POM)가 라이선스를 이 이름으로 적는다 (https://www.oracle.com/downloads/licenses/oracle-free-license.html). 고치지 않고 쓴다. **라이선스의 본문은 이 작업에서 읽지 못했다** (그 쪽이 자동으로 받는 것을 거부했다): 다시 배포할 수 있는지와 그 조건 (고지문, 라이선스 글을 함께 싣는 것 따위)은 제출 전에 라이선스를 아는 사람이 본문을 읽어 확인한다. 조건이 맞지 않으면 드라이버를 빼고 고객이 넣는 길로 바꾼다.",
+      "decided": "2026-12-05 대표"
     }
   ]
 }

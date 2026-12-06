@@ -204,7 +204,7 @@ class SourcesController {
 		if (body.get("databaseKind") != null) {
 			databaseKind = named(DatabaseKind.values(), body.get("databaseKind"));
 			if (databaseKind == null) {
-				throw invalid("databaseKind", "데이터베이스의 종류가 틀렸습니다. 지금 받는 것은 POSTGRESQL 입니다.");
+				throw invalid("databaseKind", "데이터베이스의 종류가 틀렸습니다. POSTGRESQL, ORACLE 가운데 하나를 넣어 다시 보내세요.");
 			}
 		}
 		Integer port = null;

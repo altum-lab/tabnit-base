@@ -28,7 +28,7 @@ const KIND_LABEL: Record<Kind, string> = { DATABASE: "데이터베이스", REST_
 // 읽을 것이 어디에 있는지를 한 줄로 보인다. 서버가 준 항목을 이어 붙일 뿐이다.
 function location(source: Source): string {
   return source.kind === "DATABASE"
-    ? `${source.host}:${source.port} / ${source.database} / ${source.table}`
+    ? `${source.databaseKind === "ORACLE" ? "Oracle" : "PostgreSQL"} ${source.host}:${source.port} / ${source.database} / ${source.table}`
     : (source.url ?? "");
 }
 
@@ -49,6 +49,8 @@ export function SourcesPage() {
   // 등록할 소스.
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Kind>("DATABASE");
+  // 데이터베이스의 종류 (카드 C-38, D2 AD-563).
+  const [databaseKind, setDatabaseKind] = useState<"POSTGRESQL" | "ORACLE">("POSTGRESQL");
   const [host, setHost] = useState("");
   const [port, setPort] = useState("");
   const [database, setDatabase] = useState("");
@@ -121,7 +123,7 @@ export function SourcesPage() {
         kind === "DATABASE"
           ? {
               ...common,
-              databaseKind: "POSTGRESQL" as const,
+              databaseKind,
               host,
               // 수가 아닌 것을 적었으면 서버가 포트가 틀렸다고 알린다.
               port: /^\d+$/.test(port) ? Number(port) : null,
@@ -294,13 +296,25 @@ export function SourcesPage() {
           {kind === "DATABASE" ? (
             <p>
               <label>
+                데이터베이스의 종류{" "}
+                <select
+                  name="sourceDatabaseKind"
+                  value={databaseKind}
+                  onChange={(event) => setDatabaseKind(event.target.value as "POSTGRESQL" | "ORACLE")}
+                >
+                  <option value="POSTGRESQL">PostgreSQL</option>
+                  <option value="ORACLE">Oracle</option>
+                </select>
+              </label>{" "}
+              <label>
                 호스트 <input name="sourceHost" autoComplete="off" autoCapitalize="none" value={host} onChange={(event) => setHost(event.target.value)} required />
               </label>{" "}
               <label>
                 포트 <input name="sourcePort" inputMode="numeric" autoComplete="off" size={6} value={port} onChange={(event) => setPort(event.target.value)} required />
               </label>{" "}
               <label>
-                데이터베이스 <input name="sourceDatabase" autoComplete="off" autoCapitalize="none" value={database} onChange={(event) => setDatabase(event.target.value)} required />
+                {/* Oracle 은 이 자리에 서비스 이름을 넣는다 (SID 가 아니다). */}
+                {databaseKind === "ORACLE" ? "서비스 이름" : "데이터베이스"} <input name="sourceDatabase" autoComplete="off" autoCapitalize="none" value={database} onChange={(event) => setDatabase(event.target.value)} required />
               </label>{" "}
               <label>
                 표 <input name="sourceTable" autoComplete="off" autoCapitalize="none" value={table} onChange={(event) => setTable(event.target.value)} required />

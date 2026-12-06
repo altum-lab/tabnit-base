@@ -3,6 +3,7 @@ import { api, type PackRelationMap, type PackSummary } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { addDays } from "../time";
 import { buildPackGraph, filterPackMap, type PackGraphProps, type PackMapFilter } from "./packMapData";
+import { GroupedMap, GroupList, type GroupedNode } from "./GroupedMap";
 import { PackMapGraph, type Spot } from "./PackMapGraph";
 import { TimeBar } from "./TimeBar";
 import { useLastPack } from "../lastPack";
@@ -43,7 +44,8 @@ type Props = {
   onPickType: (filter: { packId: string; entityType: string; label: string }) => void;
 };
 
-type MapView = "2d" | "3d";
+// "boxes" 는 묶음의 그림이다 (카드 D-41). 개체 하나하나를 받았을 때만 고른다.
+type MapView = "2d" | "3d" | "boxes";
 
 // 3D 그림은 고를 때 내려받는다. 한 번 받은 것은 화면을 열어 둔 동안 다시 받지 않는다.
 let loaded3D: ComponentType<PackGraphProps> | null = null;
@@ -288,6 +290,21 @@ function Overview({
   // 2D 그림이 알려 준 점의 자리. 그린 것이 바뀌면 비운다.
   const [spots, setSpots] = useState<Spot[]>([]);
   useEffect(() => setSpots([]), [shown, mapView]);
+  // 묶음의 그림 (카드 D-41): 묶음의 값은 서버의 답의 것이다. 하나만 남긴 상자 (격리)는 지도가 바뀌면 푼다.
+  const [isolated, setIsolated] = useState<string | null>(null);
+  useEffect(() => setIsolated(null), [map]);
+  const boxed = useMemo(() => {
+    const nodes: GroupedNode[] = shown.nodes.map((node) => ({
+      id: node.entityId,
+      label: node.entity.displayName ?? node.entity.entityKey,
+      typeLabel: node.entity.entityTypeLabel,
+      groups: node.groups,
+    }));
+    const edges = shown.edges.map((edge) => ({ id: edge.id, source: edge.sourceEntityId, target: edge.targetEntityId }));
+    return { nodes, edges };
+  }, [shown]);
+  // 묶어 답한 지도 (한도를 넘었다)에는 개체가 없어 묶음의 그림이 없다: 2D 로 그린다.
+  const view: MapView = mapView === "boxes" && map.grouped ? "2d" : mapView;
 
   return (
     <div
@@ -318,7 +335,12 @@ function Overview({
             <label>
               <input type="radio" name="pack-map-view" checked={mapView === "3d"} onChange={() => onMapView("3d")} /> 3D
             </label>{" "}
-            <small>3D 는 마우스로 끌어 돌리고 굴려서 확대합니다.</small>
+            {!map.grouped && (
+              <label>
+                <input type="radio" name="pack-map-view" checked={mapView === "boxes"} onChange={() => onMapView("boxes")} /> 묶음
+              </label>
+            )}{" "}
+            <small>3D 는 마우스로 끌어 돌리고 굴려서 확대합니다.{!map.grouped && " 묶음은 개체를 상자로 묶어 놓습니다."}</small>
           </fieldset>
           <p role="group" aria-label="전체 보기에 보일 것">
             <strong>보일 것</strong>{" "}
@@ -364,7 +386,7 @@ function Overview({
           {/* 그림은 캔버스라 시험이 안을 읽지 못한다. 무엇을 그렸는지와 점의 자리를 이 칸에 적어 둔다. */}
           <div
             data-testid="pack-map-graph"
-            data-view={mapView}
+            data-view={view}
             data-mode={map.grouped ? "groups" : "nodes"}
             data-node-ids={JSON.stringify(shownNodes)}
             data-link-ids={JSON.stringify(shownLinks)}
@@ -374,8 +396,22 @@ function Overview({
             {shownNodes.length === 0 && (
               <p data-testid="pack-map-all-hidden">켜 둔 유형이 없어 그림에 보일 것이 없습니다. "보일 것"에서 유형을 켜세요.</p>
             )}
-            {shownNodes.length > 0 && mapView === "2d" && (
+            {shownNodes.length > 0 && view === "2d" && (
               <PackMapGraph map={shown} onPick={onPick} onPickType={onPickType} onSpots={setSpots} />
+            )}
+            {shownNodes.length > 0 && view === "boxes" && (
+              <>
+                <GroupedMap
+                  nodes={boxed.nodes}
+                  edges={boxed.edges}
+                  levels={map.groupLevels}
+                  isolated={isolated}
+                  onIsolate={setIsolated}
+                  onPick={onPick}
+                  label={`Pack 전체 지도의 묶음 그림: 개체 ${boxed.nodes.length}개. 같은 내용이 아래의 묶음 목록에 있습니다.`}
+                />
+                <GroupList nodes={boxed.nodes} levels={map.groupLevels} isolated={isolated} onIsolate={setIsolated} />
+              </>
             )}
             {shownNodes.length > 0 && mapView === "3d" && Graph3D && (
               <Graph3D map={shown} onPick={onPick} onPickType={onPickType} />

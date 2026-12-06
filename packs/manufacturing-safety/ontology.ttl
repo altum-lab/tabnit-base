@@ -221,11 +221,13 @@ ex:공정명칭 a owl:DatatypeProperty ;
 
 ex:소속동 a owl:DatatypeProperty ;
     rdfs:label "소속 동" ;
+    tabnit:mapGroupLevel 1 ;
     rdfs:domain ex:제조공정 ;
     rdfs:range  xsd:string .
 
 ex:공정구역 a owl:DatatypeProperty ;
     rdfs:label "공정 구역" ;
+    tabnit:mapGroupLevel 2 ;
     rdfs:domain ex:제조공정 ;
     rdfs:range  xsd:string .
 

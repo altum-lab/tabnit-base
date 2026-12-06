@@ -772,6 +772,70 @@ class PackLoaderTest {
         assertThat(definitions.find("p-rel")).isEmpty();
     }
 
+    // ── 지도를 묶는 단계 (카드 D-41, D6 5절 "지도를 묶는 속성", D2 AD-565) ────────────
+
+    @Test
+    void 속성에_지도를_묶는_단계를_적으면_그대로_읽히고_다시_읽어도_같으며_유형마다_그_단계의_속성을_묻는다() throws IOException {
+        loader.load(pack("p-group", 1, """
+                ex:Top a owl:Class ; rdfs:label "위" .
+                ex:Low a owl:Class ; rdfs:label "아래" ; rdfs:subClassOf ex:Top .
+                ex:Other a owl:Class ; rdfs:label "다른 것" .
+                ex:Plain a owl:Class ; rdfs:label "없는 것" .
+                ex:site a owl:DatatypeProperty ; rdfs:label "곳" ; rdfs:domain ex:Top ; rdfs:range xsd:string ; tabnit:mapGroupLevel 1 .
+                ex:zone a owl:DatatypeProperty ; rdfs:label "구역" ; rdfs:domain ex:Low ; rdfs:range xsd:string ; tabnit:mapGroupLevel 2 .
+                ex:place a owl:DatatypeProperty ; rdfs:label "자리" ; rdfs:domain ex:Other ; rdfs:range xsd:integer ; tabnit:mapGroupLevel 1 .
+                ex:note a owl:DatatypeProperty ; rdfs:label "적은 것" ; rdfs:domain ex:Top ; rdfs:range xsd:string .
+                """), LOADED_AT);
+        PackDefinition found = definitions.find("p-group").orElseThrow();
+
+        assertThat(found.attributes()).extracting(AttributeDefinition::name, AttributeDefinition::mapGroupLevel)
+            .containsExactlyInAnyOrder(org.assertj.core.api.Assertions.tuple("site", 1), org.assertj.core.api.Assertions.tuple("zone", 2),
+                    org.assertj.core.api.Assertions.tuple("place", 1), org.assertj.core.api.Assertions.tuple("note", null));
+        // 단계의 수는 적힌 가장 큰 단계다.
+        assertThat(found.mapGroupLevels()).isEqualTo(2);
+        // 유형마다 단계의 차례로, 그 유형이나 상위 유형의 속성. 그 단계에 속성이 없으면 null.
+        assertThat(found.mapGroupAttributesOf("Top")).containsExactly("site", null);
+        assertThat(found.mapGroupAttributesOf("Low")).containsExactly("site", "zone");
+        assertThat(found.mapGroupAttributesOf("Other")).containsExactly("place", null);
+        assertThat(found.mapGroupAttributesOf("Plain")).containsExactly(null, null);
+        assertThat(found.mapGroupAttributesOf("없는-유형")).containsExactly(null, null);
+        // 적지 않은 Pack 은 단계가 없다.
+        loader.load(pack("p-group-none", 1, "ex:A a owl:Class ; rdfs:label \"가\" ."), LOADED_AT);
+        assertThat(definitions.find("p-group-none").orElseThrow().mapGroupLevels()).isZero();
+        assertThat(definitions.find("p-group-none").orElseThrow().mapGroupAttributesOf("A")).isEmpty();
+    }
+
+    @Test
+    void 지도를_묶는_단계가_틀리면_어느_항목인지_알린다() throws IOException {
+        Path dir = pack("p-group-bad", 1, """
+                ex:A a owl:Class ; rdfs:label "가" .
+                ex:B a owl:Class ; rdfs:label "나" ; rdfs:subClassOf ex:A .
+                ex:zero a owl:DatatypeProperty ; rdfs:label "영" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:mapGroupLevel 0 .
+                ex:four a owl:DatatypeProperty ; rdfs:label "넷" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:mapGroupLevel 4 .
+                ex:text a owl:DatatypeProperty ; rdfs:label "글" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:mapGroupLevel "1" .
+                ex:two a owl:DatatypeProperty ; rdfs:label "둘" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:mapGroupLevel 1 , 2 .
+                """);
+        assertThat(problemsOf(dir)).extracting(PackProblem::item).containsExactly("four", "text", "two", "zero");
+
+        // 한 유형에 같은 단계의 속성이 둘이면 (상위 유형의 것까지) 어느 것으로 묶을지 정할 수 없다.
+        Path twice = pack("p-group-twice", 1, """
+                ex:A a owl:Class ; rdfs:label "가" .
+                ex:B a owl:Class ; rdfs:label "나" ; rdfs:subClassOf ex:A .
+                ex:upper a owl:DatatypeProperty ; rdfs:label "위의 것" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:mapGroupLevel 1 .
+                ex:lower a owl:DatatypeProperty ; rdfs:label "아래의 것" ; rdfs:domain ex:B ; rdfs:range xsd:string ; tabnit:mapGroupLevel 1 .
+                """);
+        assertThat(problemsOf(twice)).singleElement().satisfies(problem -> {
+            assertThat(problem.item()).isEqualTo("B");
+            assertThat(problem.message()).contains("lower").contains("upper").contains("1");
+        });
+        // 단계를 건너뛰어 적을 수 없다 (1 없이 2).
+        Path gap = pack("p-group-gap", 1, """
+                ex:A a owl:Class ; rdfs:label "가" .
+                ex:only a owl:DatatypeProperty ; rdfs:label "둘째만" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:mapGroupLevel 2 .
+                """);
+        assertThat(problemsOf(gap)).singleElement().satisfies(problem -> assertThat(problem.message()).contains("tabnit:mapGroupLevel"));
+    }
+
     @Test
     void 속성이_틀리면_어느_항목인지_알린다() throws IOException {
         Path dir = pack("p-attr", 1, """

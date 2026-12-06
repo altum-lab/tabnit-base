@@ -50,7 +50,7 @@ class PackRelationMapController {
 
 	/** 규격의 PackRelationMap. */
 	record Response(String packId, String asOf, int maxNodes, int connectedEntities, int isolatedEntities, int relations,
-			boolean grouped, List<TypeGroup> typeGroups, List<RelationGroup> relationGroups, List<Node> nodes,
+			boolean grouped, int groupLevels, List<TypeGroup> typeGroups, List<RelationGroup> relationGroups, List<Node> nodes,
 			List<RelationMapResponse.EdgeItem> edges) {
 	}
 
@@ -61,7 +61,7 @@ class PackRelationMapController {
 	record RelationGroup(String sourceEntityType, String relationType, String targetEntityType, int relationCount) {
 	}
 
-	record Node(String entityId, EntityViews.Item entity) {
+	record Node(String entityId, EntityViews.Item entity, List<String> groups) {
 	}
 
 	@GetMapping("/api/v1/pack-relation-map")
@@ -85,8 +85,11 @@ class PackRelationMapController {
 		map.nodes().forEach(node -> ids.add(node.entityId()));
 		Map<String, EntityViews.Item> entities = this.entityViews.items(ids, date);
 		InputSourceLabels labels = this.entityViews.inputSourceLabels();
+		// 노드를 묶는 값 (카드 D-41, D2 AD-565). 단계의 수는 Pack 의 정의의 것이다: 노드가 없어도 (묶어 답할 때) 알린다.
+		EntityViews.MapGroups found = this.entityViews.mapGroups(ids, date);
+		EntityViews.MapGroups groups = new EntityViews.MapGroups(definition.mapGroupLevels(), found.byEntity());
 		return new Response(packId, date.toString(), MAX_NODES, map.connectedEntities(), map.isolatedEntities(),
-				map.relations(), map.grouped(),
+				map.relations(), map.grouped(), definition.mapGroupLevels(),
 				map.typeGroups().stream()
 					.map(group -> new TypeGroup(group.entityType(),
 							definition.entityTypeLabelOf(group.entityType()).orElse(group.entityType()), group.entityCount()))
@@ -96,7 +99,8 @@ class PackRelationMapController {
 							group.relationCount()))
 					.toList(),
 				map.nodes().stream()
-					.map(node -> new Node(node.entityId(), EntityViews.require(entities, node.entityId(), "전체 지도의 노드")))
+					.map(node -> new Node(node.entityId(), EntityViews.require(entities, node.entityId(), "전체 지도의 노드"),
+							groups.of(node.entityId())))
 					.toList(),
 				map.edges().stream().map(relation -> RelationMapResponse.EdgeItem.of(relation, labels)).toList());
 	}

@@ -23,25 +23,25 @@ import java.util.Map;
  * @param edges 간선. core 가 준 순서 그대로다
  */
 record RelationMapResponse(String asOf, String centerEntityId, int depth, int reachedDepth, int maxNodes, int totalNodes,
-		boolean truncated, List<NodeItem> nodes, List<EdgeItem> edges) {
+		boolean truncated, int groupLevels, List<NodeItem> nodes, List<EdgeItem> edges) {
 
 	/**
 	 * @param entities 담긴 노드의 개체. 식별자로 찾는다. 표시 이름은 조회 시점의 값이다
 	 */
 	static RelationMapResponse of(LocalDate asOf, String centerEntityId, int depth, int maxNodes, RelationMap map,
-			Map<String, EntityViews.Item> entities, InputSourceLabels labels) {
+			Map<String, EntityViews.Item> entities, EntityViews.MapGroups groups, InputSourceLabels labels) {
 		return new RelationMapResponse(asOf.toString(), centerEntityId, depth, map.reachedDepth(), maxNodes, map.totalNodes(),
-				map.truncated(),
-				map.nodes().stream().map(node -> NodeItem.of(node, entities)).toList(),
+				map.truncated(), groups.levels(),
+				map.nodes().stream().map(node -> NodeItem.of(node, entities, groups)).toList(),
 				map.edges().stream().map(relation -> EdgeItem.of(relation, labels)).toList());
 	}
 
 	/** 규격의 RelationMapNode. */
-	record NodeItem(String entityId, EntityViews.Item entity, int depth) {
+	record NodeItem(String entityId, EntityViews.Item entity, int depth, List<String> groups) {
 
-		static NodeItem of(RelationMapNode node, Map<String, EntityViews.Item> entities) {
+		static NodeItem of(RelationMapNode node, Map<String, EntityViews.Item> entities, EntityViews.MapGroups groups) {
 			return new NodeItem(node.entityId(), EntityViews.require(entities, node.entityId(), "관계 지도의 노드"),
-					node.depth());
+					node.depth(), groups.of(node.entityId()));
 		}
 	}
 

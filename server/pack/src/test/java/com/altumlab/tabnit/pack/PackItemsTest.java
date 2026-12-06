@@ -182,4 +182,34 @@ class PackItemsTest {
         assertThat(result.problems()).isEmpty();
         return result.definition();
     }
+
+    // ── D-41: 지도를 묶는 속성 (손으로 만든 정의) ────────────────────────────────────
+
+    @Test
+    void 손으로_만든_정의에서_단계가_비거나_같은_단계의_속성이_여럿이어도_정해진_답을_준다() {
+        List<AttributeDefinition> attributes = List.of(
+                new AttributeDefinition("zeta", "가", "Top", ValueFormat.STRING, 1),
+                new AttributeDefinition("alpha", "나", "Top", ValueFormat.STRING, 1),
+                new AttributeDefinition("deep", "다", "Low", ValueFormat.STRING, 3),
+                new AttributeDefinition("plain", "라", "Low", ValueFormat.STRING));
+        PackDefinition found = new PackDefinition("p-groups", "이름표", 2, AT, List.of(type("Top"), type("Low", "Top"), type("Other")),
+                List.of(), attributes, List.of(), List.of(), List.of(), "", List.of());
+
+        assertThat(found.mapGroupLevels()).isEqualTo(3);
+        // 같은 단계에 둘이면 이름의 글자 코드 순으로 앞의 것. 빈 단계는 null 이다.
+        assertThat(found.mapGroupAttributesOf("Top")).containsExactly("alpha", null, null);
+        assertThat(found.mapGroupAttributesOf("Low")).containsExactly("alpha", null, "deep");
+        assertThat(found.mapGroupAttributesOf("Other")).containsExactly(null, null, null);
+        assertThat(found.mapGroupAttributesOf("없는유형")).containsExactly(null, null, null);
+    }
+
+    @Test
+    void 단계의_범위를_벗어난_값은_속성의_정의에_담지_못한다() {
+        for (int level : new int[] { 0, -1, 4 }) {
+            org.assertj.core.api.Assertions
+                .assertThatThrownBy(() -> new AttributeDefinition("a", "가", "Top", ValueFormat.STRING, level))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("1 부터 3");
+        }
+    }
 }

@@ -70,6 +70,56 @@ class EntityViews {
 		return items;
 	}
 
+	/**
+	 * 지도의 노드를 묶는 값 (카드 D-41, D2 AD-565).
+	 *
+	 * @param levels 묶는 단계의 수. 그 개체들의 Pack 이 적은 가장 큰 단계. 적지 않았으면 0
+	 * @param byEntity 개체의 식별자로 찾는 값. 길이가 levels 인 목록이고 단계의 차례다. 값이 없는 자리는 null 이다
+	 */
+	record MapGroups(int levels, Map<String, List<String>> byEntity) {
+
+		List<String> of(String entityId) {
+			List<String> found = this.byEntity.get(entityId);
+			return found != null ? found : java.util.Collections.unmodifiableList(java.util.Arrays.asList(new String[this.levels]));
+		}
+	}
+
+	/**
+	 * 개체마다, Pack 이 지도를 묶는 단계로 적은 속성의 기준 날짜의 값을 읽는다. 무엇으로 묶는지는 Pack 이 정한다: 여기서는
+	 * 그 속성의 값을 읽어 단계의 차례로 놓을 뿐이다. 값은 저장된 값 그대로다.
+	 *
+	 * @param asOf 값을 읽을 기준 날짜
+	 */
+	MapGroups mapGroups(Collection<String> entityIds, LocalDate asOf) {
+		List<EntityRef> found = this.entities.findAll(new TreeSet<>(entityIds));
+		Map<String, Optional<PackDefinition>> definitions = new TreeMap<>();
+		int levels = 0;
+		for (EntityRef entity : found) {
+			levels = Math.max(levels, definitions.computeIfAbsent(entity.packId(), this.packs::find)
+				.map(PackDefinition::mapGroupLevels).orElse(0));
+		}
+		if (levels == 0) {
+			return new MapGroups(0, Map.of());
+		}
+		Map<String, Map<String, String>> valuesByEntity = new TreeMap<>();
+		for (AttributeValue value : this.values.valuesAsOf(found.stream().map(EntityRef::id).toList(), asOf)) {
+			valuesByEntity.computeIfAbsent(value.entityId(), key -> new TreeMap<>()).put(value.attributeName(), value.value());
+		}
+		Map<String, List<String>> groups = new TreeMap<>();
+		for (EntityRef entity : found) {
+			String[] own = new String[levels];
+			List<String> attributes = definitions.get(entity.packId())
+				.map(definition -> definition.mapGroupAttributesOf(entity.entityType())).orElse(List.of());
+			for (int level = 0; level < attributes.size() && level < levels; level++) {
+				if (attributes.get(level) != null) {
+					own[level] = valuesByEntity.getOrDefault(entity.id(), Map.of()).get(attributes.get(level));
+				}
+			}
+			groups.put(entity.id(), java.util.Collections.unmodifiableList(java.util.Arrays.asList(own)));
+		}
+		return new MapGroups(levels, groups);
+	}
+
 	/** 입력 자료의 이름표를 찾는 것. 답 하나를 만드는 동안 쓴다 (D2 AD-384). */
 	InputSourceLabels inputSourceLabels() {
 		return new InputSourceLabels(this.packs);

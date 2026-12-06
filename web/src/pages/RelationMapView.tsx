@@ -2,6 +2,7 @@ import { type ComponentType, useEffect, useMemo, useRef, useState } from "react"
 import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject } from "react-force-graph-2d";
 import { api, type RelationMap, type RelationPath } from "../api/client";
 import { ExportButtons } from "./ExportButtons";
+import { GroupedMap, GroupList, type GroupedNode } from "./GroupedMap";
 import { MapInspector } from "./MapInspector";
 import {
   buildGraph,
@@ -34,7 +35,8 @@ const WARMUP_TICKS = 80;
 // 화면에 맞출 때의 확대 한도. 노드가 몇 안 되면 맞추느라 점이 지나치게 커진다.
 const MAX_FIT_ZOOM = 2.5;
 
-export type MapView = "2d" | "3d";
+// "boxes" 는 묶음의 그림이다 (카드 D-41): Pack 이 정한 속성의 값과 유형으로 상자에 놓는다.
+export type MapView = "2d" | "3d" | "boxes";
 
 // 가린 것의 이름. 켜 둔 것이 아니라 가린 것을 둔다: 다시 받은 답에 새 유형이 나오면 켜진 채로 보인다.
 export type MapFilter = { entityTypes: string[]; relationTypes: string[] };
@@ -152,9 +154,30 @@ export function RelationMapView({
   // 살펴보기에 올린 개체 (카드 D-40). 지도가 바뀌면 가운데 개체로 돌아간다. 고른 개체가 지금의 그림에 없으면 (유형을 가렸다)
   // 가운데 개체를 보인다.
   const [selectedId, setSelectedId] = useState(map.centerEntityId);
+  // 묶음의 그림에서 하나만 남긴 상자 (격리). 지도가 바뀌면 푼다.
+  const [isolated, setIsolated] = useState<string | null>(null);
   useEffect(() => {
     setSelectedId(map.centerEntityId);
+    setIsolated(null);
   }, [map]);
+  // 묶음의 그림에 넘길 것: 묶음의 값은 서버의 답의 것이다. 경로를 겹치며 더한 개체는 이 지도의 답에 없어 값이 없다.
+  const grouped = useMemo(() => {
+    const groups = new Map(map.nodes.map((node) => [node.entityId, node.groups]));
+    const nodes: GroupedNode[] = drawn.nodes.map((node) => ({
+      id: node.entityId,
+      label: node.entity.displayName ?? node.entity.entityKey,
+      typeLabel: node.entity.entityTypeLabel,
+      groups: groups.get(node.entityId) ?? [],
+      tone: overlaid.marks.nodes.has(node.entityId) ? "path" : node.entityId === map.centerEntityId ? "center" : undefined,
+    }));
+    const edges = drawn.edges.map((edge) => ({
+      id: edge.id,
+      source: edge.sourceEntityId,
+      target: edge.targetEntityId,
+      tone: overlaid.marks.relations.has(edge.id) ? ("path" as const) : undefined,
+    }));
+    return { nodes, edges };
+  }, [map, drawn, overlaid]);
   const selected =
     drawn.nodes.find((node) => node.entityId === selectedId) ??
     map.nodes.find((node) => node.entityId === map.centerEntityId) ??
@@ -178,7 +201,10 @@ export function RelationMapView({
         <label>
           <input type="radio" name="map-view" checked={view === "3d"} onChange={() => onView("3d")} /> 3D
         </label>{" "}
-        <small>3D 는 마우스로 끌어 돌리고 굴려서 확대합니다.</small>
+        <label>
+          <input type="radio" name="map-view" checked={view === "boxes"} onChange={() => onView("boxes")} /> 묶음
+        </label>{" "}
+        <small>3D 는 마우스로 끌어 돌리고 굴려서 확대합니다. 묶음은 개체를 상자로 묶어 놓습니다.</small>
       </fieldset>
       <p role="group" aria-label="보일 것">
         <strong>보일 것</strong> <small>끄면 그 유형의 개체와 관계를 지도에 그리지 않습니다. 서버에 다시 묻지 않습니다.</small>
@@ -291,6 +317,20 @@ export function RelationMapView({
       {drawn.nodes.length > 0 && view === "2d" && <Graph2D map={drawn} onCenter={setSelectedId} path={overlaid.marks} />}
       {drawn.nodes.length > 0 && view === "3d" && Graph3D && (
         <Graph3D map={drawn} onCenter={setSelectedId} path={overlaid.marks} />
+      )}
+      {drawn.nodes.length > 0 && view === "boxes" && (
+        <>
+          <GroupedMap
+            nodes={grouped.nodes}
+            edges={grouped.edges}
+            levels={map.groupLevels}
+            isolated={isolated}
+            onIsolate={setIsolated}
+            onPick={setSelectedId}
+            label="관계 지도의 묶음 그림. 같은 내용이 아래의 묶음 목록과 노드 목록에 있습니다."
+          />
+          <GroupList nodes={grouped.nodes} levels={map.groupLevels} isolated={isolated} onIsolate={setIsolated} />
+        </>
       )}
       {/* 그릴 것이 없으면 그림의 코드를 받는 중인지, 받지 못했는지를 알리지 않는다: 받아도 그릴 것이 없다. */}
       {shown.nodes.length > 0 && view === "3d" && !Graph3D && loading3D === "loading" && (

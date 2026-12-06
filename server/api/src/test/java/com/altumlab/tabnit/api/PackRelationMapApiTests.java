@@ -185,6 +185,59 @@ class PackRelationMapApiTests {
 		assertThat(body("/api/v1/pack-relation-map?packId=" + packId + "&asOf=2026-03-01")).isEqualTo(body);
 	}
 
+	// ── D-41: 지도를 묶는 단계 (D2 AD-565, D7 4절 "지도의 묶음") ─────────────────────
+
+	@Test
+	void Pack_이_지도를_묶는_속성을_적으면_두_지도의_노드마다_그_속성의_조회_시점의_값이_단계의_차례로_온다() throws Exception {
+		String packId = "pm-groups";
+		// 의료사업의 운영 여부를 바깥 묶음으로, 연간 목표 인원을 안쪽 묶음으로 적는다. 다른 유형에는 적지 않는다.
+		load(packId, text -> text
+			.replace("rdfs:label \"운영 여부\" ;", "rdfs:label \"운영 여부\" ;\n    tabnit:mapGroupLevel 1 ;")
+			.replace("rdfs:label \"연간 목표 인원\" ;", "rdfs:label \"연간 목표 인원\" ;\n    tabnit:mapGroupLevel 2 ;"));
+		String program = packId + "|의료사업|P-01";
+		// 그 개체의 그 날짜의 값 (서버의 다른 API 가 주는 것)과 같아야 한다.
+		String values = body("/api/v1/attribute-values?entityId=" + program + "&asOf=2026-02-01");
+		String outer = JsonPath.read(values, "$.values[?(@.attributeName == '운영여부')].value").toString().replaceAll("[\\[\\]\"]", "");
+		String inner = JsonPath.read(values, "$.values[?(@.attributeName == '연간목표인원')].value").toString().replaceAll("[\\[\\]\"]", "");
+		assertThat(outer).isNotEmpty();
+		assertThat(inner).isNotEmpty();
+
+		String whole = body("/api/v1/pack-relation-map?packId=" + packId + "&asOf=2026-02-01");
+		assertThat((Integer) JsonPath.read(whole, "$.groupLevels")).isEqualTo(2);
+		List<Object> programGroups = JsonPath.read(whole, "$.nodes[?(@.entityId == '" + program + "')].groups[*]");
+		assertThat(programGroups).containsExactly(outer, inner);
+		// 그 속성이 없는 유형의 개체는 단계마다 비어 있다 (화면이 "공통"으로 묶는다). 모든 노드의 묶음의 길이는 단계의 수다.
+		List<List<Object>> all = JsonPath.read(whole, "$.nodes[*].groups");
+		assertThat(all).isNotEmpty().allSatisfy(groups -> assertThat(groups).hasSize(2));
+		List<Object> guideline = JsonPath.read(whole, "$.nodes[?(@.entityId == '" + packId + "|운영지침|G-01')].groups[*]");
+		assertThat(guideline).containsExactly(null, null);
+
+		// 개체 하나의 둘레의 지도도 같은 값이다.
+		String around = body("/api/v1/relation-map?entityId=" + program + "&asOf=2026-02-01");
+		assertThat((Integer) JsonPath.read(around, "$.groupLevels")).isEqualTo(2);
+		List<Object> center = JsonPath.read(around, "$.nodes[?(@.entityId == '" + program + "')].groups[*]");
+		assertThat(center).containsExactly(outer, inner);
+		// 두 번 물어도 같다.
+		assertThat(body("/api/v1/pack-relation-map?packId=" + packId + "&asOf=2026-02-01")).isEqualTo(whole);
+		// Pack 의 정의의 답에 그 단계가 있다.
+		String definition = body("/api/v1/pack-definition?packId=" + packId);
+		assertThat(JsonPath.<List<Integer>>read(definition, "$.attributes[?(@.name == '운영여부')].mapGroupLevel")).containsExactly(1);
+		assertThat(JsonPath.<List<Integer>>read(definition, "$.attributes[?(@.name == '사업명')].mapGroupLevel")).containsExactly((Integer) null);
+	}
+
+	@Test
+	void 지도를_묶는_속성을_적지_않은_Pack_은_단계가_0_이고_노드의_묶음이_비어_있다() throws Exception {
+		String packId = "pm-no-groups";
+		load(packId);
+
+		String whole = body("/api/v1/pack-relation-map?packId=" + packId + "&asOf=2026-02-01");
+		assertThat((Integer) JsonPath.read(whole, "$.groupLevels")).isZero();
+		List<List<Object>> all = JsonPath.read(whole, "$.nodes[*].groups");
+		assertThat(all).isNotEmpty().allSatisfy(groups -> assertThat(groups).isEmpty());
+		String around = body("/api/v1/relation-map?entityId=" + packId + "|의료사업|P-01&asOf=2026-02-01");
+		assertThat((Integer) JsonPath.read(around, "$.groupLevels")).isZero();
+	}
+
 	@Test
 	void 틀린_입력은_어느_항목인지_알리며_거부한다() throws Exception {
 		String packId = "pm-bad";
@@ -234,7 +287,11 @@ class PackRelationMapApiTests {
 	}
 
 	private void load(String packId) throws Exception {
-		Path pack = PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		load(packId, text -> text);
+	}
+
+	private void load(String packId, java.util.function.UnaryOperator<String> change) throws Exception {
+		Path pack = PackCopies.load(this.dataSource, this.temp, packId, change);
 		for (String[] edition : EDITIONS) {
 			Path file = pack.resolve("data/" + edition[1]);
 			this.mvc.perform(multipart("/api/v1/editions").with(OFFICER).with(csrf()).param("packId", packId)

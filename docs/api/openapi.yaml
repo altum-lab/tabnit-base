@@ -3825,7 +3825,7 @@ components:
     RelationMap:
       type: object
       description: 관계 지도. 개체 하나를 가운데 둔 노드와 간선
-      required: [asOf, centerEntityId, depth, reachedDepth, maxNodes, totalNodes, truncated, nodes, edges]
+      required: [asOf, centerEntityId, depth, reachedDepth, maxNodes, totalNodes, truncated, groupLevels, nodes, edges]
       properties:
         asOf:
           type: string
@@ -3859,6 +3859,13 @@ components:
         truncated:
           type: boolean
           description: 노드가 한도를 넘어 잘렸는가. true 이면 nodes 는 가까운 것부터 maxNodes 개다
+        groupLevels:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: >-
+            지도를 묶는 단계의 수 (D2 AD-565): Pack 이 속성에 tabnit:mapGroupLevel 로 적은 가장 큰 단계. 적지 않은 Pack 이면
+            0 이고 노드의 groups 는 비어 있다. 화면은 이 값들로 노드를 상자로 묶어 그린다 (그 안에서는 유형으로 나눈다)
         nodes:
           type: array
           minItems: 1
@@ -3933,7 +3940,7 @@ components:
             - $ref: '#/components/schemas/Relation'
     PackRelationMap:
       type: object
-      required: [packId, asOf, maxNodes, connectedEntities, isolatedEntities, relations, grouped, typeGroups,
+      required: [packId, asOf, maxNodes, connectedEntities, isolatedEntities, relations, grouped, groupLevels, typeGroups,
                  relationGroups, nodes, edges]
       properties:
         packId:
@@ -3960,6 +3967,11 @@ components:
         grouped:
           type: boolean
           description: 이어진 개체가 한도를 넘어 개체 하나하나를 담지 않았는가. true 이면 nodes 와 edges 가 비어 있다
+        groupLevels:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: 지도를 묶는 단계의 수. getRelationMap 의 groupLevels 와 같다
         typeGroups:
           type: array
           description: 유형마다의 이어진 개체의 수. 유형의 이름의 글자 코드 순이다. 개체에 적힌 유형 그대로다
@@ -3996,10 +4008,19 @@ components:
           description: 이어진 개체. 유형, 식별자의 글자 코드 순이다. grouped 가 true 이면 비어 있다
           items:
             type: object
-            required: [entityId, entity]
+            required: [entityId, entity, groups]
             properties:
               entityId:
                 type: string
+              groups:
+                type: array
+                maxItems: 3
+                description: >-
+                  이 개체의 묶음의 값 (D7 4절 "지도의 묶음", D2 AD-565). 길이는 groupLevels 와 같고 단계의 차례다 (첫째가 가장
+                  바깥). 값은 그 유형 (이나 상위 유형)의 속성 가운데 Pack 이 그 단계로 적은 것의 조회 시점의 값이다 (저장된 값
+                  그대로). 그 단계의 속성이 그 유형에 없거나 조회 시점에 값이 없으면 null 이다
+                items:
+                  type: [string, 'null']
               entity:
                 description: 그 개체. 표시 이름은 조회 시점의 값이다
                 $ref: '#/components/schemas/EntityRef'
@@ -4010,10 +4031,19 @@ components:
             $ref: '#/components/schemas/RelationMapEdge'
     RelationMapNode:
       type: object
-      required: [entityId, entity, depth]
+      required: [entityId, entity, depth, groups]
       properties:
         entityId:
           type: string
+        groups:
+          type: array
+          maxItems: 3
+          description: >-
+            이 개체의 묶음의 값 (D7 4절 "지도의 묶음", D2 AD-565). 길이는 groupLevels 와 같고 단계의 차례다 (첫째가 가장
+            바깥). 값은 그 유형 (이나 상위 유형)의 속성 가운데 Pack 이 그 단계로 적은 것의 조회 시점의 값이다 (저장된 값
+            그대로). 그 단계의 속성이 그 유형에 없거나 조회 시점에 값이 없으면 null 이다
+          items:
+            type: [string, 'null']
         entity:
           description: 그 개체. 표시 이름은 조회 시점의 값이다
           $ref: '#/components/schemas/EntityRef'
@@ -5215,7 +5245,7 @@ components:
           description: 표시 이름으로 쓸 속성. 이 유형이 스스로 적은 값이다. null 이면 상위 유형의 것을 받는다
     PackAttribute:
       type: object
-      required: [name, label, entityType, valueFormat]
+      required: [name, label, entityType, valueFormat, mapGroupLevel]
       properties:
         name:
           type: string
@@ -5227,6 +5257,11 @@ components:
         valueFormat:
           type: string
           enum: [STRING, INTEGER, DECIMAL, DATE, BOOLEAN]
+        mapGroupLevel:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 3
+          description: 지도의 노드를 이 속성의 값으로 묶는 단계 (D6 5절, D2 AD-565). 1 이 가장 바깥이다. 묶지 않으면 null
     PackRelationType:
       type: object
       required: [name, label, sourceType, targetType, impactDirection]

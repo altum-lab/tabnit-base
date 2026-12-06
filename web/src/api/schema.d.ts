@@ -829,6 +829,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rule-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pack 의 규칙의 작업 사본을 돌려준다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 작업 사본은 화면에서 규칙을 고치는 동안의 것이다: 엔진은 보지 않는다. 없으면 draft 가 null 이다. 규칙마다 지금 적재된 것과 견준 상태가 붙는다 (D7 10절 "규칙 워크벤치", D2 AD-566)
+         */
+        get: operations["getRuleDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 규칙의 작업 사본을 만든다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 규칙은 지금 적재된 것 그대로다. Pack 마다 하나다: 이미 있으면 409 (RULE_DRAFT_EXISTS). 가장 최근 적재의 정의 파일을 보관한 것이 없으면 409 (RULE_DRAFT_NO_ARCHIVE). 보관한 pack.ttl 에서 버전을 올릴 수 없으면 409 (PACK_CHANGE_REJECTED)
+         */
+        post: operations["createRuleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본에 규칙 하나를 넣는다 (같은 번호가 있으면 바꾸고 없으면 더한다)
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 규칙은 Pack 의 규칙 파일로 적은 것과 같은 검증을 거친다: 틀리면 422 (PACK_INVALID)이고 problems 에 무엇이 틀렸는지가 있다. 작업 사본은 그대로다. 검토를 기다리거나 승인된 작업 사본은 고치지 못한다 (409, RULE_DRAFT_NOT_EDITABLE). 반려된 작업 사본은 고치면 초안으로 돌아간다. 켜고 끄는 것도 이 호출이다 (enabled)
+         */
+        post: operations["saveRuleDraftRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-rule-removals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본에서 규칙 하나를 지운다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 그런 번호의 규칙이 없으면 404 (RULE_NOT_FOUND)
+         */
+        post: operations["removeRuleDraftRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본의 검토를 청한다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 바꾼 것이 없으면 409 (RULE_DRAFT_NOTHING_CHANGED)
+         */
+        post: operations["submitRuleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 검토를 기다리는 작업 사본을 승인하거나 반려한다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 작업 사본을 쓴 사람 (만든 사람, 규칙을 하나라도 고친 사람, 검토를 청한 사람)은 스스로 승인하지 못한다 (409, RULE_DRAFT_SAME_PERSON). 반려는 할 수 있다. 검토를 기다리지 않으면 409 (RULE_DRAFT_NOT_IN_REVIEW)
+         */
+        post: operations["decideRuleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-discards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본을 버린다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 적재된 것은 그대로다
+         */
+        post: operations["discardRuleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본의 사전 점검을 돌린다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 아무것도 저장하지 않는다. 승인 전에도 돌린다. 점검: Pack 으로 읽히고 새 버전으로 적재할 수 있는가, 지금 적재된 Pack 의 검증 질문이 통과하는가, 저장된 변동을 작업 사본의 규칙으로 다시 평가하면 (저장하지 않는다) 조치가 달라지는가. 막는 점검 (blocking)이 통과하지 못하면 배포하지 못한다
+         */
+        post: operations["checkRuleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-deployments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 승인된 작업 사본을 배포한다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 사전 점검을 다시 돌려 막는 점검이 통과하지 못하면 409 (RULE_DRAFT_CHECK_FAILED). 승인되지 않았으면 409 (RULE_DRAFT_NOT_APPROVED). 작업 사본을 만든 뒤에 Pack 이 다시 적재됐으면 409 (RULE_DRAFT_PACK_CHANGED). 배포는 Pack 의 새 버전의 적재다: 가장 최근 적재의 보관한 정의 파일에서 규칙만 바꾸고 버전의 마지막 마디를 하나 올린다. 적재 이력에 남고 (올린 사람은 검토를 청한 사람, 승인한 사람이 따로) 그 적재로 되돌릴 수 있다. 서버의 Pack 폴더는 고치지 않는다. 배포하면 작업 사본은 없어진다. 이미 만들어진 조치는 그대로이고 다음 변동부터 새 규칙이 걸린다
+         */
+        post: operations["deployRuleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/editions": {
         parameters: {
             query?: never;
@@ -2405,6 +2585,86 @@ export interface components {
             /** @description 행이 만드는 관계 */
             relations: components["schemas"]["PackMappedRelation"][];
         };
+        RuleDraftState: {
+            packId: string;
+            /** @description 지금 적재된 Pack 의 버전 */
+            packVersion: string;
+            draft: components["schemas"]["RuleDraft"] | null;
+        };
+        /** @description 규칙의 작업 사본 (D2 AD-566) */
+        RuleDraft: {
+            /** @description 작업 사본을 만든 때의 Pack 의 버전. 지금 적재된 버전과 다르면 배포하지 못한다 */
+            baseVersion: string;
+            /** @enum {string} */
+            status: "DRAFT" | "REVIEW" | "APPROVED" | "REJECTED";
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            note: string | null;
+            /** @description 작업 사본의 규칙의 지문. 판정 (decideRuleDraft)에 그대로 실어 보낸다 */
+            contentHash: string;
+            /** @description 검토를 청한 사람. 배포하면 적재 이력의 올린 사람이 된다 */
+            submittedBy: string | null;
+            /** Format: date-time */
+            submittedAt: string | null;
+            decidedBy: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            decisionComment: string | null;
+            /** @description 작업 사본의 규칙. 규칙 번호 순이다 */
+            rules: {
+                /**
+                 * @description 지금 적재된 규칙과 견준 것
+                 * @enum {string}
+                 */
+                state: "SAME" | "ADDED" | "CHANGED";
+                rule: components["schemas"]["PackRule"];
+            }[];
+            /** @description 지금 적재된 규칙 가운데 작업 사본에 없는 것. 규칙 번호 순이다 */
+            removedRules: components["schemas"]["PackRule"][];
+            /** @description 작업 사본에서 바꾼 것의 기록. 바꾼 차례다 */
+            changes: {
+                position: number;
+                /** Format: date-time */
+                changedAt: string;
+                changedBy: string;
+                /** @enum {string} */
+                kind: "ADDED" | "CHANGED" | "REMOVED" | "ENABLED" | "DISABLED";
+                ruleNo: string;
+                label: string;
+            }[];
+        };
+        RuleDraftChecks: {
+            packId: string;
+            /** @description 막는 점검이 모두 통과했는가 */
+            deployable: boolean;
+            /** @description 배포하면 될 버전. 적재할 수 없으면 null */
+            nextVersion: string | null;
+            /** @description 배포하면 정의에서 바뀌는 것의 수 */
+            changeCount: number | null;
+            /** @description 점검. 정해진 차례다 (적재, 검증 질문, 다시 평가) */
+            checks: {
+                /** @enum {string} */
+                key: "LOADABLE" | "VERIFICATION" | "REPLAY";
+                title: string;
+                ok: boolean;
+                /** @description 통과하지 못하면 배포를 막는가 */
+                blocking: boolean;
+                detail: string;
+            }[];
+            /** @description 다시 평가한 저장된 변동의 수 */
+            evaluatedChangeEvents: number;
+            /** @description 저장된 변동이 한도를 넘어 일부만 다시 평가했는가 */
+            truncated: boolean;
+            /** @description 작업 사본의 규칙으로 조치가 달라지는 변동. 변동이 일어난 차례다 */
+            actionDifferences: {
+                changeEventId: string;
+                /** @description 지금의 규칙으로는 없고 작업 사본의 규칙으로는 생기는 조치의 수 */
+                added: number;
+                /** @description 지금의 규칙으로는 생기고 작업 사본의 규칙으로는 없는 조치의 수 */
+                removed: number;
+            }[];
+        };
         /** @description 규칙의 조건 하나 (D8 3절). 유형을 보는 조건이거나 속성 값을 보는 조건이다 */
         PackRuleCondition: {
             /** @enum {string} */
@@ -3957,7 +4217,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "INVALID_RULE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -5631,6 +5891,306 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getRuleDraft: {
+        parameters: {
+            query: {
+                packId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 작업 사본 (없으면 draft 가 null) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 만들었다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    saveRuleDraftRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    rule: components["schemas"]["PackRule"];
+                };
+            };
+        };
+        responses: {
+            /** @description 넣었다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeRuleDraftRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    ruleNo: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 지웠다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    submitRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @description 검토하는 사람에게 적는 글 */
+                    note?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 청했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    decideRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @enum {string} */
+                    decision: "APPROVE" | "REJECT";
+                    comment?: string | null;
+                    /** @description 판정하는 사람이 본 작업 사본의 지문 (RuleDraft 의 contentHash). 지금의 것과 다르면 409 (RULE_DRAFT_PACK_CHANGED) */
+                    contentHash: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 판정했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    discardRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 버렸다 (draft 가 null) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    checkRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 점검했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftChecks"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    deployRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 배포했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackLoad"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];

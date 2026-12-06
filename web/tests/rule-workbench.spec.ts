@@ -1,0 +1,80 @@
+import { E2E_OTHER_USER, apiAs, expect, login, test } from "./fixtures";
+
+// B-38 수용 기준: 규칙 워크벤치에서 작업 사본을 만들어 규칙을 고치고, 사전 점검을 보고, 검토를 청한다. 쓴 사람은 스스로
+// 승인하지 못한다 (D7 10절 "규칙 워크벤치", D2 AD-566). 다른 사람이 승인해 배포하는 길은 서버의 시험
+// (RuleDraftsApiTests, RuleDraftsTest)이 본다: 화면 시험의 계정 가운데 Pack 관리 권한이 있는 사람은 하나다.
+//
+// 서버의 시험용 실행이 적재해 둔 Pack (e2e-compare)에 한다. 작업 사본은 엔진이 보지 않으므로 다른 시험에 닿지 않는다.
+// 끝에 작업 사본을 버린다. 띄워 둔 서버에 앞의 실행이 남긴 작업 사본이 있으면 먼저 버린다.
+
+const PACK_ID = "e2e-compare";
+
+test("작업 사본을 만들어 규칙을 끄고 더하고, 사전 점검을 보고, 검토를 청하면 쓴 사람은 승인하지 못한다", async ({ page, context, baseURL }) => {
+  const admin = await apiAs(baseURL, E2E_OTHER_USER);
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+  const definition = await (await admin.get("/api/v1/pack-definition", { params: { packId: PACK_ID } })).json();
+  const first = definition.rules[0] as { ruleNo: string; enabled: boolean };
+
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/rule-workbench");
+  const screen = page.getByRole("region", { name: "규칙 워크벤치" });
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(PACK_ID);
+  await expect(screen.getByTestId("workbench-version")).toHaveText(definition.packVersion);
+  await expect(screen.getByTestId("workbench-none")).toBeVisible();
+
+  await screen.getByRole("button", { name: "작업 사본 만들기" }).click();
+  await expect(screen.getByTestId("workbench-status")).toHaveText("초안");
+  const rules = screen.getByRole("table", { name: "작업 사본의 규칙" });
+  await expect(rules.locator("tbody tr")).toHaveCount(definition.rules.length);
+  await expect(screen.getByTestId("workbench-no-changes")).toBeVisible();
+
+  // 끄기: 서버가 준 상태가 "고침"이 되고 기록에 남는다.
+  const row = rules.locator(`tr[data-rule-no="${first.ruleNo}"]`);
+  await row.getByRole("button", { name: first.enabled ? "끄기" : "켜기" }).click();
+  await expect(row).toHaveAttribute("data-state", "CHANGED");
+  await expect(row.getByTestId("rule-enabled")).toHaveText(first.enabled ? "꺼짐" : "켜짐");
+  await expect(screen.getByRole("list", { name: "바꾼 것의 기록" }).locator("li")).toHaveCount(1);
+
+  // 더하기: 틀린 규칙 (자릿수가 다른 번호)은 서버가 준 문제를 보이고 넣지 않는다.
+  await screen.getByRole("button", { name: "규칙 더하기" }).click();
+  const form = screen.getByRole("form", { name: "규칙 고치기" });
+  await form.getByRole("textbox", { name: "규칙 번호", exact: true }).fill("9");
+  await form.getByRole("textbox", { name: "이름", exact: true }).fill("지어낸 새 규칙");
+  await form.getByRole("textbox", { name: "해야 할 일", exact: true }).fill("지어낸 할 일을 한다");
+  await form.getByRole("button", { name: "작업 사본에 저장" }).click();
+  await expect(screen.getByTestId("workbench-problems").locator("li").first()).toBeVisible();
+  await expect(rules.locator("tbody tr")).toHaveCount(definition.rules.length);
+  // 번호를 고치면 들어간다.
+  await form.getByRole("textbox", { name: "규칙 번호", exact: true }).fill("9".repeat(first.ruleNo.length));
+  await form.getByRole("button", { name: "작업 사본에 저장" }).click();
+  await expect(rules.locator(`tr[data-rule-no="${"9".repeat(first.ruleNo.length)}"]`)).toHaveAttribute("data-state", "ADDED");
+
+  // 사전 점검: 점검 셋이 서버가 준 차례로 보인다.
+  await screen.getByRole("button", { name: "사전 점검" }).click();
+  const checks = screen.getByTestId("workbench-checks");
+  await expect(checks.locator("li[data-check]")).toHaveCount(3);
+  await expect(checks.locator('li[data-check="LOADABLE"]')).toHaveAttribute("data-ok", "true");
+
+  // 검토를 청하면 고치는 단추가 없어지고, 쓴 사람에게는 승인의 단추가 없다. 반려 (거두기)는 할 수 있다.
+  await screen.getByRole("button", { name: "검토 요청" }).click();
+  await expect(screen.getByTestId("workbench-status")).toHaveText("검토를 기다림");
+  await expect(rules.getByRole("button", { name: "고치기" })).toHaveCount(0);
+  await expect(screen.getByRole("button", { name: "승인" })).toHaveCount(0);
+  await expect(screen.getByTestId("workbench-own")).toBeVisible();
+  await screen.getByRole("button", { name: "반려" }).click();
+  await expect(screen.getByTestId("workbench-status")).toHaveText("반려됨");
+
+  // 버린다: 적재된 것은 그대로다.
+  page.once("dialog", (dialog) => dialog.accept());
+  await screen.getByRole("button", { name: "작업 사본 버리기" }).click();
+  await expect(screen.getByTestId("workbench-none")).toBeVisible();
+  await expect(screen.getByTestId("workbench-version")).toHaveText(definition.packVersion);
+  await admin.dispose();
+});
+
+test("Pack 관리 권한이 없는 사람에게는 규칙 워크벤치의 메뉴가 보이지 않고 주소로 열어도 쓰지 못한다", async ({ page }) => {
+  await page.goto("/pack-definition");
+  await expect(page.getByRole("link", { name: "규칙 워크벤치" })).toHaveCount(0);
+  await page.goto("/rule-workbench");
+  await expect(page.getByRole("button", { name: "작업 사본 만들기" })).toHaveCount(0);
+});

@@ -1995,6 +1995,33 @@ X-XSRF-TOKEN: (XSRF-TOKEN 쿠키의 값)
 
 `docs/api/openapi.yaml` 의 `loadPack` 이 이 API 의 규격이다.
 
+### 규칙 워크벤치
+
+규칙을 화면에서 고쳐 배포한다. 규칙의 정의의 기준은 제품 안의 것이다. [카드 B-38] [AD-566] [D6 9절 "규칙의 작업 사본"]
+
+```
+GET  /api/v1/rule-draft?packId=…          getRuleDraft          작업 사본 (없으면 draft 가 null)
+POST /api/v1/rule-drafts                  createRuleDraft       만든다
+POST /api/v1/rule-draft-rules             saveRuleDraftRule     규칙 하나를 넣는다 (바꾸거나 더한다. 켜고 끄기도)
+POST /api/v1/rule-draft-rule-removals     removeRuleDraftRule   규칙 하나를 지운다
+POST /api/v1/rule-draft-submissions       submitRuleDraft       검토를 청한다
+POST /api/v1/rule-draft-decisions         decideRuleDraft       승인하거나 반려한다
+POST /api/v1/rule-draft-discards          discardRuleDraft      버린다
+POST /api/v1/rule-draft-checks            checkRuleDraft        사전 점검 (저장하지 않는다)
+POST /api/v1/rule-draft-deployments       deployRuleDraft       배포한다
+```
+
+- 모두 Pack 관리 권한 (PACK_MANAGE)이다. **로그인한 사용자만 부른다** (토큰은 403 `RULE_DRAFT_NEEDS_LOGIN`): 쓴 사람과 승인한 사람이 사람 둘이게 한다. 누가 했는지는 요청에서 받지 않는다. 모두 감사 기록에 남는다.
+- 작업 사본의 답 (`RuleDraftState`)은 지금 적재된 버전과 작업 사본을 준다: 규칙마다 지금 적재된 것과 견준 상태 (`SAME`, `ADDED`, `CHANGED`), 지운 규칙, 바꾼 것의 기록. 화면은 견주지 않는다.
+- 규칙 (`PackRule`)은 Pack 의 정의의 답의 것과 같은 모양이다. 모양이 틀리면 400 `INVALID_RULE` (어느 항목인지), 뜻이 틀리면 (없는 유형, 형식이 맞지 않는 값, 자릿수가 다른 번호) 422 `PACK_INVALID` 에 pack 이 준 문제를 모두 담는다.
+- 거부: `RULE_DRAFT_EXISTS`, `RULE_DRAFT_NOT_FOUND` (404), `RULE_NOT_FOUND` (404), `RULE_DRAFT_NO_ARCHIVE`, `RULE_DRAFT_NOT_EDITABLE`, `RULE_DRAFT_NOTHING_CHANGED`, `RULE_DRAFT_NOT_IN_REVIEW`, `RULE_DRAFT_SAME_PERSON`, `RULE_DRAFT_NOT_APPROVED`, `RULE_DRAFT_PACK_CHANGED`, `RULE_DRAFT_CHECK_FAILED` (나머지는 409). 버전을 올릴 수 없는 Pack (보관한 pack.ttl 에 `tabnit:packVersion "…"` 의 줄이 하나가 아니다)은 작업 사본을 만들 때 409 `PACK_CHANGE_REJECTED` 로 알린다.
+- **사전 점검** (`RuleDraftChecks`)은 셋이고 모두 막는 점검이다. 승인 전에도 돌린다. 아무것도 저장하지 않는다.
+  1. `LOADABLE`: Pack 으로 읽히고 새 버전으로 적재할 수 있다 (바뀌는 것의 수와 다음 버전을 함께 준다).
+  2. `VERIFICATION`: 지금 적재된 Pack 의 검증 질문 (4절 "검증 질문을 돌린다")이 통과한다. 질문을 돌릴 수 없거나 (서버에 그 Pack 의 폴더가 없다) 저장소의 판이 시나리오와 다르면 묻지 못한다: 그때는 막지 않고 그 까닭을 적는다.
+  3. `REPLAY`: 저장된 변동 (처리를 마친 것, 가장 최근의 500건까지)을 지금의 규칙과 작업 사본의 규칙으로 각각 다시 평가해 (저장하지 않는다. 규칙을 돌려 보기와 같은 길) 조치가 달라지는 변동을 준다 (생기는 수, 없어지는 수). 조치는 규칙 번호, 대상, 할 일, 기한, 우선순위, 담당자로 견준다. **저장소가 검증 질문의 시나리오와 같은데 조치가 달라지면 막는다**: 확정된 정답과 달라지는 변경이다 (정답이 바뀌어야 하면 Pack 을 파일로 고쳐 다시 적재한다. AD-566 의 (3)). 시나리오와 같지 않은 저장소에서는 달라지는 것을 알리기만 한다. 지금의 규칙으로는 평가되는데 작업 사본의 규칙으로는 실패하는 변동이 있으면 막는다. 지금의 규칙으로도 다시 평가하지 못하는 변동은 견주지 않고 그 수를 알린다 (막지 않는다: 그 규칙을 고치는 작업 사본이 막히지 않게).
+- 판정은 승인하는 사람이 본 작업 사본의 지문 (`contentHash`)을 실어 보낸다: 그 사이에 작업 사본이 고쳐졌으면 받지 않는다 (`RULE_DRAFT_PACK_CHANGED`). **쓴 사람**은 만든 사람, 규칙을 하나라도 고친 사람, 검토를 청한 사람 모두다: 그 가운데 누구도 승인하지 못한다. 적재 이력의 올린 사람은 검토를 청한 사람이다.
+- 배포는 사전 점검을 다시 돌려 막는 점검이 통과해야 한다. 다시 평가와 배포는 그 Pack 의 판 처리와 적재와 같은 차례 안에서 한다: 그 사이에 판이 처리되지 않는다 (검증 질문은 차례를 잡기 전에 돌린다). 답은 적재의 답 (`PackLoad`)이다.
+
 ### 적재의 승인
 
 승인을 요구하는 설치에서는 Pack 을 올린 사람과 승인한 사람이 달라야 적재된다. [AD-479] [AD-498] 규칙 (무엇을 보는가, 폴더의 지문)은 D6 9절 "적재의 승인"이다. 요청을 남기고, 다른 사람인지와 폴더가 그대로인지를 보고, 적재하는 것은 pack 이 한다. api 가 정하는 것은 설치 설정과 토큰의 규칙이다.

@@ -124,7 +124,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 				relation.validFromColumn(), relation.validToColumn());
 	}
 
-	private static Rule rule(RuleDefinition rule) {
+	static Rule rule(RuleDefinition rule) {
 		return new Rule(rule.ruleNo(), rule.label(), rule.priority(), rule.changeKinds().stream().map(Enum::name).toList(),
 				rule.appliesTo().name(), rule.targetType(),
 				rule.conditions().stream().map(PackDefinitionResponse::condition).toList(), rule.actionText(), rule.dueInDays(),

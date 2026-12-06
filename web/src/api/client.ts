@@ -87,3 +87,7 @@ export type Source = components["schemas"]["Source"];
 export type SourceConnectionTest = components["schemas"]["SourceConnectionTest"];
 export type QuarantineRuleList = components["schemas"]["QuarantineRuleList"];
 export type BlockedRelationList = components["schemas"]["BlockedRelationList"];
+export type RuleDraftState = components["schemas"]["RuleDraftState"];
+export type RuleDraftChecks = components["schemas"]["RuleDraftChecks"];
+export type PackRule = components["schemas"]["PackRule"];
+export type PackRuleCondition = components["schemas"]["PackRuleCondition"];

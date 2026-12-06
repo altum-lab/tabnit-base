@@ -339,6 +339,12 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 
 - 기본 키: `(pack_id, seq)`.
 
+### 규칙의 작업 사본의 테이블
+
+`rule_draft`: 규칙의 작업 사본 [AD-566] [D6 9절 "규칙의 작업 사본"] (변경 파일 `V51__rule_draft.sql`). `pack_id` (기본 키. Pack 마다 하나. `pack_definition` 을 참조로 묶지 않는다: 정의는 다시 적재할 때 지웠다 넣는다), `base_version` (만든 때의 Pack 의 버전), `status` (`DRAFT`, `REVIEW`, `APPROVED`, `REJECTED`), `created_by`, `created_at`, `note`, `submitted_by` (검토를 청한 사람), `submitted_at`, `decided_by`, `decided_at`, `decision_comment`, `rules_text` (규칙 파일의 글. 제품이 쓴 것이다). 배포하거나 버리면 지운다: 남는 기록은 적재 이력과 감사 기록이다.
+
+`rule_draft_change`: 작업 사본에서 바꾼 것의 기록. `pack_id`, `position` (기본 키. 바꾼 차례), `changed_at`, `changed_by`, `kind` (`ADDED`, `CHANGED`, `REMOVED`, `ENABLED`, `DISABLED`), `rule_no`, `label`. 작업 사본과 함께 지워진다.
+
 ### 적재 요청의 테이블
 
 승인을 요구하는 설치에서 올린 사람이 남기는 적재의 요청이다 (스키마 변경 V39). [AD-498] **정의를 담지 않는다**: 요청한 때의 Pack 폴더의 지문만 적어 두고, 승인할 때 폴더가 그와 같은지 본다. 판정은 줄의 상태를 한 번 바꾼다 (기다림 → 승인 또는 반려). 지우지 않는다.

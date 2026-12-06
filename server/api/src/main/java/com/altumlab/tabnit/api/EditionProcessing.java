@@ -541,7 +541,29 @@ class EditionProcessing {
 		Edition edition = this.editions.findEdition(event.editionId())
 			.orElseThrow(() -> new IllegalStateException(
 					"변동 이벤트 " + event.id() + " 의 판 " + event.editionId() + " 이 없습니다. 저장소의 상태를 확인하세요."));
-		PackDefinition pack = pack(edition.packId());
+		return simulate(event, edition, pack(edition.packId()), includeDisabled);
+	}
+
+	/**
+	 * 변동 하나에 넘겨받은 정의의 규칙을 저장하지 않고 돌려 본다 (카드 B-38, D2 AD-566): 규칙의 작업 사본으로 배포하기 전에
+	 * 저장된 변동을 다시 평가하는 데 쓴다. 그 정의는 적재된 것이 아니어도 된다. {@link #simulate(String, boolean)} 과 같은 길이다.
+	 *
+	 * @param pack 평가할 정의. 그 변동의 Pack 의 것이어야 한다
+	 */
+	Simulated simulateWith(String changeEventId, PackDefinition pack) {
+		ChangeEvent event = this.changeEvents.find(changeEventId)
+			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "CHANGE_EVENT_NOT_FOUND", "changeEventId",
+					"그런 변동 이벤트가 없습니다. 변동 이벤트의 식별자를 확인하세요."));
+		Edition edition = this.editions.findEdition(event.editionId())
+			.orElseThrow(() -> new IllegalStateException(
+					"변동 이벤트 " + event.id() + " 의 판 " + event.editionId() + " 이 없습니다. 저장소의 상태를 확인하세요."));
+		if (!edition.packId().equals(pack.packId())) {
+			throw new IllegalArgumentException("변동 이벤트 " + event.id() + " 는 Pack " + pack.packId() + " 의 것이 아닙니다.");
+		}
+		return simulate(event, edition, pack, false);
+	}
+
+	private Simulated simulate(ChangeEvent event, Edition edition, PackDefinition pack, boolean includeDisabled) {
 		ImpactScope scope;
 		try {
 			scope = scope(pack, directions(pack), event, edition.effectiveDate());

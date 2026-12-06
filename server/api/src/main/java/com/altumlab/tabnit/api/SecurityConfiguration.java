@@ -147,6 +147,9 @@ class SecurityConfiguration {
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			.requestMatchers(VerificationController.PATH)
 			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
+			// 규칙 워크벤치: 작업 사본을 보고, 고치고, 검토하고, 배포한다 (D2 AD-566). 방식을 가리지 않고 묶는다.
+			.requestMatchers(RuleDraftsController.PATHS)
+			.hasAnyAuthority(holding(Permission.PACK_MANAGE))
 			// 변동 관리: 다시 처리, 변동 이벤트의 철회와 되돌리기 (D2 AD-460). 철회의 차례를 보는 것은 "보기"다.
 			.requestMatchers(HttpMethod.POST, UnprocessedChangesController.REPROCESS_PATH)
 			.hasAnyAuthority(holding(Permission.CHANGE_MANAGE))

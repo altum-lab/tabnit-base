@@ -171,6 +171,19 @@ class PackLoading {
 				this.editions.inputSourcesWithEditions(packId), requestSeq, approvedBy));
 	}
 
+	/**
+	 * 규칙의 작업 사본을 배포하는 일 (카드 B-38, D2 AD-566)을 적재와 같은 차례로 한다: 그 Pack 의 판 처리가 끝난 뒤에, 적재를
+	 * 하나씩. 서버의 Pack 폴더를 찾지 않는다.
+	 */
+	<T> T storedTurn(String packId, java.util.function.Supplier<T> work) {
+		return storedInTurn(packId, work);
+	}
+
+	/** 판이 들어온 입력 자료. 적재가 받지 않는 변경 (그 매핑을 바꾸는 것)을 가리는 데 쓴다 (D2 AD-159). */
+	java.util.Collection<String> inputSourcesWithEditions(String packId) {
+		return this.editions.inputSourcesWithEditions(packId);
+	}
+
 	/** 이름을 보고, 그 Pack 의 차례를 잡아 일을 한다. 서버의 Pack 폴더를 찾지 않는다: 보관한 것으로 하는 일이다. */
 	private <T> T storedInTurn(String packId, java.util.function.Supplier<T> work) {
 		if (!isAcceptableName(packId)) {

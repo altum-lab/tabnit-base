@@ -464,6 +464,12 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new com.altumlab.tabnit.pack.PackLoadRequests(dataSource);
 	}
 
+	/** 규칙의 작업 사본 (카드 B-38, D2 AD-566). */
+	@Bean
+	com.altumlab.tabnit.pack.RuleDrafts ruleDrafts(DataSource dataSource) {
+		return new com.altumlab.tabnit.pack.RuleDrafts(dataSource);
+	}
+
 	@Bean
 	com.altumlab.tabnit.pack.PackLoads packLoads(DataSource dataSource) {
 		return new com.altumlab.tabnit.pack.PackLoads(dataSource);

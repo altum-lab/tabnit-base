@@ -10,6 +10,8 @@ create table rule_draft (
     created_by       text        not null,
     created_at       timestamptz not null,
     note             text,
+    -- 검토를 청한 사람. 적재 이력의 올린 사람이 된다.
+    submitted_by     text,
     submitted_at     timestamptz,
     decided_by       text,
     decided_at       timestamptz,

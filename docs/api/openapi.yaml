@@ -2175,6 +2175,375 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft:
+    get:
+      operationId: getRuleDraft
+      summary: Pack 의 규칙의 작업 사본을 돌려준다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 작업 사본은 화면에서 규칙을 고치는 동안의 것이다: 엔진은 보지 않는다.
+        없으면 draft 가 null 이다. 규칙마다 지금 적재된 것과 견준 상태가 붙는다 (D7 10절 "규칙 워크벤치", D2 AD-566)
+      parameters:
+        - name: packId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 작업 사본 (없으면 draft 가 null)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-drafts:
+    post:
+      operationId: createRuleDraft
+      summary: 규칙의 작업 사본을 만든다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 규칙은 지금 적재된 것 그대로다. Pack 마다 하나다: 이미 있으면 409 (RULE_DRAFT_EXISTS). 가장 최근 적재의 정의 파일을 보관한 것이 없으면 409 (RULE_DRAFT_NO_ARCHIVE). 보관한 pack.ttl 에서 버전을 올릴 수 없으면 409 (PACK_CHANGE_REJECTED)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+      responses:
+        '200':
+          description: 만들었다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft-rules:
+    post:
+      operationId: saveRuleDraftRule
+      summary: 작업 사본에 규칙 하나를 넣는다 (같은 번호가 있으면 바꾸고 없으면 더한다)
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 규칙은 Pack 의 규칙 파일로 적은 것과 같은 검증을 거친다: 틀리면 422 (PACK_INVALID)이고 problems 에 무엇이 틀렸는지가 있다. 작업 사본은 그대로다. 검토를 기다리거나 승인된 작업 사본은 고치지 못한다 (409, RULE_DRAFT_NOT_EDITABLE). 반려된 작업 사본은 고치면 초안으로 돌아간다. 켜고 끄는 것도 이 호출이다 (enabled)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId, rule]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+                rule:
+                  $ref: '#/components/schemas/PackRule'
+      responses:
+        '200':
+          description: 넣었다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft-rule-removals:
+    post:
+      operationId: removeRuleDraftRule
+      summary: 작업 사본에서 규칙 하나를 지운다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 그런 번호의 규칙이 없으면 404 (RULE_NOT_FOUND)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId, ruleNo]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+                ruleNo:
+                  type: string
+                  minLength: 1
+      responses:
+        '200':
+          description: 지웠다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft-submissions:
+    post:
+      operationId: submitRuleDraft
+      summary: 작업 사본의 검토를 청한다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 바꾼 것이 없으면 409 (RULE_DRAFT_NOTHING_CHANGED)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+                note:
+                  type: [string, 'null']
+                  maxLength: 1000
+                  description: 검토하는 사람에게 적는 글
+      responses:
+        '200':
+          description: 청했다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft-decisions:
+    post:
+      operationId: decideRuleDraft
+      summary: 검토를 기다리는 작업 사본을 승인하거나 반려한다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 작업 사본을 쓴 사람 (만든 사람, 규칙을 하나라도 고친 사람, 검토를 청한 사람)은 스스로 승인하지 못한다 (409, RULE_DRAFT_SAME_PERSON). 반려는 할 수 있다. 검토를 기다리지 않으면 409 (RULE_DRAFT_NOT_IN_REVIEW)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId, decision, contentHash]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+                decision:
+                  type: string
+                  enum: [APPROVE, REJECT]
+                comment:
+                  type: [string, 'null']
+                  maxLength: 1000
+                contentHash:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                  description: 판정하는 사람이 본 작업 사본의 지문 (RuleDraft 의 contentHash). 지금의 것과 다르면 409 (RULE_DRAFT_PACK_CHANGED)
+      responses:
+        '200':
+          description: 판정했다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft-discards:
+    post:
+      operationId: discardRuleDraft
+      summary: 작업 사본을 버린다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 적재된 것은 그대로다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+      responses:
+        '200':
+          description: 버렸다 (draft 가 null)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft-checks:
+    post:
+      operationId: checkRuleDraft
+      summary: 작업 사본의 사전 점검을 돌린다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 아무것도 저장하지 않는다. 승인 전에도 돌린다. 점검: Pack 으로 읽히고 새 버전으로 적재할 수 있는가, 지금 적재된 Pack 의 검증 질문이 통과하는가, 저장된 변동을 작업 사본의 규칙으로 다시 평가하면 (저장하지 않는다) 조치가 달라지는가. 막는 점검 (blocking)이 통과하지 못하면 배포하지 못한다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+      responses:
+        '200':
+          description: 점검했다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftChecks'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft-deployments:
+    post:
+      operationId: deployRuleDraft
+      summary: 승인된 작업 사본을 배포한다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 규칙의 작업 사본은 D7 10절 "규칙 워크벤치"에 있다 (D2 AD-566). 사전 점검을 다시 돌려 막는 점검이 통과하지 못하면 409 (RULE_DRAFT_CHECK_FAILED). 승인되지 않았으면 409 (RULE_DRAFT_NOT_APPROVED). 작업 사본을 만든 뒤에 Pack 이 다시 적재됐으면 409 (RULE_DRAFT_PACK_CHANGED). 배포는 Pack 의 새 버전의 적재다: 가장 최근 적재의 보관한 정의 파일에서 규칙만 바꾸고 버전의 마지막 마디를 하나 올린다. 적재 이력에 남고 (올린 사람은 검토를 청한 사람, 승인한 사람이 따로) 그 적재로 되돌릴 수 있다. 서버의 Pack 폴더는 고치지 않는다. 배포하면 작업 사본은 없어진다. 이미 만들어진 조치는 그대로이고 다음 변동부터 새 규칙이 걸린다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+      responses:
+        '200':
+          description: 배포했다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackLoad'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
   /api/v1/editions:
     get:
       operationId: listEditions
@@ -5381,6 +5750,153 @@ components:
           description: 행이 만드는 관계
           items:
             $ref: '#/components/schemas/PackMappedRelation'
+    RuleDraftState:
+      type: object
+      required: [packId, packVersion, draft]
+      properties:
+        packId:
+          type: string
+        packVersion:
+          type: string
+          description: 지금 적재된 Pack 의 버전
+        draft:
+          oneOf:
+            - $ref: '#/components/schemas/RuleDraft'
+            - type: 'null'
+    RuleDraft:
+      type: object
+      description: 규칙의 작업 사본 (D2 AD-566)
+      required: [baseVersion, status, contentHash, createdBy, createdAt, note, submittedBy, submittedAt, decidedBy, decidedAt,
+                 decisionComment, rules, removedRules, changes]
+      properties:
+        baseVersion:
+          type: string
+          description: 작업 사본을 만든 때의 Pack 의 버전. 지금 적재된 버전과 다르면 배포하지 못한다
+        status:
+          type: string
+          enum: [DRAFT, REVIEW, APPROVED, REJECTED]
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        note:
+          type: [string, 'null']
+        contentHash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: 작업 사본의 규칙의 지문. 판정 (decideRuleDraft)에 그대로 실어 보낸다
+        submittedBy:
+          type: [string, 'null']
+          description: 검토를 청한 사람. 배포하면 적재 이력의 올린 사람이 된다
+        submittedAt:
+          type: [string, 'null']
+          format: date-time
+        decidedBy:
+          type: [string, 'null']
+        decidedAt:
+          type: [string, 'null']
+          format: date-time
+        decisionComment:
+          type: [string, 'null']
+        rules:
+          type: array
+          description: 작업 사본의 규칙. 규칙 번호 순이다
+          items:
+            type: object
+            required: [state, rule]
+            properties:
+              state:
+                type: string
+                enum: [SAME, ADDED, CHANGED]
+                description: 지금 적재된 규칙과 견준 것
+              rule:
+                $ref: '#/components/schemas/PackRule'
+        removedRules:
+          type: array
+          description: 지금 적재된 규칙 가운데 작업 사본에 없는 것. 규칙 번호 순이다
+          items:
+            $ref: '#/components/schemas/PackRule'
+        changes:
+          type: array
+          description: 작업 사본에서 바꾼 것의 기록. 바꾼 차례다
+          items:
+            type: object
+            required: [position, changedAt, changedBy, kind, ruleNo, label]
+            properties:
+              position:
+                type: integer
+                minimum: 1
+              changedAt:
+                type: string
+                format: date-time
+              changedBy:
+                type: string
+              kind:
+                type: string
+                enum: [ADDED, CHANGED, REMOVED, ENABLED, DISABLED]
+              ruleNo:
+                type: string
+              label:
+                type: string
+    RuleDraftChecks:
+      type: object
+      required: [packId, deployable, nextVersion, changeCount, checks, evaluatedChangeEvents, truncated, actionDifferences]
+      properties:
+        packId:
+          type: string
+        deployable:
+          type: boolean
+          description: 막는 점검이 모두 통과했는가
+        nextVersion:
+          type: [string, 'null']
+          description: 배포하면 될 버전. 적재할 수 없으면 null
+        changeCount:
+          type: [integer, 'null']
+          description: 배포하면 정의에서 바뀌는 것의 수
+        checks:
+          type: array
+          description: 점검. 정해진 차례다 (적재, 검증 질문, 다시 평가)
+          items:
+            type: object
+            required: [key, title, ok, blocking, detail]
+            properties:
+              key:
+                type: string
+                enum: [LOADABLE, VERIFICATION, REPLAY]
+              title:
+                type: string
+              ok:
+                type: boolean
+              blocking:
+                type: boolean
+                description: 통과하지 못하면 배포를 막는가
+              detail:
+                type: string
+        evaluatedChangeEvents:
+          type: integer
+          minimum: 0
+          description: 다시 평가한 저장된 변동의 수
+        truncated:
+          type: boolean
+          description: 저장된 변동이 한도를 넘어 일부만 다시 평가했는가
+        actionDifferences:
+          type: array
+          description: 작업 사본의 규칙으로 조치가 달라지는 변동. 변동이 일어난 차례다
+          items:
+            type: object
+            required: [changeEventId, added, removed]
+            properties:
+              changeEventId:
+                type: string
+              added:
+                type: integer
+                minimum: 0
+                description: 지금의 규칙으로는 없고 작업 사본의 규칙으로는 생기는 조치의 수
+              removed:
+                type: integer
+                minimum: 0
+                description: 지금의 규칙으로는 생기고 작업 사본의 규칙으로는 없는 조치의 수
     PackRuleCondition:
       type: object
       description: 규칙의 조건 하나 (D8 3절). 유형을 보는 조건이거나 속성 값을 보는 조건이다
@@ -8040,7 +8556,7 @@ components:
         code:
           type: string
           description: 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
-          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, CHANGE_EVENT_WITHDRAWAL_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID, MISSING_ENTITY_TYPE, UNKNOWN_ENTITY_TYPE, MISSING_KEY, INVALID_KEY, INVALID_VALUES, UNKNOWN_ATTRIBUTE, MISSING_ATTRIBUTE, MISSING_ATTRIBUTE_VALUE, INVALID_ATTRIBUTE, INVALID_ATTRIBUTE_VALUE, INVALID_VALUE, CONSTRAINT_VIOLATION, ENTITY_EXISTS, MISSING_QUARANTINED_ROW_ID, QUARANTINED_ROW_NOT_FOUND, MISSING_UNREADABLE_ROW_ID, UNREADABLE_ROW_NOT_FOUND, UNREADABLE_ROW_ALREADY_CLOSED, BACKUP_NOT_CONFIGURED, BACKUP_BUSY, BACKUP_FAILED, INVALID_BACKUP_NAME, INVALID_BACKUP_PART, BACKUP_EXISTS, INVALID_BACKUP_SUMMARY, BACKUP_SUMMARY_MISSING, BACKUP_TOO_LARGE, BACKUP_FILE_MISMATCH, BACKUP_FILE_UNREADABLE, BACKUP_NOT_FOUND, RESTORE_NOT_CONFIRMED, BACKUP_NOT_RESTORABLE, RESTORE_FAILED, RESTORING, QUARANTINE_ALREADY_DECIDED, INVALID_REMEMBER, INVALID_RELATION, INVALID_RELATIONS, MISSING_RELATION_TYPE, INVALID_RELATION_END, INVALID_REPLACE_EXISTING, UNKNOWN_RELATION_TYPE, RELATION_TYPE_MISMATCH, SELF_RELATION, RELATION_END_NOT_FOUND, RELATION_NOT_ENDABLE, RELATION_NOT_FOUND, NOTHING_TO_RELEASE, PACK_LOAD_ARCHIVE_NOT_FOUND, RELATION_NOT_OF_ENTITY, INVALID_RULE_ID, INVALID_ACTIVE, QUARANTINE_RULE_NOT_FOUND, QUARANTINE_RULE_ALREADY_DISABLED, QUARANTINE_RELEASE_REJECTED, MISSING_MANIFEST, MISSING_SIGNATURE]
+          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, CHANGE_EVENT_WITHDRAWAL_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID, MISSING_ENTITY_TYPE, UNKNOWN_ENTITY_TYPE, MISSING_KEY, INVALID_KEY, INVALID_VALUES, UNKNOWN_ATTRIBUTE, MISSING_ATTRIBUTE, MISSING_ATTRIBUTE_VALUE, INVALID_ATTRIBUTE, INVALID_ATTRIBUTE_VALUE, INVALID_VALUE, CONSTRAINT_VIOLATION, ENTITY_EXISTS, MISSING_QUARANTINED_ROW_ID, QUARANTINED_ROW_NOT_FOUND, MISSING_UNREADABLE_ROW_ID, UNREADABLE_ROW_NOT_FOUND, UNREADABLE_ROW_ALREADY_CLOSED, BACKUP_NOT_CONFIGURED, BACKUP_BUSY, BACKUP_FAILED, INVALID_BACKUP_NAME, INVALID_BACKUP_PART, BACKUP_EXISTS, INVALID_BACKUP_SUMMARY, BACKUP_SUMMARY_MISSING, BACKUP_TOO_LARGE, BACKUP_FILE_MISMATCH, BACKUP_FILE_UNREADABLE, BACKUP_NOT_FOUND, RESTORE_NOT_CONFIRMED, BACKUP_NOT_RESTORABLE, RESTORE_FAILED, RESTORING, QUARANTINE_ALREADY_DECIDED, INVALID_REMEMBER, INVALID_RELATION, INVALID_RELATIONS, MISSING_RELATION_TYPE, INVALID_RELATION_END, INVALID_REPLACE_EXISTING, UNKNOWN_RELATION_TYPE, RELATION_TYPE_MISMATCH, SELF_RELATION, RELATION_END_NOT_FOUND, RELATION_NOT_ENDABLE, RELATION_NOT_FOUND, NOTHING_TO_RELEASE, PACK_LOAD_ARCHIVE_NOT_FOUND, RELATION_NOT_OF_ENTITY, INVALID_RULE_ID, INVALID_ACTIVE, QUARANTINE_RULE_NOT_FOUND, QUARANTINE_RULE_ALREADY_DISABLED, QUARANTINE_RELEASE_REJECTED, MISSING_MANIFEST, MISSING_SIGNATURE, RULE_DRAFT_EXISTS, RULE_DRAFT_NOT_FOUND, RULE_DRAFT_NO_ARCHIVE, RULE_DRAFT_NOT_EDITABLE, RULE_NOT_FOUND, RULE_DRAFT_NOTHING_CHANGED, RULE_DRAFT_NOT_IN_REVIEW, RULE_DRAFT_SAME_PERSON, RULE_DRAFT_NOT_APPROVED, RULE_DRAFT_PACK_CHANGED, RULE_DRAFT_CHECK_FAILED, RULE_DRAFT_NEEDS_LOGIN, INVALID_RULE]
         field:
           type: string
           description: 틀린 항목의 이름. 입력 오류일 때만 있다

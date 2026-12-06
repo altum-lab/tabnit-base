@@ -79,8 +79,9 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(createdBy);
         PackDefinition stored = guarded(packId, () -> tables.read(packId)).orElseThrow(() -> noPack(packId));
         String text = RuleWriter.write(stored);
-        // 쓴 것이 보관한 정의와 함께 읽히는지를 먼저 본다 (보관한 것이 없으면 여기서 알린다).
-        workspace(packId, text, null, createdAt, false);
+        // 쓴 것이 보관한 정의와 함께 읽히는지, 버전을 올릴 수 있는지를 먼저 본다 (보관한 것이 없거나 pack.ttl 의 버전의
+        // 줄을 찾지 못하면 다 고친 뒤가 아니라 여기서 알린다).
+        workspace(packId, text, nextVersion(packId), createdAt, false);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             if (row(packId).isPresent()) {
@@ -166,20 +167,25 @@ public class RuleDrafts {
                         "작업 사본의 규칙이 지금 적재된 규칙과 같습니다. 바꾼 것이 없어 검토를 청하지 않습니다.");
             }
             jdbc.update("""
-                    update rule_draft set status = 'REVIEW', note = ?, submitted_at = ?, decided_by = null, decided_at = null,
-                           decision_comment = null where pack_id = ?
-                    """, kept, Timestamp.from(submittedAt), packId);
+                    update rule_draft set status = 'REVIEW', note = ?, submitted_by = ?, submitted_at = ?, decided_by = null,
+                           decided_at = null, decision_comment = null where pack_id = ?
+                    """, kept, submittedBy, Timestamp.from(submittedAt), packId);
             return draft(row(packId).orElseThrow(), rules);
         });
     }
 
     /**
      * 검토를 기다리는 작업 사본을 승인하거나 반려한다. 쓴 사람은 스스로 승인하지 못한다 (반려는 할 수 있다: 거두는 것이다).
+     * 쓴 사람은 작업 사본을 만든 사람, 규칙을 하나라도 고친 사람, 검토를 청한 사람 모두다.
      *
+     * @param contentHash 판정하는 사람이 본 작업 사본의 지문 ({@link RuleDraft#contentHash()}). 지금의 것과 다르면 받지 않는다:
+     *        본 것과 판정되는 것이 같아야 한다
      * @throws RuleDraftRejectedException 작업 사본이 없거나, 검토를 기다리지 않거나, 쓴 사람이 승인하려 할 때
      */
-    public RuleDraft decide(String packId, boolean approve, String comment, String decidedBy, Instant decidedAt) {
+    public RuleDraft decide(String packId, boolean approve, String comment, String contentHash, String decidedBy,
+            Instant decidedAt) {
         Objects.requireNonNull(decidedAt, "판정한 때는 반드시 있어야 합니다");
+        Objects.requireNonNull(contentHash, "본 작업 사본의 지문은 반드시 있어야 합니다");
         PackLoadRequests.requireActor(decidedBy);
         String kept = comment == null || comment.isBlank() ? null : limited(comment, "판정의 글");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
@@ -191,9 +197,14 @@ public class RuleDrafts {
                 throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOT_IN_REVIEW,
                         "Pack " + packId + " 의 작업 사본은 검토를 기다리고 있지 않습니다. 쓴 사람이 검토를 청한 뒤에 판정하세요.");
             }
-            if (approve && row.createdBy().equals(decidedBy)) {
+            if (!hash(row.rulesText()).equals(contentHash)) {
+                throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.PACK_CHANGED, "Pack " + packId
+                        + " 의 작업 사본이 보신 것과 다릅니다 (그 사이에 고쳐졌습니다). 작업 사본을 다시 읽어 확인한 뒤에 판정하세요.");
+            }
+            if (approve && authors(row).contains(decidedBy)) {
                 throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.SAME_PERSON,
-                        "작업 사본을 쓴 사람은 스스로 승인하지 못합니다. Pack 관리 권한이 있는 다른 사람이 승인하세요.");
+                        "작업 사본을 쓴 사람 (만든 사람, 규칙을 고친 사람, 검토를 청한 사람)은 스스로 승인하지 못합니다. Pack 관리 권한이 있는"
+                                + " 다른 사람이 승인하세요.");
             }
             jdbc.update("update rule_draft set status = ?, decided_by = ?, decided_at = ?, decision_comment = ? where pack_id = ?",
                     approve ? "APPROVED" : "REJECTED", decidedBy, Timestamp.from(decidedAt), kept, packId);
@@ -226,7 +237,7 @@ public class RuleDrafts {
     public Preview preview(String packId, Instant checkedAt, Collection<String> inputSourcesWithEditions) {
         Objects.requireNonNull(checkedAt, "보는 때는 반드시 있어야 합니다");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
-        Workspace workspace = workspace(packId, seen.rulesText(), nextVersion(packId, seen), checkedAt, true);
+        Workspace workspace = workspace(packId, seen.rulesText(), nextVersion(packId), checkedAt, true);
         PackLoader.Plan plan = guarded(packId, () -> transaction.execute(tx -> {
             requireBase(sameAs(seen, packId), packId);
             return loader.plan(workspace.definition(), inputSourcesWithEditions);
@@ -238,7 +249,7 @@ public class RuleDrafts {
     }
 
     /**
-     * 승인된 작업 사본을 배포한다: Pack 의 새 버전으로 적재하고 작업 사본을 지운다. 적재 이력의 올린 사람은 작업 사본을 쓴
+     * 승인된 작업 사본을 배포한다: Pack 의 새 버전으로 적재하고 작업 사본을 지운다. 적재 이력의 올린 사람은 검토를 청한
      * 사람이고 승인한 사람이 따로 남는다.
      *
      * @throws RuleDraftRejectedException 작업 사본이 없거나, 승인되지 않았거나, 만든 뒤에 Pack 이 다시 적재됐을 때
@@ -248,7 +259,7 @@ public class RuleDrafts {
         Objects.requireNonNull(deployedAt, "배포한 때는 반드시 있어야 합니다");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
         requireApproved(seen, packId);
-        Workspace workspace = workspace(packId, seen.rulesText(), nextVersion(packId, seen), deployedAt, true);
+        Workspace workspace = workspace(packId, seen.rulesText(), nextVersion(packId), deployedAt, true);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
@@ -256,7 +267,7 @@ public class RuleDrafts {
             requireBase(row, packId);
             requireUpdate(loader.plan(workspace.definition(), inputSourcesWithEditions).outcome(), packId);
             PackLoader.Stored stored = loader.store(workspace.definition(), workspace.warnings(), inputSourcesWithEditions,
-                    row.createdBy(), row.decidedBy(), workspace.archive());
+                    row.submittedBy(), row.decidedBy(), workspace.archive());
             jdbc.update("delete from rule_draft where pack_id = ?", packId);
             return stored.result();
         });
@@ -265,7 +276,7 @@ public class RuleDrafts {
     // ── 안쪽 ─────────────────────────────────────────────────────────────────
 
     private record Row(String packId, String baseVersion, RuleDraft.Status status, String createdBy, Instant createdAt,
-            String note, Instant submittedAt, String decidedBy, Instant decidedAt, String decisionComment, String rulesText) {
+            String note, String submittedBy, Instant submittedAt, String decidedBy, Instant decidedAt, String decisionComment, String rulesText) {
     }
 
     private record Edit(List<RuleDefinition> rules, RuleDraft.ChangeKind kind, String ruleNo, String label) {
@@ -299,8 +310,8 @@ public class RuleDrafts {
             Row row = sameAs(seen, packId);
             requireEditable(row);
             jdbc.update("""
-                    update rule_draft set rules_text = ?, status = 'DRAFT', decided_by = null, decided_at = null,
-                           decision_comment = null where pack_id = ?
+                    update rule_draft set rules_text = ?, status = 'DRAFT', submitted_by = null, submitted_at = null,
+                           decided_by = null, decided_at = null, decision_comment = null where pack_id = ?
                     """, text, packId);
             Integer position = jdbc.queryForObject("select coalesce(max(position), 0) + 1 from rule_draft_change where pack_id = ?",
                     Integer.class, packId);
@@ -379,9 +390,13 @@ public class RuleDrafts {
     }
 
     /** 배포할 버전: 지금까지 가장 높았던 버전 (과 지금의 버전)의 마지막 마디를 하나 올린 것. */
-    private String nextVersion(String packId, Row row) {
+    private String nextVersion(String packId) {
         return guarded(packId, () -> {
             String now = tables.read(packId).orElseThrow(() -> noPack(packId)).packVersion();
+            if (!PackVersion.valid(now)) {
+                throw new PackChangeRejectedException(packId, List.of("적재된 Pack 의 버전 " + now + " 의 꼴을 읽지 못해 다음 버전을"
+                        + " 정하지 못했습니다. Pack 을 폴더로 고쳐 버전을 정해 다시 적재하세요."));
+            }
             String highest = tables.highestVersion(packId).orElse(now);
             String from = PackVersion.compare(highest, now) > 0 ? highest : now;
             int dot = from.lastIndexOf('.');
@@ -396,12 +411,12 @@ public class RuleDrafts {
 
     private Optional<Row> row(String packId) {
         return jdbc.query("""
-                select pack_id, base_version, status, created_by, created_at, note, submitted_at, decided_by, decided_at,
-                       decision_comment, rules_text
+                select pack_id, base_version, status, created_by, created_at, note, submitted_by, submitted_at, decided_by,
+                       decided_at, decision_comment, rules_text
                   from rule_draft where pack_id = ?
                 """, (rs, n) -> new Row(rs.getString(1), rs.getString(2), RuleDraft.Status.valueOf(rs.getString(3)), rs.getString(4),
-                instant(rs.getTimestamp(5)), rs.getString(6), instant(rs.getTimestamp(7)), rs.getString(8),
-                instant(rs.getTimestamp(9)), rs.getString(10), rs.getString(11)), packId)
+                instant(rs.getTimestamp(5)), rs.getString(6), rs.getString(7), instant(rs.getTimestamp(8)), rs.getString(9),
+                instant(rs.getTimestamp(10)), rs.getString(11), rs.getString(12)), packId)
             .stream()
             .findFirst();
     }
@@ -413,7 +428,28 @@ public class RuleDrafts {
                 """, (rs, n) -> new RuleDraft.Change(rs.getInt(1), instant(rs.getTimestamp(2)), rs.getString(3),
                 RuleDraft.ChangeKind.valueOf(rs.getString(4)), rs.getString(5), rs.getString(6)), row.packId());
         return new RuleDraft(row.packId(), row.baseVersion(), row.status(), row.createdBy(), row.createdAt(), row.note(),
-                row.submittedAt(), row.decidedBy(), row.decidedAt(), row.decisionComment(), rules, changes);
+                row.submittedBy(), row.submittedAt(), hash(row.rulesText()), row.decidedBy(), row.decidedAt(), row.decisionComment(), rules, changes);
+    }
+
+    /** 작업 사본을 쓴 사람들: 만든 사람, 규칙을 고친 사람 모두, 검토를 청한 사람. */
+    private java.util.Set<String> authors(Row row) {
+        java.util.Set<String> authors = new java.util.TreeSet<>(jdbc.queryForList(
+                "select distinct changed_by from rule_draft_change where pack_id = ?", String.class, row.packId()));
+        authors.add(row.createdBy());
+        if (row.submittedBy() != null) {
+            authors.add(row.submittedBy());
+        }
+        return authors;
+    }
+
+    private static String hash(String text) {
+        try {
+            return java.util.HexFormat.of()
+                .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+        }
+        catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 을 쓸 수 없습니다. JDK 의 설치를 확인하세요.", e);
+        }
     }
 
     /** 본 뒤에 작업 사본이 바뀌지 않았는가. 부르는 쪽이 그 Pack 을 잠근 트랜잭션 안에서 부른다. */

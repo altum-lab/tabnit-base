@@ -34,6 +34,12 @@ class PackLoadRejectedException extends RuntimeException {
 				+ "건을 되돌린 뒤 다시 적재하세요. 저장된 정의는 그대로입니다.", null, List.copyOf(reasons));
 	}
 
+	/** 규칙의 작업 사본에 넣으려는 규칙이 틀렸다 (카드 B-38). 작업 사본은 그대로다. */
+	static PackLoadRejectedException invalidRule(List<PackProblem> problems) {
+		return new PackLoadRejectedException("규칙을 작업 사본에 넣지 않았습니다. 문제 " + problems.size()
+				+ "건을 고친 뒤 다시 저장하세요. 작업 사본은 그대로입니다.", List.copyOf(problems), null);
+	}
+
 	/** Pack 의 문제. Pack 이 틀린 것이 아니면 null. */
 	List<PackProblem> problems() {
 		return this.problems;

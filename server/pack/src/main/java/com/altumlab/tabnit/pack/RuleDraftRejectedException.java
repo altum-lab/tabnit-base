@@ -22,7 +22,7 @@ public class RuleDraftRejectedException extends RuntimeException {
         NOTHING_CHANGED,
         /** 검토를 기다리는 작업 사본이 아니다. */
         NOT_IN_REVIEW,
-        /** 쓴 사람은 스스로 승인하지 못한다. */
+        /** 쓴 사람 (만든 사람, 고친 사람, 검토를 청한 사람)은 스스로 승인하지 못한다. */
         SAME_PERSON,
         /** 승인된 작업 사본이 아니다. */
         NOT_APPROVED,

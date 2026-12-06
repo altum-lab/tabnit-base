@@ -1,0 +1,614 @@
+package com.altumlab.tabnit.api;
+
+import com.altumlab.tabnit.link.ChangeEventPage;
+import com.altumlab.tabnit.link.ChangeEventStatus;
+import com.altumlab.tabnit.link.ChangeEventSummary;
+import com.altumlab.tabnit.link.ChangeEvents;
+import com.altumlab.tabnit.pack.PackChangeRejectedException;
+import com.altumlab.tabnit.pack.PackDefinition;
+import com.altumlab.tabnit.pack.PackDefinitions;
+import com.altumlab.tabnit.pack.PackInvalidException;
+import com.altumlab.tabnit.pack.PackLoadResult;
+import com.altumlab.tabnit.pack.RuleChangeKind;
+import com.altumlab.tabnit.pack.RuleCompareTo;
+import com.altumlab.tabnit.pack.RuleCondition;
+import com.altumlab.tabnit.pack.RuleDefinition;
+import com.altumlab.tabnit.pack.RuleDraft;
+import com.altumlab.tabnit.pack.RuleDraftRejectedException;
+import com.altumlab.tabnit.pack.RuleDrafts;
+import com.altumlab.tabnit.pack.RuleOperator;
+import com.altumlab.tabnit.pack.RuleSubject;
+import com.altumlab.tabnit.rules.Action;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeSet;
+import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 규칙 워크벤치 (규격의 getRuleDraft 부터 deployRuleDraft, D7 10절 "규칙 워크벤치", D2 AD-566, 카드 B-38).
+ *
+ * <p>작업 사본의 규칙과 상태, 누가 승인할 수 있는지, 배포할 수 있는지는 pack 이 정한다 ({@link RuleDrafts}). 여기서는 받고,
+ * 확인하고, 넘기고, 사전 점검의 차례를 잡는다: 적재할 수 있는가 (pack), 검증 질문 ({@link VerificationRuns}), 저장된 변동을
+ * 작업 사본의 규칙으로 다시 평가한 것 ({@link EditionProcessing#simulateWith}). 조치를 만드는 판단은 rules 가 한다.
+ */
+@RestController
+class RuleDraftsController {
+
+	static final String PATH = "/api/v1/rule-draft";
+
+	static final String[] PATHS = { PATH, "/api/v1/rule-drafts", "/api/v1/rule-draft-rules", "/api/v1/rule-draft-rule-removals",
+			"/api/v1/rule-draft-submissions", "/api/v1/rule-draft-decisions", "/api/v1/rule-draft-discards",
+			"/api/v1/rule-draft-checks", "/api/v1/rule-draft-deployments" };
+
+	/** 사전 점검에서 다시 평가하는 저장된 변동의 한도. 가장 최근의 것부터 이만큼이다. */
+	static final int MAX_REPLAYED = 500;
+
+	private final RuleDrafts drafts;
+
+	private final PackDefinitions packs;
+
+	private final PackLoading loading;
+
+	private final VerificationRuns verification;
+
+	private final ChangeEvents changeEvents;
+
+	private final EditionProcessing processing;
+
+	private final Clock clock;
+
+	RuleDraftsController(RuleDrafts drafts, PackDefinitions packs, PackLoading loading, VerificationRuns verification,
+			ChangeEvents changeEvents, EditionProcessing processing, Clock clock) {
+		this.drafts = drafts;
+		this.packs = packs;
+		this.loading = loading;
+		this.verification = verification;
+		this.changeEvents = changeEvents;
+		this.processing = processing;
+		this.clock = clock;
+	}
+
+	/** 규격의 RuleDraftState. */
+	record State(String packId, String packVersion, Draft draft) {
+	}
+
+	/** 규격의 RuleDraft. */
+	record Draft(String baseVersion, String status, String contentHash, String createdBy, String createdAt, String note,
+			String submittedBy, String submittedAt, String decidedBy, String decidedAt, String decisionComment, List<DraftRule> rules,
+			List<PackDefinitionResponse.Rule> removedRules, List<Change> changes) {
+	}
+
+	record DraftRule(String state, PackDefinitionResponse.Rule rule) {
+	}
+
+	record Change(int position, String changedAt, String changedBy, String kind, String ruleNo, String label) {
+	}
+
+	/** 규격의 RuleDraftChecks. */
+	record Checks(String packId, boolean deployable, String nextVersion, Integer changeCount, List<Check> checks,
+			int evaluatedChangeEvents, boolean truncated, List<ActionDifference> actionDifferences) {
+	}
+
+	record Check(String key, String title, boolean ok, boolean blocking, String detail) {
+	}
+
+	record ActionDifference(String changeEventId, int added, int removed) {
+	}
+
+	@GetMapping(PATH)
+	@Audited(action = "getRuleDraft", params = "packId")
+	State get(@RequestParam(required = false) String packId, Authentication authentication) {
+		String name = requirePackId(packId);
+		actor(authentication);
+		PackDefinition stored = stored(name);
+		return state(stored, guarded(() -> this.drafts.find(name, this.clock.instant())));
+	}
+
+	@PostMapping("/api/v1/rule-drafts")
+	@Audited(action = "createRuleDraft")
+	State create(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		stored(packId);
+		RuleDraft draft = guarded(() -> this.drafts.create(packId, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	@PostMapping("/api/v1/rule-draft-rules")
+	@Audited(action = "saveRuleDraftRule")
+	State saveRule(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		RuleDefinition rule = RuleRequests.rule(request.get("rule"));
+		AuditTrail.target("ruleNo", rule.ruleNo());
+		RuleDraft draft = guarded(() -> this.drafts.saveRule(packId, rule, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	@PostMapping("/api/v1/rule-draft-rule-removals")
+	@Audited(action = "removeRuleDraftRule")
+	State removeRule(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		if (!(request.get("ruleNo") instanceof String ruleNo) || ruleNo.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RULE", "ruleNo",
+					"지울 규칙의 번호가 없습니다. ruleNo 에 규칙 번호를 넣어 다시 보내세요.");
+		}
+		AuditTrail.target("ruleNo", ruleNo);
+		RuleDraft draft = guarded(() -> this.drafts.removeRule(packId, ruleNo, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	@PostMapping("/api/v1/rule-draft-submissions")
+	@Audited(action = "submitRuleDraft")
+	State submit(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		String note = text(request, "note");
+		RuleDraft draft = guarded(() -> this.drafts.submit(packId, note, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	@PostMapping("/api/v1/rule-draft-decisions")
+	@Audited(action = "decideRuleDraft")
+	State decide(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		Object decision = request.get("decision");
+		if (decision == null || "".equals(decision)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_DECISION", "decision",
+					"판정이 없습니다. decision 에 APPROVE (승인)나 REJECT (반려)를 넣어 다시 보내세요.");
+		}
+		if (!"APPROVE".equals(decision) && !"REJECT".equals(decision)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DECISION", "decision",
+					"판정의 값이 틀렸습니다. decision 에 APPROVE (승인)나 REJECT (반려)를 넣어 다시 보내세요.");
+		}
+		AuditTrail.detail("decision", (String) decision);
+		String comment = text(request, "comment");
+		// 판정하는 사람이 본 작업 사본의 지문: 본 것과 판정되는 것이 같아야 한다.
+		if (!(request.get("contentHash") instanceof String contentHash) || !contentHash.matches("[0-9a-f]{64}")) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "contentHash",
+					"본 작업 사본의 지문 (contentHash)이 없거나 틀렸습니다. 작업 사본의 답이 준 contentHash 를 그대로 넣어 다시 보내세요.");
+		}
+		RuleDraft draft = guarded(
+				() -> this.drafts.decide(packId, "APPROVE".equals(decision), comment, contentHash, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	@PostMapping("/api/v1/rule-draft-discards")
+	@Audited(action = "discardRuleDraft")
+	State discard(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		actor(authentication);
+		guarded(() -> {
+			this.drafts.discard(packId);
+			return null;
+		});
+		return state(stored(packId), Optional.empty());
+	}
+
+	@PostMapping("/api/v1/rule-draft-checks")
+	@Audited(action = "checkRuleDraft")
+	Checks check(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		actor(authentication);
+		Checks checks = checks(packId, this.verification.run(packId));
+		AuditTrail.detail("deployable", Boolean.toString(checks.deployable()));
+		return checks;
+	}
+
+	@PostMapping("/api/v1/rule-draft-deployments")
+	@Audited(action = "deployRuleDraft")
+	PackLoadResponse deploy(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		actor(authentication);
+		// 승인되지 않은 것은 점검을 돌리기 전에 알린다.
+		RuleDraft draft = guarded(() -> this.drafts.find(packId, this.clock.instant()))
+			.orElseThrow(() -> rejected(new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOT_FOUND,
+					"Pack " + packId + " 의 작업 사본이 없습니다. 작업 사본을 먼저 만드세요.")));
+		if (draft.status() != RuleDraft.Status.APPROVED) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_APPROVED", null,
+					"Pack " + packId + " 의 작업 사본은 승인되지 않았습니다. 검토를 청해 다른 사람의 승인을 받은 뒤에 배포하세요.");
+		}
+		// 검증 질문은 차례를 잡기 전에 돌린다: 적재된 것을 읽을 뿐이고 오래 걸릴 수 있어, 다른 Pack 의 적재를 그동안 막지 않는다.
+		VerificationRuns.Results verified = this.verification.run(packId);
+		// 적재와 같은 차례로 한다: 그 Pack 의 판 처리가 끝난 뒤에. 다시 평가와 배포 사이에 판이 처리되지 않는다.
+		PackLoadResult result = this.loading.storedTurn(packId, () -> {
+			Checks checks = checks(packId, verified);
+			if (!checks.deployable()) {
+				List<String> failed = checks.checks().stream().filter(one -> one.blocking() && !one.ok()).map(Check::title).toList();
+				throw new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_CHECK_FAILED", null,
+						"사전 점검을 통과하지 못해 배포하지 않았습니다: " + String.join(", ", failed)
+								+ ". 사전 점검의 결과를 보고 규칙을 고치거나, 정답이 바뀌어야 하는 변경이면 Pack 을 파일로 고쳐 다시 적재하세요.");
+			}
+			return guarded(() -> this.drafts.deploy(packId, this.clock.instant(), this.loading.inputSourcesWithEditions(packId)));
+		});
+		AuditTrail.detail("outcome", result.outcome().name());
+		return new PackLoadResponse(result.packId(), result.outcome().name(),
+				result.warnings()
+					.stream()
+					.map(warning -> new PackLoadResponse.Warning(warning.file(), warning.item(), warning.message()))
+					.toList());
+	}
+
+	// ── 사전 점검 ─────────────────────────────────────────────────────────────
+
+	private Checks checks(String packId, VerificationRuns.Results results) {
+		PackDefinition stored = stored(packId);
+		List<Check> checks = new ArrayList<>();
+		// (1) Pack 으로 읽히고 새 버전으로 적재할 수 있는가.
+		RuleDrafts.Preview preview = null;
+		String loadable;
+		try {
+			preview = previewOf(packId);
+			loadable = "버전 " + preview.check().previousVersion() + " → " + preview.check().packVersion() + ". 정의에서 바뀌는 것 "
+					+ preview.check().changeCount() + "건.";
+		}
+		catch (PackChangeRejectedException e) {
+			loadable = String.join(" ", e.reasons());
+		}
+		checks.add(new Check("LOADABLE", "Pack 으로 읽히고 새 버전으로 적재할 수 있다", preview != null, true, loadable));
+
+		// (2) 지금 적재된 Pack 의 검증 질문.
+		boolean matched = results.available() && results.scenarios().stream().anyMatch(VerificationRuns.ScenarioResult::matched);
+		int asked = 0;
+		int passed = 0;
+		for (VerificationRuns.ScenarioResult scenario : results.scenarios()) {
+			if (scenario.matched()) {
+				asked += scenario.results().size();
+				passed += scenario.passedCount();
+			}
+		}
+		String verified = !results.available() ? "검증 질문을 돌리지 못했습니다 (막지 않습니다): " + results.unavailableReason()
+				: !matched ? "저장소의 판이 검증 질문의 시나리오와 달라 묻지 않았습니다 (막지 않습니다)."
+						: "검증 질문 " + asked + "개 가운데 " + passed + "개 통과.";
+		checks.add(new Check("VERIFICATION", "지금 적재된 Pack 의 검증 질문이 통과한다", !matched || asked == passed, true, verified));
+
+		// (3) 저장된 변동을 작업 사본의 규칙으로 다시 평가한다 (저장하지 않는다).
+		List<ActionDifference> differences = new ArrayList<>();
+		int evaluated = 0;
+		boolean truncated = false;
+		int unevaluated = 0;
+		// 지금의 규칙으로도 다시 평가하지 못하는 변동: 작업 사본의 탓이 아니다. 알리기만 한다.
+		int alreadyFailing = 0;
+		if (preview != null) {
+			ChangeEventPage page = this.changeEvents.packChangeEvents(packId, ChangeEventStatus.PROCESSED, 0, MAX_REPLAYED);
+			truncated = page.total() > page.events().size();
+			// 변동이 일어난 차례로 답한다: 받은 것은 최근 것부터다.
+			List<ChangeEventSummary> events = new ArrayList<>(page.events());
+			java.util.Collections.reverse(events);
+			for (ChangeEventSummary event : events) {
+				EditionProcessing.Simulated now = this.processing.simulateWith(event.id(), stored);
+				EditionProcessing.Simulated next = this.processing.simulateWith(event.id(), preview.definition());
+				boolean nowFailed = now.simulation() == null || now.failedStage() != null;
+				boolean nextFailed = next.simulation() == null || next.failedStage() != null;
+				if (nowFailed) {
+					alreadyFailing++;
+					continue;
+				}
+				if (nextFailed) {
+					unevaluated++;
+					continue;
+				}
+				evaluated++;
+				TreeSet<String> before = keys(now.simulation().actions());
+				TreeSet<String> after = keys(next.simulation().actions());
+				int added = (int) after.stream().filter(key -> !before.contains(key)).count();
+				int removed = (int) before.stream().filter(key -> !after.contains(key)).count();
+				if (added + removed > 0) {
+					differences.add(new ActionDifference(event.id(), added, removed));
+				}
+			}
+		}
+		// 검증 질문의 시나리오와 같은 저장소에서 조치가 달라지면 검증 질문의 정답이 달라진다: 막는다 (D2 AD-566 의 (3)).
+		boolean replayOk = preview != null && unevaluated == 0 && (differences.isEmpty() || !matched);
+		String replayed = preview == null ? "적재할 수 없어 다시 평가하지 않았습니다."
+				: "저장된 변동 " + evaluated + "건을 다시 평가했습니다" + (truncated ? " (가장 최근의 " + MAX_REPLAYED + "건만)" : "") + ". 조치가 달라지는 변동 "
+						+ differences.size() + "건."
+						+ (unevaluated > 0 ? " 지금의 규칙으로는 평가되는데 작업 사본의 규칙으로는 실패하는 변동 " + unevaluated + "건: 배포를 막습니다." : "")
+						+ (alreadyFailing > 0 ? " 지금의 규칙으로도 다시 평가하지 못해 견주지 않은 변동 " + alreadyFailing + "건 (막지 않습니다)." : "")
+						+ (differences.isEmpty() ? ""
+								: matched ? " 이 저장소는 검증 질문의 시나리오와 같아, 조치가 달라지면 확정된 정답과 달라집니다: 배포를 막습니다."
+										+ " 정답이 바뀌어야 하는 변경이면 Pack 을 파일로 고쳐 다시 적재하세요."
+										: " 이미 만들어진 조치는 그대로이고 다음 변동부터 새 규칙이 걸립니다.");
+		checks.add(new Check("REPLAY", "저장된 변동을 작업 사본의 규칙으로 다시 평가한다", replayOk, true, replayed));
+
+		boolean deployable = checks.stream().allMatch(one -> one.ok() || !one.blocking());
+		return new Checks(packId, deployable, preview == null ? null : preview.check().packVersion(),
+				preview == null ? null : preview.check().changeCount(), checks, evaluated, truncated, differences);
+	}
+
+	/** 배포하면 될 것. 적재가 받지 않는 변경이면 pack 의 거부를 그대로 던진다: 점검이 그 까닭을 적는다. */
+	private RuleDrafts.Preview previewOf(String packId) {
+		try {
+			return this.drafts.preview(packId, this.clock.instant(), this.loading.inputSourcesWithEditions(packId));
+		}
+		catch (RuleDraftRejectedException e) {
+			throw rejected(e);
+		}
+		catch (PackInvalidException e) {
+			throw PackLoadRejectedException.invalidRule(e.problems());
+		}
+	}
+
+	/** 조치를 견주는 열쇠: 어느 규칙이 어느 대상에 무엇을 언제까지 하라고 했는가. 식별자와 만든 때는 견주지 않는다. */
+	private static TreeSet<String> keys(List<Action> actions) {
+		TreeSet<String> keys = new TreeSet<>();
+		for (Action action : actions) {
+			keys.add(String.join("\u0000", action.ruleNo(), action.targetEntityId(), action.actionText(),
+					String.valueOf(action.dueDate()), Integer.toString(action.priority()), String.valueOf(action.assignee())));
+		}
+		return keys;
+	}
+
+	// ── 옮겨 담기와 확인 ────────────────────────────────────────────────────────
+
+	private State state(PackDefinition stored, Optional<RuleDraft> found) {
+		if (found.isEmpty()) {
+			return new State(stored.packId(), stored.packVersion(), null);
+		}
+		RuleDraft draft = found.get();
+		List<DraftRule> rules = new ArrayList<>();
+		for (RuleDefinition rule : draft.rules()) {
+			Optional<RuleDefinition> before = stored.rules().stream().filter(one -> one.ruleNo().equals(rule.ruleNo())).findFirst();
+			rules.add(new DraftRule(before.isEmpty() ? "ADDED" : before.get().equals(rule) ? "SAME" : "CHANGED",
+					PackDefinitionResponse.rule(rule)));
+		}
+		List<PackDefinitionResponse.Rule> removed = stored.rules()
+			.stream()
+			.filter(before -> draft.rules().stream().noneMatch(rule -> rule.ruleNo().equals(before.ruleNo())))
+			.map(PackDefinitionResponse::rule)
+			.toList();
+		return new State(stored.packId(), stored.packVersion(),
+				new Draft(draft.baseVersion(), draft.status().name(), draft.contentHash(), draft.createdBy(),
+						draft.createdAt().toString(), draft.note(), draft.submittedBy(),
+						draft.submittedAt() == null ? null : draft.submittedAt().toString(), draft.decidedBy(),
+						draft.decidedAt() == null ? null : draft.decidedAt().toString(), draft.decisionComment(), rules, removed,
+						draft.changes()
+							.stream()
+							.map(change -> new Change(change.position(), change.changedAt().toString(), change.changedBy(),
+									change.kind().name(), change.ruleNo(), change.label()))
+							.toList()));
+	}
+
+	private PackDefinition stored(String packId) {
+		return (packId.indexOf('\u0000') >= 0 ? Optional.<PackDefinition>empty() : this.packs.find(packId))
+			.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "packId",
+					"Pack " + packId + " 이 적재되어 있지 않습니다. Pack 의 식별자를 확인하세요."));
+	}
+
+	private static String requirePackId(String packId) {
+		if (packId == null || packId.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
+					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
+		}
+		return packId;
+	}
+
+	private static String packId(Map<String, Object> request) {
+		Object packId = request.get("packId");
+		if (!(packId instanceof String name) || name.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
+					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
+		}
+		if (!PackLoading.isAcceptableName(name)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_PACK_ID", "packId",
+					"Pack 의 이름에 쓸 수 없는 글자가 있거나 너무 깁니다. 영어 소문자, 숫자, 붙임표(-)만 써서 100자 이하로 적어 다시 보내세요.");
+		}
+		AuditTrail.target("packId", name);
+		return name;
+	}
+
+	/** 쓴 사람과 승인한 사람이 사람 둘이게, 로그인한 사용자만 받는다 (Pack 적재의 승인과 같다: D2 AD-502). */
+	private static String actor(Authentication authentication) {
+		if (authentication == null || authentication instanceof ApiTokenFilter.TokenAuthentication) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "RULE_DRAFT_NEEDS_LOGIN", null,
+					"규칙의 작업 사본은 로그인한 사용자만 다룹니다. 토큰으로는 할 수 없습니다. Pack 관리 권한이 있는 사용자가 로그인해 하세요.");
+		}
+		return authentication.getName();
+	}
+
+	private static String text(Map<String, Object> request, String field) {
+		Object value = request.get(field);
+		if (value == null) {
+			return null;
+		}
+		if (!(value instanceof String text) || text.codePointCount(0, text.length()) > 1000 || text.indexOf('\u0000') >= 0) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_BODY", field,
+					field + " 은(는) 1000자 이하의 글자로 적어 다시 보내세요.");
+		}
+		return text;
+	}
+
+	/** pack 의 거부를 응답의 모양으로 바꾼다. */
+	private static <T> T guarded(Supplier<T> work) {
+		try {
+			return work.get();
+		}
+		catch (RuleDraftRejectedException e) {
+			throw rejected(e);
+		}
+		catch (PackInvalidException e) {
+			throw PackLoadRejectedException.invalidRule(e.problems());
+		}
+		catch (PackChangeRejectedException e) {
+			// 적재가 받지 않는 것 (버전을 올릴 수 없는 Pack 따위): pack 이 준 까닭을 그대로 알린다.
+			throw PackLoadRejectedException.changeRejected(e.reasons());
+		}
+	}
+
+	private static ApiProblemException rejected(RuleDraftRejectedException e) {
+		return switch (e.reason()) {
+			case NO_PACK -> new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "packId", e.getMessage());
+			case NOT_FOUND -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_DRAFT_NOT_FOUND", null, e.getMessage());
+			case RULE_NOT_FOUND -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_NOT_FOUND", "ruleNo", e.getMessage());
+			case NO_ARCHIVE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NO_ARCHIVE", null, e.getMessage());
+			case EXISTS -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_EXISTS", null, e.getMessage());
+			case NOT_EDITABLE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_EDITABLE", null, e.getMessage());
+			case NOTHING_CHANGED -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOTHING_CHANGED", null, e.getMessage());
+			case NOT_IN_REVIEW -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_IN_REVIEW", null, e.getMessage());
+			case SAME_PERSON -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_SAME_PERSON", null, e.getMessage());
+			case NOT_APPROVED -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_APPROVED", null, e.getMessage());
+			case PACK_CHANGED -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_PACK_CHANGED", null, e.getMessage());
+		};
+	}
+
+	/** 요청의 규칙 (규격의 PackRule)을 pack 의 규칙으로 옮긴다. 뜻이 맞는지는 pack 이 본다: 여기서는 모양만 본다. */
+	static final class RuleRequests {
+
+		private RuleRequests() {
+		}
+
+		static RuleDefinition rule(Object value) {
+			Map<?, ?> rule = map(value, "rule");
+			List<RuleCondition> conditions = new ArrayList<>();
+			int index = 0;
+			for (Object item : list(rule, "conditions", "rule.conditions")) {
+				String at = "rule.conditions[" + index++ + "]";
+				Map<?, ?> condition = map(item, at);
+				String compareTo = optional(condition, "compareTo", at + ".compareTo");
+				// 서로 어긋나는 것은 말없이 버리지 않고 거부한다: 넣은 것과 저장되는 것이 같아야 한다.
+				boolean onAttribute = optional(condition, "attributeName", at + ".attributeName") != null;
+				boolean hasValues = !strings(condition, "values", at + ".values").isEmpty();
+				if (!onAttribute && (optional(condition, "operator", at + ".operator") != null || hasValues
+						|| (compareTo != null && !"VALUE".equals(compareTo)))) {
+					throw invalid(at, "속성을 보지 않는 조건에는 비교 (operator), 값 (values), 견줄 것 (compareTo)을 적지 않습니다.");
+				}
+				if (hasValues && compareTo != null && !"VALUE".equals(compareTo)) {
+					throw invalid(at + ".values", "판의 적용일이나 다른 속성과 견주는 조건에는 값을 적지 않습니다.");
+				}
+				if (!"ATTRIBUTE".equals(compareTo) && (optional(condition, "compareSubject", at + ".compareSubject") != null
+						|| optional(condition, "compareAttributeName", at + ".compareAttributeName") != null)) {
+					throw invalid(at, "견줄 대상과 견줄 속성은 다른 속성과 견줄 때 (compareTo 가 ATTRIBUTE)만 적습니다.");
+				}
+				conditions.add(new RuleCondition(named(RuleSubject.class, required(condition, "subject", at + ".subject"), at + ".subject"),
+						optional(condition, "typeIs", at + ".typeIs"), optional(condition, "attributeName", at + ".attributeName"),
+						optionalNamed(RuleOperator.class, optional(condition, "operator", at + ".operator"), at + ".operator"),
+						strings(condition, "values", at + ".values"),
+						compareTo == null ? RuleCompareTo.VALUE : named(RuleCompareTo.class, compareTo, at + ".compareTo"),
+						optionalNamed(RuleSubject.class, optional(condition, "compareSubject", at + ".compareSubject"),
+								at + ".compareSubject"),
+						optional(condition, "compareAttributeName", at + ".compareAttributeName"),
+						optional(condition, "linkedBy", at + ".linkedBy")));
+			}
+			List<RuleChangeKind> kinds = strings(rule, "changeKinds", "rule.changeKinds").stream()
+				.map(kind -> named(RuleChangeKind.class, kind, "rule.changeKinds"))
+				.distinct()
+				.sorted()
+				.toList();
+			if (kinds.isEmpty()) {
+				throw invalid("rule.changeKinds", "어떤 종류의 변동에 걸리는지를 하나 이상 적으세요 (ADDED, CHANGED, REMOVED).");
+			}
+			if ((optional(rule, "dueFromSubject", "rule.dueFromSubject") == null) != (optional(rule, "dueFromProperty",
+					"rule.dueFromProperty") == null)) {
+				throw invalid("rule.dueFromSubject", "기한을 세는 대상 (dueFromSubject)과 날짜 속성 (dueFromProperty)은 함께 적거나 함께 비웁니다.");
+			}
+			if (!(rule.get("enabled") instanceof Boolean)) {
+				throw invalid("rule.enabled", "켜져 있는지를 true 나 false 로 적으세요.");
+			}
+			return new RuleDefinition(required(rule, "ruleNo", "rule.ruleNo"), required(rule, "label", "rule.label"),
+					integer(rule, "priority", "rule.priority"), kinds,
+					named(RuleSubject.class, required(rule, "appliesTo", "rule.appliesTo"), "rule.appliesTo"),
+					required(rule, "targetType", "rule.targetType"), conditions, required(rule, "actionText", "rule.actionText"),
+					integer(rule, "dueInDays", "rule.dueInDays"), strings(rule, "inputSources", "rule.inputSources"),
+					strings(rule, "changedAttributes", "rule.changedAttributes"),
+					strings(rule, "changedRelationTypes", "rule.changedRelationTypes"),
+					optionalNamed(RuleSubject.class, optional(rule, "dueFromSubject", "rule.dueFromSubject"), "rule.dueFromSubject"),
+					optional(rule, "dueFromProperty", "rule.dueFromProperty"),
+					!(rule.get("enabled") instanceof Boolean enabled) || enabled, optional(rule, "assigneeRole", "rule.assigneeRole"),
+					optional(rule, "assigneeScopeProperty", "rule.assigneeScopeProperty"));
+		}
+
+		private static Map<?, ?> map(Object value, String field) {
+			if (!(value instanceof Map<?, ?> map)) {
+				throw invalid(field, "규칙의 정의가 없거나 모양이 틀렸습니다. 규격의 PackRule 의 모양으로 넣어 다시 보내세요.");
+			}
+			return map;
+		}
+
+		private static List<?> list(Map<?, ?> from, String key, String field) {
+			Object value = from.get(key);
+			if (value == null) {
+				return List.of();
+			}
+			if (!(value instanceof List<?> list)) {
+				throw invalid(field, "목록이어야 합니다. 대괄호로 감싼 목록으로 넣어 다시 보내세요.");
+			}
+			return list;
+		}
+
+		private static List<String> strings(Map<?, ?> from, String key, String field) {
+			List<String> out = new ArrayList<>();
+			for (Object item : list(from, key, field)) {
+				if (!(item instanceof String text) || text.isEmpty() || text.indexOf('\u0000') >= 0
+						|| text.codePointCount(0, text.length()) > 2000
+						|| !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
+					throw invalid(field, "비어 있지 않은, 2000자 이하의 읽을 수 있는 글자의 목록이어야 합니다.");
+				}
+				out.add(text);
+			}
+			return out;
+		}
+
+		private static String required(Map<?, ?> from, String key, String field) {
+			String value = optional(from, key, field);
+			if (value == null) {
+				throw invalid(field, "값이 없습니다. 비어 있지 않은 글자를 넣어 다시 보내세요.");
+			}
+			return value;
+		}
+
+		private static String optional(Map<?, ?> from, String key, String field) {
+			Object value = from.get(key);
+			if (value == null || "".equals(value)) {
+				return null;
+			}
+			if (!(value instanceof String text) || text.indexOf('\u0000') >= 0 || text.codePointCount(0, text.length()) > 2000) {
+				throw invalid(field, "2000자 이하의 글자여야 합니다.");
+			}
+			// 짝이 없는 대리 글자는 파일로 쓸 수 없다: 입력의 문제로 알린다.
+			if (!java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
+				throw invalid(field, "글자로 읽을 수 없는 값이 들어 있습니다. 다시 적어 보내세요.");
+			}
+			return text;
+		}
+
+		private static int integer(Map<?, ?> from, String key, String field) {
+			if (!(from.get(key) instanceof Integer number)) {
+				throw invalid(field, "정수가 없거나 틀렸습니다. 정수를 넣어 다시 보내세요.");
+			}
+			return number;
+		}
+
+		private static <E extends Enum<E>> E optionalNamed(Class<E> type, String name, String field) {
+			return name == null ? null : named(type, name, field);
+		}
+
+		private static <E extends Enum<E>> E named(Class<E> type, String name, String field) {
+			for (E value : type.getEnumConstants()) {
+				if (value.name().equals(name)) {
+					return value;
+				}
+			}
+			List<String> names = new ArrayList<>();
+			for (E value : type.getEnumConstants()) {
+				names.add(value.name());
+			}
+			throw invalid(field, "모르는 값입니다: " + name + ". 쓸 수 있는 값: " + String.join(", ", names) + ".");
+		}
+
+		private static ApiProblemException invalid(String field, String message) {
+			return new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RULE", field, "규칙의 " + field + ": " + message);
+		}
+	}
+}

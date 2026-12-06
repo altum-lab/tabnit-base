@@ -339,7 +339,8 @@ baseTest("4부 규칙 관리자: Pack 을 적재하고 검증 질문을 돌린�
   baseTest.setTimeout(120_000);
   const { page, close } = await signInAs(browser, baseURL, "규칙 관리자");
   await page.goto("/pack-definition");
-  expect(await menu(page)).toEqual(COMMON_MENU);
+  // (카드 B-38 이 "규칙 워크벤치"를 더했다: Pack 관리 권한이 있는 사람에게만 보인다. 설명서의 메뉴의 줄도 함께 고쳤다.)
+  expect(await menu(page)).toEqual([...COMMON_MENU.slice(0, 6), "규칙 워크벤치", ...COMMON_MENU.slice(6)]);
 
   // 12절. Pack 을 적재한다: 서버에 둔 Pack, 적재, 틀린 Pack 은 문제를 모두 보인다, 다시 적재는 확인을 받는다.
   const loader = page.getByRole("region", { name: "Pack 적재" });
@@ -421,6 +422,7 @@ baseTest("5부 시스템 운영자: 다시 처리하고, 사용자와 감사 기
   await page.goto("/changes");
   // (카드 E-36 이 "백업"을 더했다: 설명서의 메뉴의 줄도 함께 고쳤다.)
   expect(await menu(page)).toEqual([...COMMON_MENU, "감사 기록", "사용자", "소스", "모의 발송함", "백업"]);
+  // (규칙 워크벤치는 Pack 관리 권한의 메뉴다: 시스템 운영자에게는 보이지 않는다.)
 
   // 1부의 1절. 변동 감지 화면의 칸.
   await page.getByLabel("Pack", { exact: true }).selectOption("e2e-failed");

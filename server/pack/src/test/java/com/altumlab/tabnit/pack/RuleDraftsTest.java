@@ -76,10 +76,10 @@ class RuleDraftsTest {
         assertThatThrownBy(() -> drafts.saveRule("rd-flow", edited, "rd-author", AT.plusSeconds(7)))
             .isInstanceOfSatisfying(RuleDraftRejectedException.class,
                     e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.NOT_EDITABLE));
-        assertThatThrownBy(() -> drafts.decide("rd-flow", true, "", "rd-author", AT.plusSeconds(8)))
+        assertThatThrownBy(() -> drafts.decide("rd-flow", true, "", hashOf("rd-flow"), "rd-author", AT.plusSeconds(8)))
             .isInstanceOfSatisfying(RuleDraftRejectedException.class,
                     e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.SAME_PERSON));
-        RuleDraft approved = drafts.decide("rd-flow", true, "확인했다", "rd-reviewer", AT.plusSeconds(9));
+        RuleDraft approved = drafts.decide("rd-flow", true, "확인했다", hashOf("rd-flow"), "rd-reviewer", AT.plusSeconds(9));
         assertThat(approved.status()).isEqualTo(RuleDraft.Status.APPROVED);
         assertThat(approved.decidedBy()).isEqualTo("rd-reviewer");
 
@@ -159,11 +159,11 @@ class RuleDraftsTest {
         RuleDefinition first = drafts.find("rd-states", AT).orElseThrow().rules().get(0);
         drafts.saveRule("rd-states", copy(first, first.ruleNo(), "고친 이름", 30, true), "rd-author", AT.plusSeconds(3));
         // 검토를 청하지 않은 것은 판정하지 못한다.
-        assertThatThrownBy(() -> drafts.decide("rd-states", true, "", "rd-reviewer", AT.plusSeconds(4)))
+        assertThatThrownBy(() -> drafts.decide("rd-states", true, "", hashOf("rd-states"), "rd-reviewer", AT.plusSeconds(4)))
             .isInstanceOfSatisfying(RuleDraftRejectedException.class,
                     e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.NOT_IN_REVIEW));
         drafts.submit("rd-states", "봐 주세요", "rd-author", AT.plusSeconds(5));
-        RuleDraft rejected = drafts.decide("rd-states", false, "기한이 길다", "rd-reviewer", AT.plusSeconds(6));
+        RuleDraft rejected = drafts.decide("rd-states", false, "기한이 길다", hashOf("rd-states"), "rd-reviewer", AT.plusSeconds(6));
         assertThat(rejected.status()).isEqualTo(RuleDraft.Status.REJECTED);
         assertThat(rejected.decisionComment()).isEqualTo("기한이 길다");
         // 반려된 것은 다시 고친다: 고치면 초안으로 돌아간다.
@@ -185,7 +185,7 @@ class RuleDraftsTest {
         RuleDefinition first = drafts.find("rd-moved", AT).orElseThrow().rules().get(0);
         drafts.saveRule("rd-moved", copy(first, first.ruleNo(), "고친 이름", 30, true), "rd-author", AT.plusSeconds(1));
         drafts.submit("rd-moved", "", "rd-author", AT.plusSeconds(2));
-        drafts.decide("rd-moved", true, "", "rd-reviewer", AT.plusSeconds(3));
+        drafts.decide("rd-moved", true, "", hashOf("rd-moved"), "rd-reviewer", AT.plusSeconds(3));
         // 그 사이에 폴더로 새 버전이 적재됐다.
         Path packFile = folder.resolve("pack.ttl");
         Files.writeString(packFile, Files.readString(packFile, StandardCharsets.UTF_8)
@@ -197,6 +197,36 @@ class RuleDraftsTest {
             .isInstanceOfSatisfying(RuleDraftRejectedException.class,
                     e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.PACK_CHANGED));
         assertThat(definitions.find("rd-moved").orElseThrow().packVersion()).isEqualTo("2.0.0");
+    }
+
+    @Test
+    void 만든_사람이_아니어도_규칙을_고쳤거나_검토를_청한_사람은_승인하지_못하고_본_것과_다르면_판정을_받지_않는다() throws IOException {
+        load("rd-authors");
+        RuleDraft created = drafts.create("rd-authors", "rd-creator", AT);
+        RuleDefinition first = created.rules().get(0);
+        // 만든 사람이 아닌 사람이 고치고, 또 다른 사람이 검토를 청한다.
+        drafts.saveRule("rd-authors", copy(first, first.ruleNo(), "고친 이름", 30, true), "rd-editor", AT.plusSeconds(1));
+        RuleDraft submitted = drafts.submit("rd-authors", "", "rd-submitter", AT.plusSeconds(2));
+        assertThat(submitted.submittedBy()).isEqualTo("rd-submitter");
+        for (String author : List.of("rd-creator", "rd-editor", "rd-submitter")) {
+            assertThatThrownBy(() -> drafts.decide("rd-authors", true, "", submitted.contentHash(), author, AT.plusSeconds(3)))
+                .isInstanceOfSatisfying(RuleDraftRejectedException.class,
+                        e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.SAME_PERSON));
+        }
+        // 본 것의 지문이 지금의 것과 다르면 받지 않는다.
+        assertThatThrownBy(() -> drafts.decide("rd-authors", true, "", created.contentHash(), "rd-reviewer", AT.plusSeconds(4)))
+            .isInstanceOfSatisfying(RuleDraftRejectedException.class,
+                    e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.PACK_CHANGED));
+        assertThat(created.contentHash()).isNotEqualTo(submitted.contentHash());
+        drafts.decide("rd-authors", true, "", submitted.contentHash(), "rd-reviewer", AT.plusSeconds(5));
+        drafts.deploy("rd-authors", AT.plusSeconds(6), null);
+        // 적재 이력의 올린 사람은 검토를 청한 사람이다.
+        assertThat(loads.history("rd-authors", 0, 1).loads().get(0)).extracting(PackLoad::loadedBy, PackLoad::approvedBy)
+            .containsExactly("rd-submitter", "rd-reviewer");
+    }
+
+    private String hashOf(String packId) {
+        return drafts.find(packId, AT).orElseThrow().contentHash();
     }
 
     private static RuleDefinition copy(RuleDefinition rule, String ruleNo, String label, int dueInDays, boolean enabled) {

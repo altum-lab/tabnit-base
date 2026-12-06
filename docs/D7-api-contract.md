@@ -2011,7 +2011,8 @@ POST /api/v1/rule-draft-checks            checkRuleDraft        사전 점검 (�
 POST /api/v1/rule-draft-deployments       deployRuleDraft       배포한다
 ```
 
-- 모두 Pack 관리 권한 (PACK_MANAGE)이다. **로그인한 사용자만 부른다** (토큰은 403 `RULE_DRAFT_NEEDS_LOGIN`): 쓴 사람과 승인한 사람이 사람 둘이게 한다. 누가 했는지는 요청에서 받지 않는다. 모두 감사 기록에 남는다.
+- **한국어 DSL 과 DRL** [카드 B-39] [AD-567] [D8 부록]: `POST /api/v1/rule-dsl-texts` (`renderRuleDsl`: 규칙 → 글), `POST /api/v1/rule-dsl-rules` (`parseRuleDsl`: 글 → 규칙. 틀리면 400 `INVALID_RULE_DSL` 에 `lines` 로 어느 줄이 왜 틀렸는지 모두), `GET /api/v1/rule-drl-exports?packId=…&source=LOADED|DRAFT` (`exportRuleDrl`: DRL 의 모양의 글을 내려받는다. 제품은 DRL 을 읽거나 실행하지 않는다). 셋 다 Pack 관리 권한이고 아무것도 저장하지 않는다 (토큰으로도 부른다). 글을 풀고 쓰는 것은 pack 이 한다: 화면은 글을 풀지 않는다.
+- 작업 사본의 아홉 주소는 모두 Pack 관리 권한 (PACK_MANAGE)이다. **로그인한 사용자만 부른다** (토큰은 403 `RULE_DRAFT_NEEDS_LOGIN`): 쓴 사람과 승인한 사람이 사람 둘이게 한다. 누가 했는지는 요청에서 받지 않는다. 모두 감사 기록에 남는다.
 - 작업 사본의 답 (`RuleDraftState`)은 지금 적재된 버전과 작업 사본을 준다: 규칙마다 지금 적재된 것과 견준 상태 (`SAME`, `ADDED`, `CHANGED`), 지운 규칙, 바꾼 것의 기록. 화면은 견주지 않는다.
 - 규칙 (`PackRule`)은 Pack 의 정의의 답의 것과 같은 모양이다. 모양이 틀리면 400 `INVALID_RULE` (어느 항목인지), 뜻이 틀리면 (없는 유형, 형식이 맞지 않는 값, 자릿수가 다른 번호) 422 `PACK_INVALID` 에 pack 이 준 문제를 모두 담는다.
 - 거부: `RULE_DRAFT_EXISTS`, `RULE_DRAFT_NOT_FOUND` (404), `RULE_NOT_FOUND` (404), `RULE_DRAFT_NO_ARCHIVE`, `RULE_DRAFT_NOT_EDITABLE`, `RULE_DRAFT_NOTHING_CHANGED`, `RULE_DRAFT_NOT_IN_REVIEW`, `RULE_DRAFT_SAME_PERSON`, `RULE_DRAFT_NOT_APPROVED`, `RULE_DRAFT_PACK_CHANGED`, `RULE_DRAFT_CHECK_FAILED` (나머지는 409). 버전을 올릴 수 없는 Pack (보관한 pack.ttl 에 `tabnit:packVersion "…"` 의 줄이 하나가 아니다)은 작업 사본을 만들 때 409 `PACK_CHANGE_REJECTED` 로 알린다.

@@ -237,6 +237,32 @@ export function RuleWorkbenchPage() {
     }
   }
 
+  // 규칙을 DRL 의 모양의 글로 내려받는다 (카드 B-39). 서버가 준 파일을 그대로 저장한다. 제품은 DRL 을 실행하지 않는다.
+  async function downloadDrl(source: "LOADED" | "DRAFT") {
+    setNotice(null);
+    try {
+      const { data, error, response } = await api.GET("/api/v1/rule-drl-exports", {
+        params: { query: { packId, source } },
+        parseAs: "blob",
+      });
+      if (!data) {
+        setNotice({ ok: false, message: messageOf(error, response.status) });
+        return;
+      }
+      const found = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+      const url = URL.createObjectURL(data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = found?.[1] ?? `${packId}.drl`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setNotice({ ok: false, message: CONNECTION_FAILED });
+    }
+  }
+
   async function saveRule(event: FormEvent) {
     event.preventDefault();
     if (!editing) {
@@ -371,8 +397,14 @@ export function RuleWorkbenchPage() {
                 {mine && <small data-testid="workbench-own">쓴 사람은 스스로 승인하지 못합니다. 다른 Pack 관리자가 승인합니다.</small>}
               </>
             )}
+            <button type="button" onClick={() => downloadDrl("LOADED")}>
+              적재된 규칙을 DRL 로 받기
+            </button>{" "}
             {draft && (
               <>
+                <button type="button" onClick={() => downloadDrl("DRAFT")}>
+                  작업 사본을 DRL 로 받기
+                </button>{" "}
                 <button type="button" disabled={busy} onClick={runChecks}>
                   사전 점검
                 </button>{" "}
@@ -557,6 +589,44 @@ function RuleForm({
   const set = (patch: Partial<PackRule>) => onChange({ ...rule, ...patch });
   const setCondition = (index: number, patch: Partial<PackRuleCondition>) =>
     set({ conditions: rule.conditions.map((condition, at) => (at === index ? { ...condition, ...patch } : condition)) });
+  // 한국어 DSL (카드 B-39): 폼의 규칙을 서버가 글로 옮기고, 고친 글을 서버가 다시 규칙으로 읽는다. 화면은 글을 풀지 않는다.
+  const [dsl, setDsl] = useState<string | null>(null);
+  const [dslProblem, setDslProblem] = useState<{ message: string; lines: { line: number; message: string }[] } | null>(null);
+
+  async function openDsl() {
+    setDslProblem(null);
+    try {
+      const { data, error, response } = await api.POST("/api/v1/rule-dsl-texts", { body: { rule } });
+      if (data) {
+        setDsl(data.text);
+      } else {
+        setDslProblem({ message: messageOf(error, response.status), lines: [] });
+      }
+    } catch {
+      setDslProblem({ message: CONNECTION_FAILED, lines: [] });
+    }
+  }
+
+  async function applyDsl() {
+    if (dsl === null) {
+      return;
+    }
+    setDslProblem(null);
+    try {
+      const { data, error, response } = await api.POST("/api/v1/rule-dsl-rules", { body: { text: dsl } });
+      if (data) {
+        // 있는 규칙을 고치는 중이면 번호는 그대로 둔다: 번호를 바꾸는 것은 다른 규칙을 더하는 것이다.
+        onChange(existing ? { ...data.rule, ruleNo: rule.ruleNo } : data.rule);
+        setDsl(null);
+      } else {
+        const lines = (error as { lines?: { line: number; message: string }[] } | undefined)?.lines ?? [];
+        setDslProblem({ message: lines.length > 0 ? "규칙의 글을 읽지 못했습니다." : messageOf(error, response.status), lines });
+      }
+    } catch {
+      setDslProblem({ message: CONNECTION_FAILED, lines: [] });
+    }
+  }
+
   const names = (items: { name: string; label: string }[]) =>
     items.map((item) => (
       <option key={item.name} value={item.name}>
@@ -567,6 +637,64 @@ function RuleForm({
   return (
     <form aria-label="규칙 고치기" onSubmit={onSubmit} data-testid="rule-form">
       <h3>{existing ? `규칙 ${rule.ruleNo} 고치기` : "규칙 더하기"}</h3>
+      <p>
+        {dsl === null ? (
+          <button type="button" onClick={openDsl}>
+            한국어 DSL 로 쓰기
+          </button>
+        ) : (
+          <>
+            <button type="button" onClick={applyDsl}>
+              글을 읽어 폼에 반영
+            </button>{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setDsl(null);
+                setDslProblem(null);
+              }}
+            >
+              글을 버리고 폼으로
+            </button>
+          </>
+        )}
+      </p>
+      {dslProblem && (
+        <div role="alert" data-testid="dsl-problem">
+          <p>{dslProblem.message}</p>
+          {dslProblem.lines.length > 0 && (
+            <ul>
+              {dslProblem.lines.map((line, index) => (
+                <li key={index} data-line={line.line}>
+                  {line.line > 0 && `${line.line}번째 줄: `}
+                  {line.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {dsl !== null && (
+        <p>
+          <label>
+            규칙의 글 (한 줄이 한 절)
+            <br />
+            <textarea
+              value={dsl}
+              rows={Math.max(8, dsl.split("\n").length + 1)}
+              cols={90}
+              spellCheck={false}
+              style={{ fontFamily: "monospace" }}
+              onChange={(e) => setDsl(e.target.value)}
+            />
+          </label>
+          <br />
+          <small>
+            절: 규칙, 우선순위, 꺼짐, 변동 (추가, 변경, 삭제), 입력자료, 바뀐속성, 바뀐관계, 대상, 만약, 조치, 기한, 담당. 글자는
+            큰따옴표로 감쌉니다. 글을 읽어 폼에 반영한 뒤에 저장합니다.
+          </small>
+        </p>
+      )}
       <p>
         <label>
           규칙 번호 <input value={rule.ruleNo} disabled={existing} required onChange={(e) => set({ ruleNo: e.target.value })} />
@@ -739,7 +867,7 @@ function RuleForm({
           </select>
         </label>
       </p>
-      <button type="submit" disabled={busy}>
+      <button type="submit" disabled={busy || dsl !== null}>
         작업 사본에 저장
       </button>{" "}
       <button type="button" onClick={onCancel}>

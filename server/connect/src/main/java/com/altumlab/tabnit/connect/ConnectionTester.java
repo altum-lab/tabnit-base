@@ -100,8 +100,8 @@ public class ConnectionTester {
             Bound bound = bound(allowed);
             if (bound == null) {
                 return ConnectionTestResult.failed("SECRET_NOT_ALLOWED", "설치 설정에 적힌 비밀 값 " + definition.secretName()
-                        + " 을(를) 보낼 곳의 꼴이 틀려 보내지 않았습니다. 서버를 운영하는 사람이 postgresql://호스트:포트 (데이터베이스의"
-                        + " 이름 없이)나 https://호스트 또는 https://호스트/경로 의 꼴로 고쳐 적고 앱을 다시 띄운 뒤 다시 시험하세요. 경로에는"
+                        + " 을(를) 보낼 곳의 꼴이 틀려 보내지 않았습니다. 서버를 운영하는 사람이 postgresql://호스트:포트 또는 oracle://호스트:포트"
+                        + " (데이터베이스나 서비스의 이름 없이)나 https://호스트 또는 https://호스트/경로 의 꼴로 고쳐 적고 앱을 다시 띄운 뒤 다시 시험하세요. 경로에는"
                         + " 영어 글자, 숫자, 점, 밑줄, 물결표, 붙임표만 씁니다.");
             }
             if (!targetOf(definition).equals(bound.origin())) {
@@ -123,12 +123,10 @@ public class ConnectionTester {
         return null;
     }
 
-    private static final String DATABASE_SCHEME = "postgresql";
-
     /** 소스가 붙는 곳을 한 가지 꼴로 적는다: 방식://호스트:포트 (소문자). 정의는 규칙을 지난 것이다. */
     static String targetOf(SourceDefinition definition) {
         if (definition.kind() == SourceKind.DATABASE) {
-            return target(DATABASE_SCHEME, definition.host(), definition.port());
+            return target(definition.databaseKind().scheme(), definition.host(), definition.port());
         }
         URI address = SourceDefinition.address(definition.url());
         return target(address.getScheme(), address.getHost(), address.getPort());
@@ -166,7 +164,7 @@ public class ConnectionTester {
     }
 
     /**
-     * 설치 설정에 적은 보낼 곳을 읽는다. 꼴이 틀리면 null 이다 (어느 소스와도 같지 않다). 방식은 postgresql, http, https 만이다.
+     * 설치 설정에 적은 보낼 곳을 읽는다. 꼴이 틀리면 null 이다 (어느 소스와도 같지 않다). 방식은 postgresql, oracle, http, https 만이다.
      * 물음표 뒤, 조각, 아이디와 비밀번호를 적지 않는다. 경로는 http 와 https 에만, 묶음에 쓸 수 있는 꼴로만 적는다 (AD-493 의 (사)).
      */
     static Bound bound(String configured) {
@@ -190,7 +188,7 @@ public class ConnectionTester {
             return new Bound(origin, null);
         }
         String prefix = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
-        if (DATABASE_SCHEME.equalsIgnoreCase(uri.getScheme()) || !plain(prefix)) {
+        if (databaseKindOf(uri.getScheme()) != null || !plain(prefix)) {
             return null;
         }
         return new Bound(origin, prefix);
@@ -205,8 +203,8 @@ public class ConnectionTester {
     /** 포트를 적지 않았으면 그 방식의 기본 포트다. 모르는 방식이나 범위 밖의 포트이면 null 이다. */
     private static String target(String scheme, String host, int port) {
         String lower = scheme.toLowerCase(java.util.Locale.ROOT);
-        int fallback = switch (lower) {
-            case DATABASE_SCHEME -> 5432;
+        DatabaseKind database = databaseKindOf(lower);
+        int fallback = database != null ? database.defaultPort() : switch (lower) {
             case "http" -> 80;
             case "https" -> 443;
             default -> 0;
@@ -218,6 +216,16 @@ public class ConnectionTester {
         return lower + "://" + host.toLowerCase(java.util.Locale.ROOT) + ":" + effective;
     }
 
+    /** 그 방식으로 적는 데이터베이스의 종류. 데이터베이스의 방식이 아니면 null 이다. */
+    private static DatabaseKind databaseKindOf(String scheme) {
+        for (DatabaseKind kind : DatabaseKind.values()) {
+            if (kind.scheme().equalsIgnoreCase(scheme)) {
+                return kind;
+            }
+        }
+        return null;
+    }
+
     // ── 데이터베이스 ─────────────────────────────────────────────────────────────
 
     private ConnectionTestResult testDatabase(SourceDefinition definition, String password) {
@@ -226,7 +234,9 @@ public class ConnectionTester {
             try (Statement statement = connection.createStatement()) {
                 // 질의의 제한 시간은 따로 두지 않는다: 답을 기다리는 제한 (socketTimeout)이 건다.
                 // 행을 읽어 오지 않는다: 표가 있고 읽을 권한이 있는지만 본다.
-                statement.execute("select 1 from " + quoted(definition.table()) + " where false");
+                // Oracle 은 참·거짓의 값을 조건에 그대로 쓰지 못하는 버전이 있다: 늘 거짓인 견줌으로 적는다.
+                statement.execute("select 1 from " + quoted(definition.table())
+                        + (definition.databaseKind() == DatabaseKind.ORACLE ? " where 1 = 0" : " where false"));
             }
             readable = true;
         }
@@ -250,6 +260,9 @@ public class ConnectionTester {
      */
     Connection open(SourceDefinition definition, String password, String applicationName, Duration readTimeout, Long maxResultBuffer)
             throws SQLException {
+        if (definition.databaseKind() == DatabaseKind.ORACLE) {
+            return openOracle(definition, password, applicationName, readTimeout);
+        }
         // 드라이버는 초로 받는다: 초 아래는 올린다 (500ms 는 1초).
         long seconds = Math.max(1, this.timeout.plusMillis(999).toSeconds());
         long readSeconds = Math.max(1, readTimeout.plusMillis(999).toSeconds());
@@ -284,6 +297,45 @@ public class ConnectionTester {
         return connection;
     }
 
+    /**
+     * Oracle 에 붙는다 (카드 C-38, D2 AD-563). 주소는 서비스 이름의 꼴이다: jdbc:oracle:thin:@//호스트:포트/서비스.
+     *
+     * <p>실제 Oracle (Oracle Database Free 23, 드라이버 ojdbc11 23.26)에서 확인한 것:
+     * <ul>
+     * <li>붙는 데의 제한은 {@code oracle.net.CONNECT_TIMEOUT}, 답을 기다리는 데의 제한은 {@code oracle.jdbc.ReadTimeout} 이다
+     * (둘 다 밀리초). 답을 기다리다 걸리면 소켓의 시간 초과가 까닭으로 달려 온다: PostgreSQL 과 같이 TIMEOUT 으로 가른다.
+     * <li><b>{@code setReadOnly(true)} 는 쓰기를 막지 않는다</b> (알림일 뿐이다). 읽기 전용 트랜잭션
+     * ({@code set transaction read only})은 걸지 않는다: 방금 고친 표를 읽으면 ORA-01466 으로 거부되는 일이 있다. 이 커넥터가
+     * 보내는 것은 정해진 조회문 하나뿐이고, Oracle 은 조회문 하나를 한 시점의 것으로 읽는다.
+     * <li>드라이버가 받아 두는 결과의 크기를 거는 설정 (PostgreSQL 의 maxResultBuffer)은 없다: 크기는 읽으면서 센다.
+     * </ul>
+     */
+    private Connection openOracle(SourceDefinition definition, String password, String applicationName, Duration readTimeout)
+            throws SQLException {
+        Properties properties = new Properties();
+        if (definition.username() != null) {
+            properties.setProperty("user", definition.username());
+        }
+        if (password != null) {
+            properties.setProperty("password", password);
+        }
+        properties.setProperty("oracle.net.CONNECT_TIMEOUT", String.valueOf(Math.max(1, this.timeout.toMillis())));
+        properties.setProperty("oracle.jdbc.ReadTimeout", String.valueOf(Math.max(1, readTimeout.toMillis())));
+        // 그 데이터베이스의 세션 목록에 보이는 프로그램의 이름.
+        properties.setProperty("v$session.program", applicationName);
+        // 호스트와 서비스 이름은 정의의 규칙이 주소의 다른 자리로 번지는 글자를 막았다.
+        String jdbcUrl = "jdbc:oracle:thin:@//" + definition.host() + ":" + definition.port() + "/" + definition.database();
+        Connection connection = DriverManager.getConnection(jdbcUrl, properties);
+        try {
+            connection.setReadOnly(true);
+        }
+        catch (SQLException e) {
+            connection.close();
+            throw e;
+        }
+        return connection;
+    }
+
     /** 표의 이름을 따옴표로 감싼다. 이름의 글자는 정의의 규칙이 이미 좁혔다 (영어 글자, 숫자, 밑줄, 달러, 점 하나). */
     static String quoted(String table) {
         StringBuilder sql = new StringBuilder();
@@ -297,6 +349,9 @@ public class ConnectionTester {
     }
 
     static ConnectionTestResult databaseFailure(SourceDefinition definition, SQLException e) {
+        if (definition.databaseKind() == DatabaseKind.ORACLE) {
+            return oracleFailure(definition, e);
+        }
         // 드라이버가 준 문구는 담지 않는다: 상태 코드로만 가른다.
         String state = e.getSQLState() == null ? "" : e.getSQLState();
         if (timedOut(e)) {
@@ -328,6 +383,59 @@ public class ConnectionTester {
         // 상태 코드는 밖의 서버가 준 글자다: 코드의 꼴 (다섯 글자)일 때만 싣는다.
         return ConnectionTestResult.failed("FAILED", "데이터베이스가 오류로 답했습니다 (상태 코드 "
                 + (state.matches("[0-9A-Z]{5}") ? state : "없음") + "). 소스의 항목을 확인하세요.");
+    }
+
+    /**
+     * Oracle 의 오류를 가른다. 드라이버가 준 문구는 담지 않는다: 오류 번호 (ORA-번호)로 가른다. Oracle 의 상태 코드는 거칠다
+     * (로그인 실패와 그 밖의 여럿이 같은 코드다). 번호는 실제 Oracle 에서 확인한 것이다 (D2 AD-563).
+     */
+    private static ConnectionTestResult oracleFailure(SourceDefinition definition, SQLException e) {
+        int code = e.getErrorCode();
+        // 12170: 붙는 데의 제한 시간. 18730: 답을 기다리는 데의 제한 시간 (소켓의 시간 초과가 까닭으로 달려 온다).
+        if (timedOut(e) || e instanceof java.sql.SQLTimeoutException || code == 12170 || code == 18730) {
+            return ConnectionTestResult.failed("TIMEOUT", "데이터베이스가 제한 시간 안에 답하지 않았습니다. 호스트와 포트, 방화벽을 확인하세요."
+                    + " 붙기는 하는데 표나 뷰가 느린 것이면 서버를 운영하는 사람에게 제한 시간 (설치 설정)을 확인해 달라고 하세요.");
+        }
+        // 1017: 이름이나 비밀번호가 틀렸다 (비밀번호 없이 붙은 것도 이 번호다). 1005: 비밀번호가 비었다. 28000: 잠긴 계정.
+        // 28001: 비밀번호의 기한이 지났다. 1045: 붙을 권한이 없다.
+        if (code == 1017 || code == 1005 || code == 28000 || code == 28001 || code == 1045) {
+            return ConnectionTestResult.failed("AUTH_FAILED", "데이터베이스가 로그인을 받지 않았습니다. 로그인할 이름과, 설치 설정에 둔 비밀 값이"
+                    + " 맞는지 확인하세요. 소스에 비밀 값의 이름을 적었는지, 그 계정이 잠기거나 비밀번호의 기한이 지나지 않았는지도 확인하세요.");
+        }
+        // 12514, 12505: 그 서버가 그 서비스 (또는 SID)를 모른다.
+        if (code == 12514 || code == 12505) {
+            return ConnectionTestResult.failed("NOT_FOUND", "서비스 " + definition.database() + " 이(가) 그 서버에 없습니다. Oracle 은"
+                    + " 데이터베이스의 이름 자리에 서비스 이름을 넣습니다 (SID 가 아닙니다). 서비스 이름을 확인하세요.");
+        }
+        // 942: 표나 뷰가 없다. Oracle 은 읽을 권한이 없는 표도 이 번호로 알린다 (있는지를 알려 주지 않는다).
+        if (code == 942) {
+            return ConnectionTestResult.failed("NOT_FOUND", "표 " + definition.table() + " 이(가) 그 데이터베이스에 없거나, 로그인한 이름에"
+                    + " 읽을 권한이 없습니다. 표와 스키마 (소유자)의 이름을 확인하세요. 이름은 적은 그대로 찾습니다 (대문자와 소문자를"
+                    + " 가립니다): 따옴표 없이 만든 표는 대문자로 적습니다 (예: HR.EMPLOYEES).");
+        }
+        if (code == 1031) {
+            return ConnectionTestResult.failed("AUTH_FAILED",
+                    "표 " + definition.table() + " 을(를) 읽을 권한이 없습니다. 로그인한 이름에 읽을 권한을 주세요.");
+        }
+        // 12541: 듣는 것이 없다. 17002: 주고받다 끊겼다. 그 밖에 08 로 시작하는 상태 코드와, 붙지 못한 까닭이 달린 것.
+        if (code == 12541 || code == 17002 || (e.getSQLState() != null && e.getSQLState().startsWith("08")) || unreachable(e)) {
+            return ConnectionTestResult.failed("UNREACHABLE", "데이터베이스 서버에 닿지 않습니다. 호스트와 포트, 서버가 떠 있는지, 방화벽을 확인하세요.");
+        }
+        // 번호는 밖의 서버가 준 수다: 수만 싣는다.
+        return ConnectionTestResult.failed("FAILED", "데이터베이스가 오류로 답했습니다 (오류 번호 "
+                + (code > 0 && code < 100000 ? "ORA-" + String.format("%05d", code) : "없음") + "). 소스의 항목을 확인하세요.");
+    }
+
+    private static boolean unreachable(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConnectException || cause instanceof UnknownHostException) {
+                return true;
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        return false;
     }
 
     private static boolean timedOut(Throwable e) {

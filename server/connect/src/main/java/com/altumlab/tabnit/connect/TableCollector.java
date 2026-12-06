@@ -302,15 +302,19 @@ public class TableCollector {
             // 자동 확정을 끄면 드라이버가 행을 나눠 가져온다.
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
-                // 값을 글자로 적는 법을 고정한다: 앱이 도는 곳의 시간대나 밖의 데이터베이스의 사용자별 설정에 따라 같은 값이
-                // 다른 글자가 되면, 표가 그대로인데 새 판이 생긴다.
-                statement.execute("set time zone 'UTC'");
-                statement.execute("set datestyle to 'ISO, YMD'");
-                statement.execute("set intervalstyle to 'iso_8601'");
-                statement.execute("set bytea_output to 'hex'");
-                statement.execute("set extra_float_digits to 1");
-                // 표나 뷰가 내는 알림을 받지 않는다 (크기의 셈 밖에서 메모리에 쌓인다).
-                statement.execute("set client_min_messages to error");
+                boolean oracle = definition.databaseKind() == DatabaseKind.ORACLE;
+                if (!oracle) {
+                    // 값을 글자로 적는 법을 고정한다: 앱이 도는 곳의 시간대나 밖의 데이터베이스의 사용자별 설정에 따라 같은 값이
+                    // 다른 글자가 되면, 표가 그대로인데 새 판이 생긴다.
+                    statement.execute("set time zone 'UTC'");
+                    statement.execute("set datestyle to 'ISO, YMD'");
+                    statement.execute("set intervalstyle to 'iso_8601'");
+                    statement.execute("set bytea_output to 'hex'");
+                    statement.execute("set extra_float_digits to 1");
+                    // 표나 뷰가 내는 알림을 받지 않는다 (크기의 셈 밖에서 메모리에 쌓인다).
+                    statement.execute("set client_min_messages to error");
+                }
+                // Oracle 은 세션의 설정으로 고정하지 않는다: 값을 읽을 때 이쪽에서 정해진 꼴로 적는다 (아래의 OracleValues).
                 statement.setFetchSize(FETCH_SIZE);
                 // 표 하나를 읽는 전체 시간의 덮개. 조금씩 흘려 주는 데이터베이스가 요청을 끝없이 잡지 못한다.
                 statement.setQueryTimeout((int) Math.min(Integer.MAX_VALUE, Math.max(1, this.readTimeout.plusMillis(999).toSeconds())));
@@ -320,7 +324,11 @@ public class TableCollector {
                         throw new CollectionRejectedException("UNSUPPORTED_TABLE", "표 " + definition.table() + " 의 열이 " + MAX_COLUMNS
                                 + "개를 넘어 읽어 오지 않았습니다. 필요한 열만 고른 뷰를 소스로 등록하세요.");
                     }
+                    int[] types = new int[meta.getColumnCount() + 1];
+                    String[] typeNames = new String[meta.getColumnCount() + 1];
                     for (int i = 1; i <= meta.getColumnCount(); i++) {
+                        types[i] = meta.getColumnType(i);
+                        typeNames[i] = meta.getColumnTypeName(i);
                         String column = meta.getColumnLabel(i);
                         if (column == null || column.isEmpty() || column.length() > MAX_COLUMN_NAME || columns.contains(column)) {
                             throw new CollectionRejectedException("UNSUPPORTED_TABLE", "표 " + definition.table() + " 의 " + i
@@ -339,7 +347,7 @@ public class TableCollector {
                         }
                         List<String> row = new ArrayList<>(columns.size());
                         for (int i = 1; i <= columns.size(); i++) {
-                            String value = result.getString(i);
+                            String value = oracle ? OracleValues.text(result, i, types[i], typeNames[i]) : result.getString(i);
                             row.add(value == null ? "" : value);
                             // 메모리에 잡히는 크기를 어림해 센다: 글자의 수 (글자 하나에 두 바이트까지)와, 값이 짧아도 칸마다
                             // 드는 것 (객체와 참조). 글자의 수만 세면 짧은 값이 아주 많은 표가 한도를 한참 넘겨 잡힌다.

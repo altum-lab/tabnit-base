@@ -1688,10 +1688,10 @@ export interface components {
             name: string;
             kind: components["schemas"]["SourceKind"];
             /**
-             * @description kind 가 DATABASE 일 때 반드시 있다. 지금 받는 것은 POSTGRESQL 하나다
+             * @description kind 가 DATABASE 일 때 반드시 있다. POSTGRESQL 또는 ORACLE (D2 AD-563). ORACLE 이면 database 는 서비스 이름이고 (SID 가 아니다. 마디를 나누는 점을 쓸 수 있다), 표와 열의 이름은 적은 그대로 찾는다: 따옴표 없이 만든 것은 대문자로 적는다
              * @enum {string|null}
              */
-            databaseKind?: "POSTGRESQL" | null;
+            databaseKind?: "POSTGRESQL" | "ORACLE" | null;
             /** @description kind 가 DATABASE 일 때. 데이터베이스 서버의 이름이나 IP 주소 */
             host?: string | null;
             /** @description kind 가 DATABASE 일 때 */
@@ -1717,7 +1717,7 @@ export interface components {
             name: string;
             kind: components["schemas"]["SourceKind"];
             /** @enum {string|null} */
-            databaseKind: "POSTGRESQL" | null;
+            databaseKind: "POSTGRESQL" | "ORACLE" | null;
             host: string | null;
             port: number | null;
             database: string | null;

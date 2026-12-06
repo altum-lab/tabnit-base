@@ -66,6 +66,9 @@ public record SourceDefinition(String packId, String name, SourceKind kind, Data
     /** 데이터베이스의 이름. 접속 주소의 매개변수로 번지는 글자를 받지 않는다. */
     private static final Pattern DATABASE = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_$-]{0,62}");
 
+    /** Oracle 의 서비스 이름. 점으로 나눈 마디를 받는다 (예: orcl.example.com). 주소의 다른 자리로 번지는 글자는 없다. */
+    private static final Pattern ORACLE_SERVICE = Pattern.compile("(?=.{1,128}$)[A-Za-z0-9_][A-Za-z0-9_$-]*(\\.[A-Za-z0-9_][A-Za-z0-9_$-]*)*");
+
     private static final String IDENTIFIER = "[A-Za-z_][A-Za-z0-9_$]{0,62}";
 
     /** 표의 이름. 스키마의 이름을 점 하나로 붙일 수 있다. */
@@ -127,7 +130,7 @@ public record SourceDefinition(String packId, String name, SourceKind kind, Data
 
     private void validateDatabase() {
         if (this.databaseKind == null) {
-            throw invalid("databaseKind", "데이터베이스의 종류가 없거나 틀렸습니다. 지금 받는 것은 POSTGRESQL 입니다.");
+            throw invalid("databaseKind", "데이터베이스의 종류가 없거나 틀렸습니다. POSTGRESQL, ORACLE 가운데 하나를 넣어 다시 보내세요.");
         }
         if (this.host == null || !HOST.matcher(this.host).matches() || !addressable(this.host)) {
             throw invalid("host", "호스트가 없거나 틀렸습니다. 데이터베이스 서버의 이름이나 IPv4 주소만 넣으세요 (포트와 경로는 넣지 않습니다)."
@@ -136,7 +139,14 @@ public record SourceDefinition(String packId, String name, SourceKind kind, Data
         if (this.port == null || this.port < 1 || this.port > 65535) {
             throw invalid("port", "포트가 없거나 틀렸습니다. 1 에서 65535 사이의 수를 넣으세요.");
         }
-        if (this.database == null || !DATABASE.matcher(this.database).matches()) {
+        if (this.databaseKind == DatabaseKind.ORACLE) {
+            // Oracle 에서는 서비스 이름이다 (SID 가 아니다).
+            if (this.database == null || !ORACLE_SERVICE.matcher(this.database).matches()) {
+                throw invalid("database", "서비스 이름이 없거나 틀렸습니다. Oracle 은 데이터베이스의 이름 자리에 서비스 이름을 넣습니다 (예: FREEPDB1,"
+                        + " orcl.example.com). 영어 글자, 숫자, 밑줄, 붙임표, 달러 표시와 마디를 나누는 점으로 된 128자 이내의 이름을 넣으세요.");
+            }
+        }
+        else if (this.database == null || !DATABASE.matcher(this.database).matches()) {
             throw invalid("database", "데이터베이스의 이름이 없거나 틀렸습니다. 영어 글자, 숫자, 밑줄, 붙임표, 달러 표시로만 된 63자 이내의 이름을 넣으세요.");
         }
         if (this.table == null || !TABLE.matcher(this.table).matches()) {

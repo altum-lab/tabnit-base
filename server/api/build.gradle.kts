@@ -36,7 +36,9 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.flywaydb:flyway-database-postgresql")
 	developmentOnly("org.springframework.boot:spring-boot-docker-compose")
-	runtimeOnly("org.postgresql:postgresql")
+	// 화면의 복원이 표의 자료를 옮길 때 드라이버의 COPY 를 직접 부른다 (카드 E-36, D2 AD-564): 컴파일에도 쓴다.
+	// 제품이 이미 쓰는 드라이버다 (새 라이브러리가 아니다).
+	implementation("org.postgresql:postgresql")
 	testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-flyway-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")

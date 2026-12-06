@@ -93,7 +93,7 @@ compose() {
     -u TABNIT_HOST -u TABNIT_PORT -u TABNIT_TIME_ZONE \
     -u TABNIT_PACK_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_SIGNATURE_REQUIRED \
     -u TABNIT_FEED_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_LOAD_APPROVAL_REQUIRED -u TABNIT_SOURCES_SCHEDULE_TICK \
-    -u TABNIT_MAIL_MOCK_DELIVERY \
+    -u TABNIT_MAIL_MOCK_DELIVERY -u TABNIT_BACKUPS_GID \
     docker compose --project-directory "$here" -f "$here/compose.yaml" --env-file "$env_file" "$@"
 }
 
@@ -118,9 +118,46 @@ SECRETS
   ) || fail "소스의 비밀 값을 적는 파일을 만들지 못했습니다: $secrets_file. 이 폴더에 쓸 수 있는지 확인하세요."
 }
 ensure_secrets_file
+
+# 백업 파일을 두는 폴더 (카드 E-36, D2 AD-564). 이 스크립트를 부르는 사람과 앱 (화면의 백업)이 함께 쓴다: 폴더와 파일을
+# 이 사람의 묶음 (group)이 읽고 쓰게 하고, 앱의 프로세스에 그 묶음을 더한다 (compose.yaml 의 group_add). 그 밖의 사람은
+# 읽지 못한다. 폴더가 없으면 설치 구성이 붙일 것이 없어 docker 가 관리자의 것으로 만들어 버린다: 그래서 늘 먼저 만든다.
+backups_dir="$here/backups"
+ensure_backups_dir() {
+  (umask 007 && mkdir -p "$backups_dir") || fail "백업 파일을 둘 폴더를 만들지 못했습니다: $backups_dir. 이 폴더에 쓸 수 있는지 확인하세요."
+  # 묶음을 물려주고 (새 파일이 폴더의 묶음을 갖는다) 묶음이 쓰게 한다. 앞서 뜬 백업도 앱이 읽을 수 있게 한다.
+  # 관리자 (root)로 부르면 묶음이 관리자의 것이다: 그것을 앱에 주지 않는다. 폴더를 앱의 것으로 하고 앱만 쓰게 한다
+  # (관리자는 권한과 무관하게 읽는다). 앱은 이미지에서 10001 번의 사용자로 돈다.
+  if [ "$(id -u)" = "0" ]; then
+    chown -R 10001:10001 "$backups_dir" 2>/dev/null || echo "   (주의) 백업 폴더의 주인을 앱으로 바꾸지 못했습니다: 화면의 백업이 이 폴더를 쓰지 못할 수 있습니다." >&2
+  fi
+  # 이 사람의 묶음이 이 사람만의 것이 아니면 (여럿이 함께 쓰는 묶음: users, staff 따위) 폴더를 묶음에 열지 않는다:
+  # 같은 묶음의 다른 사람이 백업 (모든 자료)을 읽게 된다. 그때는 이 사람만 쓰게 두고 알린다. 알고 열려면
+  # TABNIT_BACKUPS_SHARED_GROUP=yes 를 주고 다시 실행한다.
+  if [ "$(id -u)" != "0" ] && [ "$(id -gn)" != "$(id -un)" ] && [ "${TABNIT_BACKUPS_SHARED_GROUP:-}" != "yes" ]; then
+    chmod 700 "$backups_dir" 2>/dev/null || true
+    echo "   (알림) 이 사용자의 묶음 ($(id -gn))이 이 사용자만의 것이 아니어서 백업 폴더를 묶음에 열지 않았습니다." >&2
+    echo "          화면의 백업이 이 폴더를 쓰지 못할 수 있습니다 (그때는 bash install.sh backup 을 씁니다)." >&2
+    echo "          이 설치만 쓰는 계정으로 설치하거나, 그 묶음을 믿으면 TABNIT_BACKUPS_SHARED_GROUP=yes bash install.sh 로 엽니다." >&2
+    return 0
+  fi
+  chmod 2770 "$backups_dir" 2>/dev/null || echo "   (주의) 백업 폴더의 권한을 고치지 못했습니다: 화면의 백업이 이 폴더를 쓰지 못할 수 있습니다." >&2
+  find "$backups_dir" -maxdepth 1 -type f \( -name '*.dump' -o -name '*.dump.summary' \) -exec chmod g+rw {} + 2>/dev/null || true
+}
+ensure_backups_dir
 if [ -n "$(find "$secrets_file" \( -perm -g+r -o -perm -o+r \) 2>/dev/null)" ]; then
   echo "   (주의) source-secrets.env 를 이 사용자 말고도 읽을 수 있습니다. chmod 600 source-secrets.env 로 좁히세요." >&2
 fi
+
+# 백업 폴더를 앱과 함께 쓸 묶음의 번호. 이 스크립트를 부르는 사람의 묶음이다. 관리자 (root)로 부르면 관리자의 묶음을
+# 앱에 주지 않고 앱 자신의 번호를 쓴다 (그때는 폴더를 앱의 것으로 한다: ensure_backups_dir).
+backups_gid() {
+  if [ "$(id -u)" = "0" ]; then
+    echo 10001
+  else
+    id -g
+  fi
+}
 
 # .env 에서 값 하나를 읽는다. 없으면 빈 값이다.
 env_value() {
@@ -200,6 +237,10 @@ ensure_env() {
       kept="$(grep -v '^TABNIT_VERSION=' "$env_file")"
       (umask 077 && printf '%s\nTABNIT_VERSION=%s\n' "$kept" "$version" > "$env_file")
     fi
+    # 백업 폴더를 앱과 함께 쓸 묶음 (group)의 번호 (카드 E-36). 앞 버전에서 만든 .env 에는 없다: 더한다.
+    if [ -z "$(env_value TABNIT_BACKUPS_GID)" ]; then
+      (umask 077 && printf 'TABNIT_BACKUPS_GID=%s\n' "$(backups_gid)" >> "$env_file")
+    fi
     return
   fi
   # .env 가 없는데 데이터가 이미 있으면 새로 만들지 않는다: 데이터베이스는 처음 만든 비밀번호만 안다.
@@ -230,6 +271,8 @@ ensure_env() {
       printf 'TABNIT_HOST=%s\n' "${TABNIT_HOST:-$(hostname)}"
       printf 'TABNIT_PORT=%s\n' "${TABNIT_PORT:-8443}"
       printf 'TABNIT_TIME_ZONE=%s\n' "${TABNIT_TIME_ZONE:-Asia/Seoul}"
+      # 백업 폴더를 앱과 함께 쓸 묶음 (group)의 번호: 이 스크립트를 부르는 사람의 것 (카드 E-36, D2 AD-564).
+      printf 'TABNIT_BACKUPS_GID=%s\n' "$(backups_gid)"
     } > "$env_file"
   )
   echo "   비밀번호를 만들어 .env 에 두었습니다. 이 파일을 지우거나 고치지 마세요."
@@ -529,7 +572,8 @@ case "${1:-install}" in
     require_counts "$counts" || backup_failed "표의 행 수를 읽지 못했습니다. 백업하지 않았습니다."
     # 하다 만 파일은 어떻게 끝나든 지운다. 둘이 다 된 뒤에 이름을 준다: .summary 없는 .dump 가 남지 않게 .summary 를 먼저 옮긴다.
     partial_files=("$target.part" "$target.summary.part")
-    (umask 077 && compose exec -T db pg_dump -U tabnit -d tabnit --format=custom > "$target.part") \
+    # 묶음도 읽고 쓰게 뜬다: 화면의 백업 (앱)이 같은 폴더의 이 파일을 읽는다. 그 밖의 사람은 읽지 못한다.
+    (umask 007 && compose exec -T db pg_dump -U tabnit -d tabnit --format=custom > "$target.part") \
       || backup_failed "데이터베이스를 파일로 뜨지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳과 docker 의 상태를 확인하세요."
     [ -s "$target.part" ] || backup_failed "뜬 파일이 비어 있습니다. 백업하지 않았습니다."
     # 뜬 파일을 한 번 읽어 본다: 잘린 파일을 백업으로 남기지 않는다.
@@ -542,7 +586,7 @@ case "${1:-install}" in
     table_count="$(count_tables "$counts")"
     row_count="$(count_rows "$counts")"
     (
-      umask 077
+      umask 007
       {
         printf 'version=%s\n' "$version"
         printf 'sha256=%s\n' "$fingerprint"

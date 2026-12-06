@@ -419,7 +419,8 @@ baseTest("5부 시스템 운영자: 다시 처리하고, 사용자와 감사 기
 
   // 0절. 시스템 운영자에게는 감사 기록과 사용자의 메뉴가 더 보인다.
   await page.goto("/changes");
-  expect(await menu(page)).toEqual([...COMMON_MENU, "감사 기록", "사용자", "소스", "모의 발송함"]);
+  // (카드 E-36 이 "백업"을 더했다: 설명서의 메뉴의 줄도 함께 고쳤다.)
+  expect(await menu(page)).toEqual([...COMMON_MENU, "감사 기록", "사용자", "소스", "모의 발송함", "백업"]);
 
   // 1부의 1절. 변동 감지 화면의 칸.
   await page.getByLabel("Pack", { exact: true }).selectOption("e2e-failed");

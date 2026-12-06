@@ -685,6 +685,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 서버의 백업 파일의 목록을 돌려준다
+         * @description **시스템 권한 (SYSTEM)이 있어야 부른다.** 서버의 백업 폴더에 있는 백업이다 (D7 9절 "화면의 백업과 복원", D2 AD-564): 이 화면으로 뜬 것, 설치 스크립트 (bash install.sh backup)로 뜬 것, 올린 것, 운영자가 그 폴더에 복사해 둔 것이 함께 보인다. 백업은 파일 둘이 한 벌이다 (.dump 와 그 곁의 .dump.summary). 한 벌이 다 있는 것이 먼저이고 (이름의 거꾸로 순: 날짜로 지은 이름이면 새것부터), 그 뒤에 복원할 수 없는 것 (곁의 파일이 없거나 꼴이 틀렸다)이 온다. enabled 가 거짓이면 이 서버는 화면의 백업을 쓰도록 설정되어 있지 않다: 목록은 비어 있고 다른 호출은 409 BACKUP_NOT_CONFIGURED 다
+         */
+        get: operations["listBackups"];
+        put?: never;
+        /**
+         * 지금 백업한다 (앱이 켜진 채로 뜬다)
+         * @description **시스템 권한 (SYSTEM)이 있어야 부른다.** 데이터베이스를 한 시점의 것으로 뜬다: 표마다의 행의 수를 세는 것과 뜨는 것이 같은 시점이다. 앱을 내리지 않는다 (로그인이 끊기지 않는다). 파일의 이름은 서버가 설치의 시간대의 때로 짓는다 (tabnit-연월일-시분초.dump). 감사 기록에 시작과 결과의 줄이 남는다 (action 은 backup. 시작의 줄은 백업에 담긴다). 한 번에 하나만 한다: 다른 백업, 복원, 올리기가 돌고 있으면 409 BACKUP_BUSY. 뜨지 못하면 500 BACKUP_FAILED 이고 아무것도 남기지 않는다
+         */
+        post: operations["createBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 백업 파일이나 그 곁의 파일을 내려받는다
+         * @description **시스템 권한 (SYSTEM)이 있어야 부른다.** 백업은 저장소의 모든 자료다 (사용자의 비밀번호의 해시와 감사 기록까지). part 가 DUMP 면 백업 파일을, SUMMARY 면 그 곁의 파일을 준다. 둘을 함께 옮겨야 다른 서버에서 복원할 수 있다. 감사 기록에 남는다
+         */
+        get: operations["downloadBackupFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-summary-uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 다른 곳에서 뜬 백업을 올리는 첫 걸음으로 그 곁의 파일 (.summary)의 글을 보낸다
+         * @description **시스템 권한 (SYSTEM)이 있어야 부른다.** 백업을 올리는 것은 두 걸음이다: 먼저 곁의 파일의 글을 여기로 보내고, 이어서 백업 파일의 내용을 uploadBackupFile 로 보낸다. 곁의 파일만 받은 것은 목록에 보이지 않는다. 꼴이 틀리면 400 INVALID_BACKUP_SUMMARY (앞 판의 형식의 백업은 받지 않는다), 그 이름의 백업이 이미 있으면 409 BACKUP_EXISTS
+         */
+        post: operations["uploadBackupSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 올리는 둘째 걸음으로 백업 파일의 내용을 보낸다
+         * @description **시스템 권한 (SYSTEM)이 있어야 부른다.** 본문이 백업 파일의 내용 그대로다 (여러 부분의 꼴이 아니다: 판 올리기의 크기의 한도와 무관하다). 앞에 받아 둔 곁의 파일에 적힌 지문과 같고, 백업 파일로 읽을 수 있을 때만 목록에 넣는다. 틀리면 받은 것을 모두 지운다 (곁의 파일도 다시 보내야 한다): 지문이 다르면 400 BACKUP_FILE_MISMATCH, 백업 파일로 읽지 못하면 400 BACKUP_FILE_UNREADABLE, 크기의 한도 (설치 설정 tabnit.backups.max-upload-bytes, 기본 2GB)를 넘으면 413 BACKUP_TOO_LARGE, 곁의 파일을 먼저 보내지 않았으면 400 BACKUP_SUMMARY_MISSING. 감사 기록에 남는다 (action 은 uploadBackup). **올린 백업은 다른 곳에서 온 것이다**: 복원하면 이 서버의 자료가 모두 그것으로 바뀐다
+         */
+        post: operations["uploadBackupFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-restores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 백업으로 복원한다 (쓰던 자료가 모두 백업할 때의 것으로 바뀐다)
+         * @description **시스템 권한 (SYSTEM)이 있어야 부른다.** confirmName 에 복원할 백업 파일의 이름을 그대로 넣어야 한다 (다르면 400 RESTORE_NOT_CONFIRMED). 따로 만든 데이터베이스에 백업을 넣어 확인한 뒤에만 바꿔 끼운다: 지문이 곁의 파일과 같은가, 표마다의 행의 수가 백업할 때와 같은가, 지켜지는지 확인되지 않은 제약이 없는가, 이 버전의 앱이 그것으로 뜨는가. 하나라도 틀리면 409 RESTORE_FAILED 이고 **쓰던 자료는 그대로다** (실패가 감사 기록에 까닭과 함께 남는다). 확인을 지나면 쓰던 데이터베이스는 이름을 바꿔 하나 남겨 두고 (다음 복원이 지운다) 확인한 것을 끼운다. 복원한 것은 복원한 저장소의 감사 기록에 남는다 (action 은 restore). **끼운 뒤에는 앱이 다시 뜬다** (restarting 이 참): 로그인이 모두 끊기고 1분 안팎 요청을 받지 않는다. 복원하는 동안 다른 요청은 503 RESTORING 이다. 백업한 뒤에 올린 판, 확정한 조치, 만든 사용자, 감사 기록은 사라진다
+         */
+        post: operations["restoreBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pack-load-archives": {
         parameters: {
             query?: never;
@@ -3728,6 +3832,56 @@ export interface components {
             limit: number;
             rows: components["schemas"]["UnreadableRow"][];
         };
+        /** @description 백업 하나 (파일 둘이 한 벌이다) */
+        Backup: {
+            /** @description 백업 파일의 이름 (.dump 로 끝난다) */
+            name: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /**
+             * Format: date-time
+             * @description 백업 파일을 마지막으로 고친 때 (서버의 파일 시스템이 적은 것)
+             */
+            modifiedAt: string;
+            /** @description 백업을 뜬 제품의 버전. 곁의 파일을 읽지 못했으면 null */
+            version: string | null;
+            /** @description 곁의 파일에 적힌 백업 파일의 지문 */
+            sha256: string | null;
+            /** @description 백업할 때의 표의 수 */
+            tables: number | null;
+            /**
+             * Format: int64
+             * @description 백업할 때의 행의 수 (모든 표의 합)
+             */
+            rows: number | null;
+            /** @description 복원을 청할 수 있는가 (한 벌이 다 있고 곁의 파일의 꼴이 맞다). 참이어도 복원할 때 다시 확인한다 */
+            restorable: boolean;
+            /**
+             * @description 복원할 수 없는 까닭. SUMMARY_MISSING 곁의 파일이 없다, SUMMARY_INVALID 곁의 파일의 꼴이 틀렸다, NOT_READABLE 앱이 그 파일을 읽을 권한이 없다 (서버 PC 에서 bash install.sh 를 한 번 실행하면 권한을 고친다)
+             * @enum {string|null}
+             */
+            problem: "SUMMARY_MISSING" | "SUMMARY_INVALID" | "NOT_READABLE" | null;
+        };
+        BackupList: {
+            /** @description 이 서버가 화면의 백업을 쓰도록 설정되어 있는가 (백업 폴더가 있다) */
+            enabled: boolean;
+            /** @description 복원한 뒤에 앱이 다시 뜨는 설치인가 */
+            restoresRestart: boolean;
+            /**
+             * Format: int64
+             * @description 화면으로 올릴 수 있는 백업 파일의 크기의 한도
+             */
+            maxUploadBytes: number;
+            backups: components["schemas"]["Backup"][];
+        };
+        BackupRestoreResult: {
+            name: string;
+            tables: number;
+            /** Format: int64 */
+            rows: number;
+            /** @description 앱이 곧 다시 뜨는가. 참이면 화면은 서버가 다시 뜰 때까지 기다렸다가 다시 로그인하게 한다 */
+            restarting: boolean;
+        };
         QuarantinedRowList: {
             packId: string;
             /** @description 거른 상태. 거르지 않았으면 null */
@@ -3793,7 +3947,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
+            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -5228,6 +5382,185 @@ export interface operations {
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
+        };
+    };
+    listBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 백업의 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 뜬 백업 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    downloadBackupFile: {
+        parameters: {
+            query: {
+                name: string;
+                part: "DUMP" | "SUMMARY";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 파일 (Content-Disposition 이 attachment 이고 파일 이름을 준다) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    uploadBackupSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 백업 파일의 이름 (.dump 로 끝난다). 영어 글자, 숫자, 점, 밑줄, 붙임표만 쓴다 */
+                    name: string;
+                    /** @description 곁의 파일 (.dump.summary)의 글 그대로 */
+                    summary: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 받아 두었다. 이어서 백업 파일을 보낸다 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    uploadBackupFile: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description 목록에 넣은 백업 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    restoreBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    /** @description 확인으로 입력한 파일의 이름. name 과 글자 그대로 같아야 한다 */
+                    confirmName: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 복원했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
         };
     };
     downloadPackLoadArchive: {

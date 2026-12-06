@@ -118,11 +118,16 @@ final class DecisionTableReader {
                 if (columns.putIfAbsent(position, column) != null) {
                     problems.add(new PackProblem(FILE, item, "열의 자리 " + position + " 이(가) 두 번 나옵니다. 자리는 겹치지 않게 적으세요."));
                 }
-                else if (columns.values().stream().filter(column::equals).count() > 1) {
-                    problems.add(new PackProblem(FILE, item, "열 " + position + " 이(가) 다른 열과 같습니다 (대상, 속성, 비교가 같다)."
-                            + " 같은 열은 하나만 적으세요."));
-                }
             }
+            // 같은 열은 자리의 차례로 본다: 읽는 차례 (이름 없는 항목의 차례는 읽을 때마다 다르다)가 문구에 닿지 않는다.
+            List<DecisionTableDefinition.Column> inOrder = new ArrayList<>();
+            columns.forEach((position, column) -> {
+                if (inOrder.contains(column)) {
+                    problems.add(new PackProblem(FILE, item, "열 " + position + " 이(가) 열 " + (inOrder.indexOf(column) + 1)
+                            + " 와(과) 같습니다 (대상, 속성, 비교가 같다). 같은 열은 하나만 적으세요."));
+                }
+                inOrder.add(column);
+            });
             // 행: 자리의 차례.
             TreeMap<Integer, String> rows = new TreeMap<>();
             for (Node node : top.all(V + "row")) {
@@ -169,7 +174,8 @@ final class DecisionTableReader {
     static void check(DecisionTableDefinition table, String item, Map<String, RuleDefinition> rulesByNo,
             Map<String, String> tableOfRule, List<PackProblem> problems) {
         RuleDefinition first = null;
-        Map<List<RuleCondition>, String> seen = new java.util.LinkedHashMap<>();
+        // 조건이 같은 행: 열의 차례로 칸의 값을 뽑아 견준다 (규칙 파일에 조건을 적은 차례에 달리지 않는다). 꺼 둔 행도 센다.
+        Map<List<List<String>>, String> seen = new java.util.LinkedHashMap<>();
         for (String ruleNo : table.rowRuleNos()) {
             RuleDefinition rule = rulesByNo.get(ruleNo);
             if (rule == null) {
@@ -205,7 +211,11 @@ final class DecisionTableReader {
                 }
             }
             if (table.uniqueRows()) {
-                String same = seen.putIfAbsent(rule.conditions(), ruleNo);
+                List<List<String>> cells = table.columns().stream()
+                    .map(column -> rule.conditions().stream().filter(column::holds).findFirst().map(RuleCondition::values)
+                        .orElse(List.of()))
+                    .toList();
+                String same = seen.putIfAbsent(cells, ruleNo);
                 if (same != null) {
                     problems.add(new PackProblem(FILE, item, "행의 규칙 " + ruleNo + " 의 조건이 규칙 " + same + " 의 것과 같습니다."
                             + " 이 표는 조건이 같은 행을 두지 않습니다 (tabnit:uniqueRows). 한 행을 빼거나 조건을 다르게 적으세요."));

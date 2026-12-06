@@ -9,6 +9,7 @@ import {
   type RuleDraftState,
 } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
+import { DecisionTables } from "./DecisionTables";
 import { useLastPack } from "../lastPack";
 import { can } from "../roles";
 import { SessionContext } from "../session";
@@ -27,7 +28,15 @@ type Notice = { ok: boolean; message: string; problems?: Problem[] } | null;
 
 const STATUS: Record<string, string> = { DRAFT: "초안", REVIEW: "검토를 기다림", APPROVED: "승인됨", REJECTED: "반려됨" };
 const STATE: Record<string, string> = { SAME: "배포본과 같음", ADDED: "더함", CHANGED: "고침" };
-const KIND: Record<string, string> = { ADDED: "더함", CHANGED: "고침", REMOVED: "지움", ENABLED: "켬", DISABLED: "끔" };
+const KIND: Record<string, string> = {
+  ADDED: "더함",
+  CHANGED: "고침",
+  REMOVED: "지움",
+  ENABLED: "켬",
+  DISABLED: "끔",
+  TABLE_SAVED: "결정표를 넣음",
+  TABLE_REMOVED: "결정표를 지움",
+};
 const SUBJECT: Record<string, string> = { CHANGE_TARGET: "변동 대상", IMPACT_TARGET: "영향 대상", LINKED_TARGET: "이어진 대상" };
 const CHANGE_KINDS: [string, string][] = [
   ["ADDED", "추가"],
@@ -174,6 +183,8 @@ export function RuleWorkbenchPage() {
       | "/api/v1/rule-drafts"
       | "/api/v1/rule-draft-rules"
       | "/api/v1/rule-draft-rule-removals"
+      | "/api/v1/rule-draft-tables"
+      | "/api/v1/rule-draft-table-removals"
       | "/api/v1/rule-draft-submissions"
       | "/api/v1/rule-draft-decisions"
       | "/api/v1/rule-draft-discards",
@@ -547,6 +558,16 @@ export function RuleWorkbenchPage() {
                   onCancel={() => setEditing(null)}
                 />
               )}
+              {definition && (
+                <DecisionTables
+                  tables={draft.decisionTables}
+                  definition={definition}
+                  editable={editable}
+                  busy={busy}
+                  onSave={(table) => send("/api/v1/rule-draft-tables", { table }, `결정표 ${table.tableNo} 을(를) 행의 규칙과 함께 작업 사본에 넣었습니다.`)}
+                  onRemove={(tableNo) => void send("/api/v1/rule-draft-table-removals", { tableNo }, `결정표 ${tableNo} 을(를) 행의 규칙과 함께 작업 사본에서 지웠습니다.`)}
+                />
+              )}
               <h3>바꾼 것의 기록</h3>
               {draft.changes.length === 0 ? (
                 <p data-testid="workbench-no-changes">아직 바꾼 것이 없습니다.</p>
@@ -554,7 +575,8 @@ export function RuleWorkbenchPage() {
                 <ol aria-label="바꾼 것의 기록">
                   {draft.changes.map((change) => (
                     <li key={change.position} data-change-kind={change.kind}>
-                      {formatInstant(change.changedAt, timeZone)} {change.changedBy}: 규칙 {change.ruleNo} ({change.label}){" "}
+                      {formatInstant(change.changedAt, timeZone)} {change.changedBy}: {change.kind.startsWith("TABLE_") ? "결정표" : "규칙"}{" "}
+                      {change.ruleNo} ({change.label}){" "}
                       {KIND[change.kind] ?? change.kind}
                     </li>
                   ))}

@@ -48,7 +48,8 @@ class RuleDraftsController {
 
 	static final String[] PATHS = { PATH, "/api/v1/rule-drafts", "/api/v1/rule-draft-rules", "/api/v1/rule-draft-rule-removals",
 			"/api/v1/rule-draft-submissions", "/api/v1/rule-draft-decisions", "/api/v1/rule-draft-discards",
-			"/api/v1/rule-draft-checks", "/api/v1/rule-draft-deployments", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
+			"/api/v1/rule-draft-checks", "/api/v1/rule-draft-deployments", "/api/v1/rule-draft-tables",
+			"/api/v1/rule-draft-table-removals", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
 			"/api/v1/rule-drl-exports" };
 
 	/** 사전 점검에서 다시 평가하는 저장된 변동의 한도. 가장 최근의 것부터 이만큼이다. */
@@ -86,7 +87,8 @@ class RuleDraftsController {
 	/** 규격의 RuleDraft. */
 	record Draft(String baseVersion, String status, String contentHash, String createdBy, String createdAt, String note,
 			String submittedBy, String submittedAt, String decidedBy, String decidedAt, String decisionComment, List<DraftRule> rules,
-			List<PackDefinitionResponse.Rule> removedRules, List<Change> changes) {
+			List<PackDefinitionResponse.Rule> removedRules, List<Change> changes,
+			List<PackDefinitionResponse.DecisionTable> decisionTables) {
 	}
 
 	record DraftRule(String state, PackDefinitionResponse.Rule rule) {
@@ -147,6 +149,39 @@ class RuleDraftsController {
 		}
 		AuditTrail.target("ruleNo", ruleNo);
 		RuleDraft draft = guarded(() -> this.drafts.removeRule(packId, ruleNo, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/**
+	 * 결정표 하나를 그 행의 규칙과 함께 넣는다 (규격의 saveRuleDraftTable, D2 AD-568, 카드 B-40). 격자를 표와 행의 규칙으로
+	 * 옮겨 pack 에 넘긴다: 맞는지는 pack 이 본다. 행의 규칙에서 표에 없는 것 (걸리는 변동, 입력 자료, 담당자 배정 따위)은
+	 * 작업 사본에 그 번호의 규칙이 있으면 그대로 둔다.
+	 */
+	@PostMapping("/api/v1/rule-draft-tables")
+	@Audited(action = "saveRuleDraftTable")
+	State saveTable(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		Optional<RuleDraft> current = guarded(() -> this.drafts.find(packId, this.clock.instant()));
+		TableRequests.Parsed parsed = TableRequests.table(request.get("table"), current.map(RuleDraft::rules).orElse(List.of()),
+				current.map(RuleDraft::decisionTables).orElse(List.of()));
+		AuditTrail.target("tableNo", parsed.table().tableNo());
+		RuleDraft draft = guarded(
+				() -> this.drafts.saveTable(packId, parsed.table(), parsed.rowRules(), actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	@PostMapping("/api/v1/rule-draft-table-removals")
+	@Audited(action = "removeRuleDraftTable")
+	State removeTable(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		if (!(request.get("tableNo") instanceof String tableNo) || tableNo.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RULE", "tableNo",
+					"지울 결정표의 번호가 없습니다. tableNo 에 표의 번호를 넣어 다시 보내세요.");
+		}
+		AuditTrail.target("tableNo", tableNo);
+		RuleDraft draft = guarded(() -> this.drafts.removeTable(packId, tableNo, actor, this.clock.instant()));
 		return state(stored(packId), Optional.of(draft));
 	}
 
@@ -458,6 +493,9 @@ class RuleDraftsController {
 							.stream()
 							.map(change -> new Change(change.position(), change.changedAt().toString(), change.changedBy(),
 									change.kind().name(), change.ruleNo(), change.label()))
+							.toList(),
+						draft.decisionTables().stream()
+							.map(table -> PackDefinitionResponse.DecisionTable.of(table, draft.rules()))
 							.toList()));
 	}
 
@@ -532,6 +570,7 @@ class RuleDraftsController {
 			case NO_PACK -> new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "packId", e.getMessage());
 			case NOT_FOUND -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_DRAFT_NOT_FOUND", null, e.getMessage());
 			case RULE_NOT_FOUND -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_NOT_FOUND", "ruleNo", e.getMessage());
+			case RULE_IN_TABLE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_IN_DECISION_TABLE", "ruleNo", e.getMessage());
 			case NO_ARCHIVE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NO_ARCHIVE", null, e.getMessage());
 			case EXISTS -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_EXISTS", null, e.getMessage());
 			case NOT_EDITABLE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_EDITABLE", null, e.getMessage());
@@ -541,6 +580,146 @@ class RuleDraftsController {
 			case NOT_APPROVED -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_APPROVED", null, e.getMessage());
 			case PACK_CHANGED -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_PACK_CHANGED", null, e.getMessage());
 		};
+	}
+
+	/** 요청의 결정표 (규격의 DecisionTable, 격자의 모양)를 pack 의 표와 행의 규칙으로 옮긴다. 모양만 본다. */
+	static final class TableRequests {
+
+		private TableRequests() {
+		}
+
+		record Parsed(com.altumlab.tabnit.pack.DecisionTableDefinition table, List<RuleDefinition> rowRules) {
+		}
+
+		/**
+		 * @param existing 작업 사본의 지금의 규칙. 행의 규칙에서 표에 없는 것을 그대로 두는 데 쓴다
+		 * @param tables 작업 사본의 지금의 결정표. 그 표의 행이 아니던 규칙을 행으로 넣을 때, 열로 적을 수 없는 조건을 잃지 않게 본다
+		 */
+		static Parsed table(Object value, List<RuleDefinition> existing,
+				List<com.altumlab.tabnit.pack.DecisionTableDefinition> tables) {
+			if (!(value instanceof Map<?, ?> table)) {
+				throw invalid("table", "결정표가 없거나 모양이 틀렸습니다. 규격의 DecisionTable 의 모양으로 넣어 다시 보내세요.");
+			}
+			String tableNo = text(table, "tableNo", "table.tableNo");
+			String label = text(table, "label", "table.label");
+			if (!(table.get("uniqueRows") instanceof Boolean uniqueRows)) {
+				throw invalid("table.uniqueRows", "조건이 같은 행을 두지 않는지를 true 나 false 로 적으세요.");
+			}
+			RuleSubject appliesTo = subject(text(table, "appliesTo", "table.appliesTo"), "table.appliesTo", false);
+			String targetType = text(table, "targetType", "table.targetType");
+			List<com.altumlab.tabnit.pack.DecisionTableDefinition.Column> columns = new ArrayList<>();
+			int index = 0;
+			for (Object item : list(table, "columns", "table.columns")) {
+				String at = "table.columns[" + index++ + "]";
+				if (!(item instanceof Map<?, ?> column)) {
+					throw invalid(at, "열의 모양이 틀렸습니다.");
+				}
+				RuleSubject subject = subject(text(column, "subject", at + ".subject"), at + ".subject", true);
+				Object linkedBy = column.get("linkedBy");
+				if (linkedBy != null && !(linkedBy instanceof String)) {
+					throw invalid(at + ".linkedBy", "관계 유형의 이름을 글자로 적으세요.");
+				}
+				RuleOperator operator = null;
+				String name = text(column, "operator", at + ".operator");
+				for (RuleOperator candidate : RuleOperator.values()) {
+					if (candidate.name().equals(name)) {
+						operator = candidate;
+					}
+				}
+				if (operator == null) {
+					throw invalid(at + ".operator", "모르는 비교입니다: " + name + ".");
+				}
+				columns.add(new com.altumlab.tabnit.pack.DecisionTableDefinition.Column(subject,
+						"".equals(linkedBy) ? null : (String) linkedBy, text(column, "attributeName", at + ".attributeName"), operator));
+			}
+			List<RuleDefinition> rowRules = new ArrayList<>();
+			index = 0;
+			for (Object item : list(table, "rows", "table.rows")) {
+				String at = "table.rows[" + index++ + "]";
+				if (!(item instanceof Map<?, ?> row)) {
+					throw invalid(at, "행의 모양이 틀렸습니다.");
+				}
+				String ruleNo = text(row, "ruleNo", at + ".ruleNo");
+				List<?> cells = list(row, "cells", at + ".cells");
+				if (cells.size() != columns.size()) {
+					throw invalid(at + ".cells", "칸의 수 (" + cells.size() + ")가 열의 수 (" + columns.size() + ")와 다릅니다. 열마다 칸 하나를"
+							+ " 적으세요 (조건이 없는 칸은 빈 목록).");
+				}
+				List<RuleCondition> conditions = new ArrayList<>();
+				for (int c = 0; c < cells.size(); c++) {
+					if (!(cells.get(c) instanceof List<?> values)) {
+						throw invalid(at + ".cells[" + c + "]", "칸은 값의 목록입니다.");
+					}
+					List<String> read = new ArrayList<>();
+					for (Object one : values) {
+						if (!(one instanceof String text) || text.isEmpty() || text.indexOf('\u0000') >= 0
+								|| text.codePointCount(0, text.length()) > 2000
+								|| !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
+							throw invalid(at + ".cells[" + c + "]", "값은 비어 있지 않은 2000자 이하의 글자입니다.");
+						}
+						read.add(text);
+					}
+					if (!read.isEmpty()) {
+						com.altumlab.tabnit.pack.DecisionTableDefinition.Column column = columns.get(c);
+						conditions.add(new RuleCondition(column.subject(), null, column.attributeName(), column.operator(), read,
+								RuleCompareTo.VALUE, null, null, column.linkedBy()));
+					}
+				}
+				if (!(row.get("priority") instanceof Integer priority) || !(row.get("dueInDays") instanceof Integer dueInDays)
+						|| !(row.get("enabled") instanceof Boolean enabled)) {
+					throw invalid(at, "우선순위 (priority)와 기한 (dueInDays)은 정수로, 켜짐 (enabled)은 true 나 false 로 적으세요.");
+				}
+				// 표에 없는 것은 작업 사본의 그 번호의 규칙의 것을 그대로 둔다. 새 행이면 기본값이다 (모든 변동, 미배정).
+				RuleDefinition before = existing.stream().filter(one -> one.ruleNo().equals(ruleNo)).findFirst().orElse(null);
+				// 이 표의 행이 아니던 규칙을 행으로 넣으면 그 규칙의 조건이 칸의 것으로 바뀐다. 열로 적을 수 없는 조건 (유형을 보는
+				// 조건, 다른 것과 견주는 조건, 열에 없는 속성)이 있으면 말없이 잃지 않고 거부한다.
+				boolean wasRow = tables.stream()
+					.anyMatch(one -> one.tableNo().equals(tableNo) && one.rowRuleNos().contains(ruleNo));
+				if (before != null && !wasRow
+						&& before.conditions().stream().anyMatch(condition -> columns.stream().noneMatch(column -> column.holds(condition)))) {
+					throw invalid(at + ".ruleNo", "규칙 " + ruleNo + " 은(는) 작업 사본에 이미 있고, 이 표의 열로 적을 수 없는 조건이 있습니다."
+							+ " 행으로 넣으면 그 조건을 잃습니다: 다른 규칙 번호를 쓰거나, 그 규칙의 조건을 먼저 고치세요.");
+				}
+				rowRules.add(new RuleDefinition(ruleNo, text(row, "label", at + ".label"), priority,
+						before == null ? List.of(RuleChangeKind.values()) : before.changeKinds(), appliesTo, targetType, conditions,
+						text(row, "actionText", at + ".actionText"), dueInDays, before == null ? List.of() : before.inputSources(),
+						before == null ? List.of() : before.changedAttributes(),
+						before == null ? List.of() : before.changedRelationTypes(), before == null ? null : before.dueFromSubject(),
+						before == null ? null : before.dueFromAttribute(), enabled, before == null ? null : before.assigneeRole(),
+						before == null ? null : before.assigneeScopeAttribute()));
+			}
+			return new Parsed(new com.altumlab.tabnit.pack.DecisionTableDefinition(tableNo, label, uniqueRows, columns,
+					rowRules.stream().map(RuleDefinition::ruleNo).toList()), rowRules);
+		}
+
+		private static RuleSubject subject(String name, String field, boolean linkedAllowed) {
+			for (RuleSubject subject : RuleSubject.values()) {
+				if (subject.name().equals(name) && (linkedAllowed || subject != RuleSubject.LINKED_TARGET)) {
+					return subject;
+				}
+			}
+			throw invalid(field, "모르는 대상입니다: " + name + ".");
+		}
+
+		private static List<?> list(Map<?, ?> from, String key, String field) {
+			if (!(from.get(key) instanceof List<?> list) || list.isEmpty()) {
+				throw invalid(field, "하나 이상의 목록이어야 합니다.");
+			}
+			return list;
+		}
+
+		private static String text(Map<?, ?> from, String key, String field) {
+			if (!(from.get(key) instanceof String text) || text.isEmpty() || text.indexOf('\u0000') >= 0
+					|| text.codePointCount(0, text.length()) > 2000
+					|| !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
+				throw invalid(field, "비어 있지 않은 2000자 이하의 글자를 넣어 다시 보내세요.");
+			}
+			return text;
+		}
+
+		private static ApiProblemException invalid(String field, String message) {
+			return new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RULE", field, "결정표의 " + field + ": " + message);
+		}
 	}
 
 	/** 요청의 규칙 (규격의 PackRule)을 pack 의 규칙으로 옮긴다. 뜻이 맞는지는 pack 이 본다: 여기서는 모양만 본다. */

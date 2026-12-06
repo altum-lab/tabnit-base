@@ -158,6 +158,8 @@ class RolesApiTests {
 				new Guarded("규칙의 작업 사본 버리기", json("/api/v1/rule-draft-discards"), rule),
 				new Guarded("규칙의 작업 사본의 사전 점검", json("/api/v1/rule-draft-checks"), rule),
 				new Guarded("규칙의 작업 사본의 배포", json("/api/v1/rule-draft-deployments"), rule),
+				new Guarded("규칙의 작업 사본에 결정표 넣기", json("/api/v1/rule-draft-tables"), rule),
+				new Guarded("규칙의 작업 사본에서 결정표 지우기", json("/api/v1/rule-draft-table-removals"), rule),
 				new Guarded("규칙을 글로 옮기기", json("/api/v1/rule-dsl-texts"), rule),
 				new Guarded("규칙의 글을 읽기", json("/api/v1/rule-dsl-rules"), rule),
 				new Guarded("규칙을 DRL 의 모양으로 내려받기", get("/api/v1/rule-drl-exports"), rule),

@@ -38,3 +38,10 @@ create table pack_decision_table_row (
 alter table pack_load_change drop constraint pack_load_change_kind_ck;
 alter table pack_load_change add constraint pack_load_change_kind_ck check (kind in ('PACK', 'ENTITY_TYPE', 'RELATION_TYPE',
     'ATTRIBUTE', 'LOCALIZED_LABEL', 'CONSTRAINTS', 'MAPPING', 'RULE', 'ASSIGNMENT', 'DECISION_TABLE'));
+
+-- 규칙의 작업 사본이 결정표를 함께 담는다 (결정표의 파일의 글. 표가 없으면 빈 글자).
+alter table rule_draft add column tables_text text not null default '';
+-- 바꾼 것의 기록에 결정표를 넣고 지운 것이 더해진다 (그때 rule_no 는 표의 번호다).
+alter table rule_draft_change drop constraint rule_draft_change_kind_ck;
+alter table rule_draft_change add constraint rule_draft_change_kind_ck check (kind in ('ADDED', 'CHANGED', 'REMOVED', 'ENABLED',
+    'DISABLED', 'TABLE_SAVED', 'TABLE_REMOVED'));

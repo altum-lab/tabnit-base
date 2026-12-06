@@ -25,7 +25,49 @@ import java.util.List;
 record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, String loadedAt, String packVersion,
 		int formatVersion, List<EntityType> entityTypes,
 		List<Attribute> attributes, List<RelationType> relationTypes, List<InputSource> inputSources, List<Rule> rules,
-		String constraints, List<Assignment> assignments) {
+		String constraints, List<Assignment> assignments, List<DecisionTable> decisionTables) {
+
+	/**
+	 * 규격의 DecisionTable (D2 AD-568). 격자의 모양이다: 열은 조건, 행은 규칙 하나. 칸은 그 행의 규칙의 조건 가운데 그 열에
+	 * 드는 것의 값이다 (없으면 빈 목록). 견주는 것은 pack 의 것 ({@code Column.holds})이다.
+	 */
+	record DecisionTable(String tableNo, String label, boolean uniqueRows, String appliesTo, String targetType,
+			List<TableColumn> columns, List<TableRow> rows) {
+
+		static DecisionTable of(com.altumlab.tabnit.pack.DecisionTableDefinition table, List<RuleDefinition> rules) {
+			List<TableRow> rows = new java.util.ArrayList<>();
+			String appliesTo = null;
+			String targetType = null;
+			for (String ruleNo : table.rowRuleNos()) {
+				RuleDefinition rule = rules.stream().filter(one -> one.ruleNo().equals(ruleNo)).findFirst()
+					.orElseThrow(() -> new IllegalStateException("결정표 " + table.tableNo() + " 의 행의 규칙 " + ruleNo
+							+ " 이(가) 정의에 없습니다. 저장소의 상태를 확인하세요."));
+				if (appliesTo == null) {
+					appliesTo = rule.appliesTo().name();
+					targetType = rule.targetType();
+				}
+				List<List<String>> cells = table.columns().stream()
+					.map(column -> rule.conditions().stream().filter(column::holds).findFirst()
+						.map(com.altumlab.tabnit.pack.RuleCondition::values).orElse(List.of()))
+					.toList();
+				rows.add(new TableRow(rule.ruleNo(), rule.label(), rule.priority(), rule.enabled(), cells, rule.actionText(),
+						rule.dueInDays()));
+			}
+			return new DecisionTable(table.tableNo(), table.label(), table.uniqueRows(), appliesTo, targetType,
+					table.columns().stream()
+						.map(column -> new TableColumn(column.subject().name(), column.linkedBy(), column.attributeName(),
+								column.operator().name()))
+						.toList(),
+					rows);
+		}
+	}
+
+	record TableColumn(String subject, String linkedBy, String attributeName, String operator) {
+	}
+
+	record TableRow(String ruleNo, String label, int priority, boolean enabled, List<List<String>> cells, String actionText,
+			int dueInDays) {
+	}
 
 	/** 규격의 PackAssignment. 담당자 배정 표의 한 줄 (D2 AD-450). */
 	record Assignment(String role, String scopeValue, String assignee) {
@@ -84,7 +126,8 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 				pack.rules().stream().map(PackDefinitionResponse::rule).toList(), pack.constraints(),
 				pack.assignments().stream()
 					.map(row -> new Assignment(row.role(), row.scopeValue(), row.assignee()))
-					.toList());
+					.toList(),
+				pack.decisionTables().stream().map(table -> DecisionTable.of(table, pack.rules())).toList());
 	}
 
 	private static EntityType entityType(EntityTypeDefinition type) {

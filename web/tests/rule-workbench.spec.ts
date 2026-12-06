@@ -69,6 +69,34 @@ test("작업 사본을 만들어 규칙을 끄고 더하고, 사전 점검을 �
   const [received] = await Promise.all([page.waitForEvent("download"), screen.getByRole("button", { name: "작업 사본을 DRL 로 받기" }).click()]);
   expect(received.suggestedFilename()).toBe(`${PACK_ID}-draft.drl`);
 
+  // B-40: 결정표를 격자로 더한다. 행은 규칙 하나다: 저장하면 서버가 행을 규칙으로 풀어 작업 사본에 넣는다.
+  // 조건이 같은 두 행은 서버가 거부하고, 고치면 들어간다. 지우면 행의 규칙도 함께 없어진다.
+  const tables = screen.getByTestId("decision-tables");
+  await expect(tables.getByTestId("decision-tables-empty")).toBeVisible();
+  await tables.getByRole("button", { name: "결정표 더하기" }).click();
+  const grid = tables.getByRole("form", { name: "결정표 고치기" });
+  const rowNo = (n: number) => `${n}`.repeat(first.ruleNo.length);
+  await grid.getByRole("textbox", { name: "표의 번호" }).fill("T01");
+  await grid.getByRole("textbox", { name: "표의 이름" }).fill("지어낸 표");
+  await grid.getByRole("button", { name: "행 더하기" }).click();
+  for (const [index, no] of [rowNo(7), rowNo(8)].entries()) {
+    await grid.getByRole("textbox", { name: `행 ${index + 1} 의 규칙 번호` }).fill(no);
+    await grid.getByRole("textbox", { name: `행 ${index + 1} 의 이름` }).fill(`지어낸 행 ${index + 1}`);
+    await grid.getByRole("textbox", { name: `행 ${index + 1} 의 열 1 의 값` }).fill("같은 값");
+    await grid.getByRole("textbox", { name: `행 ${index + 1} 의 해야 할 일` }).fill("지어낸 할 일");
+  }
+  await grid.getByRole("button", { name: "결정표를 작업 사본에 저장" }).click();
+  await expect(screen.getByTestId("workbench-problems")).toContainText("조건이 같은 행");
+  await grid.getByRole("textbox", { name: "행 2 의 열 1 의 값" }).fill("다른 값");
+  await grid.getByRole("button", { name: "결정표를 작업 사본에 저장" }).click();
+  const shown = tables.getByRole("table", { name: "결정표 T01" });
+  await expect(shown.locator("tbody tr")).toHaveCount(2);
+  await expect(shown.locator(`tr[data-rule-no="${rowNo(8)}"]`)).toContainText("다른 값");
+  await expect(rules.locator(`tr[data-rule-no="${rowNo(7)}"]`)).toHaveAttribute("data-state", "ADDED");
+  await tables.getByRole("button", { name: "결정표 T01 지우기" }).click();
+  await expect(tables.getByTestId("decision-tables-empty")).toBeVisible();
+  await expect(rules.locator(`tr[data-rule-no="${rowNo(7)}"]`)).toHaveCount(0);
+
   // 사전 점검: 점검 셋이 서버가 준 차례로 보인다.
   await screen.getByRole("button", { name: "사전 점검" }).click();
   const checks = screen.getByTestId("workbench-checks");

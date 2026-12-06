@@ -213,6 +213,90 @@ class RuleDraftsApiTests {
 	}
 
 	@Test
+	void 결정표를_격자로_넣으면_행이_규칙으로_풀리고_배포하면_Pack_의_정의에_표가_있다() throws Exception {
+		String packId = "rw-tables";
+		load(packId);
+		String before = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<List<Object>>read(before, "$.decisionTables")).isEmpty();
+		// 0002 는 영향 대상 (협력기관)의 분담률 >= 0.5 를 보는 규칙이다: 그 규칙을 첫 행으로, 값만 다른 새 행을 더한다.
+		Map<String, Object> second = JsonPath.read(before, "$.rules[1]");
+		Map<String, Object> cell = JsonPath.read(before, "$.rules[1].conditions[0]");
+		body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		Map<String, Object> table = new LinkedHashMap<>();
+		table.put("tableNo", "T01");
+		table.put("label", "분담률의 표");
+		table.put("uniqueRows", true);
+		table.put("appliesTo", second.get("appliesTo"));
+		table.put("targetType", second.get("targetType"));
+		Map<String, Object> column = new LinkedHashMap<>();
+		column.put("subject", cell.get("subject"));
+		column.put("linkedBy", null);
+		column.put("attributeName", cell.get("attributeName"));
+		column.put("operator", cell.get("operator"));
+		table.put("columns", List.of(column));
+		table.put("rows", List.of(
+				Map.of("ruleNo", second.get("ruleNo"), "label", second.get("label"), "priority", second.get("priority"), "enabled", true,
+						"cells", List.of(cell.get("values")), "actionText", second.get("actionText"), "dueInDays", second.get("dueInDays")),
+				Map.of("ruleNo", "9001", "label", "새 행", "priority", 2, "enabled", true, "cells", List.of(List.of("0.9")),
+						"actionText", "더 높은 분담률의 기관에 알린다", "dueInDays", 3)));
+
+		String saved = body(call("/api/v1/rule-draft-tables", Map.of("packId", packId, "table", table)), AUTHOR);
+
+		// 격자 그대로 돌아온다. 있던 규칙은 표에 없는 것 (걸리는 변동 따위)이 그대로라 "같음"이고, 새 행은 "더함"이다.
+		assertThat(JsonPath.<Object>read(saved, "$.draft.decisionTables[0].rows[*].ruleNo").toString())
+			.isEqualTo("[\"" + second.get("ruleNo") + "\",\"9001\"]");
+		assertThat(JsonPath.<List<String>>read(saved, "$.draft.decisionTables[0].rows[1].cells[0]")).containsExactly("0.9");
+		assertThat(JsonPath.<List<String>>read(saved, "$.draft.rules[?(@.rule.ruleNo == '" + second.get("ruleNo") + "')].state"))
+			.containsExactly("SAME");
+		assertThat(JsonPath.<List<String>>read(saved, "$.draft.rules[?(@.rule.ruleNo == '9001')].state")).containsExactly("ADDED");
+		assertThat(JsonPath.<List<String>>read(saved, "$.draft.changes[*].kind")).containsExactly("TABLE_SAVED");
+		// 행인 규칙은 규칙을 지우는 호출로 지우지 못한다. 열로 적을 수 없는 조건이 든 규칙 (첫 규칙: 유형을 보는 조건)의 번호를
+		// 행으로 넣으면 조건을 잃게 되므로 거부한다.
+		send(call("/api/v1/rule-draft-rule-removals", Map.of("packId", packId, "ruleNo", "9001")), AUTHOR)
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_IN_DECISION_TABLE")));
+		Map<String, Object> taking = new LinkedHashMap<>(table);
+		taking.put("rows", List.of(Map.of("ruleNo", JsonPath.<String>read(before, "$.rules[0].ruleNo"), "label", "가", "priority", 2,
+				"enabled", true, "cells", List.of(List.of("0.9")), "actionText", "x", "dueInDays", 3)));
+		send(call("/api/v1/rule-draft-tables", Map.of("packId", packId, "table", taking)), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_RULE")));
+		// 칸의 수가 열의 수와 다르면 400, 표에 맞지 않으면 (조건이 같은 두 행) 422.
+		Map<String, Object> ragged = new LinkedHashMap<>(table);
+		ragged.put("rows", List.of(Map.of("ruleNo", "9001", "label", "새 행", "priority", 2, "enabled", true, "cells", List.of(),
+				"actionText", "x", "dueInDays", 3)));
+		send(call("/api/v1/rule-draft-tables", Map.of("packId", packId, "table", ragged)), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_RULE")));
+		Map<String, Object> twin = new LinkedHashMap<>(table);
+		twin.put("rows", List.of(
+				Map.of("ruleNo", "9001", "label", "가", "priority", 2, "enabled", true, "cells", List.of(List.of("0.9")), "actionText", "x",
+						"dueInDays", 3),
+				Map.of("ruleNo", "9002", "label", "나", "priority", 2, "enabled", true, "cells", List.of(List.of("0.9")), "actionText", "y",
+						"dueInDays", 3)));
+		send(call("/api/v1/rule-draft-tables", Map.of("packId", packId, "table", twin)), AUTHOR)
+			.andExpect(status().isUnprocessableContent())
+			.andExpect(jsonPath("$.code", is("PACK_INVALID")));
+
+		String hash = JsonPath.read(body(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR),
+				"$.draft.contentHash");
+		send(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)), REVIEWER)
+			.andExpect(status().isOk());
+		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isOk());
+		String after = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<Object>read(after, "$.decisionTables").toString())
+			.isEqualTo(JsonPath.<Object>read(saved, "$.draft.decisionTables").toString());
+		// 적재 이력의 바뀐 것에 결정표가 있다.
+		String changes = body(get("/api/v1/pack-load-changes").param("packId", packId).param("seq", "2"), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(changes, "$.changes[*].kind")).contains("DECISION_TABLE", "RULE");
+		// 다음 작업 사본에서 표를 지우면 행의 규칙도 없어진다.
+		body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		String removed = body(call("/api/v1/rule-draft-table-removals", Map.of("packId", packId, "tableNo", "T01")), AUTHOR);
+		assertThat(JsonPath.<List<Object>>read(removed, "$.draft.decisionTables")).isEmpty();
+		assertThat(JsonPath.<List<String>>read(removed, "$.draft.removedRules[*].ruleNo")).contains("9001");
+		send(call("/api/v1/rule-draft-table-removals", Map.of("packId", packId, "tableNo", "T01")), AUTHOR)
+			.andExpect(status().isNotFound());
+	}
+
+	@Test
 	void 버전을_올릴_수_없는_Pack_은_작업_사본을_만들_때_까닭을_알린다() throws Exception {
 		String packId = "rw-version";
 		// 버전의 줄을 온전한 주소로 적은 Pack: 읽히지만 제품이 그 줄을 찾아 올리지 못한다.

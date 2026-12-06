@@ -94,6 +94,11 @@ class DecisionTableTest {
         // 한 규칙이 두 표에: 같은 표를 번호만 바꿔 한 번 더 적는다.
         assertThat(problems("dt-twice", TABLE + TABLE.replace("ex:표-하나", "ex:표-둘").replace("\"T01\"", "\"T02\"")))
             .anyMatch(m -> m.contains("규칙 하나는 행 하나"));
+        // 같은 열을 두 번: 어느 열이 어느 열과 같은지를 자리의 차례로 알린다.
+        assertThat(problems("dt-same-column", TABLE.replace("tabnit:row [", """
+                tabnit:column [ tabnit:position 2 ; tabnit:subject tabnit:ImpactTarget ; tabnit:property ex:분담률 ;
+                                tabnit:operator tabnit:GreaterThanOrEqual ] ;
+                    tabnit:row ["""))).anyMatch(m -> m.contains("열 2 이(가) 열 1 와(과) 같습니다"));
         // 번호가 같은 두 표.
         assertThat(problems("dt-same-no", TABLE + TABLE.replace("ex:표-하나", "ex:표-둘"))).isNotEmpty();
         // 문제의 차례는 읽을 때마다 같다.

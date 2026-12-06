@@ -339,6 +339,15 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 
 - 기본 키: `(pack_id, seq)`.
 
+### 섀도 평가의 테이블
+
+섀도 평가의 기록 [AD-569] [D8 10절] (변경 파일 `V53__rule_draft_shadow.sql`). rules 의 것이다.
+
+- `shadow_evaluation`: `pack_id`, `change_event_id` (기본 키. 변동마다 하나), `draft_hash` (평가한 작업 사본의 지문), `evaluated_at`, `outcome` (`EVALUATED`, `FAILED`), `failure_code`, `actual_count`, `shadow_count`.
+- `shadow_action_difference`: `pack_id`, `change_event_id`, `position` (기본 키), `difference` (`ADDED`, `REMOVED`), `rule_no`, `rule_label`, `action_text`, `target_entity_id`, `due_date`, `priority`, `assignee`. 평가와 함께 지워진다.
+- 섀도가 끝나면 그 Pack 의 줄을 지운다. 조치의 표와 변동 이벤트를 참조로 묶지 않는다 (기록일 뿐이다).
+- `rule_draft.status` 에 `SHADOW` 가 더해진다 (누가 언제 걸고 거뒀는지는 감사 기록에 남는다).
+
 ### 결정표의 테이블
 
 결정표 [AD-568] [D6 8절 "decision-tables.ttl"] (변경 파일 `V52__pack_decision_table.sql`). 정의의 다른 테이블과 같이 다시 적재할 때 지웠다 넣는다.

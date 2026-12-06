@@ -288,6 +288,45 @@ class RuleDraftsTest {
             .isInstanceOf(RuleDraftRejectedException.class);
     }
 
+    @Test
+    void 승인된_작업_사본을_섀도로_걸고_거두고_섀도에서_배포한다() throws IOException {
+        load("rd-shadow");
+        PackDefinition before = definitions.find("rd-shadow").orElseThrow();
+        drafts.create("rd-shadow", "rd-author", AT);
+        RuleDefinition first = before.rules().get(0);
+        RuleDraft edited = drafts.saveRule("rd-shadow", copy(first, first.ruleNo(), first.label(), first.dueInDays(), false),
+                "rd-author", AT.plusSeconds(1));
+        // 승인 전에는 섀도로 걸지 못한다. 섀도가 없으면 섀도의 정의도 없다.
+        assertThatThrownBy(() -> drafts.startShadow("rd-shadow", "rd-reviewer", AT.plusSeconds(2)))
+            .isInstanceOfSatisfying(RuleDraftRejectedException.class,
+                    e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.NOT_APPROVED));
+        assertThat(drafts.shadow("rd-shadow", AT.plusSeconds(2))).isEmpty();
+        assertThat(drafts.shadowHash("rd-shadow")).isEmpty();
+        drafts.submit("rd-shadow", "", "rd-author", AT.plusSeconds(3));
+        drafts.decide("rd-shadow", true, "", hashOf("rd-shadow"), "rd-reviewer", AT.plusSeconds(4));
+
+        RuleDraft shadowed = drafts.startShadow("rd-shadow", "rd-reviewer", AT.plusSeconds(5));
+
+        assertThat(shadowed.status()).isEqualTo(RuleDraft.Status.SHADOW);
+        RuleDrafts.Shadow shadow = drafts.shadow("rd-shadow", AT.plusSeconds(6)).orElseThrow();
+        assertThat(shadow.definition().rules()).isEqualTo(edited.rules());
+        assertThat(shadow.contentHash()).isEqualTo(shadowed.contentHash());
+        assertThat(drafts.shadowHash("rd-shadow")).contains(shadowed.contentHash());
+        // 적재된 규칙은 그대로다. 섀도인 동안에는 고치지 못한다.
+        assertThat(definitions.find("rd-shadow").orElseThrow()).isEqualTo(before);
+        assertThatThrownBy(() -> drafts.saveRule("rd-shadow", first, "rd-author", AT.plusSeconds(7)))
+            .isInstanceOfSatisfying(RuleDraftRejectedException.class,
+                    e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.NOT_EDITABLE));
+        // 거두면 승인된 상태로 돌아가고, 다시 걸어 그 상태에서 배포한다 (정식 전환).
+        assertThat(drafts.stopShadow("rd-shadow", AT.plusSeconds(8)).status()).isEqualTo(RuleDraft.Status.APPROVED);
+        assertThat(drafts.shadow("rd-shadow", AT.plusSeconds(8))).isEmpty();
+        assertThatThrownBy(() -> drafts.stopShadow("rd-shadow", AT.plusSeconds(9))).isInstanceOf(RuleDraftRejectedException.class);
+        drafts.startShadow("rd-shadow", "rd-reviewer", AT.plusSeconds(10));
+        drafts.deploy("rd-shadow", AT.plusSeconds(11), null);
+        assertThat(definitions.find("rd-shadow").orElseThrow().rules()).isEqualTo(edited.rules());
+        assertThat(drafts.find("rd-shadow", AT.plusSeconds(12))).isEmpty();
+    }
+
     private String hashOf(String packId) {
         return drafts.find(packId, AT).orElseThrow().contentHash();
     }

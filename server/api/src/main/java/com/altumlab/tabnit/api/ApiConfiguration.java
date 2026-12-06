@@ -464,6 +464,12 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new com.altumlab.tabnit.pack.PackLoadRequests(dataSource);
 	}
 
+	/** 섀도 평가의 기록 (카드 B-41, D2 AD-569). */
+	@Bean
+	com.altumlab.tabnit.rules.ShadowEvaluations shadowEvaluations(DataSource dataSource) {
+		return new com.altumlab.tabnit.rules.ShadowEvaluations(dataSource);
+	}
+
 	/** 규칙의 작업 사본 (카드 B-38, D2 AD-566). */
 	@Bean
 	com.altumlab.tabnit.pack.RuleDrafts ruleDrafts(DataSource dataSource) {

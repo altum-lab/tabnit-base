@@ -49,7 +49,8 @@ class RuleDraftsController {
 	static final String[] PATHS = { PATH, "/api/v1/rule-drafts", "/api/v1/rule-draft-rules", "/api/v1/rule-draft-rule-removals",
 			"/api/v1/rule-draft-submissions", "/api/v1/rule-draft-decisions", "/api/v1/rule-draft-discards",
 			"/api/v1/rule-draft-checks", "/api/v1/rule-draft-deployments", "/api/v1/rule-draft-tables",
-			"/api/v1/rule-draft-table-removals", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
+			"/api/v1/rule-draft-table-removals", "/api/v1/rule-draft-shadows", "/api/v1/rule-draft-shadow-stops",
+			"/api/v1/rule-draft-shadow-evaluations", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
 			"/api/v1/rule-drl-exports" };
 
 	/** 사전 점검에서 다시 평가하는 저장된 변동의 한도. 가장 최근의 것부터 이만큼이다. */
@@ -69,8 +70,12 @@ class RuleDraftsController {
 
 	private final Clock clock;
 
+	private final com.altumlab.tabnit.rules.ShadowEvaluations shadows;
+
 	RuleDraftsController(RuleDrafts drafts, PackDefinitions packs, PackLoading loading, VerificationRuns verification,
-			ChangeEvents changeEvents, EditionProcessing processing, Clock clock) {
+			ChangeEvents changeEvents, EditionProcessing processing, Clock clock,
+			com.altumlab.tabnit.rules.ShadowEvaluations shadows) {
+		this.shadows = shadows;
 		this.drafts = drafts;
 		this.packs = packs;
 		this.loading = loading;
@@ -226,8 +231,14 @@ class RuleDraftsController {
 	State discard(@RequestBody Map<String, Object> request, Authentication authentication) {
 		String packId = packId(request);
 		actor(authentication);
-		guarded(() -> {
-			this.drafts.discard(packId);
+		// 변동의 처리와 같은 차례로 한다: 처리 도중에 버려 주인 없는 섀도의 기록이 남지 않게 한다.
+		this.loading.storedTurn(packId, () -> {
+			guarded(() -> {
+				this.drafts.discard(packId);
+				return null;
+			});
+			// 작업 사본이 끝났다: 섀도의 기록도 지운다. 차례를 놓기 전에 지운다.
+			clearShadows(packId);
 			return null;
 		});
 		return state(stored(packId), Optional.empty());
@@ -252,7 +263,7 @@ class RuleDraftsController {
 		RuleDraft draft = guarded(() -> this.drafts.find(packId, this.clock.instant()))
 			.orElseThrow(() -> rejected(new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOT_FOUND,
 					"Pack " + packId + " 의 작업 사본이 없습니다. 작업 사본을 먼저 만드세요.")));
-		if (draft.status() != RuleDraft.Status.APPROVED) {
+		if (draft.status() != RuleDraft.Status.APPROVED && draft.status() != RuleDraft.Status.SHADOW) {
 			throw new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_APPROVED", null,
 					"Pack " + packId + " 의 작업 사본은 승인되지 않았습니다. 검토를 청해 다른 사람의 승인을 받은 뒤에 배포하세요.");
 		}
@@ -267,13 +278,103 @@ class RuleDraftsController {
 						"사전 점검을 통과하지 못해 배포하지 않았습니다: " + String.join(", ", failed)
 								+ ". 사전 점검의 결과를 보고 규칙을 고치거나, 정답이 바뀌어야 하는 변경이면 Pack 을 파일로 고쳐 다시 적재하세요.");
 			}
-			return guarded(() -> this.drafts.deploy(packId, this.clock.instant(), this.loading.inputSourcesWithEditions(packId)));
+			PackLoadResult deployed = guarded(
+					() -> this.drafts.deploy(packId, this.clock.instant(), this.loading.inputSourcesWithEditions(packId)));
+			// 배포했다 (섀도였으면 정식 전환이다): 섀도의 기록을 지운다. 차례를 놓기 전에 지운다.
+			clearShadows(packId);
+			return deployed;
 		});
 		AuditTrail.detail("outcome", result.outcome().name());
 		return new PackLoadResponse(result.packId(), result.outcome().name(),
 				result.warnings()
 					.stream()
 					.map(warning -> new PackLoadResponse.Warning(warning.file(), warning.item(), warning.message()))
+					.toList());
+	}
+
+	// ── 섀도 배포 (카드 B-41, D2 AD-569) ──────────────────────────────────────────
+
+	/** 규격의 ShadowEvaluationList. */
+	record ShadowList(String packId, int total, int offset, int limit, List<ShadowItem> evaluations) {
+	}
+
+	record ShadowItem(String changeEventId, String evaluatedAt, String outcome, String failureCode, int actualCount,
+			int shadowCount, List<ShadowDifference> differences) {
+	}
+
+	record ShadowDifference(String kind, String ruleNo, String ruleLabel, String actionText, String targetEntityId,
+			String dueDate, int priority, String assignee) {
+	}
+
+	/**
+	 * 섀도의 기록을 지운다. 걸기, 거두기, 배포, 버리기는 이미 끝난 뒤다: 지우지 못해도 그 일은 된 것이므로 실패로 답하지 않고
+	 * 기록 (로그)에 남긴다. 남은 줄은 해가 없다: 목록은 지금 섀도로 걸린 작업 사본의 것만 주고, 다음에 걸 때 다시 지운다.
+	 */
+	private void clearShadows(String packId) {
+		try {
+			this.shadows.clear(packId);
+		}
+		catch (RuntimeException e) {
+			org.slf4j.LoggerFactory.getLogger(RuleDraftsController.class)
+				.warn("Pack {} 의 섀도 평가의 기록을 지우지 못했습니다. 다음에 섀도를 걸 때 다시 지웁니다.", packId, e);
+		}
+	}
+
+	/** 승인된 작업 사본을 섀도로 건다 (규격의 startRuleDraftShadow). 걸 수 있는지는 pack 이 정한다. */
+	@PostMapping("/api/v1/rule-draft-shadows")
+	@Audited(action = "startRuleDraftShadow")
+	State startShadow(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		// 거는 것과 앞의 섀도가 남긴 기록을 지우는 것을 변동의 처리와 같은 차례 안에서 한다: 걸자마자 처리된 변동의 평가를
+		// 뒤따르는 지우기가 지우지 않는다.
+		RuleDraft draft = this.loading.storedTurn(packId, () -> {
+			RuleDraft started = guarded(() -> this.drafts.startShadow(packId, actor, this.clock.instant()));
+			clearShadows(packId);
+			return started;
+		});
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/** 섀도를 거둔다 (규격의 stopRuleDraftShadow): 작업 사본은 승인된 상태로 돌아가고 섀도의 기록은 지운다. */
+	@PostMapping("/api/v1/rule-draft-shadow-stops")
+	@Audited(action = "stopRuleDraftShadow")
+	State stopShadow(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		actor(authentication);
+		RuleDraft draft = this.loading.storedTurn(packId, () -> {
+			RuleDraft stopped = guarded(() -> this.drafts.stopShadow(packId, this.clock.instant()));
+			clearShadows(packId);
+			return stopped;
+		});
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/** 섀도 평가의 목록 (규격의 listRuleDraftShadowEvaluations). 차례와 수는 rules 가 준 그대로다. */
+	@GetMapping("/api/v1/rule-draft-shadow-evaluations")
+	@Audited(action = "listRuleDraftShadowEvaluations", params = "packId")
+	ShadowList shadowEvaluations(@RequestParam(required = false) String packId, @RequestParam(required = false) String offset,
+			@RequestParam(required = false) String limit, Authentication authentication) {
+		String name = requirePackId(packId);
+		actor(authentication);
+		stored(name);
+		// 쪽을 나누는 값의 확인은 다른 목록과 같다 (INVALID_OFFSET, INVALID_LIMIT).
+		PageRequest paging = PageRequest.of(offset, limit);
+		// 지금 섀도로 걸린 작업 사본의 것만 준다. 섀도가 없으면 빈 목록이다 (앞의 섀도가 남긴 것을 보이지 않는다).
+		com.altumlab.tabnit.rules.ShadowEvaluationPage page = guarded(() -> this.drafts.shadowHash(name))
+			.map(hash -> this.shadows.list(name, hash, paging.offset(), paging.limit()))
+			.orElse(new com.altumlab.tabnit.rules.ShadowEvaluationPage(List.of(), 0));
+		return new ShadowList(name, page.total(), paging.offset(), paging.limit(),
+				page.evaluations()
+					.stream()
+					.map(one -> new ShadowItem(one.changeEventId(), one.evaluatedAt().toString(), one.outcome().name(),
+							one.failureCode(), one.actualCount(), one.shadowCount(),
+							one.differences()
+								.stream()
+								.map(d -> new ShadowDifference(d.kind().name(), d.ruleNo(), d.ruleLabel(), d.actionText(),
+										d.targetEntityId(), d.dueDate() == null ? null : d.dueDate().toString(), d.priority(),
+										d.assignee()))
+								.toList()))
 					.toList());
 	}
 
@@ -578,6 +679,7 @@ class RuleDraftsController {
 			case NOT_IN_REVIEW -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_IN_REVIEW", null, e.getMessage());
 			case SAME_PERSON -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_SAME_PERSON", null, e.getMessage());
 			case NOT_APPROVED -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_APPROVED", null, e.getMessage());
+			case NOT_SHADOW -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_SHADOW", null, e.getMessage());
 			case PACK_CHANGED -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_PACK_CHANGED", null, e.getMessage());
 		};
 	}

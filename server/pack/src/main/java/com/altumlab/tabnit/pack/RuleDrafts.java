@@ -275,6 +275,86 @@ public class RuleDrafts {
     }
 
     /**
+     * 승인된 작업 사본을 섀도로 건다 (카드 B-41, D2 AD-569). 적재된 규칙은 그대로 조치를 만든다. 섀도인 동안 변동을 처리하는
+     * 쪽이 이 작업 사본의 규칙도 함께 평가해 기록만 한다. 고치지 못한다.
+     *
+     * @throws RuleDraftRejectedException 작업 사본이 없거나, 승인되지 않았거나, 만든 뒤에 Pack 이 다시 적재됐을 때
+     */
+    public RuleDraft startShadow(String packId, String startedBy, Instant startedAt) {
+        Objects.requireNonNull(startedAt, "섀도를 건 때는 반드시 있어야 합니다");
+        PackLoadRequests.requireActor(startedBy);
+        Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
+        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), null, startedAt, false).definition();
+        return write(packId, () -> {
+            PackLoadRequests.lock(jdbc, packId);
+            Row row = sameAs(seen, packId);
+            if (row.status() != RuleDraft.Status.APPROVED) {
+                throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOT_APPROVED, "Pack " + packId
+                        + " 의 작업 사본은 승인된 상태가 아닙니다. 승인을 받은 작업 사본만 섀도로 겁니다.");
+            }
+            requireBase(row, packId);
+            jdbc.update("update rule_draft set status = 'SHADOW' where pack_id = ?", packId);
+            return draft(row(packId).orElseThrow(), drafted);
+        });
+    }
+
+    /**
+     * 섀도를 거둔다: 작업 사본은 승인된 상태로 돌아간다. 섀도의 기록을 지우는 것은 부르는 쪽이 한다.
+     *
+     * @throws RuleDraftRejectedException 작업 사본이 없거나 섀도가 아닐 때
+     */
+    public RuleDraft stopShadow(String packId, Instant stoppedAt) {
+        Objects.requireNonNull(stoppedAt, "섀도를 거둔 때는 반드시 있어야 합니다");
+        // 상태를 먼저 바꾼다: 작업 사본의 규칙을 읽지 못하는 때 (그래서 섀도 평가가 실패로 쌓이는 때)에도 거둘 수 있다.
+        Row stopped = write(packId, () -> {
+            PackLoadRequests.lock(jdbc, packId);
+            Row row = row(packId).orElseThrow(() -> notFound(packId));
+            if (row.status() != RuleDraft.Status.SHADOW) {
+                throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOT_SHADOW,
+                        "Pack " + packId + " 의 작업 사본은 섀도로 걸려 있지 않습니다. 거둘 것이 없습니다.");
+            }
+            jdbc.update("update rule_draft set status = 'APPROVED' where pack_id = ?", packId);
+            return row(packId).orElseThrow();
+        });
+        return draft(stopped, workspace(packId, stopped.rulesText(), stopped.tablesText(), null, stoppedAt, false).definition());
+    }
+
+    /**
+     * 섀도로 걸린 작업 사본의 정의와 지문. 변동을 처리하는 쪽이 함께 평가하는 데 쓴다.
+     *
+     * @param definition 섀도의 규칙이 든 정의. 저장된 것이 아니다
+     * @param contentHash 그 작업 사본의 지문
+     */
+    public record Shadow(PackDefinition definition, String contentHash) {
+    }
+
+    /** 그 Pack 에 섀도로 걸린 작업 사본의 지문. 없으면 비어 있다. 값이 싸다: 정의를 읽지 않는다. */
+    public Optional<String> shadowHash(String packId) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        return guarded(packId, () -> row(packId)).filter(row -> row.status() == RuleDraft.Status.SHADOW)
+            .map(row -> hash(row.content()));
+    }
+
+    /**
+     * 그 Pack 에 섀도로 걸린 작업 사본의 정의. 섀도가 없으면 비어 있다. 작업 사본을 만든 뒤에 Pack 이 다시 적재됐으면
+     * (바탕의 버전이 지금 적재된 것과 다르다) 비어 있다: 낡은 섀도는 평가하지 않는다.
+     */
+    public Optional<Shadow> shadow(String packId, Instant readAt) {
+        Objects.requireNonNull(readAt, "읽는 때는 반드시 있어야 합니다");
+        Optional<Row> found = guarded(packId, () -> row(packId)).filter(row -> row.status() == RuleDraft.Status.SHADOW);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        Row row = found.get();
+        String now = guarded(packId, () -> tables.read(packId)).map(PackDefinition::packVersion).orElse(null);
+        if (!row.baseVersion().equals(now)) {
+            return Optional.empty();
+        }
+        return Optional.of(new Shadow(
+                workspace(packId, row.rulesText(), row.tablesText(), null, readAt, false).definition(), hash(row.content())));
+    }
+
+    /**
      * 작업 사본을 버린다. 적재된 것은 그대로다.
      *
      * @throws RuleDraftRejectedException 작업 사본이 없을 때
@@ -553,13 +633,15 @@ public class RuleDrafts {
     private static void requireEditable(Row row) {
         if (row.status() != RuleDraft.Status.DRAFT && row.status() != RuleDraft.Status.REJECTED) {
             throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOT_EDITABLE, "Pack " + row.packId()
-                    + " 의 작업 사본은 " + (row.status() == RuleDraft.Status.REVIEW ? "검토를 기다리고" : "승인되어")
+                    + " 의 작업 사본은 " + (row.status() == RuleDraft.Status.REVIEW ? "검토를 기다리고"
+                            : row.status() == RuleDraft.Status.SHADOW ? "섀도로 걸려" : "승인되어")
                     + " 있어 고치지 못합니다. 반려한 뒤에 고치거나, 버리고 새로 만드세요.");
         }
     }
 
+    /** 배포할 수 있는 상태: 승인됐거나 섀도로 걸려 있다 (섀도에서 배포하는 것이 정식 전환이다). */
     private static void requireApproved(Row row, String packId) {
-        if (row.status() != RuleDraft.Status.APPROVED) {
+        if (row.status() != RuleDraft.Status.APPROVED && row.status() != RuleDraft.Status.SHADOW) {
             throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOT_APPROVED,
                     "Pack " + packId + " 의 작업 사본은 승인되지 않았습니다. 검토를 청해 다른 사람의 승인을 받은 뒤에 배포하세요.");
         }

@@ -297,6 +297,139 @@ class RuleDraftsApiTests {
 	}
 
 	@Test
+	void 섀도로_걸면_새_변동을_적재된_규칙으로_처리하고_작업_사본의_규칙으로는_평가만_해_차이를_적는다() throws Exception {
+		String packId = "rw-shadow";
+		// 첫 판들만 올려 둔다: 섀도를 건 뒤에 올리는 판의 변동이 섀도 평가의 대상이다.
+		Path pack = PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		for (String[] edition : EDITIONS) {
+			if (edition[2].equals("2026-01-01")) {
+				upload(pack, packId, edition);
+			}
+		}
+		String before = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		// 작업 사본: 규칙을 모두 끈다. 섀도의 규칙으로는 조치가 하나도 생기지 않는다.
+		body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		for (Map<String, Object> rule : JsonPath.<List<Map<String, Object>>>read(before, "$.rules")) {
+			Map<String, Object> off = new LinkedHashMap<>(rule);
+			off.put("enabled", false);
+			body(call("/api/v1/rule-draft-rules", Map.of("packId", packId, "rule", off)), AUTHOR);
+		}
+		// 승인 전에는 걸지 못한다.
+		send(call("/api/v1/rule-draft-shadows", Map.of("packId", packId)), REVIEWER).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_NOT_APPROVED")));
+		String hash = JsonPath.read(body(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR),
+				"$.draft.contentHash");
+		body(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)), REVIEWER);
+		send(call("/api/v1/rule-draft-shadows", Map.of("packId", packId)), REVIEWER).andExpect(status().isOk())
+			.andExpect(jsonPath("$.draft.status", is("SHADOW")));
+		// 섀도인 동안에는 고치지 못한다. 아직 처리한 변동이 없어 평가도 없다.
+		send(call("/api/v1/rule-draft-rule-removals", Map.of("packId", packId, "ruleNo", "0001")), AUTHOR)
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_NOT_EDITABLE")));
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR),
+				"$.total")).isZero();
+
+		// 새 판을 올린다: 적재된 규칙이 조치를 만든다 (섀도는 조치를 만들지 않는다).
+		for (String[] edition : EDITIONS) {
+			if (edition[2].equals("2026-03-01")) {
+				upload(pack, packId, edition);
+			}
+		}
+		String actions = body(get("/api/v1/actions").param("packId", packId), AUTHOR);
+		int created = JsonPath.<Integer>read(actions, "$.total");
+		assertThat(created).isPositive();
+		String evaluations = body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<Integer>read(evaluations, "$.total")).isPositive();
+		assertThat(JsonPath.<List<String>>read(evaluations, "$.evaluations[*].outcome")).containsOnly("EVALUATED");
+		assertThat(JsonPath.<List<Integer>>read(evaluations, "$.evaluations[*].shadowCount")).containsOnly(0);
+		// 섀도의 규칙으로는 생기지 않는 조치만 차이로 남는다. 그 수는 섀도인 동안 실제로 만든 조치의 수와 같다.
+		List<String> kinds = JsonPath.read(evaluations, "$.evaluations[*].differences[*].kind");
+		assertThat(kinds).isNotEmpty().containsOnly("REMOVED");
+		int actual = JsonPath.<List<Integer>>read(evaluations, "$.evaluations[*].actualCount").stream().mapToInt(Integer::intValue).sum();
+		assertThat(kinds).hasSize(actual);
+		// 두 번 물어도 같다.
+		assertThat(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR)).isEqualTo(evaluations);
+
+		// 거두면 승인된 상태로 돌아가고 기록이 지워진다. 다시 걸어 그 상태에서 배포한다 (정식 전환).
+		send(call("/api/v1/rule-draft-shadow-stops", Map.of("packId", packId)), AUTHOR).andExpect(status().isOk())
+			.andExpect(jsonPath("$.draft.status", is("APPROVED")));
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR),
+				"$.total")).isZero();
+		send(call("/api/v1/rule-draft-shadow-stops", Map.of("packId", packId)), AUTHOR).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_NOT_SHADOW")));
+		body(call("/api/v1/rule-draft-shadows", Map.of("packId", packId)), REVIEWER);
+		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isOk());
+		assertThat(JsonPath.<List<Boolean>>read(body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR),
+				"$.rules[*].enabled")).containsOnly(false);
+		// 이미 만들어진 조치는 그대로다.
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/actions").param("packId", packId), AUTHOR), "$.total")).isEqualTo(created);
+	}
+
+	@Test
+	void 섀도의_규칙으로만_달라지는_조치는_생김과_없어짐으로_적히고_Pack_이_다시_적재되면_평가를_멈추며_버리면_기록이_없다()
+			throws Exception {
+		String packId = "rw-shadow-stale";
+		Path pack = PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		for (String[] edition : EDITIONS) {
+			if (edition[2].equals("2026-01-01")) {
+				upload(pack, packId, edition);
+			}
+		}
+		String before = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		// 작업 사본: 규칙마다 기한을 하루씩 늘린다. 같은 규칙이 같은 대상에 만드는 조치가 기한만 달라진다.
+		body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		for (Map<String, Object> rule : JsonPath.<List<Map<String, Object>>>read(before, "$.rules")) {
+			Map<String, Object> later = new LinkedHashMap<>(rule);
+			later.put("dueInDays", (Integer) rule.get("dueInDays") + 1);
+			body(call("/api/v1/rule-draft-rules", Map.of("packId", packId, "rule", later)), AUTHOR);
+		}
+		String hash = JsonPath.read(body(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR),
+				"$.draft.contentHash");
+		body(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)), REVIEWER);
+		body(call("/api/v1/rule-draft-shadows", Map.of("packId", packId)), REVIEWER);
+
+		upload(pack, packId, EDITIONS[4]);
+
+		String evaluations = body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR);
+		int total = JsonPath.<Integer>read(evaluations, "$.total");
+		assertThat(total).isPositive();
+		// 조치의 수는 같고, 달라진 조치마다 없어짐 하나와 생김 하나다.
+		List<String> kinds = JsonPath.read(evaluations, "$.evaluations[*].differences[*].kind");
+		assertThat(kinds).isNotEmpty();
+		assertThat(kinds.stream().filter("ADDED"::equals).count()).isEqualTo(kinds.stream().filter("REMOVED"::equals).count());
+		assertThat(JsonPath.<List<Integer>>read(evaluations, "$.evaluations[*].actualCount"))
+			.isEqualTo(JsonPath.<List<Integer>>read(evaluations, "$.evaluations[*].shadowCount"));
+
+		// Pack 이 폴더로 다시 적재됐다 (버전이 올랐다): 낡은 섀도는 그 뒤의 변동을 평가하지 않는다. 변동의 처리는 그대로 된다.
+		Path packFile = pack.resolve("pack.ttl");
+		String text = Files.readString(packFile, StandardCharsets.UTF_8);
+		java.util.regex.Matcher version = java.util.regex.Pattern.compile("tabnit:packVersion \"([^\"]+)\"").matcher(text);
+		assertThat(version.find()).isTrue();
+		Files.writeString(packFile, text.replace(version.group(0), "tabnit:packVersion \"99.0.0\"")
+			.replace("tabnit:defaultMaxDepth 3", "tabnit:defaultMaxDepth 4"), StandardCharsets.UTF_8);
+		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(pack, java.time.Instant.parse("2026-03-02T00:00:00Z"), null,
+				"rw-loader");
+		upload(pack, packId, EDITIONS[5]);
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR),
+				"$.total")).isEqualTo(total);
+		assertThat(JsonPath.<List<Object>>read(body(get("/api/v1/unprocessed-changes").param("packId", packId), AUTHOR),
+				"$.changes")).isEmpty();
+
+		// 버리면 섀도의 기록이 없다.
+		send(call("/api/v1/rule-draft-discards", Map.of("packId", packId)), AUTHOR).andExpect(status().isOk());
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR),
+				"$.total")).isZero();
+	}
+
+	private void upload(Path pack, String packId, String[] edition) throws Exception {
+		Path file = pack.resolve("data/" + edition[1]);
+		this.mvc.perform(multipart("/api/v1/editions").with(user("rw-loader").roles(TestRoles.ADMIN_NAMES)).with(csrf())
+				.param("packId", packId).param("inputSourceId", edition[0]).param("effectiveDate", edition[2])
+				.file(new MockMultipartFile("file", edition[1], "text/csv", Files.readAllBytes(file))))
+			.andExpect(status().isOk());
+	}
+
+	@Test
 	void 버전을_올릴_수_없는_Pack_은_작업_사본을_만들_때_까닭을_알린다() throws Exception {
 		String packId = "rw-version";
 		// 버전의 줄을 온전한 주소로 적은 Pack: 읽히지만 제품이 그 줄을 찾아 올리지 못한다.

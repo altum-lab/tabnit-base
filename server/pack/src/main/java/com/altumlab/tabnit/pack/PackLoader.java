@@ -377,7 +377,7 @@ public class PackLoader {
         }
     }
 
-    private static String hidden(String text, Path directory) {
+    static String hidden(String text, Path directory) {
         if (text == null) {
             return null;
         }
@@ -478,15 +478,15 @@ public class PackLoader {
      *
      * @param stored 지금 적재되어 있는 정의. 없으면 null
      */
-    private record Plan(PackLoadResult.Outcome outcome, PackDefinition stored, List<PackLoadChange> changes) {
+    record Plan(PackLoadResult.Outcome outcome, PackDefinition stored, List<PackLoadChange> changes) {
     }
 
     /** @param loadSeq 적재 이력에 남긴 차례. 바뀐 것이 없어 남기지 않았으면 null */
-    private record Stored(PackLoadResult result, Integer loadSeq) {
+    record Stored(PackLoadResult result, Integer loadSeq) {
     }
 
     /** 부르는 쪽이 그 Pack 을 잠근 트랜잭션 안에서 부른다. */
-    private Stored store(PackDefinition pack, List<PackWarning> warnings, Collection<String> inputSourcesWithEditions,
+    Stored store(PackDefinition pack, List<PackWarning> warnings, Collection<String> inputSourcesWithEditions,
             String loadedBy, String approvedBy, PackArchive.Archived archive) {
         Plan plan = plan(pack, inputSourcesWithEditions);
         Integer loadSeq = null;
@@ -508,7 +508,7 @@ public class PackLoader {
     }
 
     /** 이미 적재된 것과 견줘 적재하면 어떻게 될지를 정한다. 저장하지 않는다. 받을 수 없는 변경이면 던진다. */
-    private Plan plan(PackDefinition pack, Collection<String> inputSourcesWithEditions) {
+    Plan plan(PackDefinition pack, Collection<String> inputSourcesWithEditions) {
         Optional<PackDefinition> existing = tables.read(pack.packId());
         if (existing.isEmpty()) {
             return new Plan(PackLoadResult.Outcome.LOADED, null, List.of());

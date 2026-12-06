@@ -118,6 +118,14 @@ class RolesApiTests {
 				new Guarded("철회의 차례 보기", get("/api/v1/change-event-withdrawals").param("changeEventId", "없는-변동"), null),
 				new Guarded("자기 수신함", get("/api/v1/notifications"), null),
 				new Guarded("모의 발송함", get("/api/v1/mock-mails"), operator),
+				// 백업 (카드 E-36): 모두 시스템 권한이다. 백업은 저장소의 모든 자료다.
+				new Guarded("백업의 목록", get("/api/v1/backups"), operator),
+				new Guarded("지금 백업", post("/api/v1/backups"), operator),
+				new Guarded("백업 파일 내려받기", get("/api/v1/backup-files"), operator),
+				new Guarded("백업의 곁의 파일 올리기", json("/api/v1/backup-summary-uploads"), operator),
+				new Guarded("백업 파일 올리기",
+						post("/api/v1/backup-uploads").contentType(MediaType.APPLICATION_OCTET_STREAM).content(new byte[] { 1 }), operator),
+				new Guarded("백업으로 복원", json("/api/v1/backup-restores"), operator),
 				new Guarded("소스의 목록", get("/api/v1/sources").param("packId", "없는-pack"), null),
 				new Guarded("수신함의 읽음 표시", json("/api/v1/notification-reads"), null),
 				// 판 올리기: 데이터 관리자.

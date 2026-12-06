@@ -13,6 +13,11 @@
           "name": "eclipse-temurin:21-jre 의 바탕 운영체제와 그 꾸러미",
           "version": "이미지에 든 것 (하나하나 적지 않았다)",
           "license": "꾸러미마다 다르다"
+        },
+        {
+          "name": "PostgreSQL 의 클라이언트 도구 (pg_dump, pg_restore. 꾸러미 postgresql-client-18 과 그것이 끌어오는 것)",
+          "version": "18 (작은 버전은 고정하지 않았다. 이미지를 만든 날의 것이다. apt.postgresql.org 에서 받는다)",
+          "license": "PostgreSQL"
         }
       ]
     },

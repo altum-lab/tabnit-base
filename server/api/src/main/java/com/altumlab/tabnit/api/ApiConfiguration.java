@@ -333,6 +333,63 @@ class ApiConfiguration implements WebMvcConfigurer {
 		}
 	}
 
+	// ── 화면의 백업과 복원 (카드 E-36, D2 AD-564) ──────────────────────────────────
+
+	/** 백업 파일을 두는 폴더. 적지 않으면 화면의 백업을 쓸 수 없다 (설치 구성이 정한다). */
+	@Bean
+	BackupFiles backupFiles(@Value("${tabnit.backups.dir:}") String dir) {
+		return new BackupFiles(dir == null || dir.isBlank() ? java.util.Optional.empty() : java.util.Optional.of(java.nio.file.Path.of(dir.strip())));
+	}
+
+	@Bean
+	BackupsController.BackupSettings backupSettings(@Value("${tabnit.backups.restart-after-restore:false}") boolean restart,
+			@Value("${tabnit.backups.max-upload-bytes:2147483648}") long maxUploadBytes) {
+		if (maxUploadBytes < 1) {
+			throw new IllegalStateException("설치 설정 tabnit.backups.max-upload-bytes 는 0 보다 커야 합니다: " + maxUploadBytes);
+		}
+		return new BackupsController.BackupSettings(restart, maxUploadBytes);
+	}
+
+	/**
+	 * 앱의 데이터베이스에 pg_dump, pg_restore 로 붙는다. 주소와 로그인은 앱이 쓰는 연결의 것이다. 주소를 읽지 못하면 (PostgreSQL 의
+	 * 주소 하나의 꼴이 아니다) 화면의 백업을 쓸 수 없다: 서버는 뜬다.
+	 */
+	@Bean
+	BackupService backupService(DataSource dataSource, com.altumlab.tabnit.common.AuditLog audit, Clock clock, ZoneId installationZone,
+			BackupFiles files, BackupsController.BackupSettings settings, org.springframework.beans.factory.ObjectProvider<PgTools> given,
+			@Value("${tabnit.backups.pg-bin-dir:}") String binDir, @Value("${tabnit.backups.tool-timeout:30m}") java.time.Duration toolTimeout,
+			@Value("${tabnit.version:}") String version, org.springframework.context.ConfigurableApplicationContext context) {
+		BackupService.Address address = null;
+		if (files.configured() && dataSource instanceof com.zaxxer.hikari.HikariDataSource pool) {
+			try {
+				address = BackupService.Address.of(pool.getJdbcUrl(), pool.getUsername(), pool.getPassword());
+			}
+			catch (IllegalStateException e) {
+				org.slf4j.LoggerFactory.getLogger(ApiConfiguration.class).warn("화면의 백업을 쓸 수 없습니다: {}", e.getMessage());
+			}
+		}
+		PgTools tools = address == null ? null : given.getIfAvailable();
+		if (address != null && tools == null) {
+			tools = new ProcessPgTools(address, binDir, Math.max(1, toolTimeout.toSeconds()));
+		}
+		Runnable afterRestore = !settings.restartAfterRestore() ? null : () -> {
+			// 답을 보낼 틈을 준 뒤에 끝낸다. 설치 구성이 앱을 다시 띄운다 (restart: unless-stopped).
+			Thread exit = new Thread(() -> {
+				try {
+					Thread.sleep(2000);
+				}
+				catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				System.exit(org.springframework.boot.SpringApplication.exit(context));
+			}, "tabnit-restart-after-restore");
+			exit.setDaemon(false);
+			exit.start();
+		};
+		return new BackupService(dataSource, address, files, tools, audit, clock, installationZone, version,
+				settings.maxUploadBytes(), afterRestore);
+	}
+
 	@Bean
 	com.altumlab.tabnit.link.UnreadableRows unreadableRows(DataSource dataSource) {
 		return new com.altumlab.tabnit.link.UnreadableRows(dataSource);

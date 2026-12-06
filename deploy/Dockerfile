@@ -24,6 +24,20 @@ RUN ./gradlew :api:bootJar --no-daemon -x test \
 
 # 3) 실행하는 이미지. 빌드 도구는 담지 않는다.
 FROM eclipse-temurin:21-jre
+# 화면에서 하는 백업과 복원이 쓰는 PostgreSQL 의 클라이언트 도구 (pg_dump, pg_restore. 카드 E-36, D2 AD-564).
+# 데이터베이스 (postgres:18)와 같은 큰 버전이어야 한다: 데이터베이스의 이미지를 올리면 여기도 함께 올린다.
+# 바탕 운영체제의 꾸러미 저장소에는 이 버전이 없어 PostgreSQL 이 내는 꾸러미 저장소 (apt.postgresql.org)에서 받는다.
+# 이미지를 만들 때만 받는다: 설치할 때와 돌 때는 밖에 닿지 않는다.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-18 \
+    && rm -rf /var/lib/apt/lists/*
 # 관리자 권한 없이 돈다.
 RUN useradd --system --uid 10001 --no-create-home tabnit
 WORKDIR /app

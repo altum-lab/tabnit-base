@@ -64,6 +64,7 @@ export type ActionDecision = components["schemas"]["ActionDecision"];
 export type ActionAssignment = components["schemas"]["ActionAssignment"];
 export type NotificationList = components["schemas"]["NotificationList"];
 export type MockMailList = components["schemas"]["MockMailList"];
+export type BackupList = components["schemas"]["BackupList"];
 export type ActionGroupList = components["schemas"]["ActionGroupList"];
 export type User = components["schemas"]["User"];
 export type PackLoadHistory = components["schemas"]["PackLoadHistory"];

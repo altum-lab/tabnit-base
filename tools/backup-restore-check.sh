@@ -102,8 +102,10 @@ here="$work/dist"
 version="$(tr -d ' \n\r' < "$here/VERSION")"
 base="https://localhost:$port"
 
+# 백업 폴더를 이 사용자의 묶음에 연다고 알고 준다: 이 점검은 제 폴더 (끝나면 지운다)에 설치하고, 화면의 백업이 그 폴더를
+# 쓰는 것까지 본다. 묶음이 이 사용자만의 것이 아닌 PC (개발용 Mac 따위)에서도 돌게 한다.
 install() {
-  (cd "$here" && bash install.sh "$@")
+  (cd "$here" && TABNIT_BACKUPS_SHARED_GROUP=yes bash install.sh "$@")
 }
 
 # 설치한 데이터베이스에 묻는다. 컨테이너 안에서 붙는다: 비밀번호를 넘기지 않는다.
@@ -229,3 +231,128 @@ python3 "$top/tools/backup_restore_compare.py" --at-backup "$work/at-backup.tsv"
   --restored "$work/restored.tsv" --summary "$here/backups/check.dump.summary" --audit-table "$audit_table" \
   --audit-at-backup "$work/at-backup.audit" --audit-restored "$work/restored.audit" --audit-tail "$work/restored.tail" \
   --version "$version" --commit "$commit" --dirty "$dirty" --ran-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --out "$result"
+
+# ── 화면의 백업과 복원 (카드 E-36, D2 AD-564) ─────────────────────────────────────────────────
+# 같은 설치에서 화면이 부르는 API 로 한 번 더 돌린다: 앱의 이미지에 든 pg_dump, pg_restore 로 뜨고, 따로 넣어 확인한 뒤
+# 바꿔 끼우고, 앱이 스스로 다시 뜨는 것까지. 위의 결과 파일 (합격 기준 5-3)에는 넣지 않는다: 다르면 여기서 실패로 끝난다.
+echo "7) 화면의 백업과 복원을 돌립니다 (시스템 운영자로 로그인해 API 를 부른다)."
+jar="$work/cookies"
+# 비밀번호는 만들어 쓰고 버린다. 명령의 인자에 남기지 않는다: 이 사용자만 읽는 파일로 넘긴다.
+operator_password="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+TABNIT_NEW_USER_PASSWORD="$operator_password" install user backup-check-operator SYSTEM_OPERATOR \
+  >"$work/operator.log" 2>&1 || { tail -n 20 "$work/operator.log" >&2; fail "시스템 운영자를 만들지 못했습니다."; }
+(umask 077 && printf '{"loginId": "backup-check-operator", "password": "%s"}' "$operator_password" > "$work/login.json")
+operator_password=""
+
+xsrf() {
+  awk '$6 == "XSRF-TOKEN" { print $7 }' "$jar" | tail -n 1
+}
+
+# session_call 방식 경로 [curl 의 인자…]: 로그인한 세션으로 부른다. 본문을 내고, 200 이 아니면 실패한다.
+session_call() {
+  local method="$1" path="$2" status
+  shift 2
+  status="$(curl -ksS -X "$method" -b "$jar" -c "$jar" -H "X-XSRF-TOKEN: $(xsrf)" -o "$work/reply" -w '%{http_code}' "$@" "$base$path")" \
+    || fail "제품을 부르지 못했습니다: $method $path"
+  [ "$status" = "200" ] || fail "$method $path 가 HTTP $status 로 답했습니다: $(head -c 400 "$work/reply")"
+  cat "$work/reply"
+}
+
+sign_in() {
+  rm -f "$jar"
+  curl -ksS -b "$jar" -c "$jar" -o /dev/null "$base/api/v1/session" || fail "제품에 닿지 못했습니다."
+  session_call POST /api/v1/session -H 'Content-Type: application/json' --data @"$work/login.json" >/dev/null
+}
+
+# 감사 기록을 뺀 표의 상태. 화면의 백업은 앱이 켜진 채로 뜨므로 감사 기록은 그 사이에도 는다.
+# 스키마 변경 파일의 적용 기록은 행의 수만 본다: 화면의 복원은 백업에서 자료만 꺼내 이 버전의 깨끗한 데이터베이스에 옮겨
+# 담으므로 (D2 AD-564 의 (자)), 그 기록은 깨끗한 쪽의 것이다 (적용한 때가 다르다).
+without_audit() {
+  snapshot | awk -F "$(printf '\t')" -v OFS="$(printf '\t')" -v audit="$audit_table" \
+    '$1 == "flyway_schema_history" { print $1, $2; next } $1 != audit'
+}
+
+sign_in
+listed="$(session_call GET /api/v1/backups)"
+printf '%s' "$listed" | python3 -c '
+import json, sys
+found = json.load(sys.stdin)
+assert found["enabled"] is True, "화면의 백업이 켜져 있지 않습니다"
+assert found["restoresRestart"] is True, "복원한 뒤에 다시 뜨는 설치가 아닙니다"
+names = [backup["name"] for backup in found["backups"]]
+assert "check.dump" in names, "스크립트로 뜬 백업이 화면의 목록에 없습니다: %s" % names
+' || fail "화면의 백업의 목록이 기대와 다릅니다."
+
+screen_backup="$(session_call POST /api/v1/backups | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')"
+[ -s "$here/backups/$screen_backup" ] && [ -s "$here/backups/$screen_backup.summary" ] \
+  || fail "화면으로 뜬 백업의 파일이나 .summary 가 배포 폴더의 backups/ 에 없습니다: $screen_backup"
+# 곁의 파일의 지문이 뜬 파일의 것이다. 내려받은 것도 같은 바이트다.
+recorded="$(sed -n 's/^sha256=//p' "$here/backups/$screen_backup.summary" | head -n 1)"
+actual="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$here/backups/$screen_backup")"
+[ "$recorded" = "$actual" ] || fail "화면으로 뜬 백업의 지문이 .summary 와 다릅니다."
+curl -ksS -b "$jar" -c "$jar" -o "$work/downloaded.dump" "$base/api/v1/backup-files?name=$screen_backup&part=DUMP" \
+  || fail "백업 파일을 내려받지 못했습니다."
+downloaded="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$work/downloaded.dump")"
+[ "$downloaded" = "$recorded" ] || fail "내려받은 백업 파일이 서버의 것과 다릅니다."
+without_audit > "$work/screen-at-backup.tsv"
+
+# 바꾼다: 판을 올리고 사용자를 만든다.
+upload program program-v2.csv 2026-03-01
+TABNIT_NEW_USER_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(16))')" install user backup-check-screen DATA_MANAGER \
+  >"$work/user2.log" 2>&1 || { tail -n 20 "$work/user2.log" >&2; fail "사용자를 만들지 못했습니다."; }
+without_audit > "$work/screen-changed.tsv"
+! cmp -s "$work/screen-at-backup.tsv" "$work/screen-changed.tsv" || fail "백업한 뒤에 바꾼 것이 저장소에 보이지 않습니다. 이 확인은 뜻이 없습니다."
+
+# 확인의 이름이 다르면 하지 않는다.
+status="$(curl -ksS -X POST -b "$jar" -c "$jar" -H "X-XSRF-TOKEN: $(xsrf)" -H 'Content-Type: application/json' -o "$work/reply" \
+  -w '%{http_code}' --data "{\"name\": \"$screen_backup\", \"confirmName\": \"wrong.dump\"}" "$base/api/v1/backup-restores")"
+[ "$status" = "400" ] || fail "확인의 이름이 다른 복원을 거부하지 않았습니다 (HTTP $status)."
+
+session_call POST /api/v1/backup-restores -H 'Content-Type: application/json' \
+  --data "{\"name\": \"$screen_backup\", \"confirmName\": \"$screen_backup\"}" > "$work/restored.json"
+python3 -c '
+import json, sys
+done = json.load(open(sys.argv[1]))
+assert done["restarting"] is True, "복원한 뒤에 다시 뜬다고 답하지 않았습니다"
+' "$work/restored.json" || fail "복원의 답이 기대와 다릅니다."
+
+# 앱이 스스로 끝나고 다시 뜬다. 내려간 것을 본 뒤에 다시 뜨기를 기다린다 (내려가기 전에 떠 있는 것을 다시 뜬 것으로 보지 않는다).
+went_down="no"
+for _ in $(seq 1 30); do
+  if ! curl -ksS -o /dev/null --max-time 2 "$base/api/v1/session" 2>/dev/null; then
+    went_down="yes"
+    break
+  fi
+  sleep 1
+done
+[ "$went_down" = "yes" ] || fail "복원한 뒤에 앱이 다시 뜨지 않았습니다 (30초 동안 내려가지 않았습니다)."
+came_up="no"
+for _ in $(seq 1 120); do
+  # 답이 오면 뜬 것이다 (로그인하지 않았으므로 답의 코드는 보지 않는다).
+  if curl -ksS -o /dev/null --max-time 2 "$base/api/v1/session" 2>/dev/null; then
+    came_up="yes"
+    break
+  fi
+  sleep 1
+done
+[ "$came_up" = "yes" ] || fail "복원한 뒤에 앱이 2분 안에 다시 뜨지 않았습니다. docker compose logs app 을 확인하세요."
+
+without_audit > "$work/screen-restored.tsv"
+if ! cmp -s "$work/screen-at-backup.tsv" "$work/screen-restored.tsv"; then
+  diff "$work/screen-at-backup.tsv" "$work/screen-restored.tsv" | cut -f 1,2 | head -n 20 >&2 || true
+  fail "화면으로 복원한 상태가 백업한 때와 다릅니다 (위는 다른 표와 행의 수)."
+fi
+# 복원한 것이 복원한 저장소의 감사 기록에 남았다. 로그인은 끊겼다: 다시 로그인해야 한다.
+restored_line="$(sql -c "select count(*) from $audit_table where action = 'restore' and outcome = 'SUCCESS' and actor = 'backup-check-operator' and target = 'file=$screen_backup'")"
+[ "$restored_line" = "1" ] || fail "화면으로 복원한 것이 감사 기록에 남지 않았습니다."
+status="$(curl -ksS -b "$jar" -o /dev/null -w '%{http_code}' "$base/api/v1/backups")"
+[ "$status" = "401" ] || fail "복원한 뒤에도 앞의 로그인이 살아 있습니다 (HTTP $status)."
+# 스크립트로 뜬 백업을 화면으로 뜬 것과 같은 길로 읽을 수 있다 (같은 꼴이다).
+sign_in
+session_call GET /api/v1/backups | python3 -c '
+import json, sys
+found = {backup["name"]: backup for backup in json.load(sys.stdin)["backups"]}
+assert found["check.dump"]["restorable"] is True, "스크립트로 뜬 백업을 화면이 복원할 수 없다고 봅니다: %s" % found["check.dump"]
+' || fail "스크립트로 뜬 백업을 화면이 읽지 못했습니다."
+echo "[확인] 화면의 백업과 복원: 뜬 것으로 복원한 상태가 백업한 때와 같고, 앱이 다시 떴고, 감사 기록에 남았습니다."
+

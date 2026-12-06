@@ -36,7 +36,16 @@ services:
     env_file:
       - path: ./source-secrets.env
         format: raw
+    # 백업 폴더 (아래의 ./backups)를 서버 PC 에서 이 스크립트를 부르는 사람과 앱이 함께 쓴다: 앱의 프로세스에 그 사람의
+    # 묶음 (group)을 더한다. install.sh 가 그 번호를 .env 에 적는다 (카드 E-36, D2 AD-564).
+    group_add:
+      - "${TABNIT_BACKUPS_GID:?백업 폴더를 함께 쓸 묶음의 번호가 없습니다. bash install.sh 로 실행하세요}"
     environment:
+      # 화면에서 하는 백업과 복원 (D7 9절 "화면의 백업과 복원", D2 AD-564). 백업 파일을 두는 곳과, 복원한 뒤에 앱이 스스로
+      # 끝나 다시 뜨게 하는 것 (restart: unless-stopped 가 다시 띄운다), 백업의 곁의 파일에 적는 제품의 버전.
+      TABNIT_BACKUPS_DIR: /app/backups
+      TABNIT_BACKUPS_RESTART_AFTER_RESTORE: "true"
+      TABNIT_VERSION: ${TABNIT_VERSION}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/tabnit
       SPRING_DATASOURCE_USERNAME: tabnit
       SPRING_DATASOURCE_PASSWORD: ${TABNIT_DB_PASSWORD:?데이터베이스의 비밀번호가 없습니다. bash install.sh 로 설치하세요}
@@ -67,6 +76,8 @@ services:
       - ./packs:/app/packs:ro
       # HTTPS 의 인증서. install.sh 가 채운다.
       - tls:/app/tls
+      # 백업 파일을 두는 폴더. bash install.sh backup 이 뜨는 곳과 같다: 화면의 목록에 둘 다 보인다.
+      - ./backups:/app/backups
 
 volumes:
   db-data:

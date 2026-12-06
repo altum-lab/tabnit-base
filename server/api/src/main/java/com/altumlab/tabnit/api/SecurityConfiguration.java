@@ -166,6 +166,10 @@ class SecurityConfiguration {
 			// 시스템: 모의 발송함 (D2 AD-508). 모든 사람의 알림의 내용이 들어 있다.
 			.requestMatchers(MockMailsController.PATH)
 			.hasAnyAuthority(holding(Permission.SYSTEM))
+			// 시스템: 백업을 보고, 뜨고, 내려받고, 올리고, 복원한다 (D2 AD-564). 백업은 저장소의 모든 자료다.
+			.requestMatchers(BackupsController.PATH, BackupsController.FILES_PATH, BackupsController.SUMMARY_UPLOADS_PATH,
+					BackupsController.UPLOADS_PATH, BackupsController.RESTORES_PATH)
+			.hasAnyAuthority(holding(Permission.SYSTEM))
 			// 시스템: 소스를 등록하고, 고치고, 연결을 시험한다 (D2 AD-489). 소스의 목록을 보는 것은 "보기"다.
 			.requestMatchers(HttpMethod.POST, SourcesController.PATH, SourcesController.UPDATES_PATH,
 					SourcesController.CONNECTION_TESTS_PATH)

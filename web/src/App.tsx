@@ -11,6 +11,7 @@ import { GlobalSearch } from "./GlobalSearch";
 import { ImpactPage } from "./pages/ImpactPage";
 import { InboxPage, INBOX_CHANGED } from "./pages/InboxPage";
 import { MockMailsPage } from "./pages/MockMailsPage";
+import { BackupsPage } from "./pages/BackupsPage";
 import { SessionContext } from "./session";
 import { LoginPage } from "./pages/LoginPage";
 import { GlossaryPage } from "./pages/GlossaryPage";
@@ -83,6 +84,7 @@ const SCREENS: {
   { path: "/users", label: "사용자", element: <UsersPage />, needs: "USER_MANAGE", group: "운영", icon: "users" },
   { path: "/sources", label: "소스", element: <SourcesPage />, needs: "SYSTEM", group: "운영", icon: "database" },
   { path: "/mock-mails", label: "모의 발송함", element: <MockMailsPage />, needs: "SYSTEM", group: "운영", icon: "inbox" },
+  { path: "/backups", label: "백업", element: <BackupsPage />, needs: "SYSTEM", group: "운영", icon: "database" },
 ];
 
 // 위 띠의 수신함 링크와 안 읽은 알림의 수 (카드 B-28, D2 AD-455). 수는 서버가 센 것이다 (getNotificationCount).

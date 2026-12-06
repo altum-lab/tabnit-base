@@ -19,10 +19,19 @@ import java.util.Objects;
  *        바뀐 것을 모르면 null (D2 AD-291)
  * @param changedRelationTypes 그 행에서 바뀐 관계 유형의 이름. 바뀐 것을 모르면 null.
  *        속성과 관계 유형 가운데 하나라도 null 이면 바뀐 것을 모르는 변동이다
+ * @param recentChangeDates 그 주 개체에 일어난 변동들의 판의 적용일 (이 변동의 것을 넣는다. 철회된 변동은 뺀다). 되풀이된
+ *        변동에만 걸리는 규칙이 센다 (D2 AD-570). 지난 변동을 모르면 null
  */
 public record RuleChange(String changeEventId, RuleChangeKind kind, String primaryEntityId, List<String> targetEntityIds,
         LocalDate effectiveDate, String inputSourceId, List<String> changedAttributes,
-        List<String> changedRelationTypes) {
+        List<String> changedRelationTypes, List<LocalDate> recentChangeDates) {
+
+    /** 지난 변동을 모르는 변동. 되풀이를 가리는 규칙은 이 변동에서 평가에 실패한다 (D8 7절). */
+    public RuleChange(String changeEventId, RuleChangeKind kind, String primaryEntityId, List<String> targetEntityIds,
+            LocalDate effectiveDate, String inputSourceId, List<String> changedAttributes, List<String> changedRelationTypes) {
+        this(changeEventId, kind, primaryEntityId, targetEntityIds, effectiveDate, inputSourceId, changedAttributes,
+                changedRelationTypes, null);
+    }
 
     public RuleChange {
         Objects.requireNonNull(changeEventId, "변동 이벤트의 식별자는 반드시 있어야 합니다");
@@ -36,6 +45,7 @@ public record RuleChange(String changeEventId, RuleChangeKind kind, String prima
                     "적용일은 0001-01-01 부터 9999-12-31 까지만 받습니다: " + effectiveDate + ". 적용일을 확인하세요.");
         }
         targetEntityIds = List.copyOf(targetEntityIds);
+        recentChangeDates = recentChangeDates == null ? null : List.copyOf(recentChangeDates);
         if (changedAttributes == null || changedRelationTypes == null) {
             changedAttributes = null;
             changedRelationTypes = null;
@@ -50,6 +60,25 @@ public record RuleChange(String changeEventId, RuleChangeKind kind, String prima
     public RuleChange(String changeEventId, RuleChangeKind kind, String primaryEntityId, List<String> targetEntityIds,
             LocalDate effectiveDate) {
         this(changeEventId, kind, primaryEntityId, targetEntityIds, effectiveDate, null, null, null);
+    }
+
+    /**
+     * 그 주 개체에, 적용일에서 withinDays 일 전의 날부터 적용일까지 (두 끝을 넣는다) 일어난 변동의 수. 이 변동을 넣어 센다.
+     * 적용일 뒤의 날짜의 변동은 세지 않는다. 지난 변동을 모르면 부르지 않는다.
+     */
+    public int changesWithin(int withinDays) {
+        if (recentChangeDates == null) {
+            throw new IllegalStateException("지난 변동을 모르는 변동에서는 창 안의 변동을 셀 수 없습니다 (변동 이벤트 " + changeEventId
+                    + "). 지난 변동을 아는지 먼저 확인하세요.");
+        }
+        LocalDate from = effectiveDate.minusDays(withinDays);
+        int count = 0;
+        for (LocalDate date : recentChangeDates) {
+            if (!date.isBefore(from) && !date.isAfter(effectiveDate)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** 그 행에서 바뀐 것을 아는 변동인가. */

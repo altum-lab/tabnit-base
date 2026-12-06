@@ -2950,6 +2950,10 @@ export interface components {
             assigneeRole: string | null;
             /** @description 배정 표의 범위 값과 견줄, 조치의 대상의 속성의 이름. 적지 않았으면 null 이고 그 역할의 "그 밖"의 줄만 쓴다 */
             assigneeScopeProperty: string | null;
+            /** @description 되풀이된 변동에만 걸리는 규칙의 창의 길이 (일. D8 3절 "되풀이된 변동", D2 AD-570). 그 변동 대상에, 판의 적용일에서 이만큼 전의 날부터 적용일까지 (두 끝을 넣는다) 일어난 변동을 센다. 되풀이를 가리지 않으면 null. repeatAtLeast 와 함께 있거나 함께 없다 */
+            repeatWithinDays: number | null;
+            /** @description 그 창 안의 변동이 이 수 이상일 때 걸린다 (이번 변동을 넣어 센다). 되풀이를 가리지 않으면 null */
+            repeatAtLeast: number | null;
             /** @description 어느 입력 자료의 변동에 걸리는가. 비어 있으면 모든 입력 자료다 */
             inputSources: string[];
             changedAttributes: string[];

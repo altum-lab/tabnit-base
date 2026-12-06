@@ -61,6 +61,10 @@ final class RuleWriter {
             if (!changed.isEmpty()) {
                 lines.add(V + "whenChanged " + join(changed));
             }
+            if (rule.limitsRepeats()) {
+                lines.add(V + "repeatWithinDays " + rule.repeatWithinDays());
+                lines.add(V + "repeatAtLeast " + rule.repeatAtLeast());
+            }
             lines.add(V + "appliesTo " + subject(rule.appliesTo()));
             lines.add(V + "targetType " + iri(prefix, rule.targetType()));
             for (RuleCondition condition : rule.conditions()) {

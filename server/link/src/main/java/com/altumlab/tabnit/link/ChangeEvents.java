@@ -134,6 +134,32 @@ public class ChangeEvents {
         });
     }
 
+    /**
+     * 그 Pack 의 그 주 개체에 일어난 변동들의, 그 변동이 나온 판의 적용일 (카드 B-42, D2 AD-570). 읽기만 한다.
+     * 되풀이된 변동에만 걸리는 규칙이 세는 데 쓴다: 세는 것은 부르는 쪽이 rules 에 넘겨 한다.
+     *
+     * <p>철회된 변동은 뺀다 (없던 것으로 본다). 대기, 처리됨, 실패는 모두 넣는다: 변동이 일어난 것은 사실이다.
+     * 순서: 적용일이 이른 것부터, 같으면 변동 이벤트의 식별자의 글자 코드 순이다. 같은 날의 변동이 여럿이면 날짜가 여러 번 나온다.
+     *
+     * @param upTo 이 날짜까지의 적용일의 것만 (이 날짜를 넣는다)
+     * @param includingChangeEventId 철회됐어도 넣을 변동 이벤트 (평가하는 그 변동: 이번 것을 넣어 센다). 없으면 null
+     */
+    public List<java.time.LocalDate> changeDatesOf(String packId, String primaryEntityId, java.time.LocalDate upTo,
+            String includingChangeEventId) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(primaryEntityId, "주 개체의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(upTo, "기준 날짜는 반드시 있어야 합니다");
+        return jdbc.query("""
+                select d.effective_date
+                  from change_event e
+                  join edition d on d.id = e.edition_id
+                 where d.pack_id = ? and e.primary_entity_id = ? and (e.status <> 'WITHDRAWN' or e.id = ?)
+                   and d.effective_date <= ?
+                 order by d.effective_date, e.id collate "C"
+                """, (rs, n) -> rs.getObject(1, java.time.LocalDate.class), packId, primaryEntityId,
+                includingChangeEventId == null ? "" : includingChangeEventId, upTo);
+    }
+
     /** 변동 이벤트 하나. 없으면 비어 있다. */
     public Optional<ChangeEvent> find(String changeEventId) {
         Objects.requireNonNull(changeEventId, "변동 이벤트의 식별자는 반드시 있어야 합니다");

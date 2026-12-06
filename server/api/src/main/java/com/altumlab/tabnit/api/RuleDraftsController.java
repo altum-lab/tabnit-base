@@ -788,7 +788,8 @@ class RuleDraftsController {
 						before == null ? List.of() : before.changedAttributes(),
 						before == null ? List.of() : before.changedRelationTypes(), before == null ? null : before.dueFromSubject(),
 						before == null ? null : before.dueFromAttribute(), enabled, before == null ? null : before.assigneeRole(),
-						before == null ? null : before.assigneeScopeAttribute()));
+						before == null ? null : before.assigneeScopeAttribute(), before == null ? null : before.repeatWithinDays(),
+						before == null ? null : before.repeatAtLeast()));
 			}
 			return new Parsed(new com.altumlab.tabnit.pack.DecisionTableDefinition(tableNo, label, uniqueRows, columns,
 					rowRules.stream().map(RuleDefinition::ruleNo).toList()), rowRules);
@@ -909,6 +910,14 @@ class RuleDraftsController {
 			if (!(rule.get("enabled") instanceof Boolean)) {
 				throw invalid("rule.enabled", "켜져 있는지를 true 나 false 로 적으세요.");
 			}
+			// 되풀이의 창과 수 (D2 AD-570): 함께 적거나 함께 비우고, 범위 안의 정수다.
+			Integer repeatWithinDays = optionalInteger(rule, "repeatWithinDays", "rule.repeatWithinDays", 0,
+					RuleDefinition.MAX_REPEAT_WITHIN_DAYS);
+			Integer repeatAtLeast = optionalInteger(rule, "repeatAtLeast", "rule.repeatAtLeast", RuleDefinition.MIN_REPEAT_AT_LEAST,
+					RuleDefinition.MAX_REPEAT_AT_LEAST);
+			if ((repeatWithinDays == null) != (repeatAtLeast == null)) {
+				throw invalid("rule.repeatWithinDays", "되풀이의 창의 길이 (repeatWithinDays)와 변동의 수 (repeatAtLeast)는 함께 적거나 함께 비웁니다.");
+			}
 			return new RuleDefinition(required(rule, "ruleNo", "rule.ruleNo"), required(rule, "label", "rule.label"),
 					integer(rule, "priority", "rule.priority"), kinds,
 					named(RuleSubject.class, required(rule, "appliesTo", "rule.appliesTo"), "rule.appliesTo"),
@@ -919,7 +928,7 @@ class RuleDraftsController {
 					optionalNamed(RuleSubject.class, optional(rule, "dueFromSubject", "rule.dueFromSubject"), "rule.dueFromSubject"),
 					optional(rule, "dueFromProperty", "rule.dueFromProperty"),
 					!(rule.get("enabled") instanceof Boolean enabled) || enabled, optional(rule, "assigneeRole", "rule.assigneeRole"),
-					optional(rule, "assigneeScopeProperty", "rule.assigneeScopeProperty"));
+					optional(rule, "assigneeScopeProperty", "rule.assigneeScopeProperty"), repeatWithinDays, repeatAtLeast);
 		}
 
 		private static Map<?, ?> map(Object value, String field) {
@@ -979,6 +988,17 @@ class RuleDraftsController {
 		private static int integer(Map<?, ?> from, String key, String field) {
 			if (!(from.get(key) instanceof Integer number)) {
 				throw invalid(field, "정수가 없거나 틀렸습니다. 정수를 넣어 다시 보내세요.");
+			}
+			return number;
+		}
+
+		private static Integer optionalInteger(Map<?, ?> from, String key, String field, int least, int most) {
+			Object value = from.get(key);
+			if (value == null) {
+				return null;
+			}
+			if (!(value instanceof Integer number) || number < least || number > most) {
+				throw invalid(field, least + " 부터 " + most + " 까지의 정수를 넣거나 비워 다시 보내세요.");
 			}
 			return number;
 		}

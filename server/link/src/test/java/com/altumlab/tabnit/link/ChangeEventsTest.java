@@ -248,6 +248,42 @@ class ChangeEventsTest {
         assertThat(events.find("e-find|src|2|없는 키")).isEmpty();
     }
 
+    // ── B-42: 주 개체의 지난 변동의 적용일 (D2 AD-570) ─────────────────────────────
+
+    @Test
+    void 주_개체에_일어난_변동들의_적용일을_기준_날짜까지_철회된_것을_빼고_날짜_순으로_준다() {
+        LocalDate d3 = LocalDate.parse("2026-09-01");
+        PackDefinition pack = pack("e-dates", "src");
+        // 첫 판은 변동을 만들지 않는다. 둘째 판 (D2)과 셋째 판 (d3)에서 B-1 이 바뀐다. B-2 는 둘째 판에서만 바뀐다.
+        put(pack, "src", D1, AT, "code,title\nB-1,하나\nB-2,둘\n");
+        put(pack, "src", D2, AT.plusSeconds(1), "code,title\nB-1,고침\nB-2,둘 고침\n");
+        put(pack, "src", d3, AT.plusSeconds(2), "code,title\nB-1,다시 고침\nB-2,둘 고침\n");
+        // 다른 Pack 의 같은 키의 개체는 섞이지 않는다.
+        PackDefinition other = pack("e-dates-other", "src");
+        put(other, "src", D1, AT, "code,title\nB-1,하나\n");
+        put(other, "src", D2, AT.plusSeconds(1), "code,title\nB-1,고침\n");
+        String entity = "e-dates|Base|B-1";
+
+        assertThat(events.changeDatesOf("e-dates", entity, d3, null)).containsExactly(D2, d3);
+        // 기준 날짜를 넣고, 그 뒤의 것은 뺀다.
+        assertThat(events.changeDatesOf("e-dates", entity, D2, null)).containsExactly(D2);
+        assertThat(events.changeDatesOf("e-dates", entity, D2.minusDays(1), null)).isEmpty();
+        assertThat(events.changeDatesOf("e-dates", "e-dates|Base|B-2", d3, null)).containsExactly(D2);
+        assertThat(events.changeDatesOf("e-dates", "e-dates|Base|없는 개체", d3, null)).isEmpty();
+        // 대기, 처리됨, 실패는 모두 센다.
+        events.markProcessed("e-dates|src|2|B-1");
+        events.markFailed("e-dates|src|3|B-1", ChangeFailedStage.RULES, "RULE_FAILED");
+        assertThat(events.changeDatesOf("e-dates", entity, d3, null)).containsExactly(D2, d3);
+        // 철회된 변동은 빼고, 평가하는 그 변동은 철회됐어도 넣는다. 되돌리면 다시 센다.
+        events.withdraw("e-dates|src|2|B-1", "e-operator", AT.plusSeconds(10), "지어낸 사유");
+        assertThat(events.changeDatesOf("e-dates", entity, d3, null)).containsExactly(d3);
+        assertThat(events.changeDatesOf("e-dates", entity, d3, "e-dates|src|2|B-1")).containsExactly(D2, d3);
+        events.restore("e-dates|src|2|B-1", "e-operator", AT.plusSeconds(11), "지어낸 사유");
+        assertThat(events.changeDatesOf("e-dates", entity, d3, null)).containsExactly(D2, d3);
+        // 두 번 읽어도 같다.
+        assertThat(events.changeDatesOf("e-dates", entity, d3, null)).isEqualTo(events.changeDatesOf("e-dates", entity, d3, null));
+    }
+
     // ── 표시 ───────────────────────────────────────────────────
 
     @Test

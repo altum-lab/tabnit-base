@@ -235,8 +235,18 @@ public class RuleEvaluator {
                 if (!change.changedItemsKnown()) {
                     throw new RuleFailed(new RuleFailure(rule.ruleNo(), "CHANGED_ITEMS_UNKNOWN", null, null, null));
                 }
-                return rule.changedAttributes().stream().anyMatch(change.changedAttributes()::contains)
-                        || rule.changedRelationTypes().stream().anyMatch(change.changedRelationTypes()::contains);
+                if (rule.changedAttributes().stream().noneMatch(change.changedAttributes()::contains)
+                        && rule.changedRelationTypes().stream().noneMatch(change.changedRelationTypes()::contains)) {
+                    return false;
+                }
+            }
+            // 되풀이된 변동에만 걸리는 규칙 (D8 3절 "되풀이된 변동", D2 AD-570): 그 변동 대상에 창 안의 변동이 적은 수 이상인가.
+            // 규칙이 가리는데 변동이 지난 변동을 모르면, 조용히 건너뛰지 않고 실패로 알린다.
+            if (rule.limitsRepeats()) {
+                if (change.recentChangeDates() == null) {
+                    throw new RuleFailed(new RuleFailure(rule.ruleNo(), "CHANGE_HISTORY_UNKNOWN", null, null, null));
+                }
+                return change.changesWithin(rule.repeatWithinDays()) >= rule.repeatAtLeast();
             }
             return true;
         }

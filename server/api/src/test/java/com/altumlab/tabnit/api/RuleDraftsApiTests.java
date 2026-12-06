@@ -421,6 +421,75 @@ class RuleDraftsApiTests {
 				"$.total")).isZero();
 	}
 
+	@Test
+	void 되풀이를_적은_규칙은_그_대상에_창_안의_변동이_적은_수_이상일_때만_조치를_만든다() throws Exception {
+		// 첫 판은 변동을 만들지 않는다 (D2 AD-148). 시험용 Pack 의 운영지침 G-01 은 2026-03-01 의 판에서 바뀐다. 거기에
+		// 2026-03-20 의 판을 하나 더 올려 한 번 더 바꾼다 (19일 뒤). 첫 규칙 (지침이 바뀌면 사업의 운영 계획을 점검한다)에
+		// 되풀이를 적는다: 30일의 창이면 03-20 의 변동에서 둘이라 걸리고, 10일의 창이면 하나라 걸리지 않는다.
+		Map<String, Integer> created = new LinkedHashMap<>();
+		for (int days : new int[] { 30, 10 }) {
+			String packId = "rw-repeat-" + days;
+			Path pack = PackCopies.load(this.dataSource, this.temp, packId,
+					text -> text.replace("tabnit:ruleNo \"0001\" ;", "tabnit:ruleNo \"0001\" ;\n    tabnit:repeatWithinDays " + days
+							+ " ;\n    tabnit:repeatAtLeast 2 ;"));
+			for (String[] edition : EDITIONS) {
+				upload(pack, packId, edition);
+			}
+			String definition = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+			assertThat(JsonPath.<List<Integer>>read(definition, "$.rules[?(@.ruleNo == '0001')].repeatWithinDays")).containsExactly(days);
+			assertThat(JsonPath.<List<Integer>>read(definition, "$.rules[?(@.ruleNo == '0001')].repeatAtLeast")).containsExactly(2);
+			assertThat(JsonPath.<List<Integer>>read(definition, "$.rules[?(@.ruleNo == '0002')].repeatWithinDays"))
+				.containsExactly((Integer) null);
+			int before = ruleActions(packId, "0001");
+			// 지어낸 셋째 판: G-01 의 점검 주기만 다시 바꾼다.
+			String third = Files.readString(pack.resolve("data/guideline-v2.csv"), StandardCharsets.UTF_8)
+				.replace("G-01,방문 건강 관리 운영 기준,14", "G-01,방문 건강 관리 운영 기준,7");
+			this.mvc.perform(multipart("/api/v1/editions").with(user("rw-loader").roles(TestRoles.ADMIN_NAMES)).with(csrf())
+					.param("packId", packId).param("inputSourceId", "guideline").param("effectiveDate", "2026-03-20")
+					.file(new MockMultipartFile("file", "guideline-v3.csv", "text/csv", third.getBytes(StandardCharsets.UTF_8))))
+				.andExpect(status().isOk());
+			created.put(packId, ruleActions(packId, "0001") - before);
+			// 처리되지 않은 변동이 없다: 되풀이를 가리는 규칙이 지난 변동을 몰라 실패하지 않았다.
+			assertThat(JsonPath.<List<Object>>read(body(get("/api/v1/unprocessed-changes").param("packId", packId), AUTHOR),
+					"$.changes")).isEmpty();
+		}
+		// 셋째 판의 변동에서: 30일의 창은 걸려 조치가 생기고, 10일의 창은 걸리지 않는다.
+		assertThat(created.get("rw-repeat-30")).isPositive();
+		assertThat(created.get("rw-repeat-10")).isZero();
+	}
+
+	private int ruleActions(String packId, String ruleNo) throws Exception {
+		String actions = body(get("/api/v1/actions").param("packId", packId).param("limit", "200"), AUTHOR);
+		return JsonPath.<List<String>>read(actions, "$.actions[?(@.ruleNo == '" + ruleNo + "')].ruleNo").size();
+	}
+
+	@Test
+	void 되풀이의_창과_수를_작업_사본의_규칙에_넣고_글로_옮기고_틀린_것은_거부한다() throws Exception {
+		String packId = "rw-repeat-draft";
+		load(packId);
+		String before = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		Map<String, Object> rule = new LinkedHashMap<>(JsonPath.<Map<String, Object>>read(before, "$.rules[0]"));
+		rule.put("repeatWithinDays", 30);
+		rule.put("repeatAtLeast", 3);
+		String saved = body(call("/api/v1/rule-draft-rules", Map.of("packId", packId, "rule", rule)), AUTHOR);
+		assertThat(JsonPath.<List<Integer>>read(saved, "$.draft.rules[?(@.rule.ruleNo == '" + rule.get("ruleNo") + "')].rule.repeatAtLeast"))
+			.containsExactly(3);
+		String text = JsonPath.read(body(call("/api/v1/rule-dsl-texts", Map.of("rule", rule)), AUTHOR), "$.text");
+		assertThat(text).contains("되풀이 30일 3번");
+		assertThat(JsonPath.<Integer>read(body(call("/api/v1/rule-dsl-rules", Map.of("text", text)), AUTHOR), "$.rule.repeatWithinDays"))
+			.isEqualTo(30);
+		// 하나만 적거나 범위를 벗어나면 400.
+		Map<String, Object> half = new LinkedHashMap<>(rule);
+		half.put("repeatAtLeast", null);
+		send(call("/api/v1/rule-draft-rules", Map.of("packId", packId, "rule", half)), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_RULE")));
+		Map<String, Object> once = new LinkedHashMap<>(rule);
+		once.put("repeatAtLeast", 1);
+		send(call("/api/v1/rule-draft-rules", Map.of("packId", packId, "rule", once)), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.field", is("rule.repeatAtLeast")));
+	}
+
 	private void upload(Path pack, String packId, String[] edition) throws Exception {
 		Path file = pack.resolve("data/" + edition[1]);
 		this.mvc.perform(multipart("/api/v1/editions").with(user("rw-loader").roles(TestRoles.ADMIN_NAMES)).with(csrf())

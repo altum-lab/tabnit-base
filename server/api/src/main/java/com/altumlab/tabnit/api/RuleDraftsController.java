@@ -48,7 +48,8 @@ class RuleDraftsController {
 
 	static final String[] PATHS = { PATH, "/api/v1/rule-drafts", "/api/v1/rule-draft-rules", "/api/v1/rule-draft-rule-removals",
 			"/api/v1/rule-draft-submissions", "/api/v1/rule-draft-decisions", "/api/v1/rule-draft-discards",
-			"/api/v1/rule-draft-checks", "/api/v1/rule-draft-deployments" };
+			"/api/v1/rule-draft-checks", "/api/v1/rule-draft-deployments", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
+			"/api/v1/rule-drl-exports" };
 
 	/** 사전 점검에서 다시 평가하는 저장된 변동의 한도. 가장 최근의 것부터 이만큼이다. */
 	static final int MAX_REPLAYED = 500;
@@ -239,6 +240,85 @@ class RuleDraftsController {
 					.stream()
 					.map(warning -> new PackLoadResponse.Warning(warning.file(), warning.item(), warning.message()))
 					.toList());
+	}
+
+	// ── 한국어 DSL 과 DRL 내보내기 (카드 B-39, D2 AD-567) ────────────────────────────────
+
+	/** 규격의 RuleDslText. */
+	record DslText(String text) {
+	}
+
+	record DslRule(PackDefinitionResponse.Rule rule) {
+	}
+
+	/** 규칙 하나를 한국어 DSL 의 글로 옮긴다 (규격의 renderRuleDsl). 글의 모양은 pack 이 정한다. 저장하지 않는다. */
+	@PostMapping("/api/v1/rule-dsl-texts")
+	@Audited(action = "renderRuleDsl")
+	DslText renderDsl(@RequestBody Map<String, Object> request) {
+		return new DslText(com.altumlab.tabnit.pack.RuleDsl.write(RuleRequests.rule(request.get("rule"))));
+	}
+
+	/** 한국어 DSL 의 글을 규칙 하나로 읽는다 (규격의 parseRuleDsl). 저장하지 않는다. */
+	@PostMapping("/api/v1/rule-dsl-rules")
+	@Audited(action = "parseRuleDsl")
+	DslRule parseDsl(@RequestBody Map<String, Object> request) {
+		if (!(request.get("text") instanceof String text) || text.length() > 20000) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "text",
+					"규칙의 글 (text)이 없거나 너무 깁니다. 20000자 이하의 글을 넣어 다시 보내세요.");
+		}
+		try {
+			return new DslRule(PackDefinitionResponse.rule(com.altumlab.tabnit.pack.RuleDsl.parse(text)));
+		}
+		catch (com.altumlab.tabnit.pack.RuleDslException e) {
+			throw new RuleDslProblem(e.problems());
+		}
+	}
+
+	/** 규칙의 글을 읽지 못했다. 어느 줄이 왜 틀렸는지를 응답에 함께 담는다. */
+	static final class RuleDslProblem extends ApiProblemException {
+
+		private static final long serialVersionUID = 1L;
+
+		private final transient List<com.altumlab.tabnit.pack.RuleDslException.Problem> lines;
+
+		RuleDslProblem(List<com.altumlab.tabnit.pack.RuleDslException.Problem> lines) {
+			super(HttpStatus.BAD_REQUEST, "INVALID_RULE_DSL", "text", "규칙의 글을 읽지 못했습니다. 문제 " + lines.size()
+					+ "건을 고친 뒤 다시 보내세요: " + String.join(" ", lines.stream()
+						.map(line -> (line.line() > 0 ? line.line() + "번째 줄: " : "") + line.message())
+						.toList()));
+			this.lines = List.copyOf(lines);
+		}
+
+		List<com.altumlab.tabnit.pack.RuleDslException.Problem> lines() {
+			return this.lines;
+		}
+	}
+
+	/** Pack 의 규칙을 DRL 의 모양의 글로 내려받는다 (규격의 exportRuleDrl). 제품은 DRL 을 읽거나 실행하지 않는다. */
+	@GetMapping("/api/v1/rule-drl-exports")
+	@Audited(action = "exportRuleDrl", params = { "packId", "source" })
+	org.springframework.http.ResponseEntity<byte[]> exportDrl(@RequestParam(required = false) String packId,
+			@RequestParam(required = false) String source) {
+		String name = requirePackId(packId);
+		if (source != null && !source.equals("LOADED") && !source.equals("DRAFT")) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_SOURCE", "source",
+					"source 의 값이 틀렸습니다. LOADED (지금 적재된 규칙)나 DRAFT (작업 사본의 규칙)를 넣어 다시 보내세요.");
+		}
+		PackDefinition stored = stored(name);
+		boolean draft = "DRAFT".equals(source);
+		List<RuleDefinition> rules = !draft ? stored.rules()
+				: guarded(() -> this.drafts.find(name, this.clock.instant()))
+					.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_DRAFT_NOT_FOUND", null,
+							"Pack " + name + " 의 작업 사본이 없습니다. 작업 사본을 먼저 만들거나 source 를 LOADED 로 보내세요."))
+					.rules();
+		byte[] body = com.altumlab.tabnit.pack.RuleDrl.write(name, rules).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		String file = name + (draft ? "-draft" : "-v" + stored.packVersion()) + ".drl";
+		return org.springframework.http.ResponseEntity.ok()
+			.contentType(new org.springframework.http.MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8))
+			.header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+					org.springframework.http.ContentDisposition.attachment().filename(file, java.nio.charset.StandardCharsets.UTF_8)
+						.build().toString())
+			.body(body);
 	}
 
 	// ── 사전 점검 ─────────────────────────────────────────────────────────────
@@ -487,6 +567,31 @@ class RuleDraftsController {
 				if (hasValues && compareTo != null && !"VALUE".equals(compareTo)) {
 					throw invalid(at + ".values", "판의 적용일이나 다른 속성과 견주는 조건에는 값을 적지 않습니다.");
 				}
+				String operator = optional(condition, "operator", at + ".operator");
+				String typeIs = optional(condition, "typeIs", at + ".typeIs");
+				String subject = required(condition, "subject", at + ".subject");
+				boolean linked = optional(condition, "linkedBy", at + ".linkedBy") != null;
+				if (onAttribute == (typeIs != null)) {
+					throw invalid(at, "조건은 유형을 보거나 (typeIs) 속성을 보거나 (attributeName) 둘 가운데 하나입니다. 하나만 적으세요.");
+				}
+				if (onAttribute && operator == null) {
+					throw invalid(at + ".operator", "속성을 보는 조건에는 비교 (operator)를 적으세요.");
+				}
+				boolean presence = "HAS_VALUE".equals(operator) || "HAS_NO_VALUE".equals(operator);
+				boolean toValue = compareTo == null || "VALUE".equals(compareTo);
+				if (presence && (hasValues || !toValue)) {
+					throw invalid(at, "값이 있는지를 보는 비교에는 값도 견줄 것도 적지 않습니다.");
+				}
+				if (onAttribute && !presence && toValue && !hasValues) {
+					throw invalid(at + ".values", "견줄 값을 적으세요.");
+				}
+				if ("ATTRIBUTE".equals(compareTo) && (optional(condition, "compareSubject", at + ".compareSubject") == null
+						|| optional(condition, "compareAttributeName", at + ".compareAttributeName") == null)) {
+					throw invalid(at, "다른 속성과 견줄 때는 견줄 대상 (compareSubject)과 견줄 속성 (compareAttributeName)을 함께 적으세요.");
+				}
+				if ("LINKED_TARGET".equals(subject) != linked) {
+					throw invalid(at + ".linkedBy", "이어진 관계 유형 (linkedBy)은 이어진 대상 (LINKED_TARGET)을 보는 조건에만, 반드시 적습니다.");
+				}
 				if (!"ATTRIBUTE".equals(compareTo) && (optional(condition, "compareSubject", at + ".compareSubject") != null
 						|| optional(condition, "compareAttributeName", at + ".compareAttributeName") != null)) {
 					throw invalid(at, "견줄 대상과 견줄 속성은 다른 속성과 견줄 때 (compareTo 가 ATTRIBUTE)만 적습니다.");
@@ -512,6 +617,13 @@ class RuleDraftsController {
 			if ((optional(rule, "dueFromSubject", "rule.dueFromSubject") == null) != (optional(rule, "dueFromProperty",
 					"rule.dueFromProperty") == null)) {
 				throw invalid("rule.dueFromSubject", "기한을 세는 대상 (dueFromSubject)과 날짜 속성 (dueFromProperty)은 함께 적거나 함께 비웁니다.");
+			}
+			if ("LINKED_TARGET".equals(rule.get("appliesTo"))) {
+				throw invalid("rule.appliesTo", "조치의 대상은 변동 대상 (CHANGE_TARGET)이나 영향 대상 (IMPACT_TARGET)입니다.");
+			}
+			if (optional(rule, "assigneeRole", "rule.assigneeRole") == null
+					&& optional(rule, "assigneeScopeProperty", "rule.assigneeScopeProperty") != null) {
+				throw invalid("rule.assigneeScopeProperty", "범위를 견줄 속성은 담당자를 정하는 역할 (assigneeRole)과 함께 적습니다.");
 			}
 			if (!(rule.get("enabled") instanceof Boolean)) {
 				throw invalid("rule.enabled", "켜져 있는지를 true 나 false 로 적으세요.");

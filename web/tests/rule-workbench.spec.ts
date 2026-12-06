@@ -49,6 +49,26 @@ test("작업 사본을 만들어 규칙을 끄고 더하고, 사전 점검을 �
   await form.getByRole("button", { name: "작업 사본에 저장" }).click();
   await expect(rules.locator(`tr[data-rule-no="${"9".repeat(first.ruleNo.length)}"]`)).toHaveAttribute("data-state", "ADDED");
 
+  // B-39: 규칙을 한국어 DSL 로 고친다. 서버가 옮긴 글에서 우선순위의 줄을 고쳐 반영하면 폼과 저장된 규칙이 바뀐다.
+  // 틀린 글은 서버가 준 줄과 까닭을 보인다.
+  await row.getByRole("button", { name: "고치기" }).click();
+  await form.getByRole("button", { name: "한국어 DSL 로 쓰기" }).click();
+  const text = form.getByRole("textbox", { name: /규칙의 글/ });
+  await expect(text).toHaveValue(new RegExp(`^규칙 ${first.ruleNo} `));
+  const written = await text.inputValue();
+  await text.fill(written.replace(/^우선순위 .*$/m, "우선순위 높음"));
+  await form.getByRole("button", { name: "글을 읽어 폼에 반영" }).click();
+  await expect(form.getByTestId("dsl-problem").locator("li[data-line]").first()).toContainText("우선순위");
+  await text.fill(written.replace(/^우선순위 .*$/m, "우선순위 7"));
+  await form.getByRole("button", { name: "글을 읽어 폼에 반영" }).click();
+  await expect(form.getByRole("spinbutton", { name: "우선순위" })).toHaveValue("7");
+  await form.getByRole("button", { name: "작업 사본에 저장" }).click();
+  await expect(row.locator("td").nth(3)).toHaveText("7");
+
+  // DRL 로 받기: 서버가 준 이름의 파일이다.
+  const [received] = await Promise.all([page.waitForEvent("download"), screen.getByRole("button", { name: "작업 사본을 DRL 로 받기" }).click()]);
+  expect(received.suggestedFilename()).toBe(`${PACK_ID}-draft.drl`);
+
   // 사전 점검: 점검 셋이 서버가 준 차례로 보인다.
   await screen.getByRole("button", { name: "사전 점검" }).click();
   const checks = screen.getByTestId("workbench-checks");

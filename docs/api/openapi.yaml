@@ -2544,6 +2544,115 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /api/v1/rule-dsl-texts:
+    post:
+      operationId: renderRuleDsl
+      summary: 규칙 하나를 한국어 DSL 의 글로 옮긴다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 아무것도 저장하지 않는다. 규칙 워크벤치가 폼의 규칙을 글로 바꿔 보일 때
+        쓴다. 글의 문법은 D8 의 부록 "한국어 DSL" 이다 (한 줄이 한 절). 모양이 틀린 규칙은 400 (INVALID_RULE). 뜻이 맞는지
+        (유형과 속성이 있는가)는 보지 않는다: 작업 사본에 넣을 때 본다 (D2 AD-567)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rule]
+              properties:
+                rule:
+                  $ref: '#/components/schemas/PackRule'
+      responses:
+        '200':
+          description: 옮긴 글
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDslText'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-dsl-rules:
+    post:
+      operationId: parseRuleDsl
+      summary: 한국어 DSL 의 글을 규칙 하나로 읽는다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 아무것도 저장하지 않는다. 글의 모양이 틀리면 400 (INVALID_RULE_DSL)이고
+        lines 에 어느 줄이 왜 틀렸는지가 모두 있다 (줄을 가리킬 수 없는 문제는 line 이 0). 읽은 규칙은 작업 사본에 넣는 호출
+        (saveRuleDraftRule)에 그대로 보낸다
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  maxLength: 20000
+      responses:
+        '200':
+          description: 읽은 규칙
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rule]
+                properties:
+                  rule:
+                    $ref: '#/components/schemas/PackRule'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-drl-exports:
+    get:
+      operationId: exportRuleDrl
+      summary: Pack 의 규칙을 DRL 의 모양의 글로 내려받는다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 규칙을 Drools 의 규칙 글 (DRL)의 모양으로 옮긴 글이다: 검토하거나 다른
+        도구로 옮길 때의 바탕이다. 제품은 DRL 을 읽거나 실행하지 않는다 (D2 AD-567). source 가 LOADED 면 지금 적재된 규칙,
+        DRAFT 면 작업 사본의 규칙이다 (작업 사본이 없으면 404, RULE_DRAFT_NOT_FOUND). 규칙 번호 순이다
+      parameters:
+        - name: packId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [LOADED, DRAFT]
+            default: LOADED
+      responses:
+        '200':
+          description: DRL 의 모양의 글. 파일 이름은 Content-Disposition 에 있다
+          content:
+            text/plain:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
   /api/v1/editions:
     get:
       operationId: listEditions
@@ -5839,6 +5948,13 @@ components:
                 type: string
               label:
                 type: string
+    RuleDslText:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: 한국어 DSL 의 글 (D8 의 부록). 한 줄이 한 절이다
     RuleDraftChecks:
       type: object
       required: [packId, deployable, nextVersion, changeCount, checks, evaluatedChangeEvents, truncated, actionDifferences]
@@ -8556,7 +8672,7 @@ components:
         code:
           type: string
           description: 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
-          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, CHANGE_EVENT_WITHDRAWAL_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID, MISSING_ENTITY_TYPE, UNKNOWN_ENTITY_TYPE, MISSING_KEY, INVALID_KEY, INVALID_VALUES, UNKNOWN_ATTRIBUTE, MISSING_ATTRIBUTE, MISSING_ATTRIBUTE_VALUE, INVALID_ATTRIBUTE, INVALID_ATTRIBUTE_VALUE, INVALID_VALUE, CONSTRAINT_VIOLATION, ENTITY_EXISTS, MISSING_QUARANTINED_ROW_ID, QUARANTINED_ROW_NOT_FOUND, MISSING_UNREADABLE_ROW_ID, UNREADABLE_ROW_NOT_FOUND, UNREADABLE_ROW_ALREADY_CLOSED, BACKUP_NOT_CONFIGURED, BACKUP_BUSY, BACKUP_FAILED, INVALID_BACKUP_NAME, INVALID_BACKUP_PART, BACKUP_EXISTS, INVALID_BACKUP_SUMMARY, BACKUP_SUMMARY_MISSING, BACKUP_TOO_LARGE, BACKUP_FILE_MISMATCH, BACKUP_FILE_UNREADABLE, BACKUP_NOT_FOUND, RESTORE_NOT_CONFIRMED, BACKUP_NOT_RESTORABLE, RESTORE_FAILED, RESTORING, QUARANTINE_ALREADY_DECIDED, INVALID_REMEMBER, INVALID_RELATION, INVALID_RELATIONS, MISSING_RELATION_TYPE, INVALID_RELATION_END, INVALID_REPLACE_EXISTING, UNKNOWN_RELATION_TYPE, RELATION_TYPE_MISMATCH, SELF_RELATION, RELATION_END_NOT_FOUND, RELATION_NOT_ENDABLE, RELATION_NOT_FOUND, NOTHING_TO_RELEASE, PACK_LOAD_ARCHIVE_NOT_FOUND, RELATION_NOT_OF_ENTITY, INVALID_RULE_ID, INVALID_ACTIVE, QUARANTINE_RULE_NOT_FOUND, QUARANTINE_RULE_ALREADY_DISABLED, QUARANTINE_RELEASE_REJECTED, MISSING_MANIFEST, MISSING_SIGNATURE, RULE_DRAFT_EXISTS, RULE_DRAFT_NOT_FOUND, RULE_DRAFT_NO_ARCHIVE, RULE_DRAFT_NOT_EDITABLE, RULE_NOT_FOUND, RULE_DRAFT_NOTHING_CHANGED, RULE_DRAFT_NOT_IN_REVIEW, RULE_DRAFT_SAME_PERSON, RULE_DRAFT_NOT_APPROVED, RULE_DRAFT_PACK_CHANGED, RULE_DRAFT_CHECK_FAILED, RULE_DRAFT_NEEDS_LOGIN, INVALID_RULE]
+          enum: [MISSING_ENTITY_ID, INVALID_AS_OF, ENTITY_NOT_FOUND, MISSING_LOGIN_ID, MISSING_PASSWORD, LOGIN_FAILED, MISSING_PACK_ID, MISSING_INPUT_SOURCE_ID, MISSING_EFFECTIVE_DATE, INVALID_EFFECTIVE_DATE, MISSING_FILE, INVALID_EDITION, PACK_NOT_FOUND, INPUT_SOURCE_NOT_FOUND, FILE_TOO_LARGE, EDITION_REJECTED, INVALID_STATUS, MISSING_ACTION_ID, INVALID_ACTION_ID, ACTION_NOT_FOUND, INVALID_BODY, MISSING_DECISION, MISSING_EXPECTED_REVISION, INVALID_EXPECTED_REVISION, INVALID_ASSIGNEE, INVALID_UNASSIGNED, MISSING_ASSIGNEE, MISSING_EXPECTED_ASSIGNMENT_REVISION, INVALID_EXPECTED_ASSIGNMENT_REVISION, UNKNOWN_ASSIGNEE, ACTION_ASSIGNMENT_CONFLICT, INVALID_UNREAD_ONLY, INVALID_NOTIFICATION_IDS, INVALID_DECISION, INVALID_NOTE, ACTION_DECISION_CONFLICT, INVALID_RULE_NO, INVALID_ITEMS, ACTION_BULK_DECISION_CONFLICT, INVALID_SEQ, PACK_LOAD_NOT_FOUND, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_REJECTED, INVALID_ROLE, INVALID_CHANGE, USER_REJECTED, USER_EXISTS, USER_NOT_FOUND, USER_CHANGE_REJECTED, CHANGE_EVENT_WITHDRAWAL_REJECTED, MISSING_CHANGE_EVENT_ID, INVALID_CHANGE_EVENT_ID, IMPACT_SCOPE_NOT_FOUND, UNAUTHENTICATED, FORBIDDEN, INTERNAL, INVALID_PACK_ID, PACK_FOLDER_NOT_FOUND, PACK_INVALID, PACK_CHANGE_REJECTED, INVALID_OFFSET, INVALID_LIMIT, INVALID_ENTITY_ID, MISSING_ENTITY_TYPE, UNKNOWN_ENTITY_TYPE, MISSING_KEY, INVALID_KEY, INVALID_VALUES, UNKNOWN_ATTRIBUTE, MISSING_ATTRIBUTE, MISSING_ATTRIBUTE_VALUE, INVALID_ATTRIBUTE, INVALID_ATTRIBUTE_VALUE, INVALID_VALUE, CONSTRAINT_VIOLATION, ENTITY_EXISTS, MISSING_QUARANTINED_ROW_ID, QUARANTINED_ROW_NOT_FOUND, MISSING_UNREADABLE_ROW_ID, UNREADABLE_ROW_NOT_FOUND, UNREADABLE_ROW_ALREADY_CLOSED, BACKUP_NOT_CONFIGURED, BACKUP_BUSY, BACKUP_FAILED, INVALID_BACKUP_NAME, INVALID_BACKUP_PART, BACKUP_EXISTS, INVALID_BACKUP_SUMMARY, BACKUP_SUMMARY_MISSING, BACKUP_TOO_LARGE, BACKUP_FILE_MISMATCH, BACKUP_FILE_UNREADABLE, BACKUP_NOT_FOUND, RESTORE_NOT_CONFIRMED, BACKUP_NOT_RESTORABLE, RESTORE_FAILED, RESTORING, QUARANTINE_ALREADY_DECIDED, INVALID_REMEMBER, INVALID_RELATION, INVALID_RELATIONS, MISSING_RELATION_TYPE, INVALID_RELATION_END, INVALID_REPLACE_EXISTING, UNKNOWN_RELATION_TYPE, RELATION_TYPE_MISMATCH, SELF_RELATION, RELATION_END_NOT_FOUND, RELATION_NOT_ENDABLE, RELATION_NOT_FOUND, NOTHING_TO_RELEASE, PACK_LOAD_ARCHIVE_NOT_FOUND, RELATION_NOT_OF_ENTITY, INVALID_RULE_ID, INVALID_ACTIVE, QUARANTINE_RULE_NOT_FOUND, QUARANTINE_RULE_ALREADY_DISABLED, QUARANTINE_RELEASE_REJECTED, MISSING_MANIFEST, MISSING_SIGNATURE, RULE_DRAFT_EXISTS, RULE_DRAFT_NOT_FOUND, RULE_DRAFT_NO_ARCHIVE, RULE_DRAFT_NOT_EDITABLE, RULE_NOT_FOUND, RULE_DRAFT_NOTHING_CHANGED, RULE_DRAFT_NOT_IN_REVIEW, RULE_DRAFT_SAME_PERSON, RULE_DRAFT_NOT_APPROVED, RULE_DRAFT_PACK_CHANGED, RULE_DRAFT_CHECK_FAILED, RULE_DRAFT_NEEDS_LOGIN, INVALID_RULE, INVALID_RULE_DSL, INVALID_SOURCE]
         field:
           type: string
           description: 틀린 항목의 이름. 입력 오류일 때만 있다

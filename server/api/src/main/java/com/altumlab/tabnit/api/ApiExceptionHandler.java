@@ -43,6 +43,10 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 			// 등록하려는 개체가 어긴 제약을 모두 담는다 (D7 4절 "개체 등록").
 			problem.setProperty("violations", violated.violations());
 		}
+		if (e instanceof RuleDraftsController.RuleDslProblem dsl) {
+			// 규칙의 글의 어느 줄이 왜 틀렸는지를 모두 담는다 (D7 10절 "규칙 워크벤치").
+			problem.setProperty("lines", dsl.lines());
+		}
 		return problem;
 	}
 

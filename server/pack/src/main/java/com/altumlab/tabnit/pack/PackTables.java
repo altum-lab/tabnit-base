@@ -62,13 +62,27 @@ final class PackTables {
                 (rs, n) -> new AssignmentDefinition(rs.getString("role"), rs.getString("scope_value"),
                         rs.getString("assignee")),
                 packId);
+        List<DecisionTableDefinition> decisionTables = jdbc.query("""
+                select table_no, label, unique_rows from pack_decision_table where pack_id = ? order by table_no collate "C"
+                """, (rs, n) -> {
+            String tableNo = rs.getString("table_no");
+            List<DecisionTableDefinition.Column> columns = jdbc.query("""
+                    select subject, linked_relation_type, attribute_name, operator from pack_decision_table_column
+                     where pack_id = ? and table_no = ? order by position
+                    """, (c, m) -> new DecisionTableDefinition.Column(RuleSubject.valueOf(c.getString(1)), c.getString(2),
+                    c.getString(3), RuleOperator.valueOf(c.getString(4))), packId, tableNo);
+            List<String> rows = jdbc.queryForList(
+                    "select rule_no from pack_decision_table_row where pack_id = ? and table_no = ? order by position",
+                    String.class, packId, tableNo);
+            return new DecisionTableDefinition(tableNo, rs.getString("label"), rs.getBoolean("unique_rows"), columns, rows);
+        }, packId);
         List<PackDefinition> found = jdbc.query(
                 "select pack_id, label, default_max_depth, loaded_at, constraints, pack_version, format_version"
                         + " from pack_definition where pack_id = ?",
                 (rs, n) -> new PackDefinition(rs.getString("pack_id"), rs.getString("label"),
                         rs.getInt("default_max_depth"), rs.getTimestamp("loaded_at").toInstant(), entityTypes,
                         relationTypes, attributes, localizedLabels, mappings, rules, rs.getString("constraints"),
-                        assignments, rs.getString("pack_version"), rs.getInt("format_version")),
+                        assignments, rs.getString("pack_version"), rs.getInt("format_version"), decisionTables),
                 packId);
         return found.stream().findFirst();
     }
@@ -231,6 +245,23 @@ final class PackTables {
         for (AssignmentDefinition assignment : pack.assignments()) {
             jdbc.update("insert into pack_assignment (pack_id, role, scope_value, assignee) values (?, ?, ?, ?)",
                     pack.packId(), assignment.role(), assignment.scopeValue(), assignment.assignee());
+        }
+        // 결정표는 규칙을 가리킨다: 규칙을 넣은 뒤에 넣는다.
+        for (DecisionTableDefinition table : pack.decisionTables()) {
+            jdbc.update("insert into pack_decision_table (pack_id, table_no, label, unique_rows) values (?, ?, ?, ?)",
+                    pack.packId(), table.tableNo(), table.label(), table.uniqueRows());
+            for (int i = 0; i < table.columns().size(); i++) {
+                DecisionTableDefinition.Column column = table.columns().get(i);
+                jdbc.update("""
+                        insert into pack_decision_table_column (pack_id, table_no, position, subject, linked_relation_type,
+                                                                attribute_name, operator) values (?, ?, ?, ?, ?, ?, ?)
+                        """, pack.packId(), table.tableNo(), i + 1, column.subject().name(), column.linkedBy(),
+                        column.attributeName(), column.operator().name());
+            }
+            for (int i = 0; i < table.rowRuleNos().size(); i++) {
+                jdbc.update("insert into pack_decision_table_row (pack_id, table_no, position, rule_no) values (?, ?, ?, ?)",
+                        pack.packId(), table.tableNo(), i + 1, table.rowRuleNos().get(i));
+            }
         }
     }
 
@@ -454,6 +485,10 @@ final class PackTables {
     }
 
     void delete(String packId) {
+        // 결정표는 규칙을 가리키므로 규칙보다 먼저 지운다.
+        jdbc.update("delete from pack_decision_table_row where pack_id = ?", packId);
+        jdbc.update("delete from pack_decision_table_column where pack_id = ?", packId);
+        jdbc.update("delete from pack_decision_table where pack_id = ?", packId);
         // 규칙도 온톨로지의 정의를 가리키므로 먼저 지운다.
         jdbc.update("delete from pack_assignment where pack_id = ?", packId);
         jdbc.update("delete from pack_rule_input_source where pack_id = ?", packId);

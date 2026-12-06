@@ -150,7 +150,8 @@ class PackItemsTest {
         // 둘을 고친 뒤 이 목록에 더한다: 빠뜨리면 바뀐 것이 적재 이력에 남지 않는다.
         assertThat(Arrays.stream(PackDefinition.class.getRecordComponents()).map(component -> component.getName()))
             .containsExactly("packId", "label", "defaultMaxDepth", "loadedAt", "entityTypes", "relationTypes", "attributes",
-                    "localizedLabels", "mappings", "rules", "constraints", "assignments", "packVersion", "formatVersion");
+                    "localizedLabels", "mappings", "rules", "constraints", "assignments", "packVersion", "formatVersion",
+                    "decisionTables");
     }
 
     @Test

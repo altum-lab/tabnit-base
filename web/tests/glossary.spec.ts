@@ -183,6 +183,7 @@ function madeUpDefinition(parts: Partial<Definition>) {
     rules: [],
     constraints: "",
     assignments: [],
+    decisionTables: [],
     ...parts,
   };
 }

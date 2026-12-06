@@ -9,6 +9,7 @@ import { VerificationRunner } from "./VerificationRunner";
 import { can } from "../roles";
 import { Badge } from "../Badge";
 import { useLastPack } from "../lastPack";
+import { DecisionTableView } from "./DecisionTables";
 
 // Pack 정의 화면 (카드 B-19, D7 8절 "Pack 의 정의", D2 AD-415). 적재된 Pack 의 정의를 본다.
 // 서버의 listPacks 와 getPackDefinition (docs/api/openapi.yaml) 의 값을 그대로 보여 준다.
@@ -414,6 +415,18 @@ function Definition({
           ))}
         </tbody>
       </table>
+      {/* 결정표 (카드 B-40): 규칙을 묶은 표. 행의 규칙 번호가 조치의 근거의 규칙 번호다. 표가 없으면 이 칸을 보이지 않는다. */}
+      {definition.decisionTables.length > 0 && (
+        <section aria-label="결정표" data-testid="definition-decision-tables">
+          <h3>결정표</h3>
+          <p>
+            <small>규칙을 묶은 표입니다. 행은 규칙 하나이고, 조치의 근거의 규칙 번호가 그 행의 규칙 번호입니다. 맞는 행마다 조치가 생깁니다.</small>
+          </p>
+          {definition.decisionTables.map((table) => (
+            <DecisionTableView key={table.tableNo} table={table} />
+          ))}
+        </section>
+      )}
       <h3 id="assignments-title">담당자 배정 표</h3>
       {definition.assignments.length === 0 ? (
         <p data-testid="assignments-empty">배정 표가 없습니다. 이 Pack 의 조치는 모두 미배정으로 만들어집니다.</p>

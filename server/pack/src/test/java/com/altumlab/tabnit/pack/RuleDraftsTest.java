@@ -225,6 +225,69 @@ class RuleDraftsTest {
             .containsExactly("rd-submitter", "rd-reviewer");
     }
 
+    @Test
+    void 결정표를_행의_규칙과_함께_넣고_고치고_지우며_배포하면_적재된_정의에_표가_있다() throws IOException {
+        load("rd-tables");
+        PackDefinition before = definitions.find("rd-tables").orElseThrow();
+        // 0002 는 영향 대상의 분담률 >= 0.5 를 보는 규칙이다. 같은 열에 값만 다른 행을 하나 더 둔다.
+        RuleDefinition second = before.rules().get(1);
+        RuleCondition cell = second.conditions().get(0);
+        DecisionTableDefinition.Column column = new DecisionTableDefinition.Column(cell.subject(), cell.linkedBy(),
+                cell.attributeName(), cell.operator());
+        RuleDefinition extra = new RuleDefinition("9001", "새 행", 2, second.changeKinds(), second.appliesTo(), second.targetType(),
+                List.of(new RuleCondition(cell.subject(), null, cell.attributeName(), cell.operator(), List.of("0.9"))), "더 높은 분담률의 기관에 알린다",
+                3);
+        drafts.create("rd-tables", "rd-author", AT);
+
+        RuleDraft saved = drafts.saveTable("rd-tables",
+                new DecisionTableDefinition("T01", "분담률의 표", true, List.of(column), List.of(second.ruleNo(), "9001")),
+                List.of(second, extra), "rd-author", AT.plusSeconds(1));
+
+        assertThat(saved.decisionTables()).extracting(DecisionTableDefinition::tableNo, DecisionTableDefinition::rowRuleNos)
+            .containsExactly(tuple("T01", List.of(second.ruleNo(), "9001")));
+        assertThat(saved.rules()).contains(extra);
+        assertThat(saved.changes()).extracting(RuleDraft.Change::kind, RuleDraft.Change::ruleNo)
+            .containsExactly(tuple(RuleDraft.ChangeKind.TABLE_SAVED, "T01"));
+        // 행을 하나 빼면 그 규칙도 작업 사본에서 없어진다. 조건이 같은 두 행은 받지 않는다 (같은 행의 표).
+        RuleDefinition same = new RuleDefinition("9002", "같은 조건", 2, second.changeKinds(), second.appliesTo(), second.targetType(),
+                second.conditions(), "같은 조건의 행", 3);
+        assertThatThrownBy(() -> drafts.saveTable("rd-tables",
+                new DecisionTableDefinition("T01", "분담률의 표", true, List.of(column), List.of(second.ruleNo(), "9002")),
+                List.of(second, same), "rd-author", AT.plusSeconds(2)))
+            .isInstanceOfSatisfying(PackInvalidException.class, e -> assertThat(e.problems().toString()).contains("조건이 같은 행"));
+        RuleDraft shrunk;
+        shrunk = drafts.saveTable("rd-tables",
+                new DecisionTableDefinition("T01", "분담률의 표", true, List.of(column), List.of("9001")), List.of(extra), "rd-author",
+                AT.plusSeconds(3));
+        assertThat(shrunk.rules()).extracting(RuleDefinition::ruleNo).contains("9001").doesNotContain(second.ruleNo());
+        // 행인 규칙은 규칙을 지우는 길로 지우지 못한다: 표에서 뺀다. 켜고 끄는 것은 된다.
+        assertThatThrownBy(() -> drafts.removeRule("rd-tables", "9001", "rd-author", AT.plusSeconds(4)))
+            .isInstanceOfSatisfying(RuleDraftRejectedException.class,
+                    e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.RULE_IN_TABLE));
+        assertThat(drafts.saveRule("rd-tables", copy(extra, "9001", extra.label(), extra.dueInDays(), false), "rd-author",
+                AT.plusSeconds(4)).rules()).filteredOn(rule -> rule.ruleNo().equals("9001")).extracting(RuleDefinition::enabled)
+            .containsExactly(false);
+        shrunk = drafts.find("rd-tables", AT.plusSeconds(4)).orElseThrow();
+        // 행인 규칙을 표에 맞지 않게 고치면 받지 않는다.
+        assertThatThrownBy(() -> drafts.saveRule("rd-tables", copy(before.rules().get(0), "9001", "유형 조건이 든 규칙", 1, true),
+                "rd-author", AT.plusSeconds(4))).isInstanceOf(PackInvalidException.class);
+
+        drafts.submit("rd-tables", "", "rd-author", AT.plusSeconds(5));
+        drafts.decide("rd-tables", true, "", hashOf("rd-tables"), "rd-reviewer", AT.plusSeconds(6));
+        drafts.deploy("rd-tables", AT.plusSeconds(7), null);
+        PackDefinition now = definitions.find("rd-tables").orElseThrow();
+        assertThat(now.decisionTables()).isEqualTo(shrunk.decisionTables());
+        assertThat(now.rules()).isEqualTo(shrunk.rules());
+        // 다음 작업 사본은 그 표에서 시작한다. 표를 지우면 행의 규칙도 함께 지워진다.
+        RuleDraft again = drafts.create("rd-tables", "rd-author", AT.plusSeconds(8));
+        assertThat(again.decisionTables()).isEqualTo(now.decisionTables());
+        RuleDraft removed = drafts.removeTable("rd-tables", "T01", "rd-author", AT.plusSeconds(9));
+        assertThat(removed.decisionTables()).isEmpty();
+        assertThat(removed.rules()).extracting(RuleDefinition::ruleNo).doesNotContain("9001");
+        assertThatThrownBy(() -> drafts.removeTable("rd-tables", "T01", "rd-author", AT.plusSeconds(10)))
+            .isInstanceOf(RuleDraftRejectedException.class);
+    }
+
     private String hashOf(String packId) {
         return drafts.find(packId, AT).orElseThrow().contentHash();
     }

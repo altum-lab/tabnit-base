@@ -65,7 +65,7 @@ public class RuleDrafts {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(readAt, "읽는 때는 반드시 있어야 합니다");
         Optional<Row> row = guarded(packId, () -> row(packId));
-        return row.map(found -> draft(found, workspace(packId, found.rulesText(), null, readAt, false).definition().rules()));
+        return row.map(found -> draft(found, workspace(packId, found.rulesText(), found.tablesText(), null, readAt, false).definition()));
     }
 
     /**
@@ -81,7 +81,7 @@ public class RuleDrafts {
         String text = RuleWriter.write(stored);
         // 쓴 것이 보관한 정의와 함께 읽히는지, 버전을 올릴 수 있는지를 먼저 본다 (보관한 것이 없거나 pack.ttl 의 버전의
         // 줄을 찾지 못하면 다 고친 뒤가 아니라 여기서 알린다).
-        workspace(packId, text, nextVersion(packId), createdAt, false);
+        workspace(packId, text, DecisionTableWriter.write(packId, stored.decisionTables()), nextVersion(packId), createdAt, false);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             if (row(packId).isPresent()) {
@@ -90,10 +90,11 @@ public class RuleDrafts {
             }
             PackDefinition now = tables.read(packId).orElseThrow(() -> noPack(packId));
             jdbc.update("""
-                    insert into rule_draft (pack_id, base_version, status, created_by, created_at, rules_text)
-                    values (?, ?, 'DRAFT', ?, ?, ?)
-                    """, packId, now.packVersion(), createdBy, Timestamp.from(createdAt), RuleWriter.write(now));
-            return draft(row(packId).orElseThrow(), now.rules());
+                    insert into rule_draft (pack_id, base_version, status, created_by, created_at, rules_text, tables_text)
+                    values (?, ?, 'DRAFT', ?, ?, ?, ?)
+                    """, packId, now.packVersion(), createdBy, Timestamp.from(createdAt), RuleWriter.write(now),
+                    DecisionTableWriter.write(packId, now.decisionTables()));
+            return draft(row(packId).orElseThrow(), now);
         });
     }
 
@@ -105,7 +106,8 @@ public class RuleDrafts {
      */
     public RuleDraft saveRule(String packId, RuleDefinition rule, String changedBy, Instant changedAt) {
         Objects.requireNonNull(rule, "규칙은 반드시 있어야 합니다");
-        return change(packId, changedBy, changedAt, rules -> {
+        return change(packId, changedBy, changedAt, current -> {
+            List<RuleDefinition> rules = current.rules();
             RuleDefinition before = rules.stream().filter(one -> one.ruleNo().equals(rule.ruleNo())).findFirst().orElse(null);
             List<RuleDefinition> next = new ArrayList<>(rules);
             RuleDraft.ChangeKind kind;
@@ -124,7 +126,7 @@ public class RuleDrafts {
                             ? (rule.enabled() ? RuleDraft.ChangeKind.ENABLED : RuleDraft.ChangeKind.DISABLED)
                             : RuleDraft.ChangeKind.CHANGED;
             }
-            return new Edit(next, kind, rule.ruleNo(), rule.label());
+            return new Edit(next, current.decisionTables(), kind, rule.ruleNo(), rule.label());
         });
     }
 
@@ -135,13 +137,73 @@ public class RuleDrafts {
      */
     public RuleDraft removeRule(String packId, String ruleNo, String changedBy, Instant changedAt) {
         Objects.requireNonNull(ruleNo, "규칙 번호는 반드시 있어야 합니다");
-        return change(packId, changedBy, changedAt, rules -> {
+        return change(packId, changedBy, changedAt, current -> {
+            List<RuleDefinition> rules = current.rules();
             RuleDefinition before = rules.stream().filter(one -> one.ruleNo().equals(ruleNo)).findFirst()
                 .orElseThrow(() -> new RuleDraftRejectedException(RuleDraftRejectedException.Reason.RULE_NOT_FOUND,
                         "작업 사본에 규칙 " + ruleNo + " 이(가) 없습니다. 규칙 번호를 확인하세요."));
+            for (DecisionTableDefinition table : current.decisionTables()) {
+                if (table.rowRuleNos().contains(ruleNo)) {
+                    throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.RULE_IN_TABLE, "규칙 " + ruleNo
+                            + " 은(는) 결정표 " + table.tableNo() + " 의 행입니다. 그 결정표에서 행을 빼고 저장하세요.");
+                }
+            }
             List<RuleDefinition> next = new ArrayList<>(rules);
             next.remove(before);
-            return new Edit(next, RuleDraft.ChangeKind.REMOVED, ruleNo, before.label());
+            return new Edit(next, current.decisionTables(), RuleDraft.ChangeKind.REMOVED, ruleNo, before.label());
+        });
+    }
+
+    /**
+     * 결정표 하나를 그 행의 규칙과 함께 넣는다 (카드 B-40, D2 AD-568). 같은 번호의 표가 있으면 바꾸고 없으면 더한다.
+     * 한 번에 한다: 행의 규칙을 넣고 (같은 번호의 규칙은 바꾼다), 앞의 표에는 있었는데 이제 행이 아닌 규칙은 지운다.
+     *
+     * @param table 표. 행의 규칙 번호는 rowRules 의 차례와 같아야 한다
+     * @param rowRules 행의 규칙. 행의 차례다
+     * @throws PackInvalidException 그 표를 넣으면 Pack 이 읽히지 않을 때 (행의 규칙이 표의 열에 맞지 않는다 따위)
+     */
+    public RuleDraft saveTable(String packId, DecisionTableDefinition table, List<RuleDefinition> rowRules, String changedBy,
+            Instant changedAt) {
+        Objects.requireNonNull(table, "결정표는 반드시 있어야 합니다");
+        if (!table.rowRuleNos().equals(rowRules.stream().map(RuleDefinition::ruleNo).toList())) {
+            throw new IllegalArgumentException("표의 행의 규칙 번호와 넘긴 행의 규칙이 맞지 않습니다. 표: " + table.tableNo() + ".");
+        }
+        return change(packId, changedBy, changedAt, current -> {
+            DecisionTableDefinition before = current.decisionTables().stream()
+                .filter(one -> one.tableNo().equals(table.tableNo())).findFirst().orElse(null);
+            java.util.TreeMap<String, RuleDefinition> rules = new java.util.TreeMap<>(PackOrder.STRINGS);
+            current.rules().forEach(rule -> rules.put(rule.ruleNo(), rule));
+            if (before != null) {
+                before.rowRuleNos().forEach(rules::remove);
+            }
+            rowRules.forEach(rule -> rules.put(rule.ruleNo(), rule));
+            List<DecisionTableDefinition> tables = new ArrayList<>(current.decisionTables());
+            tables.remove(before);
+            tables.add(table);
+            tables.sort(java.util.Comparator.comparing(DecisionTableDefinition::tableNo, PackOrder.STRINGS));
+            List<RuleDefinition> next = List.copyOf(rules.values());
+            if (next.equals(current.rules()) && tables.equals(current.decisionTables())) {
+                return null;
+            }
+            return new Edit(next, tables, RuleDraft.ChangeKind.TABLE_SAVED, table.tableNo(), table.label());
+        });
+    }
+
+    /**
+     * 결정표 하나를 그 행의 규칙과 함께 지운다.
+     *
+     * @throws RuleDraftRejectedException 그런 번호의 표가 없거나, 작업 사본이 없거나 고칠 수 없는 상태일 때
+     */
+    public RuleDraft removeTable(String packId, String tableNo, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(tableNo, "표의 번호는 반드시 있어야 합니다");
+        return change(packId, changedBy, changedAt, current -> {
+            DecisionTableDefinition before = current.decisionTables().stream().filter(one -> one.tableNo().equals(tableNo)).findFirst()
+                .orElseThrow(() -> new RuleDraftRejectedException(RuleDraftRejectedException.Reason.RULE_NOT_FOUND,
+                        "작업 사본에 결정표 " + tableNo + " 이(가) 없습니다. 표의 번호를 확인하세요."));
+            List<RuleDefinition> rules = current.rules().stream().filter(rule -> !before.rowRuleNos().contains(rule.ruleNo())).toList();
+            List<DecisionTableDefinition> tables = new ArrayList<>(current.decisionTables());
+            tables.remove(before);
+            return new Edit(rules, tables, RuleDraft.ChangeKind.TABLE_REMOVED, tableNo, before.label());
         });
     }
 
@@ -156,13 +218,13 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(submittedBy);
         String kept = note == null || note.isBlank() ? null : limited(note, "검토를 청하는 글");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
-        List<RuleDefinition> rules = workspace(packId, seen.rulesText(), null, submittedAt, false).definition().rules();
+        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), null, submittedAt, false).definition();
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
             requireEditable(row);
             PackDefinition stored = tables.read(packId).orElseThrow(() -> noPack(packId));
-            if (stored.rules().equals(rules)) {
+            if (stored.rules().equals(drafted.rules()) && stored.decisionTables().equals(drafted.decisionTables())) {
                 throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOTHING_CHANGED,
                         "작업 사본의 규칙이 지금 적재된 규칙과 같습니다. 바꾼 것이 없어 검토를 청하지 않습니다.");
             }
@@ -170,7 +232,7 @@ public class RuleDrafts {
                     update rule_draft set status = 'REVIEW', note = ?, submitted_by = ?, submitted_at = ?, decided_by = null,
                            decided_at = null, decision_comment = null where pack_id = ?
                     """, kept, submittedBy, Timestamp.from(submittedAt), packId);
-            return draft(row(packId).orElseThrow(), rules);
+            return draft(row(packId).orElseThrow(), drafted);
         });
     }
 
@@ -189,7 +251,7 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(decidedBy);
         String kept = comment == null || comment.isBlank() ? null : limited(comment, "판정의 글");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
-        List<RuleDefinition> rules = workspace(packId, seen.rulesText(), null, decidedAt, false).definition().rules();
+        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), null, decidedAt, false).definition();
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
@@ -197,7 +259,7 @@ public class RuleDrafts {
                 throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOT_IN_REVIEW,
                         "Pack " + packId + " 의 작업 사본은 검토를 기다리고 있지 않습니다. 쓴 사람이 검토를 청한 뒤에 판정하세요.");
             }
-            if (!hash(row.rulesText()).equals(contentHash)) {
+            if (!hash(row.content()).equals(contentHash)) {
                 throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.PACK_CHANGED, "Pack " + packId
                         + " 의 작업 사본이 보신 것과 다릅니다 (그 사이에 고쳐졌습니다). 작업 사본을 다시 읽어 확인한 뒤에 판정하세요.");
             }
@@ -208,7 +270,7 @@ public class RuleDrafts {
             }
             jdbc.update("update rule_draft set status = ?, decided_by = ?, decided_at = ?, decision_comment = ? where pack_id = ?",
                     approve ? "APPROVED" : "REJECTED", decidedBy, Timestamp.from(decidedAt), kept, packId);
-            return draft(row(packId).orElseThrow(), rules);
+            return draft(row(packId).orElseThrow(), drafted);
         });
     }
 
@@ -237,7 +299,7 @@ public class RuleDrafts {
     public Preview preview(String packId, Instant checkedAt, Collection<String> inputSourcesWithEditions) {
         Objects.requireNonNull(checkedAt, "보는 때는 반드시 있어야 합니다");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
-        Workspace workspace = workspace(packId, seen.rulesText(), nextVersion(packId), checkedAt, true);
+        Workspace workspace = workspace(packId, seen.rulesText(), seen.tablesText(), nextVersion(packId), checkedAt, true);
         PackLoader.Plan plan = guarded(packId, () -> transaction.execute(tx -> {
             requireBase(sameAs(seen, packId), packId);
             return loader.plan(workspace.definition(), inputSourcesWithEditions);
@@ -259,7 +321,7 @@ public class RuleDrafts {
         Objects.requireNonNull(deployedAt, "배포한 때는 반드시 있어야 합니다");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
         requireApproved(seen, packId);
-        Workspace workspace = workspace(packId, seen.rulesText(), nextVersion(packId), deployedAt, true);
+        Workspace workspace = workspace(packId, seen.rulesText(), seen.tablesText(), nextVersion(packId), deployedAt, true);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
@@ -276,15 +338,21 @@ public class RuleDrafts {
     // ── 안쪽 ─────────────────────────────────────────────────────────────────
 
     private record Row(String packId, String baseVersion, RuleDraft.Status status, String createdBy, Instant createdAt,
-            String note, String submittedBy, Instant submittedAt, String decidedBy, Instant decidedAt, String decisionComment, String rulesText) {
+            String note, String submittedBy, Instant submittedAt, String decidedBy, Instant decidedAt, String decisionComment, String rulesText, String tablesText) {
+
+        /** 규칙과 결정표의 글을 함께 뜬 지문. */
+        String content() {
+            return rulesText + "\u0000" + tablesText;
+        }
     }
 
-    private record Edit(List<RuleDefinition> rules, RuleDraft.ChangeKind kind, String ruleNo, String label) {
+    private record Edit(List<RuleDefinition> rules, List<DecisionTableDefinition> tables, RuleDraft.ChangeKind kind, String ruleNo,
+            String label) {
     }
 
     private interface Editing {
         /** @return 바꾼 것. 바뀐 것이 없으면 null */
-        Edit apply(List<RuleDefinition> rules);
+        Edit apply(PackDefinition current);
     }
 
     /** 보관한 정의 파일에 작업 사본의 규칙을 넣어 읽은 것. */
@@ -297,29 +365,31 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(changedBy);
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
         requireEditable(seen);
-        PackDefinition current = workspace(packId, seen.rulesText(), null, changedAt, false).definition();
-        Edit edit = editing.apply(current.rules());
+        PackDefinition current = workspace(packId, seen.rulesText(), seen.tablesText(), null, changedAt, false).definition();
+        Edit edit = editing.apply(current);
         if (edit == null) {
-            return draft(seen, current.rules());
+            return draft(seen, current);
         }
         // 바꾼 규칙으로 Pack 이 읽히는지를 본다. 읽힌 것 (규칙 번호 순, 정해진 표기)을 다시 써서 담는다.
-        PackDefinition next = workspace(packId, RuleWriter.write(packId, edit.rules(), current), null, changedAt, false).definition();
+        PackDefinition next = workspace(packId, RuleWriter.write(packId, edit.rules(), current),
+                DecisionTableWriter.write(packId, edit.tables()), null, changedAt, false).definition();
         String text = RuleWriter.write(next);
+        String tablesText = DecisionTableWriter.write(packId, next.decisionTables());
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
             requireEditable(row);
             jdbc.update("""
-                    update rule_draft set rules_text = ?, status = 'DRAFT', submitted_by = null, submitted_at = null,
-                           decided_by = null, decided_at = null, decision_comment = null where pack_id = ?
-                    """, text, packId);
+                    update rule_draft set rules_text = ?, tables_text = ?, status = 'DRAFT', submitted_by = null,
+                           submitted_at = null, decided_by = null, decided_at = null, decision_comment = null where pack_id = ?
+                    """, text, tablesText, packId);
             Integer position = jdbc.queryForObject("select coalesce(max(position), 0) + 1 from rule_draft_change where pack_id = ?",
                     Integer.class, packId);
             jdbc.update("""
                     insert into rule_draft_change (pack_id, position, changed_at, changed_by, kind, rule_no, label)
                     values (?, ?, ?, ?, ?, ?, ?)
                     """, packId, position, Timestamp.from(changedAt), changedBy, edit.kind().name(), edit.ruleNo(), edit.label());
-            return draft(row(packId).orElseThrow(), next.rules());
+            return draft(row(packId).orElseThrow(), next);
         });
     }
 
@@ -327,7 +397,8 @@ public class RuleDrafts {
      * 가장 최근 적재의 보관한 정의 파일을 풀어, 규칙 파일을 그 글 하나로 바꾸고 (버전을 주면 버전도 바꿔) 다시 읽는다.
      * 저장소를 고치지 않는다. 임시 폴더는 지운다.
      */
-    private Workspace workspace(String packId, String rulesText, String version, Instant readAt, boolean archive) {
+    private Workspace workspace(String packId, String rulesText, String tablesText, String version, Instant readAt,
+            boolean archive) {
         PackArchive.Archived latest = guarded(packId, () -> {
             if (tables.read(packId).isEmpty()) {
                 throw noPack(packId);
@@ -350,6 +421,12 @@ public class RuleDrafts {
             }
             Files.createDirectories(rules);
             Files.writeString(rules.resolve(RuleWriter.FILE_NAME), rulesText, StandardCharsets.UTF_8);
+            // 결정표의 파일도 작업 사본의 것으로 바꾼다. 표가 없으면 파일을 두지 않는다.
+            Path tables = directory.resolve(DecisionTableReader.FILE);
+            Files.deleteIfExists(tables);
+            if (!tablesText.isEmpty()) {
+                Files.writeString(tables, tablesText, StandardCharsets.UTF_8);
+            }
             if (version != null) {
                 Path packFile = directory.resolve("pack.ttl");
                 String text = Files.readString(packFile, StandardCharsets.UTF_8);
@@ -412,23 +489,24 @@ public class RuleDrafts {
     private Optional<Row> row(String packId) {
         return jdbc.query("""
                 select pack_id, base_version, status, created_by, created_at, note, submitted_by, submitted_at, decided_by,
-                       decided_at, decision_comment, rules_text
+                       decided_at, decision_comment, rules_text, tables_text
                   from rule_draft where pack_id = ?
                 """, (rs, n) -> new Row(rs.getString(1), rs.getString(2), RuleDraft.Status.valueOf(rs.getString(3)), rs.getString(4),
                 instant(rs.getTimestamp(5)), rs.getString(6), rs.getString(7), instant(rs.getTimestamp(8)), rs.getString(9),
-                instant(rs.getTimestamp(10)), rs.getString(11), rs.getString(12)), packId)
+                instant(rs.getTimestamp(10)), rs.getString(11), rs.getString(12), rs.getString(13)), packId)
             .stream()
             .findFirst();
     }
 
-    private RuleDraft draft(Row row, List<RuleDefinition> rules) {
+    private RuleDraft draft(Row row, PackDefinition drafted) {
         List<RuleDraft.Change> changes = jdbc.query("""
                 select position, changed_at, changed_by, kind, rule_no, label from rule_draft_change
                  where pack_id = ? order by position
                 """, (rs, n) -> new RuleDraft.Change(rs.getInt(1), instant(rs.getTimestamp(2)), rs.getString(3),
                 RuleDraft.ChangeKind.valueOf(rs.getString(4)), rs.getString(5), rs.getString(6)), row.packId());
         return new RuleDraft(row.packId(), row.baseVersion(), row.status(), row.createdBy(), row.createdAt(), row.note(),
-                row.submittedBy(), row.submittedAt(), hash(row.rulesText()), row.decidedBy(), row.decidedAt(), row.decisionComment(), rules, changes);
+                row.submittedBy(), row.submittedAt(), hash(row.content()), row.decidedBy(), row.decidedAt(), row.decisionComment(), drafted.rules(), changes,
+                drafted.decisionTables());
     }
 
     /** 작업 사본을 쓴 사람들: 만든 사람, 규칙을 고친 사람 모두, 검토를 청한 사람. */
@@ -455,7 +533,7 @@ public class RuleDrafts {
     /** 본 뒤에 작업 사본이 바뀌지 않았는가. 부르는 쪽이 그 Pack 을 잠근 트랜잭션 안에서 부른다. */
     private Row sameAs(Row seen, String packId) {
         Row row = row(packId).orElseThrow(() -> notFound(packId));
-        if (!row.rulesText().equals(seen.rulesText()) || row.status() != seen.status()
+        if (!row.content().equals(seen.content()) || row.status() != seen.status()
                 || !row.baseVersion().equals(seen.baseVersion())) {
             throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.PACK_CHANGED,
                     "보는 사이에 Pack " + packId + " 의 작업 사본이 바뀌었습니다. 작업 사본을 다시 읽은 뒤에 다시 하세요.");

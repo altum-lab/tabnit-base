@@ -15,14 +15,16 @@ import java.util.List;
  * @param decisionComment 판정하며 적은 글. 없으면 null
  * @param rules 작업 사본의 규칙. 규칙 번호 순이다
  * @param changes 바꾼 것의 기록. 바꾼 차례다
+ * @param decisionTables 작업 사본의 결정표. 표의 번호 순이다 (D2 AD-568)
  */
 public record RuleDraft(String packId, String baseVersion, Status status, String createdBy, Instant createdAt, String note,
         String submittedBy, Instant submittedAt, String contentHash, String decidedBy, Instant decidedAt, String decisionComment, List<RuleDefinition> rules,
-        List<Change> changes) {
+        List<Change> changes, List<DecisionTableDefinition> decisionTables) {
 
     public RuleDraft {
         rules = List.copyOf(rules);
         changes = List.copyOf(changes);
+        decisionTables = List.copyOf(decisionTables);
     }
 
     /** 초안, 검토를 기다림, 승인됨 (배포할 수 있다), 반려됨 (다시 고친다). */
@@ -31,7 +33,11 @@ public record RuleDraft(String packId, String baseVersion, Status status, String
     }
 
     public enum ChangeKind {
-        ADDED, CHANGED, REMOVED, ENABLED, DISABLED
+        ADDED, CHANGED, REMOVED, ENABLED, DISABLED,
+        /** 결정표를 넣었다 (더하거나 바꿨다). 그때 ruleNo 는 표의 번호다. */
+        TABLE_SAVED,
+        /** 결정표를 그 행의 규칙과 함께 지웠다. */
+        TABLE_REMOVED
     }
 
     /** 바꾼 것 하나. 켜고 끈 것만 바뀌었으면 ENABLED, DISABLED 다. */

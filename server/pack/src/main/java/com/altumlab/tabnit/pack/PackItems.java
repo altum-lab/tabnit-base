@@ -110,6 +110,7 @@ final class PackItems {
         }
         pack.mappings().forEach(mapping -> items.add(item(PackItemKind.MAPPING, mapping.inputSourceId(), mapping, 1)));
         pack.rules().forEach(rule -> items.add(item(PackItemKind.RULE, rule.ruleNo(), rule, 1)));
+        pack.decisionTables().forEach(table -> items.add(item(PackItemKind.DECISION_TABLE, table.tableNo(), table, 1)));
         // 범위 값이 없는 "그 밖"의 줄과 범위 값이 빈 글자인 줄을 가린다.
         pack.assignments().forEach(row -> items.add(item(PackItemKind.ASSIGNMENT,
                 row.scopeValue() == null ? row.role() : row.role() + "\u0000" + row.scopeValue(),

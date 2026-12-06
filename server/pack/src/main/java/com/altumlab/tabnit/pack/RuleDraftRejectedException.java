@@ -18,6 +18,8 @@ public class RuleDraftRejectedException extends RuntimeException {
         NOT_EDITABLE,
         /** 그런 번호의 규칙이 작업 사본에 없다. */
         RULE_NOT_FOUND,
+        /** 그 규칙은 결정표의 행이다: 표에서 고치거나 뺀다. */
+        RULE_IN_TABLE,
         /** 바꾼 것이 없다. */
         NOTHING_CHANGED,
         /** 검토를 기다리는 작업 사본이 아니다. */

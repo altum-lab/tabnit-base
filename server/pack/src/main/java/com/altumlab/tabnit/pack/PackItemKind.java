@@ -13,6 +13,8 @@ public enum PackItemKind {
     CONSTRAINTS,
     MAPPING,
     RULE,
+    /** 결정표 (D2 AD-568). */
+    DECISION_TABLE,
     /** 담당자 배정 표의 줄. */
     ASSIGNMENT
 }

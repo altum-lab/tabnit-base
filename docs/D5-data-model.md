@@ -339,6 +339,15 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 
 - 기본 키: `(pack_id, seq)`.
 
+### 결정표의 테이블
+
+결정표 [AD-568] [D6 8절 "decision-tables.ttl"] (변경 파일 `V52__pack_decision_table.sql`). 정의의 다른 테이블과 같이 다시 적재할 때 지웠다 넣는다.
+
+- `pack_decision_table`: `pack_id`, `table_no` (기본 키), `label`, `unique_rows`.
+- `pack_decision_table_column`: `pack_id`, `table_no`, `position` (기본 키. 1 부터), `subject`, `linked_relation_type` (없을 수 있다), `attribute_name`, `operator`.
+- `pack_decision_table_row`: `pack_id`, `table_no`, `position` (기본 키. 1 부터), `rule_no` (`pack_rule` 을 가리킨다. Pack 안에서 한 번만 나온다).
+- `pack_load_change.kind` 에 `DECISION_TABLE` 이 더해진다.
+
 ### 규칙의 작업 사본의 테이블
 
 `rule_draft`: 규칙의 작업 사본 [AD-566] [D6 9절 "규칙의 작업 사본"] (변경 파일 `V51__rule_draft.sql`). `pack_id` (기본 키. Pack 마다 하나. `pack_definition` 을 참조로 묶지 않는다: 정의는 다시 적재할 때 지웠다 넣는다), `base_version` (만든 때의 Pack 의 버전), `status` (`DRAFT`, `REVIEW`, `APPROVED`, `REJECTED`), `created_by`, `created_at`, `note`, `submitted_by` (검토를 청한 사람), `submitted_at`, `decided_by`, `decided_at`, `decision_comment`, `rules_text` (규칙 파일의 글. 제품이 쓴 것이다). 배포하거나 버리면 지운다: 남는 기록은 적재 이력과 감사 기록이다.

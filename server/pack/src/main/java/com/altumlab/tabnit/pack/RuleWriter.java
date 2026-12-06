@@ -122,7 +122,7 @@ final class RuleWriter {
         };
     }
 
-    private static String subject(RuleSubject subject) {
+    static String subject(RuleSubject subject) {
         return V + switch (subject) {
             case CHANGE_TARGET -> "ChangeTarget";
             case IMPACT_TARGET -> "ImpactTarget";
@@ -138,7 +138,7 @@ final class RuleWriter {
         };
     }
 
-    private static String operator(RuleOperator operator) {
+    static String operator(RuleOperator operator) {
         return switch (operator) {
             case EQUALS -> "Equals";
             case NOT_EQUALS -> "NotEquals";
@@ -157,7 +157,7 @@ final class RuleWriter {
     }
 
     /** 따옴표로 감싼 글자. 따옴표, 역슬래시, 줄바꿈 따위를 Turtle 의 표기로 바꾼다. */
-    private static String text(String value) {
+    static String text(String value) {
         StringBuilder out = new StringBuilder("\"");
         value.codePoints().forEach(c -> {
             switch (c) {
@@ -180,7 +180,7 @@ final class RuleWriter {
     }
 
     /** 이 Pack 의 이름 하나의 주소. 주소에 그대로 쓸 수 없는 글자는 \\u 표기로 바꾼다. */
-    private static String iri(String prefix, String name) {
+    static String iri(String prefix, String name) {
         StringBuilder out = new StringBuilder("<");
         (prefix + name).codePoints().forEach(c -> {
             if (c <= 0x20 || "<>\"{}|^`\\".indexOf(c) >= 0) {

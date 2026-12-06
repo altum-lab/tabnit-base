@@ -551,6 +551,37 @@ ex:매핑-예 a tabnit:Mapping ;
 - 검증 질문과 정답은 `questions/` 에 둔다. 형식은 D4 가 정한다. 정답은 대표가 정하고 임의로 고치지 않는다. [AD-85] [packs] [verify]
 - 규칙과 검증 질문이 가리키는 유형, 속성, 입력 자료는 이 Pack 의 온톨로지와 매핑에 있어야 한다. 없으면 Pack 을 읽지 않는다. [보드 PACK-02]
 
+### decision-tables.ttl — 결정표
+
+규칙을 표로 묶어 보이고 고친다. **없어도 되는 파일이다.** Pack 폴더 바로 아래에 둔다. [AD-568] [카드 B-40]
+
+```turtle
+ex:table-one a tabnit:DecisionTable ;
+    tabnit:tableNo "T01" ;
+    rdfs:label "표의 이름" ;
+    tabnit:uniqueRows true ;
+    tabnit:column [ tabnit:position 1 ; tabnit:subject tabnit:ImpactTarget ;
+                    tabnit:property ex:rate ; tabnit:operator tabnit:GreaterThanOrEqual ] ;
+    tabnit:row [ tabnit:position 1 ; tabnit:ruleNo "0002" ] ,
+               [ tabnit:position 2 ; tabnit:ruleNo "0003" ] .
+```
+
+| 항목 | 반드시 | 뜻 |
+|---|---|---|
+| `a tabnit:DecisionTable` | 예 | 결정표다. 이름 (주소)을 붙여 적는다 |
+| `tabnit:tableNo` | 예 | 표의 번호. 영문자, 숫자, 붙임표로 50자까지. Pack 안에서 겹치지 않는다 |
+| `rdfs:label` | 예 | 화면에 보일 이름 (200자까지) |
+| `tabnit:uniqueRows` | 아니오 | `true` 면 조건이 같은 두 행을 두지 못한다. 적지 않으면 `false` |
+| `tabnit:column` | 예, 하나 이상 20개까지 | 조건의 열: `tabnit:position` (1 부터 빠짐없이), `tabnit:subject` (변동 대상, 영향 대상, 이어진 대상), `tabnit:linkedBy` (이어진 대상의 열에만, 반드시), `tabnit:property` (속성), `tabnit:operator` (D8 3절의 비교 가운데 값을 견주는 것) |
+| `tabnit:row` | 예, 하나 이상 500개까지 | 행: `tabnit:position` (1 부터 빠짐없이), `tabnit:ruleNo` (그 행의 규칙의 번호) |
+
+- **결정표는 규칙을 묶는 틀이다.** 행은 규칙 파일에 적힌 규칙 하나를 번호로 가리킨다. 규칙은 그대로 규칙이다: 평가 (D8)는 바뀌지 않고, **맞는 행마다 조치가 생긴다.** 첫 행만 쓰는 표는 없다.
+- 행의 규칙의 조건은 **모두 표의 열에 든다**: 조건의 대상, 속성, 비교가 열과 같고 값과 견주는 조건이어야 한다. 열마다 조건은 많아야 하나다 (없으면 그 칸은 비어 있는 것이다). 유형을 보는 조건, 판의 적용일이나 다른 속성과 견주는 조건이 든 규칙은 행이 될 수 없다.
+- 한 표의 행은 조치의 대상이 같다 (변동 대상인가 영향 대상인가, 유형). 규칙 하나는 많아야 한 표의 한 행이다. 같은 열 (대상, 속성, 비교가 같다)은 한 번만 적는다.
+- `tabnit:uniqueRows true` 인 표에 조건이 똑같은 두 행이 있으면 읽지 않는다. 값이 다르지만 범위가 겹치는 행은 찾지 않는다.
+- 어기면 Pack 을 읽지 않고 어느 표의 무엇이 틀렸는지 알린다. 여기에 없는 문장도 받지 않는다.
+- 적재의 보관한 묶음, 되돌리기, 적재 이력의 "바뀐 것" (`DECISION_TABLE`)에 든다.
+
 ### assignments.ttl — 담당자 배정 표
 
 조치의 담당자를 고르는 표다. 없어도 된다: 없으면 이 Pack 의 조치는 모두 미배정으로 만들어진다. [AD-450]

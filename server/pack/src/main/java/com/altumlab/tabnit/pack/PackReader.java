@@ -162,6 +162,10 @@ final class PackReader {
         // 담당자 배정 표 (D2 AD-450). 없어도 된다. 온톨로지와 무관하게 읽는다: 역할과 값과 아이디는 글자다.
         AssignmentReader.Read assignments = AssignmentReader.read(directory, prefix, problems);
 
+        // 결정표 (D2 AD-568). 없어도 된다. 규칙을 묶는 것이라 규칙을 읽은 뒤에 읽는다.
+        List<DecisionTableDefinition> decisionTables = ontologyRead
+                ? DecisionTableReader.read(directory, prefix, attributes, relationTypes, rules, problems) : List.of();
+
         if (!problems.isEmpty()) {
             // 같은 문제를 두 번 알리지 않고, 차례를 정해 둔다.
             TreeSet<PackProblem> ordered = new TreeSet<>(PackOrder.PROBLEMS);
@@ -171,7 +175,7 @@ final class PackReader {
         return new Result(new PackDefinition(packId, label[0], maxDepth[0], loadedAt, List.copyOf(entityTypes.values()),
                 List.copyOf(relationTypes.values()), List.copyOf(attributes.values()),
                 localizedLabels.stream().sorted(PackOrder.LABELS).toList(), mappings, rules, constraints, assignments.rows(),
-                version[0], format[0]),
+                version[0], format[0], decisionTables),
                 List.of(), warnings(mappings, rules, assignments));
     }
 

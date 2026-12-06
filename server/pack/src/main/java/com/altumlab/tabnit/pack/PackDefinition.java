@@ -22,6 +22,7 @@ import java.util.Map;
  * @param rules 규칙. 규칙 번호의 글자 코드 순
  * @param constraints 제약 파일(constraints.ttl)의 글 그대로 (SHACL, D6 6절). 제약이 없으면 빈 글자다. 적재할 때 검증한 것이다
  * @param localizedLabels 언어별 이름표. 이름, 언어 순. 화면과 API 가 보여 주는 기본 이름표는 여기에 없고 각 정의의 label 에 있다
+ * @param decisionTables 결정표. 표의 번호 순. 없으면 비어 있다 (D2 AD-568)
  * @param assignments 담당자 배정 표. 역할, 범위 값 순 ("그 밖"의 줄이 그 역할의 맨 앞). 없으면 비어 있다 (D2 AD-450)
  * @param packVersion Pack 자신의 버전. 점으로 나눈 수 하나에서 셋까지. Pack 에 적힌 글자 그대로다 (D2 AD-458)
  * @param formatVersion Pack 이 따른 형식의 버전 ({@link PackFormat})
@@ -30,7 +31,18 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
         List<EntityTypeDefinition> entityTypes, List<RelationTypeDefinition> relationTypes,
         List<AttributeDefinition> attributes, List<LocalizedLabel> localizedLabels,
         List<MappingDefinition> mappings, List<RuleDefinition> rules, String constraints,
-        List<AssignmentDefinition> assignments, String packVersion, int formatVersion) {
+        List<AssignmentDefinition> assignments, String packVersion, int formatVersion,
+        List<DecisionTableDefinition> decisionTables) {
+
+    /** 결정표가 없는 Pack. */
+    public PackDefinition(String packId, String label, int defaultMaxDepth, Instant loadedAt,
+            List<EntityTypeDefinition> entityTypes, List<RelationTypeDefinition> relationTypes,
+            List<AttributeDefinition> attributes, List<LocalizedLabel> localizedLabels, List<MappingDefinition> mappings,
+            List<RuleDefinition> rules, String constraints, List<AssignmentDefinition> assignments, String packVersion,
+            int formatVersion) {
+        this(packId, label, defaultMaxDepth, loadedAt, entityTypes, relationTypes, attributes, localizedLabels, mappings,
+                rules, constraints, assignments, packVersion, formatVersion, List.of());
+    }
 
     /**
      * 버전을 적지 않고 코드에서 만드는 정의 (시험, 다른 모듈이 지어내는 정의). 버전은 "1", 형식은 이 제품이 읽는 것이다.
@@ -60,6 +72,7 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
                     + " 셋까지 적습니다. 예: 1.0.0");
         }
         assignments = List.copyOf(assignments);
+        decisionTables = List.copyOf(decisionTables);
         constraints = Objects.requireNonNull(constraints, "제약의 글은 반드시 있어야 합니다. 제약이 없으면 빈 글자입니다");
         rules = List.copyOf(rules);
         entityTypes = List.copyOf(entityTypes);
@@ -178,7 +191,7 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
     public PackDefinition withAllRulesEnabled() {
         return new PackDefinition(packId, label, defaultMaxDepth, loadedAt, entityTypes, relationTypes, attributes,
                 localizedLabels, mappings, rules.stream().map(RuleDefinition::asEnabled).toList(), constraints, assignments,
-                packVersion, formatVersion);
+                packVersion, formatVersion, decisionTables);
     }
 
     /** 적재한 때와 버전을 빼고 내용이 같은가. */
@@ -187,6 +200,6 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
                 && entityTypes.equals(other.entityTypes) && relationTypes.equals(other.relationTypes)
                 && attributes.equals(other.attributes) && localizedLabels.equals(other.localizedLabels)
                 && mappings.equals(other.mappings) && rules.equals(other.rules) && constraints.equals(other.constraints)
-                && assignments.equals(other.assignments);
+                && assignments.equals(other.assignments) && decisionTables.equals(other.decisionTables);
     }
 }

@@ -5562,7 +5562,7 @@ components:
           description: 그 적재 안에서의 차례
         kind:
           type: string
-          enum: [PACK, ENTITY_TYPE, RELATION_TYPE, ATTRIBUTE, LOCALIZED_LABEL, CONSTRAINTS, MAPPING, RULE, ASSIGNMENT]
+          enum: [PACK, ENTITY_TYPE, RELATION_TYPE, ATTRIBUTE, LOCALIZED_LABEL, CONSTRAINTS, MAPPING, RULE, ASSIGNMENT, DECISION_TABLE]
           description: 항목의 종류
         name:
           type: string

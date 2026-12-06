@@ -90,7 +90,7 @@ final class PackArchive {
     }
 
     /** 적재가 Pack 폴더 바로 아래에서 읽는 정의 파일 (D6 9절). 그 밖의 맨 위의 파일은 적재가 읽지 않는다: 담지 않는다. */
-    private static final String[] TOP_FILES = { "pack.ttl", "ontology.ttl", "constraints.ttl", "assignments.ttl" };
+    private static final String[] TOP_FILES = { "pack.ttl", "ontology.ttl", "constraints.ttl", "assignments.ttl", "decision-tables.ttl" };
 
     /** 적재가 정의 파일을 읽는 하위 폴더 (D6 9절). */
     private static final String[] FOLDERS = { "mappings", "rules" };

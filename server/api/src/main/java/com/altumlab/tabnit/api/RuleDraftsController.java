@@ -18,13 +18,11 @@ import com.altumlab.tabnit.pack.RuleDraftRejectedException;
 import com.altumlab.tabnit.pack.RuleDrafts;
 import com.altumlab.tabnit.pack.RuleOperator;
 import com.altumlab.tabnit.pack.RuleSubject;
-import com.altumlab.tabnit.rules.Action;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.TreeSet;
 import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -158,21 +156,17 @@ class RuleDraftsController {
 	}
 
 	/**
-	 * 결정표 하나를 그 행의 규칙과 함께 넣는다 (규격의 saveRuleDraftTable, D2 AD-568, 카드 B-40). 격자를 표와 행의 규칙으로
-	 * 옮겨 pack 에 넘긴다: 맞는지는 pack 이 본다. 행의 규칙에서 표에 없는 것 (걸리는 변동, 입력 자료, 담당자 배정 따위)은
-	 * 작업 사본에 그 번호의 규칙이 있으면 그대로 둔다.
+	 * 결정표 하나를 그 행의 규칙과 함께 넣는다 (규격의 saveRuleDraftTable, D2 AD-568, 카드 B-40). 격자의 모양만 보고 pack 에
+	 * 넘긴다: 행을 규칙으로 푸는 것 (표에 없는 것은 그 번호의 규칙의 것을 그대로 둔다)과 맞는지는 pack 이 한다 (D2 AD-571).
 	 */
 	@PostMapping("/api/v1/rule-draft-tables")
 	@Audited(action = "saveRuleDraftTable")
 	State saveTable(@RequestBody Map<String, Object> request, Authentication authentication) {
 		String packId = packId(request);
 		String actor = actor(authentication);
-		Optional<RuleDraft> current = guarded(() -> this.drafts.find(packId, this.clock.instant()));
-		TableRequests.Parsed parsed = TableRequests.table(request.get("table"), current.map(RuleDraft::rules).orElse(List.of()),
-				current.map(RuleDraft::decisionTables).orElse(List.of()));
-		AuditTrail.target("tableNo", parsed.table().tableNo());
-		RuleDraft draft = guarded(
-				() -> this.drafts.saveTable(packId, parsed.table(), parsed.rowRules(), actor, this.clock.instant()));
+		com.altumlab.tabnit.pack.DecisionTableDraft grid = TableRequests.table(request.get("table"));
+		AuditTrail.target("tableNo", grid.tableNo());
+		RuleDraft draft = guarded(() -> this.drafts.saveTable(packId, grid, actor, this.clock.instant()));
 		return state(stored(packId), Optional.of(draft));
 	}
 
@@ -342,12 +336,17 @@ class RuleDraftsController {
 	State stopShadow(@RequestBody Map<String, Object> request, Authentication authentication) {
 		String packId = packId(request);
 		actor(authentication);
-		RuleDraft draft = this.loading.storedTurn(packId, () -> {
-			RuleDraft stopped = guarded(() -> this.drafts.stopShadow(packId, this.clock.instant()));
+		// 거두고 기록을 지우는 것까지를 차례 안에서 한다. 답에 넣을 작업 사본은 그 뒤에 따로 읽는다: 작업 사본의 규칙을 읽지
+		// 못하는 때에도 거둬지고 기록이 지워진다 (그때 답은 조회와 같은 실패다. D2 AD-571).
+		this.loading.storedTurn(packId, () -> {
+			guarded(() -> {
+				this.drafts.stopShadow(packId);
+				return null;
+			});
 			clearShadows(packId);
-			return stopped;
+			return null;
 		});
-		return state(stored(packId), Optional.of(draft));
+		return state(stored(packId), guarded(() -> this.drafts.find(packId, this.clock.instant())));
 	}
 
 	/** 섀도 평가의 목록 (규격의 listRuleDraftShadowEvaluations). 차례와 수는 rules 가 준 그대로다. */
@@ -517,12 +516,11 @@ class RuleDraftsController {
 					continue;
 				}
 				evaluated++;
-				TreeSet<String> before = keys(now.simulation().actions());
-				TreeSet<String> after = keys(next.simulation().actions());
-				int added = (int) after.stream().filter(key -> !before.contains(key)).count();
-				int removed = (int) before.stream().filter(key -> !after.contains(key)).count();
-				if (added + removed > 0) {
-					differences.add(new ActionDifference(event.id(), added, removed));
+				// 견주는 것은 rules 가 한다: 섀도 평가와 같은 기준에, 둘 다 돌려 본 것이라 담당자도 본다 (D2 AD-571).
+				com.altumlab.tabnit.rules.ActionDifferences found = com.altumlab.tabnit.rules.ActionDifferences
+					.betweenEvaluations(now.simulation().actions(), next.simulation().actions());
+				if (!found.none()) {
+					differences.add(new ActionDifference(event.id(), found.added().size(), found.removed().size()));
 				}
 			}
 		}
@@ -555,16 +553,6 @@ class RuleDraftsController {
 		catch (PackInvalidException e) {
 			throw PackLoadRejectedException.invalidRule(e.problems());
 		}
-	}
-
-	/** 조치를 견주는 열쇠: 어느 규칙이 어느 대상에 무엇을 언제까지 하라고 했는가. 식별자와 만든 때는 견주지 않는다. */
-	private static TreeSet<String> keys(List<Action> actions) {
-		TreeSet<String> keys = new TreeSet<>();
-		for (Action action : actions) {
-			keys.add(String.join("\u0000", action.ruleNo(), action.targetEntityId(), action.actionText(),
-					String.valueOf(action.dueDate()), Integer.toString(action.priority()), String.valueOf(action.assignee())));
-		}
-		return keys;
 	}
 
 	// ── 옮겨 담기와 확인 ────────────────────────────────────────────────────────
@@ -671,6 +659,7 @@ class RuleDraftsController {
 			case NO_PACK -> new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "packId", e.getMessage());
 			case NOT_FOUND -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_DRAFT_NOT_FOUND", null, e.getMessage());
 			case RULE_NOT_FOUND -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_NOT_FOUND", "ruleNo", e.getMessage());
+			case ROW_LOSES_CONDITIONS -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RULE", "table.rows", e.getMessage());
 			case RULE_IN_TABLE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_IN_DECISION_TABLE", "ruleNo", e.getMessage());
 			case NO_ARCHIVE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NO_ARCHIVE", null, e.getMessage());
 			case EXISTS -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_EXISTS", null, e.getMessage());
@@ -690,15 +679,7 @@ class RuleDraftsController {
 		private TableRequests() {
 		}
 
-		record Parsed(com.altumlab.tabnit.pack.DecisionTableDefinition table, List<RuleDefinition> rowRules) {
-		}
-
-		/**
-		 * @param existing 작업 사본의 지금의 규칙. 행의 규칙에서 표에 없는 것을 그대로 두는 데 쓴다
-		 * @param tables 작업 사본의 지금의 결정표. 그 표의 행이 아니던 규칙을 행으로 넣을 때, 열로 적을 수 없는 조건을 잃지 않게 본다
-		 */
-		static Parsed table(Object value, List<RuleDefinition> existing,
-				List<com.altumlab.tabnit.pack.DecisionTableDefinition> tables) {
+		static com.altumlab.tabnit.pack.DecisionTableDraft table(Object value) {
 			if (!(value instanceof Map<?, ?> table)) {
 				throw invalid("table", "결정표가 없거나 모양이 틀렸습니다. 규격의 DecisionTable 의 모양으로 넣어 다시 보내세요.");
 			}
@@ -734,65 +715,43 @@ class RuleDraftsController {
 				columns.add(new com.altumlab.tabnit.pack.DecisionTableDefinition.Column(subject,
 						"".equals(linkedBy) ? null : (String) linkedBy, text(column, "attributeName", at + ".attributeName"), operator));
 			}
-			List<RuleDefinition> rowRules = new ArrayList<>();
+			List<com.altumlab.tabnit.pack.DecisionTableDraft.Row> rows = new ArrayList<>();
 			index = 0;
 			for (Object item : list(table, "rows", "table.rows")) {
 				String at = "table.rows[" + index++ + "]";
 				if (!(item instanceof Map<?, ?> row)) {
 					throw invalid(at, "행의 모양이 틀렸습니다.");
 				}
-				String ruleNo = text(row, "ruleNo", at + ".ruleNo");
 				List<?> cells = list(row, "cells", at + ".cells");
 				if (cells.size() != columns.size()) {
 					throw invalid(at + ".cells", "칸의 수 (" + cells.size() + ")가 열의 수 (" + columns.size() + ")와 다릅니다. 열마다 칸 하나를"
 							+ " 적으세요 (조건이 없는 칸은 빈 목록).");
 				}
-				List<RuleCondition> conditions = new ArrayList<>();
+				List<List<String>> read = new ArrayList<>();
 				for (int c = 0; c < cells.size(); c++) {
 					if (!(cells.get(c) instanceof List<?> values)) {
 						throw invalid(at + ".cells[" + c + "]", "칸은 값의 목록입니다.");
 					}
-					List<String> read = new ArrayList<>();
+					List<String> cell = new ArrayList<>();
 					for (Object one : values) {
 						if (!(one instanceof String text) || text.isEmpty() || text.indexOf('\u0000') >= 0
 								|| text.codePointCount(0, text.length()) > 2000
 								|| !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
 							throw invalid(at + ".cells[" + c + "]", "값은 비어 있지 않은 2000자 이하의 글자입니다.");
 						}
-						read.add(text);
+						cell.add(text);
 					}
-					if (!read.isEmpty()) {
-						com.altumlab.tabnit.pack.DecisionTableDefinition.Column column = columns.get(c);
-						conditions.add(new RuleCondition(column.subject(), null, column.attributeName(), column.operator(), read,
-								RuleCompareTo.VALUE, null, null, column.linkedBy()));
-					}
+					read.add(cell);
 				}
 				if (!(row.get("priority") instanceof Integer priority) || !(row.get("dueInDays") instanceof Integer dueInDays)
 						|| !(row.get("enabled") instanceof Boolean enabled)) {
 					throw invalid(at, "우선순위 (priority)와 기한 (dueInDays)은 정수로, 켜짐 (enabled)은 true 나 false 로 적으세요.");
 				}
-				// 표에 없는 것은 작업 사본의 그 번호의 규칙의 것을 그대로 둔다. 새 행이면 기본값이다 (모든 변동, 미배정).
-				RuleDefinition before = existing.stream().filter(one -> one.ruleNo().equals(ruleNo)).findFirst().orElse(null);
-				// 이 표의 행이 아니던 규칙을 행으로 넣으면 그 규칙의 조건이 칸의 것으로 바뀐다. 열로 적을 수 없는 조건 (유형을 보는
-				// 조건, 다른 것과 견주는 조건, 열에 없는 속성)이 있으면 말없이 잃지 않고 거부한다.
-				boolean wasRow = tables.stream()
-					.anyMatch(one -> one.tableNo().equals(tableNo) && one.rowRuleNos().contains(ruleNo));
-				if (before != null && !wasRow
-						&& before.conditions().stream().anyMatch(condition -> columns.stream().noneMatch(column -> column.holds(condition)))) {
-					throw invalid(at + ".ruleNo", "규칙 " + ruleNo + " 은(는) 작업 사본에 이미 있고, 이 표의 열로 적을 수 없는 조건이 있습니다."
-							+ " 행으로 넣으면 그 조건을 잃습니다: 다른 규칙 번호를 쓰거나, 그 규칙의 조건을 먼저 고치세요.");
-				}
-				rowRules.add(new RuleDefinition(ruleNo, text(row, "label", at + ".label"), priority,
-						before == null ? List.of(RuleChangeKind.values()) : before.changeKinds(), appliesTo, targetType, conditions,
-						text(row, "actionText", at + ".actionText"), dueInDays, before == null ? List.of() : before.inputSources(),
-						before == null ? List.of() : before.changedAttributes(),
-						before == null ? List.of() : before.changedRelationTypes(), before == null ? null : before.dueFromSubject(),
-						before == null ? null : before.dueFromAttribute(), enabled, before == null ? null : before.assigneeRole(),
-						before == null ? null : before.assigneeScopeAttribute(), before == null ? null : before.repeatWithinDays(),
-						before == null ? null : before.repeatAtLeast()));
+				rows.add(new com.altumlab.tabnit.pack.DecisionTableDraft.Row(text(row, "ruleNo", at + ".ruleNo"),
+						text(row, "label", at + ".label"), priority, enabled, read, text(row, "actionText", at + ".actionText"),
+						dueInDays));
 			}
-			return new Parsed(new com.altumlab.tabnit.pack.DecisionTableDefinition(tableNo, label, uniqueRows, columns,
-					rowRules.stream().map(RuleDefinition::ruleNo).toList()), rowRules);
+			return new com.altumlab.tabnit.pack.DecisionTableDraft(tableNo, label, uniqueRows, appliesTo, targetType, columns, rows);
 		}
 
 		private static RuleSubject subject(String name, String field, boolean linkedAllowed) {

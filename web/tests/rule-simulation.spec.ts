@@ -243,7 +243,11 @@ test("꺼 둔 규칙이 있으면 켠 것으로 돌려 볼 수 있고, 꺼 둔 �
 
   await box.uncheck();
   // 끈 채로 다시 돌린 답이 올 때까지 기다린다.
-  await expect(panel(page).getByTestId("simulation-outcome")).not.toContainText("꺼 둔 규칙을 켠 것으로 돌렸습니다");
+  // 다시 돌리는 동안에는 결과의 칸이 없다 (돌려 보는 중의 글이 보인다). 전체 실행에서 서버가 바쁘면 답이 기본 대기 (5초)보다
+  // 늦어 이 줄이 흔들렸다: 답이 오기를 넉넉히 기다린다.
+  await expect(panel(page).getByTestId("simulation-outcome")).not.toContainText("꺼 둔 규칙을 켠 것으로 돌렸습니다", {
+    timeout: 20_000,
+  });
   await expect(panel(page).getByTestId("from-disabled")).toHaveCount(0);
   expect(asked.at(-1)).not.toBe("true");
   // 시험이 끝날 때 아직 오가는 요청이 있어도 깨지지 않게 한다.

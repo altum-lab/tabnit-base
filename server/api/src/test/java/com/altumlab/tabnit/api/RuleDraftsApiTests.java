@@ -410,8 +410,13 @@ class RuleDraftsApiTests {
 		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(pack, java.time.Instant.parse("2026-03-02T00:00:00Z"), null,
 				"rw-loader");
 		upload(pack, packId, EDITIONS[5]);
-		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR),
-				"$.total")).isEqualTo(total);
+		// 낡은 섀도는 평가하지 않고, 그동안 처리한 변동마다 그 까닭을 실패의 줄로 남긴다 (D2 AD-571). 앞의 줄은 그대로다.
+		String stale = body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<Integer>read(stale, "$.total")).isGreaterThan(total);
+		assertThat(JsonPath.<List<String>>read(stale, "$.evaluations[?(@.outcome == 'FAILED')].failureCode"))
+			.hasSize(JsonPath.<Integer>read(stale, "$.total") - total)
+			.containsOnly("SHADOW_STALE");
+		assertThat(JsonPath.<List<String>>read(stale, "$.evaluations[?(@.outcome == 'EVALUATED')].changeEventId")).hasSize(total);
 		assertThat(JsonPath.<List<Object>>read(body(get("/api/v1/unprocessed-changes").param("packId", packId), AUTHOR),
 				"$.changes")).isEmpty();
 
@@ -508,6 +513,28 @@ class RuleDraftsApiTests {
 			.andExpect(jsonPath("$.code", is("PACK_CHANGE_REJECTED")))
 			.andExpect(jsonPath("$.reasons[0]").exists());
 		send(get("/api/v1/rule-draft").param("packId", packId), AUTHOR).andExpect(jsonPath("$.draft").doesNotExist());
+	}
+
+	@Autowired
+	com.altumlab.tabnit.common.ApiTokens tokens;
+
+	@Test
+	void 토큰으로는_작업_사본을_보지도_다루지도_못한다() throws Exception {
+		// 쓴 사람과 승인한 사람이 사람 둘이게, 로그인한 사용자만 받는다. Pack 관리 권한이 있는 토큰도 받지 않는다. 지어낸 값이다.
+		String secret = ApiTokenSecrets.PREFIX + "rw-token-secret-0123456789-abcdefghij";
+		this.tokens.issue("rw-robot", secret, java.util.Set.of(com.altumlab.tabnit.common.Permission.READ,
+				com.altumlab.tabnit.common.Permission.PACK_MANAGE), "rw-admin", java.time.Instant.parse("2026-07-01T00:00:00Z"), null);
+		this.mvc.perform(get("/api/v1/rule-draft").param("packId", "rw-any").header("Authorization", "Bearer " + secret))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_NEEDS_LOGIN")));
+		for (String path : List.of("/api/v1/rule-drafts", "/api/v1/rule-draft-rules", "/api/v1/rule-draft-rule-removals",
+				"/api/v1/rule-draft-tables", "/api/v1/rule-draft-table-removals", "/api/v1/rule-draft-submissions",
+				"/api/v1/rule-draft-decisions", "/api/v1/rule-draft-discards", "/api/v1/rule-draft-checks",
+				"/api/v1/rule-draft-deployments", "/api/v1/rule-draft-shadows", "/api/v1/rule-draft-shadow-stops")) {
+			this.mvc.perform(call(path, Map.of("packId", "rw-any")).header("Authorization", "Bearer " + secret))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code", is("RULE_DRAFT_NEEDS_LOGIN")));
+		}
 	}
 
 	@Test

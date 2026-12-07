@@ -1098,7 +1098,7 @@ export interface paths {
         };
         /**
          * 섀도 평가의 목록을 평가한 때가 늦은 것부터 돌려준다
-         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 섀도인 동안 처리한 변동마다 하나다: 적재된 규칙이 실제로 만든 조치의 수, 섀도의 규칙이 만들었을 조치의 수, 둘이 다른 조치 (ADDED 는 섀도의 규칙으로만 생기는 것, REMOVED 는 섀도의 규칙으로는 생기지 않는 것). 섀도의 규칙을 평가하지 못한 변동은 FAILED 와 이유의 코드다 (RULE_FAILED, RULES_REJECTED, STORAGE_FAILURE, SHADOW_UNREADABLE). 지금 섀도로 걸린 작업 사본의 것만 준다: 섀도가 없으면 빈 목록이다. 섀도가 끝나면 (정식 전환, 거둠, 작업 사본을 버림) 기록은 지워진다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 섀도인 동안 처리한 변동마다 하나다: 적재된 규칙이 실제로 만든 조치의 수, 섀도의 규칙이 만들었을 조치의 수, 둘이 다른 조치 (ADDED 는 섀도의 규칙으로만 생기는 것, REMOVED 는 섀도의 규칙으로는 생기지 않는 것). 섀도의 규칙을 평가하지 못한 변동은 FAILED 와 이유의 코드다 (RULE_FAILED, RULES_REJECTED, STORAGE_FAILURE, SHADOW_UNREADABLE, SHADOW_STALE). 지금 섀도로 걸린 작업 사본의 것만 준다: 섀도가 없으면 빈 목록이다. 섀도가 끝나면 (정식 전환, 거둠, 작업 사본을 버림) 기록은 지워진다
          */
         get: operations["listRuleDraftShadowEvaluations"];
         put?: never;

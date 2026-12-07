@@ -49,7 +49,7 @@ class RuleDraftsController {
 			"/api/v1/rule-draft-checks", "/api/v1/rule-draft-deployments", "/api/v1/rule-draft-tables",
 			"/api/v1/rule-draft-table-removals", "/api/v1/rule-draft-shadows", "/api/v1/rule-draft-shadow-stops",
 			"/api/v1/rule-draft-shadow-evaluations", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
-			"/api/v1/rule-drl-exports" };
+			"/api/v1/rule-drl-exports", "/api/v1/rule-draft-attributes", "/api/v1/rule-draft-labels" };
 
 	/** 사전 점검에서 다시 평가하는 저장된 변동의 한도. 가장 최근의 것부터 이만큼이다. */
 	static final int MAX_REPLAYED = 500;
@@ -91,7 +91,17 @@ class RuleDraftsController {
 	record Draft(String baseVersion, String status, String contentHash, String createdBy, String createdAt, String note,
 			String submittedBy, String submittedAt, String decidedBy, String decidedAt, String decisionComment, List<DraftRule> rules,
 			List<PackDefinitionResponse.Rule> removedRules, List<Change> changes,
-			List<PackDefinitionResponse.DecisionTable> decisionTables) {
+			List<PackDefinitionResponse.DecisionTable> decisionTables, Ontology ontology) {
+	}
+
+	/** 규격의 RuleDraftOntology: 작업 사본의 정의 (D2 AD-582). 저마다 적재된 것과 견준 상태 (SAME, CHANGED, ADDED)가 붙는다. */
+	record Ontology(boolean changed, List<Labeled> entityTypes, List<Labeled> relationTypes, List<DraftAttribute> attributes) {
+	}
+
+	record Labeled(String name, String label, String state) {
+	}
+
+	record DraftAttribute(String name, String label, String entityType, String valueFormat, boolean sensitive, String state) {
 	}
 
 	record DraftRule(String state, PackDefinitionResponse.Rule rule) {
@@ -153,6 +163,66 @@ class RuleDraftsController {
 		AuditTrail.target("ruleNo", ruleNo);
 		RuleDraft draft = guarded(() -> this.drafts.removeRule(packId, ruleNo, actor, this.clock.instant()));
 		return state(stored(packId), Optional.of(draft));
+	}
+
+	/**
+	 * 속성 하나를 작업 사본의 정의에 넣는다 (규격의 saveRuleDraftAttribute, D2 AD-582, 카드 B-47). 없는 이름이면 더하고,
+	 * 있는 속성이면 이름표와 가릴 속성의 표시를 바꾼다. 모양만 보고 pack 에 넘긴다: 형식과 유형을 바꾸지 못하는 것과
+	 * 그 정의로 Pack 이 읽히는지는 pack 이 본다.
+	 */
+	@PostMapping("/api/v1/rule-draft-attributes")
+	@Audited(action = "saveRuleDraftAttribute")
+	State saveAttribute(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		String name = text(request, "name", 200);
+		String label = text(request, "label", 200);
+		String entityType = text(request, "entityType", 200);
+		com.altumlab.tabnit.pack.ValueFormat format = java.util.Arrays.stream(com.altumlab.tabnit.pack.ValueFormat.values())
+			.filter(one -> one.name().equals(request.get("valueFormat")))
+			.findFirst()
+			.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "valueFormat",
+					"값의 형식 (valueFormat)이 없거나 틀렸습니다. STRING, INTEGER, DECIMAL, DATE, BOOLEAN 가운데 하나를 넣어 다시 보내세요."));
+		Object sensitive = request.get("sensitive");
+		if (sensitive != null && !(sensitive instanceof Boolean)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "sensitive",
+					"가릴 속성의 표시 (sensitive)는 true 나 false 여야 합니다.");
+		}
+		AuditTrail.target("attribute", name);
+		RuleDraft draft = guarded(() -> this.drafts.saveAttribute(packId, new com.altumlab.tabnit.pack.AttributeDefinition(name, label,
+				entityType, format, null, Boolean.TRUE.equals(sensitive)), actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/**
+	 * 개체 유형이나 관계 유형, 속성의 이름표를 고친다 (규격의 saveRuleDraftLabel, D2 AD-582, 카드 B-47). 이름은 바꾸지 못한다.
+	 */
+	@PostMapping("/api/v1/rule-draft-labels")
+	@Audited(action = "saveRuleDraftLabel")
+	State saveLabel(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		RuleDraft.Labeled kind = java.util.Arrays.stream(RuleDraft.Labeled.values())
+			.filter(one -> one.name().equals(request.get("kind")))
+			.findFirst()
+			.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "kind",
+					"종류 (kind)가 없거나 틀렸습니다. ENTITY_TYPE, RELATION_TYPE, ATTRIBUTE 가운데 하나를 넣어 다시 보내세요."));
+		String name = text(request, "name", 200);
+		String label = text(request, "label", 200);
+		AuditTrail.target("kind", kind.name());
+		AuditTrail.target("name", name);
+		RuleDraft draft = guarded(() -> this.drafts.saveLabel(packId, kind, name, label, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/** 요청의 글자 항목 하나. 없거나 비었거나 너무 길거나 저장할 수 없는 글자가 들었으면 거부한다. */
+	private static String text(Map<String, Object> request, String field, int max) {
+		if (!(request.get(field) instanceof String value) || value.isBlank() || value.codePointCount(0, value.length()) > max
+				|| value.indexOf('\u0000') >= 0) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", field,
+					field + " 이(가) 없거나 틀렸습니다. 비어 있지 않은 " + max + "자까지의 글자를 넣어 다시 보내세요.");
+		}
+		return value;
 	}
 
 	/**
@@ -598,7 +668,35 @@ class RuleDraftsController {
 							.toList(),
 						draft.decisionTables().stream()
 							.map(table -> PackDefinitionResponse.DecisionTable.of(table, draft.rules()))
-							.toList()));
+							.toList(),
+						ontology(stored, draft.ontology())));
+	}
+
+	/** 작업 사본의 정의를 적재된 정의와 견줘 상태를 붙인다. 이름의 글자 코드 순이다 (pack 이 준 차례). */
+	private static Ontology ontology(PackDefinition stored, RuleDraft.Ontology draft) {
+		Map<String, String> typeLabels = new java.util.TreeMap<>();
+		stored.entityTypes().forEach(type -> typeLabels.put(type.name(), type.label()));
+		Map<String, String> relationLabels = new java.util.TreeMap<>();
+		stored.relationTypes().forEach(relation -> relationLabels.put(relation.name(), relation.label()));
+		Map<String, com.altumlab.tabnit.pack.AttributeDefinition> attributes = new java.util.TreeMap<>();
+		stored.attributes().forEach(attribute -> attributes.put(attribute.name(), attribute));
+		return new Ontology(draft.changed(),
+				draft.entityTypes().stream()
+					.map(type -> new Labeled(type.name(), type.label(), state(typeLabels.get(type.name()), type.label())))
+					.toList(),
+				draft.relationTypes().stream()
+					.map(relation -> new Labeled(relation.name(), relation.label(),
+							state(relationLabels.get(relation.name()), relation.label())))
+					.toList(),
+				draft.attributes().stream().map(attribute -> {
+					com.altumlab.tabnit.pack.AttributeDefinition before = attributes.get(attribute.name());
+					return new DraftAttribute(attribute.name(), attribute.label(), attribute.entityType(), attribute.valueFormat().name(),
+							attribute.sensitive(), before == null ? "ADDED" : before.equals(attribute) ? "SAME" : "CHANGED");
+				}).toList());
+	}
+
+	private static String state(String before, String now) {
+		return before == null ? "ADDED" : before.equals(now) ? "SAME" : "CHANGED";
 	}
 
 	private PackDefinition stored(String packId) {
@@ -672,6 +770,8 @@ class RuleDraftsController {
 			case NO_PACK -> new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "packId", e.getMessage());
 			case NOT_FOUND -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_DRAFT_NOT_FOUND", null, e.getMessage());
 			case RULE_NOT_FOUND -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_NOT_FOUND", "ruleNo", e.getMessage());
+			case DEFINITION_NOT_EDITABLE ->
+				new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "name", e.getMessage());
 			case ROW_LOSES_CONDITIONS -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_RULE", "table.rows", e.getMessage());
 			case RULE_IN_TABLE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_IN_DECISION_TABLE", "ruleNo", e.getMessage());
 			case NO_ARCHIVE -> new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NO_ARCHIVE", null, e.getMessage());

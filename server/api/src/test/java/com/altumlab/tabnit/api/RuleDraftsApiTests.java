@@ -212,6 +212,92 @@ class RuleDraftsApiTests {
 			.andExpect(jsonPath("$.code", is("RULE_DRAFT_NOT_FOUND")));
 	}
 
+	// ── 정의를 고친다 (카드 B-47, D7 10절 "규칙 워크벤치", D2 AD-582) ──────────────
+
+	@Test
+	void 작업_사본에서_속성을_더하고_이름표를_고치고_가릴_속성을_켜서_배포하면_Pack_의_정의가_그렇게_된다() throws Exception {
+		String packId = "rw-ontology";
+		load(packId);
+		String created = body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		// 처음에는 적재된 정의 그대로다.
+		assertThat(JsonPath.<Boolean>read(created, "$.draft.ontology.changed")).isFalse();
+		assertThat(JsonPath.<List<String>>read(created, "$.draft.ontology.attributes[*].state")).containsOnly("SAME");
+		String before = JsonPath.read(created, "$.draft.contentHash");
+
+		// 속성을 더한다.
+		String added = body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "지어낸메모", "label", "지어낸 메모",
+				"entityType", "운영지침", "valueFormat", "STRING")), AUTHOR);
+		assertThat(JsonPath.<Boolean>read(added, "$.draft.ontology.changed")).isTrue();
+		assertThat(JsonPath.<List<String>>read(added, "$.draft.ontology.attributes[?(@.name == '지어낸메모')].state")).containsExactly("ADDED");
+		assertThat(JsonPath.<String>read(added, "$.draft.contentHash")).isNotEqualTo(before);
+		assertThat(JsonPath.<List<String>>read(added, "$.draft.changes[*].kind")).containsExactly("ATTRIBUTE_SAVED");
+		// 있는 속성의 이름표를 고치고 가릴 속성으로 켠다.
+		String changed = body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "점검주기일", "label", "점검의 주기 (일)",
+				"entityType", "운영지침", "valueFormat", "INTEGER", "sensitive", true)), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(changed, "$.draft.ontology.attributes[?(@.name == '점검주기일')].state")).containsExactly("CHANGED");
+		assertThat(JsonPath.<List<Boolean>>read(changed, "$.draft.ontology.attributes[?(@.name == '점검주기일')].sensitive")).containsExactly(true);
+		// 개체 유형과 관계 유형의 이름표를 고친다.
+		String relation = JsonPath.<List<String>>read(changed, "$.draft.ontology.relationTypes[*].name").get(0);
+		body(call("/api/v1/rule-draft-labels", Map.of("packId", packId, "kind", "ENTITY_TYPE", "name", "운영지침", "label", "운영 지침서")), AUTHOR);
+		String labeled = body(call("/api/v1/rule-draft-labels",
+				Map.of("packId", packId, "kind", "RELATION_TYPE", "name", relation, "label", "고친 관계의 이름표")), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(labeled, "$.draft.ontology.entityTypes[?(@.name == '운영지침')].label")).containsExactly("운영 지침서");
+		assertThat(JsonPath.<List<String>>read(labeled, "$.draft.changes[*].kind"))
+			.containsExactly("ATTRIBUTE_SAVED", "ATTRIBUTE_SAVED", "LABEL_CHANGED", "LABEL_CHANGED");
+		// 같은 값으로 다시 넣으면 바뀐 것이 없다.
+		assertThat(JsonPath.<List<Object>>read(body(call("/api/v1/rule-draft-labels",
+				Map.of("packId", packId, "kind", "ENTITY_TYPE", "name", "운영지침", "label", "운영 지침서")), AUTHOR), "$.draft.changes")).hasSize(4);
+		// 적재된 정의는 아직 그대로다.
+		assertThat(JsonPath.<List<String>>read(body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR),
+				"$.attributes[*].name")).doesNotContain("지어낸메모");
+
+		// 받지 않는 것: 있는 속성의 형식을 바꾼다, 없는 이름의 이름표, 없는 유형의 속성, 표시 이름으로 쓰는 속성을 가린다.
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "점검주기일", "label", "주기", "entityType", "운영지침",
+				"valueFormat", "STRING")), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_DEFINITION_EDIT")));
+		send(call("/api/v1/rule-draft-labels", Map.of("packId", packId, "kind", "ATTRIBUTE", "name", "없는속성", "label", "이름표")), AUTHOR)
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_DEFINITION_EDIT")));
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "다른메모", "label", "다른 메모", "entityType", "없는유형",
+				"valueFormat", "STRING")), AUTHOR).andExpect(status().isUnprocessableEntity())
+			.andExpect(jsonPath("$.code", is("PACK_INVALID")));
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "지침제목", "label", "지침 제목", "entityType", "운영지침",
+				"valueFormat", "STRING", "sensitive", true)), AUTHOR).andExpect(status().isUnprocessableEntity())
+			.andExpect(jsonPath("$.code", is("PACK_INVALID")));
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "빈것", "label", " ", "entityType", "운영지침",
+				"valueFormat", "STRING")), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.field", is("label")));
+		// 거부된 것들은 작업 사본을 바꾸지 않았다.
+		String kept = body(get("/api/v1/rule-draft").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<List<Object>>read(kept, "$.draft.changes")).hasSize(4);
+
+		// 검토와 승인, 배포: 쓴 사람이 아닌 사람이 정의의 변경까지 든 지문으로 승인한다.
+		String hash = JsonPath.read(body(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR), "$.draft.contentHash");
+		body(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)), REVIEWER);
+		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isOk());
+
+		String definition = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(definition, "$.attributes[?(@.name == '지어낸메모')].label")).containsExactly("지어낸 메모");
+		assertThat(JsonPath.<List<String>>read(definition, "$.attributes[?(@.name == '지어낸메모')].entityType")).containsExactly("운영지침");
+		assertThat(JsonPath.<List<String>>read(definition, "$.attributes[?(@.name == '점검주기일')].label")).containsExactly("점검의 주기 (일)");
+		assertThat(JsonPath.<List<Boolean>>read(definition, "$.attributes[?(@.name == '점검주기일')].sensitive")).containsExactly(true);
+		assertThat(JsonPath.<List<String>>read(definition, "$.entityTypes[?(@.name == '운영지침')].label")).containsExactly("운영 지침서");
+		assertThat(JsonPath.<List<String>>read(definition, "$.relationTypes[?(@.name == '" + relation + "')].label"))
+			.containsExactly("고친 관계의 이름표");
+		// 적재 이력에 바뀐 것이 남는다. 작업 사본은 없어졌다.
+		String loads = body(get("/api/v1/pack-loads").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<String>read(loads, "$.loads[0].loadedBy")).isEqualTo("rw-author");
+		assertThat(JsonPath.<String>read(loads, "$.loads[0].approvedBy")).isEqualTo("rw-reviewer");
+		send(get("/api/v1/rule-draft").param("packId", packId), AUTHOR).andExpect(jsonPath("$.draft").doesNotExist());
+		// 더한 속성에 값을 하나씩 등록해 넣을 수 있다.
+		this.mvc
+			.perform(post("/api/v1/entities").with(user("rw-loader").roles(TestRoles.ADMIN_NAMES)).with(csrf())
+				.contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+				.content("{ \"packId\": \"" + packId + "\", \"entityType\": \"운영지침\", \"key\": \"G-95\", \"effectiveDate\": \"2026-05-01\","
+						+ " \"values\": { \"지침제목\": \"지어낸 지침\", \"지어낸메모\": \"화면에서 더한 속성의 값\" } }"))
+			.andExpect(status().is2xxSuccessful());
+	}
+
 	@Test
 	void 결정표를_격자로_넣으면_행이_규칙으로_풀리고_배포하면_Pack_의_정의에_표가_있다() throws Exception {
 		String packId = "rw-tables";

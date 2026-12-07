@@ -314,17 +314,41 @@
         "기준의 글 그대로: 읽기만 하는 토큰의 쓰기 호출은 403 이어야 한다",
         "보기 (READ)만 가진 토큰을 만들어 그 토큰으로 부른다. 토큰은 권한을 직접 갖는다 (docs/D7-api-contract.md 9절 '밖의 시스템이 쓰는 토큰', D2 AD-488, 카드 E-30)"
       ]
-    }
-  ],
-  "unwritten": [
+    },
     {
-      "part": "가린 필드의 미노출",
-      "reason": "어느 속성을 어느 권한에게 가리는지를 Pack 이 적는 방식과 역할이 정해지지 않았다",
-      "questions": [
-        13,
-        21,
-        23
+      "id": "5-1-d",
+      "title": "가린 값 보기 권한이 없는 토큰에는 가릴 속성의 값이 가려지고, 권한이 있는 토큰에는 그대로 온다",
+      "kind": "seam",
+      "status": "pass",
+      "seam": "masked-attribute-read",
+      "input": {
+        "entityType": "작업인원",
+        "key": "W-9001",
+        "attribute": "검진구분",
+        "values": {
+          "인원이름": "지어낸 인원",
+          "인원역할": "설비기술자",
+          "교육이수일": "2026-01-15",
+          "검진구분": "특수검진 대상"
+        }
+      },
+      "expect": {
+        "withoutPermission": {
+          "masked": true,
+          "value": null
+        },
+        "withPermission": {
+          "masked": false,
+          "value": "특수검진 대상"
+        }
+      },
+      "sources": [
+        "ontology.ttl 의 속성 검진구분 (작업인원): tabnit:sensitive true 로 적은 가릴 속성이다 (지어낸 속성. docs/D6-pack-spec.md 5절 '가릴 속성')",
+        "이 확인이 작업인원 하나 (사번 W-9001)를 검진구분의 값과 함께 등록하고, 보기만 가진 토큰과 보기와 가린 값 보기를 가진 토큰으로 그 개체의 속성 값을 읽는다",
+        "역할 넷은 모두 가린 값 보기를 갖는다 (D2 AD-577): 권한 밖의 요청은 그 권한을 주지 않은 토큰의 것이다",
+        "정답: 권한이 없으면 값의 자리는 null 이고 masked 가 true, 권한이 있으면 넣은 값 그대로이고 masked 가 false 다 (docs/D7-api-contract.md 2절 '속성의 가림')"
       ]
     }
-  ]
+  ],
+  "unwritten": []
 }

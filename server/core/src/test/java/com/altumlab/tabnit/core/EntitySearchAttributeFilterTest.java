@@ -249,6 +249,14 @@ class EntitySearchAttributeFilterTest {
         // 둘 다 빼면 키로 맞는 것만 남는다. 검색어가 없으면 빼는 것이 없다.
         assertThat(query.search(pack, "찾는말", ALL_TYPES, null, List.of("note", "secret"), DAY, 0, 50).entities()).containsExactly(byKey);
         assertThat(query.search(pack, "", ALL_TYPES, null, List.of("note", "secret"), DAY, 0, 50).total()).isEqualTo(4);
+        // 종료일의 전날에는 끝난 값으로도 찾아진다 (경계의 다른 쪽).
+        assertThat(query.search(pack, "찾는말", ALL_TYPES, null, List.of("secret"), DAY.minusDays(1), 0, 50).entities())
+            .containsExactly(alsoOpen, ended, byKey);
+        // 검색어, 거르기, 빼기가 함께일 때: 거르기는 뺀 속성으로도 하고, 검색어는 남은 속성으로 맞아야 한다.
+        assertThat(query.search(pack, "찾는말", ALL_TYPES, new AttributeMatch("secret", "찾는말 둘"), List.of("secret"), DAY, 0, 50)
+            .entities()).containsExactly(alsoOpen);
+        assertThat(query.search(pack, "찾는말", ALL_TYPES, new AttributeMatch("secret", "찾는말 하나"), List.of("secret"), DAY, 0, 50)
+            .entities()).isEmpty();
         // 속성으로 거르는 것에는 걸리지 않는다 (막는 일은 부르는 쪽이 한다).
         assertThat(query.search(pack, "", ALL_TYPES, new AttributeMatch("secret", "찾는말 하나"), List.of("secret"), DAY, 0, 50).entities())
             .containsExactly(onlyHidden);

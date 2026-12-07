@@ -276,6 +276,14 @@ ex:교육이수일 a owl:DatatypeProperty ;
     rdfs:domain ex:작업인원 ;
     rdfs:range  xsd:date .
 
+# 가릴 속성 (D6 5절 "가릴 속성", D2 AD-577): 가린 값 보기 권한이 없는 요청의 답에서 이 값이 가려진다.
+# 입력 자료의 매핑은 이 속성을 읽지 않는다 (예시 입력 파일은 그대로다): 개체를 하나씩 등록할 때 넣는다. 지어낸 속성이다.
+ex:검진구분 a owl:DatatypeProperty ;
+    rdfs:label "검진 구분" ;
+    rdfs:domain ex:작업인원 ;
+    rdfs:range  xsd:string ;
+    tabnit:sensitive true .
+
 ex:사고종류 a owl:DatatypeProperty ;
     rdfs:label "사고 종류" ;
     rdfs:domain ex:안전사고 ;

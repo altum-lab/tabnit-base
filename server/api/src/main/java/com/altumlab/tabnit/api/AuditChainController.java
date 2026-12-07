@@ -24,7 +24,8 @@ class AuditChainController {
 	}
 
 	/** 규격의 AuditChainCheck. */
-	record Response(boolean intact, long checkedCount, Long lastId, String lastHash, Long brokenId, String brokenReason) {
+	record Response(boolean intact, long checkedCount, Long lastId, String lastHash, Long brokenId, String brokenReason,
+			boolean signing, long signedCount, Long firstSignedId) {
 	}
 
 	@GetMapping(PATH)
@@ -33,11 +34,12 @@ class AuditChainController {
 		AuditChainCheck check = this.audit.verify();
 		AuditTrail.detail("intact", String.valueOf(check.intact()));
 		AuditTrail.detail("checkedCount", String.valueOf(check.checkedCount()));
+		AuditTrail.detail("signedCount", String.valueOf(check.signedCount()));
 		if (!check.intact()) {
 			AuditTrail.detail("brokenId", String.valueOf(check.brokenId()));
 			AuditTrail.detail("brokenReason", check.brokenReason().name());
 		}
 		return new Response(check.intact(), check.checkedCount(), check.lastId(), check.lastHash(), check.brokenId(),
-				check.brokenReason() == null ? null : check.brokenReason().name());
+				check.brokenReason() == null ? null : check.brokenReason().name(), this.audit.signs(), check.signedCount(), check.firstSignedId());
 	}
 }

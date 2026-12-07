@@ -90,7 +90,7 @@ version="$(tr -d ' \n\r' < "$here/VERSION")"
 # 지우고 부른다: 처음 설치한 뒤에 다른 값을 주고 다시 불러도, 띄우는 것과 이 스크립트가 확인하는 것이 어긋나지 않는다.
 compose() {
   env -u TABNIT_VERSION -u TABNIT_DB_PASSWORD -u TABNIT_TLS_MODE -u TABNIT_TLS_PASSWORD -u TABNIT_APP_ARGS \
-    -u TABNIT_HOST -u TABNIT_PORT -u TABNIT_TIME_ZONE \
+    -u TABNIT_HOST -u TABNIT_PORT -u TABNIT_TIME_ZONE -u TABNIT_AUDIT_KEY \
     -u TABNIT_PACK_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_SIGNATURE_REQUIRED \
     -u TABNIT_FEED_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_LOAD_APPROVAL_REQUIRED -u TABNIT_SOURCES_SCHEDULE_TICK \
     -u TABNIT_MAIL_MOCK_DELIVERY -u TABNIT_BACKUPS_GID \
@@ -241,6 +241,11 @@ ensure_env() {
     if [ -z "$(env_value TABNIT_BACKUPS_GID)" ]; then
       (umask 077 && printf 'TABNIT_BACKUPS_GID=%s\n' "$(backups_gid)" >> "$env_file")
     fi
+    # 감사 기록의 열쇠 (카드 E-39, D2 AD-575). 앞 버전에서 만든 .env 에는 없다: 만들어 더한다. 그때부터 새 줄을 서명한다.
+    if [ -z "$(env_value TABNIT_AUDIT_KEY)" ]; then
+      (umask 077 && printf 'TABNIT_AUDIT_KEY=%s\n' "$(random_secret)" >> "$env_file")
+      echo "   감사 기록의 열쇠를 만들어 .env 에 두었습니다. 지금부터 감사 기록의 새 줄을 이 열쇠로 서명합니다."
+    fi
     return
   fi
   # .env 가 없는데 데이터가 이미 있으면 새로 만들지 않는다: 데이터베이스는 처음 만든 비밀번호만 안다.
@@ -273,6 +278,8 @@ ensure_env() {
       printf 'TABNIT_TIME_ZONE=%s\n' "${TABNIT_TIME_ZONE:-Asia/Seoul}"
       # 백업 폴더를 앱과 함께 쓸 묶음 (group)의 번호: 이 스크립트를 부르는 사람의 것 (카드 E-36, D2 AD-564).
       printf 'TABNIT_BACKUPS_GID=%s\n' "$(backups_gid)"
+      # 감사 기록의 열쇠 (카드 E-39, D2 AD-575): 감사 기록의 새 줄의 해시를 이것으로 서명한다. 백업에는 들어가지 않는다.
+      printf 'TABNIT_AUDIT_KEY=%s\n' "$(random_secret)"
     } > "$env_file"
   )
   echo "   비밀번호를 만들어 .env 에 두었습니다. 이 파일을 지우거나 고치지 마세요."

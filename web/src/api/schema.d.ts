@@ -2071,10 +2071,22 @@ export interface components {
              */
             brokenId: number | null;
             /**
-             * @description 어긋난 까닭. PREVIOUS_MISMATCH 는 그 줄이 적어 둔 앞 줄의 해시가 실제 앞 줄의 해시와 다르다 (앞의 줄이 지워졌거나 줄이 끼어들었다). CONTENT_MISMATCH 는 그 줄의 내용으로 다시 계산한 해시가 적어 둔 해시와 다르다 (그 줄의 내용이나 해시가 고쳐졌다). 어긋난 곳이 없으면 null 이다
+             * @description 어긋난 까닭. PREVIOUS_MISMATCH 는 그 줄이 적어 둔 앞 줄의 해시가 실제 앞 줄의 해시와 다르다 (앞의 줄이 지워졌거나 줄이 끼어들었다). CONTENT_MISMATCH 는 그 줄의 내용으로 다시 계산한 해시가 적어 둔 해시와 다르다 (그 줄의 내용이나 해시가 고쳐졌다. 열쇠로 서명한 줄이면 이 설치의 열쇠로 만든 것이 아닌 때도 이것이다). KEY_MISSING 은 그 줄이 열쇠로 서명한 줄인데 이 설치에 감사 기록의 열쇠가 없다 (맞는지 볼 수 없다). UNSIGNED_AFTER_SIGNED 는 열쇠로 서명한 줄 뒤에 서명하지 않은 줄이 있다 (열쇠 없이 이어 붙인 줄이다). 어긋난 곳이 없으면 null 이다 (D2 AD-575)
              * @enum {string|null}
              */
-            brokenReason: "PREVIOUS_MISMATCH" | "CONTENT_MISMATCH" | null;
+            brokenReason: "PREVIOUS_MISMATCH" | "CONTENT_MISMATCH" | "KEY_MISSING" | "UNSIGNED_AFTER_SIGNED" | null;
+            /** @description 이 설치가 감사 기록의 새 줄을 열쇠로 서명하는가 (설치 설정 tabnit.audit.key. D2 AD-575) */
+            signing: boolean;
+            /**
+             * Format: int64
+             * @description 확인한 줄 가운데 열쇠로 서명한 줄의 수. 열쇠를 넣기 전에 적힌 줄은 서명하지 않은 줄이다
+             */
+            signedCount: number;
+            /**
+             * Format: int64
+             * @description 확인한 줄 가운데 서명한 첫 줄의 일련번호. 없으면 null 이다. 밖에 적어 두고 다음 검증에서 견준다: 누가 모든 줄을 서명하지 않은 줄로 바꿔 처음부터 다시 이으면 이 번호가 뒤로 밀리거나 없어진다 (이 검증만으로는 모른다)
+             */
+            firstSignedId: number | null;
         };
         AuditRecordList: {
             /** @description 답에 쓴 거르는 조건. 요청에 없었으면 null 이다 */

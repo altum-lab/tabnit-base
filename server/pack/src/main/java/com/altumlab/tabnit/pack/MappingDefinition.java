@@ -54,31 +54,29 @@ public record MappingDefinition(String inputSourceId, MappingFileFormat fileForm
      */
     public java.util.SortedSet<String> readColumns() {
         java.util.TreeSet<String> columns = new java.util.TreeSet<>(PackOrder.STRINGS);
-        columns.addAll(requiredColumns);
-        columns.addAll(itemKeyColumns);
-        if (primaryEntity != null && primaryEntity.keyColumn() != null) {
-            columns.add(primaryEntity.keyColumn());
+        java.util.List<String> all = new java.util.ArrayList<>(requiredColumns);
+        all.addAll(itemKeyColumns);
+        if (primaryEntity != null) {
+            all.add(primaryEntity.keyColumn());
         }
         for (MappedEntity entity : entities) {
-            columns.add(entity.keyColumn());
+            all.add(entity.keyColumn());
             for (MappedAttribute attribute : entity.attributes()) {
-                columns.add(attribute.column());
-                if (attribute.validFromColumn() != null) {
-                    columns.add(attribute.validFromColumn());
-                }
-                if (attribute.validToColumn() != null) {
-                    columns.add(attribute.validToColumn());
-                }
+                all.add(attribute.column());
+                all.add(attribute.validFromColumn());
+                all.add(attribute.validToColumn());
             }
         }
         for (MappedRelation relation : relations) {
-            columns.add(relation.source().keyColumn());
-            columns.add(relation.target().keyColumn());
-            if (relation.validFromColumn() != null) {
-                columns.add(relation.validFromColumn());
-            }
-            if (relation.validToColumn() != null) {
-                columns.add(relation.validToColumn());
+            all.add(relation.source() == null ? null : relation.source().keyColumn());
+            all.add(relation.target() == null ? null : relation.target().keyColumn());
+            all.add(relation.validFromColumn());
+            all.add(relation.validToColumn());
+        }
+        // 손으로 만든 정의에는 비어 있는 자리가 있을 수 있다: 뺀다.
+        for (String column : all) {
+            if (column != null) {
+                columns.add(column);
             }
         }
         return java.util.Collections.unmodifiableSortedSet(columns);

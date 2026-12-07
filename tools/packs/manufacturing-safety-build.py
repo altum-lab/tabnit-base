@@ -968,6 +968,8 @@ CONFIRMED = {
     "1-4-a": ("2026-12-03", "406b2a924978ea45"),
     # 남긴 판정의 정답 (2026-12-04, 카드 C-29, D2 AD-532)
     "1-4-b": ("2026-12-04", "9bc7fb18be2b48e6"),
+    # 데이터 계약의 호환 판정과 영향 목록 (2026-12-07, 카드 I-12, D2 AD-581)
+    "1-6-a": ("2026-12-07", "93c860b80db340a8"), "1-6-b": ("2026-12-07", "20bc8714c33ec055"), "1-6-c": ("2026-12-07", "6898bda0f853418c"),
     # 가린 필드의 미노출 (2026-12-07, 카드 I-12 와 함께, D2 AD-580)
     "5-1-d": ("2026-12-07", "c802718b98e1edbf"),
     # 초안으로 남아 있던 다섯 (2026-12-07, 카드 T-12, D2 AD-579): 대표가 확인마다의 입력과 정답을 보고 확정했다
@@ -1270,12 +1272,19 @@ feature("1-5", "온톨로지 정의 관리", "제약 위반 입력은 거부(400
 # 1-6
 feature("1-6", "데이터 계약 관리", "필드 추가(호환)는 통과, 제거는 경고와 영향 목록", [
     check("1-6-a", "응답에 필드 하나를 더한 규격은 통과로 판정한다", "seam", ["이 확인이 만든 규격의 두 판: 뒤의 판이 응답의 항목 하나를 더했다"],
-          status="not-yet", reason="계약의 변경을 견줘 호환성을 판정하는 길이 제품에 없다. 범위 대조 문서의 카드 6-1",
           seam="contract-compatibility", input={"change": "ADD_RESPONSE_FIELD"}, expect={"verdict": "PASS"}),
     check("1-6-b", "응답에서 필드 하나를 뺀 규격은 경고로 판정한다", "seam", ["이 확인이 만든 규격의 두 판: 뒤의 판이 응답의 항목 하나를 뺐다"],
-          status="not-yet", reason="계약의 변경을 견줘 호환성을 판정하는 길이 제품에 없다. 범위 대조 문서의 카드 6-1",
           seam="contract-compatibility", input={"change": "REMOVE_RESPONSE_FIELD"}, expect={"verdict": "WARNING"}),
-], [unwritten("제거의 영향 목록", "빠진 필드의 영향으로 무엇을 꼽는지 (부르는 쪽, 화면, Pack) 정해지지 않았다")])
+    check("1-6-c", "필드를 뺀 규격의 영향 목록에 그 주소를 부르는 화면과 그 필드를 열로 읽는 Pack 의 매핑이 나온다", "seam",
+          ["화면: 제품의 규격 (docs/api/openapi.yaml)에서 주소 getApiContract 의 응답의 필드 operationCount 를 뺀 규격을 제품의 규격과 견준다. 그 주소를 부르는 화면은 데이터 계약 하나다 (화면의 코드에서 뽑은 표 docs/api/screen-usage.json)",
+           "Pack: 이 확인이 만든 밖의 규격의 두 판. 주소 listWorkers 가 사번, 인원이름, 인원역할을 필드로 가진 목록을 답하고, 뒤의 판이 인원역할을 뺐다",
+           "mappings/worker.ttl: 입력 자료 worker 가 열 인원역할을 속성 인원역할로 읽는다. 그 매핑은 오는 주소 (tabnit:contractOperation)를 적지 않았다: 열의 이름이 같아 꼽힌다 (declared 가 false)",
+           "영향으로 무엇을 꼽는지는 대표가 정했다 (D2 AD-578, AD-580): 화면은 그 주소를 부르는 것, Pack 은 그 필드를 열로 읽는 매핑"],
+          seam="contract-impact",
+          input={"productField": "operationCount", "operationId": "listWorkers", "columns": ["사번", "인원이름", "인원역할"], "removedColumn": "인원역할"},
+          expect={"verdict": "WARNING", "screens": ["데이터 계약"],
+                  "packs": [{"inputSourceId": "worker", "column": "인원역할", "declared": False, "attributes": ["인원역할"]}]}),
+])
 
 # 1-7, 2-4
 moved_rels = [r for r in REL if r[0] == "인원배치" and r[2] == MOVED]

@@ -554,6 +554,10 @@
           "path": "/api/v1/password-changes"
         },
         {
+          "method": null,
+          "path": "/api/v1/session"
+        },
+        {
           "method": "DELETE",
           "path": "/api/v1/session"
         },

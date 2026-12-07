@@ -226,11 +226,11 @@ function Compared({ comparison }: { comparison: Comparison }) {
               </thead>
               <tbody>
                 {comparison.packs.map((pack) => (
-                  <tr key={`${pack.packId} ${pack.inputSourceId} ${pack.operationId ?? ""} ${pack.field ?? ""}`} data-pack-id={pack.packId}>
+                  <tr key={`${pack.packId} ${pack.inputSourceId} ${pack.method} ${pack.path} ${pack.field ?? ""}`} data-pack-id={pack.packId}>
                     <td>{pack.packId}</td>
                     <td>{pack.inputSourceLabel}</td>
                     <td>
-                      {pack.operationId} {pack.field}
+                      {pack.operationId ?? `${pack.method} ${pack.path}`} {pack.field}
                     </td>
                     <td>{[...pack.attributes, ...pack.relationTypes].join(", ")}</td>
                     <td>

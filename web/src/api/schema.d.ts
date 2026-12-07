@@ -2452,7 +2452,7 @@ export interface components {
             changes: components["schemas"]["ApiContractChange"][];
             /** @description 깨질 수 있는 주소를 부르는 제품의 화면. 제품의 규격과 견줄 때만 꼽는다 (올린 두 규격을 견주면 비어 있다). 화면의 코드에서 뽑아 앱에 실어 둔 표로 본다: 그 화면이 그 필드를 읽는지까지는 보지 않는다 */
             screens: components["schemas"]["ApiContractScreenImpact"][];
-            /** @description 응답에서 빠지거나 형식이 바뀐 필드를 열로 읽는 적재된 Pack 의 매핑, 빠진 주소를 적은 매핑. Pack, 입력 자료, 주소, 필드의 글자 코드 순이다 */
+            /** @description 응답에서 빠지거나 형식이 바뀐 필드를 열로 읽는 적재된 Pack 의 매핑, 빠진 주소를 적은 매핑. 제품의 규격과 견줄 때 (PRODUCT)는 그 주소를 적은 매핑만 꼽고, 올린 두 규격을 견줄 때 (UPLOADED)는 적지 않은 매핑도 열의 이름이 같으면 꼽는다. Pack, 입력 자료, 주소, 필드의 글자 코드 순이다 */
             packs: components["schemas"]["ApiContractPackImpact"][];
         };
         ApiContractChange: {
@@ -2485,15 +2485,18 @@ export interface components {
             packId: string;
             inputSourceId: string;
             inputSourceLabel: string;
+            method: string;
+            path: string;
+            /** @description 그 주소의 이름. 앞의 판의 것이다 (부르던 쪽이 아는 이름) */
             operationId: string | null;
             field: string | null;
             /** @description 그 매핑이 읽는 열의 이름 (필드의 마지막 이름과 같다). 주소가 빠진 것이면 null */
             column: string | null;
             /** @description 그 매핑이 이 주소에서 온다고 적었는가 (contractOperation). false 면 열의 이름이 필드의 이름과 같아 꼽은 것이다: 이름이 우연히 같은 것일 수 있다 */
             declared: boolean;
-            /** @description 그 열에서 읽는 속성의 이름 */
+            /** @description 그 열에서 읽는 속성의 이름. 글자 코드 순이다 */
             attributes: string[];
-            /** @description 그 열을 양 끝의 키로 읽는 관계 유형의 이름 */
+            /** @description 그 열을 양 끝의 키로 읽는 관계 유형의 이름. 글자 코드 순이다 */
             relationTypes: string[];
         };
         /**

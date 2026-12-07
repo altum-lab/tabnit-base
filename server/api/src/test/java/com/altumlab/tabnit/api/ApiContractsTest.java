@@ -190,6 +190,91 @@ class ApiContractsTest {
 			.contains("either", "either.a", "either.b", "parent", "items[].either.a", "items[].parent");
 	}
 
+	/** 주소 하나의 규격: 응답의 모양과 요청의 본문의 모양을 받아 만든다. */
+	private static String spec(String path, String response, String body) {
+		return "openapi: 3.0.3\ninfo: { title: 지어낸 규격, version: '1' }\npaths:\n  " + path + ":\n    post:\n      operationId: op\n"
+				+ (body == null ? "" : "      requestBody:\n        content:\n          application/json:\n            schema: " + body + "\n")
+				+ "      responses:\n        '200':\n          description: 됨\n          content:\n            application/json:\n"
+				+ "              schema: " + response + "\n";
+	}
+
+	@Test
+	void 같은_뜻의_다른_표기는_바뀐_것이_아니다() {
+		// 3.0 의 nullable 과 3.1 의 type 의 목록.
+		assertThat(compare(spec("/a", "{ type: object, properties: { n: { type: string, nullable: true } } }", null),
+				spec("/a", "{ type: object, properties: { n: { type: [string, 'null'] } } }", null)).changes()).isEmpty();
+		// 가리키는 곳을 allOf 로 감싼 것.
+		String direct = spec("/a", "{ type: object, properties: { o: { type: object, properties: { x: { type: string } } } } }", null);
+		String wrapped = spec("/a",
+				"{ type: object, properties: { o: { allOf: [ { type: object, properties: { x: { type: string } } } ] } } }", null);
+		assertThat(compare(direct, wrapped).changes()).isEmpty();
+		// 경로의 변수의 이름만 바뀐 것.
+		assertThat(compare(spec("/a/{id}", "{ type: object }", null), spec("/a/{key}", "{ type: object }", null)).changes()).isEmpty();
+		// 메서드를 대문자로 적은 것, 버전을 따옴표 없이 적은 것.
+		assertThat(compare(spec("/a", "{ type: object }", null),
+				spec("/a", "{ type: object }", null).replace("    post:", "    POST:").replace("openapi: 3.0.3", "openapi: 3.1")).changes())
+			.isEmpty();
+	}
+
+	@Test
+	void 겹쳐_쓴_모양의_형식이_바뀐_것과_지도의_값의_모양이_바뀐_것을_알린다() {
+		Compared either = compare(spec("/a", "{ type: object, properties: { v: { oneOf: [ { type: string }, { type: integer } ] } } }", null),
+				spec("/a", "{ type: object, properties: { v: { oneOf: [ { type: boolean }, { type: integer } ] } } }", null));
+		assertThat(either.changes()).extracting(Change::kind, Change::field, Change::before, Change::after)
+			.containsExactly(tuple(Kind.RESPONSE_FIELD_TYPE_CHANGED, "v", "integer|string", "boolean|integer"));
+
+		Compared map = compare(
+				spec("/a", "{ type: object, additionalProperties: { type: object, properties: { a: { type: string } } } }", null),
+				spec("/a", "{ type: object, additionalProperties: { type: object, properties: { b: { type: string } } } }", null));
+		assertThat(map.warning()).isTrue();
+		assertThat(map.changes()).extracting(Change::kind, Change::field)
+			.containsExactly(tuple(Kind.RESPONSE_FIELD_REMOVED, "{}.a"), tuple(Kind.RESPONSE_FIELD_ADDED, "{}.b"));
+	}
+
+	@Test
+	void 요청의_필수는_위의_자리까지_필수일_때만_필수다() {
+		String base = "{ type: object, required: [rows], properties: { rows: { type: array, items: { type: object, properties: { a: { type: string } } } } } }";
+		// 선택인 객체를 필수인 자식과 함께 더한다: 그 객체를 보내지 않던 쪽은 깨지지 않는다.
+		Compared optional = compare(spec("/a", "{ type: object }", base), spec("/a", "{ type: object }", base.replace("properties: { rows:",
+				"properties: { opt: { type: object, required: [k], properties: { k: { type: string } } }, rows:")));
+		assertThat(optional.warning()).isFalse();
+		assertThat(optional.changes()).extracting(Change::kind, Change::field)
+			.containsExactly(tuple(Kind.REQUEST_FIELD_ADDED_OPTIONAL, "body:opt"), tuple(Kind.REQUEST_FIELD_ADDED_OPTIONAL, "body:opt.k"));
+		// 필수인 목록의 원소에 필수 필드를 더한다: 원소를 보내던 쪽이 거부된다.
+		Compared element = compare(spec("/a", "{ type: object }", base), spec("/a", "{ type: object }",
+				base.replace("items: { type: object, properties: { a: { type: string } } }",
+						"items: { type: object, required: [b], properties: { a: { type: string }, b: { type: string } } }")));
+		assertThat(element.warning()).isTrue();
+		assertThat(element.changes()).extracting(Change::kind, Change::field)
+			.containsExactly(tuple(Kind.REQUEST_FIELD_ADDED_REQUIRED, "body:rows[].b"));
+		// 필수의 목록이 allOf 의 다른 가지에 있다.
+		String loose = "{ allOf: [ { type: object, properties: { name: { type: string } } } ] }";
+		String tight = "{ allOf: [ { type: object, properties: { name: { type: string } } }, { required: [name] } ] }";
+		assertThat(compare(spec("/a", "{ type: object }", loose), spec("/a", "{ type: object }", tight)).changes())
+			.extracting(Change::kind, Change::field)
+			.containsExactly(tuple(Kind.REQUEST_FIELD_NOW_REQUIRED, "body:name"));
+	}
+
+	@Test
+	void 서로를_여러_갈래로_가리키는_규격은_펴지_않고_거부한다() {
+		// 모양 스무 개가 저마다 다른 모양 모두를 속성으로 가리킨다: 펴면 자리가 곱으로 는다.
+		StringBuilder schemas = new StringBuilder();
+		for (int i = 0; i < 20; i++) {
+			schemas.append("    S").append(i).append(":\n      type: object\n      properties:\n");
+			for (int j = 0; j < 20; j++) {
+				if (j != i) {
+					schemas.append("        p").append(j).append(": { $ref: '#/components/schemas/S").append(j).append("' }\n");
+				}
+			}
+		}
+		String exploding = spec("/a", "{ $ref: '#/components/schemas/S0' }", null) + "components:\n  schemas:\n" + schemas;
+
+		long started = System.nanoTime();
+		assertThatThrownBy(() -> ApiContracts.read(exploding, "뒤의")).isInstanceOf(ApiContracts.Unreadable.class)
+			.hasMessageContaining("여러 갈래");
+		assertThat((System.nanoTime() - started) / 1_000_000_000.0).as("거부까지 걸린 초").isLessThan(10.0);
+	}
+
 	@Test
 	void 제품의_규격은_읽히고_스스로와_견주면_바뀐_것이_없다() throws IOException {
 		String product = Files.readString(Path.of("../../docs/api/openapi.yaml"), StandardCharsets.UTF_8);
@@ -198,6 +283,8 @@ class ApiContractsTest {
 		assertThat(ApiContracts.operations(document)).hasSizeGreaterThan(50);
 		assertThat(ApiContracts.operations(document)).allSatisfy(operation -> assertThat(operation.operationId()).isNotBlank());
 		assertThat(ApiContracts.compare(document, document).changes()).isEmpty();
+		// 제품의 규격을 펴는 걸음은 한도의 절반을 넘지 않는다: 넘으면 규격이 자라 한도에 닿기 전에 이 시험이 알린다.
+		assertThat(ApiContracts.steps(document)).isLessThan(ApiContracts.MAX_STEPS / 2);
 	}
 
 	@Test
@@ -211,6 +298,10 @@ class ApiContractsTest {
 		assertThatThrownBy(() -> ApiContracts.read("openapi: 3.1.0\npaths: {}", "앞의")).isInstanceOf(ApiContracts.Unreadable.class)
 			.hasMessageContaining("주소");
 		assertThatThrownBy(() -> ApiContracts.read("- 목록\n- 이다", "앞의")).isInstanceOf(ApiContracts.Unreadable.class);
+		// 주소의 자리에 메서드가 하나도 없다.
+		assertThatThrownBy(() -> ApiContracts.read("openapi: 3.1.0\npaths:\n  /a: { summary: 없음 }\n", "앞의"))
+			.isInstanceOf(ApiContracts.Unreadable.class)
+			.hasMessageContaining("읽을 주소");
 		// JSON 으로 적은 규격도 읽는다.
 		assertThat(ApiContracts.operations(ApiContracts.read(
 				"{\"openapi\":\"3.0.3\",\"paths\":{\"/a\":{\"get\":{\"operationId\":\"a\",\"responses\":{\"200\":{\"description\":\"ok\"}}}}}}",

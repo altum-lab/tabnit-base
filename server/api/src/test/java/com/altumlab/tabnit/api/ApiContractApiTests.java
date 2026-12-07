@@ -192,6 +192,17 @@ class ApiContractApiTests {
 			.containsExactly("listGuidelines", "listOthers");
 		assertThat(JsonPath.<List<Boolean>>read(answer, "$.packs[?(@.packId == 'ac-plain')].declared")).containsOnly(false);
 
+		assertThat(JsonPath.<List<String>>read(answer, "$.packs[?(@.packId == 'ac-declared')].path")).containsExactly("/guidelines");
+		// 제품의 규격과 견줄 때는 적지 않은 매핑을 이름으로 꼽지 않는다: Pack 의 입력 자료는 제품의 API 에서 오지 않는다.
+		// 제품의 응답에서 Pack 의 열과 이름이 같은 필드 (label)를 빼도 Pack 은 꼽히지 않는다.
+		String label = "        label:\n";
+		assertThat(this.product.indexOf(label)).isPositive();
+		String withoutLabel = this.product.substring(0, this.product.indexOf(label)) + "        labelRenamed:\n"
+				+ this.product.substring(this.product.indexOf(label) + label.length());
+		compare(withoutLabel, null).andExpect(status().isOk())
+			.andExpect(jsonPath("$.verdict").value("WARNING"))
+			.andExpect(jsonPath("$.packs").isEmpty());
+
 		// 주소를 빼면 그 주소를 적은 매핑을 꼽는다.
 		String dropped = before.substring(0, before.indexOf("  /guidelines:")) + before.substring(before.indexOf("  /others:"));
 		String gone = compare(dropped, before).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);

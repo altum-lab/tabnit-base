@@ -40,15 +40,12 @@ function importsOf(file, text) {
 
 function callsOf(text) {
   const calls = [];
-  const withMethod = new Set();
   for (const match of text.matchAll(/\.(GET|POST|PUT|DELETE|PATCH)\(\s*["'`](\/api\/v1\/[^"'`?]+)/g)) {
     calls.push({ method: match[1], path: match[2] });
-    withMethod.add(match[2]);
   }
-  for (const match of text.matchAll(/["'`](\/api\/v1\/[^"'`?${]+)/g)) {
-    if (!withMethod.has(match[1])) {
-      calls.push({ method: null, path: match[1] });
-    }
+  // 메서드 없이 주소만 적힌 자리 (api.GET( 바로 뒤가 아닌 것). 같은 파일이 같은 주소를 두 꼴로 부르면 둘 다 남는다.
+  for (const match of text.matchAll(/(?<!\.(?:GET|POST|PUT|DELETE|PATCH)\(\s*)["'`](\/api\/v1\/[^"'`?$]+)/g)) {
+    calls.push({ method: null, path: match[1] });
   }
   return calls;
 }
@@ -76,11 +73,7 @@ function sorted(calls) {
   for (const call of calls) {
     unique.set(`${call.path} ${call.method ?? ""}`, call);
   }
-  // 메서드를 아는 줄이 있는 주소는 모르는 줄을 뺀다 (같은 파일의 다른 자리에 주소만 적힌 것).
-  const known = new Set([...unique.values()].filter((call) => call.method !== null).map((call) => call.path));
-  return [...unique.values()]
-    .filter((call) => call.method !== null || !known.has(call.path))
-    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : (a.method ?? "") < (b.method ?? "") ? -1 : 1));
+  return [...unique.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : (a.method ?? "") < (b.method ?? "") ? -1 : 1));
 }
 
 const app = readFileSync(appFile, "utf8");
@@ -124,7 +117,7 @@ if (screens.length === 0) {
 const screenFiles = new Set(screens.map((screen) => screen.file));
 // 모든 화면이 함께 쓰는 파일 (서버를 부르는 공통 코드: src/api). 그 안의 호출 (로그인이 끝났는지 묻기 따위)은 화면의 것으로
 // 세지 않고 "공통"으로 낸다.
-const shared = { has: (file) => file.includes("/src/api/") };
+const shared = { has: (file) => file.replaceAll("\\", "/").includes("/src/api/") };
 const table = {
   note: "화면마다 부르는 API 주소. web/scripts/gen-api-usage.mjs 가 화면의 코드에서 만든다: 손으로 고치지 않는다 (D2 AD-578).",
   screens: [

@@ -37,6 +37,20 @@ final class ApiContracts {
 	/** 가리키는 곳 ($ref)과 겹친 모양을 따라 들어가는 깊이의 한도. 돌아오는 모양을 끝없이 펴지 않는다. */
 	private static final int MAX_DEPTH = 12;
 
+	/**
+	 * 규격 하나를 펴는 데 드는 걸음의 한도. 모양이 서로를 여러 갈래로 가리키면 작은 규격도 편 자리가 곱으로 는다:
+	 * 넘으면 읽지 못한 규격으로 거부한다 (요청 하나가 서버를 붙들지 못하게 한다). 제품의 규격이 드는 걸음은 시험이 본다
+	 * (한도의 절반을 넘지 않아야 한다).
+	 */
+	static final int MAX_STEPS = 50_000;
+
+	/** 그 규격을 펴는 데 든 걸음. 시험이 한도와 견준다. */
+	static int steps(Map<String, Object> document) {
+		int[] counter = { 0 };
+		flatten(document, counter);
+		return counter[0];
+	}
+
 	private static final List<String> METHODS = List.of("get", "put", "post", "delete", "patch", "head", "options");
 
 	private ApiContracts() {
@@ -89,6 +103,12 @@ final class ApiContracts {
 	record Operation(String method, String path, String operationId, String summary) {
 	}
 
+	/** 펴는 걸음이 한도를 넘었다. */
+	private static final class TooLarge extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+	}
+
 	/** 읽지 못한 규격. 문구는 사용자에게 보일 수 있는 한국어다. */
 	static final class Unreadable extends RuntimeException {
 
@@ -117,8 +137,9 @@ final class ApiContracts {
 		catch (YAMLException e) {
 			throw new Unreadable(which + " 규격을 읽지 못했습니다: YAML 이나 JSON 의 모양이 틀렸습니다. 파일을 확인하세요.");
 		}
-		if (!(loaded instanceof Map<?, ?> document) || !(document.get("openapi") instanceof String version)
-				|| !version.startsWith("3.")) {
+		// 버전은 따옴표 없이 적으면 수로 읽힌다 (3.1): 글자로 바꿔 본다.
+		if (!(loaded instanceof Map<?, ?> document) || document.get("openapi") == null
+				|| !String.valueOf(document.get("openapi")).startsWith("3")) {
 			throw new Unreadable(which + " 규격이 OpenAPI 3 가 아닙니다 (맨 위에 openapi: 3.x 가 있어야 합니다).");
 		}
 		if (!(document.get("paths") instanceof Map<?, ?> paths) || paths.isEmpty()) {
@@ -126,6 +147,14 @@ final class ApiContracts {
 		}
 		@SuppressWarnings("unchecked")
 		Map<String, Object> typed = (Map<String, Object>) document;
+		try {
+			if (flatten(typed).isEmpty()) {
+				throw new Unreadable(which + " 규격에 읽을 주소가 하나도 없습니다 (paths 아래에 get, post 따위의 메서드가 있어야 합니다).");
+			}
+		}
+		catch (TooLarge e) {
+			throw new Unreadable(which + " 규격을 펴지 못했습니다: 모양이 서로를 너무 여러 갈래로 가리킵니다. 규격을 나눠 올리세요.");
+		}
 		return typed;
 	}
 
@@ -162,7 +191,9 @@ final class ApiContracts {
 						null, null, null));
 				continue;
 			}
-			Operation at = b.operation();
+			// 주소의 이름은 앞의 판의 것을 쓴다: 부르던 쪽 (그 이름을 적은 Pack 의 매핑)이 아는 이름이다. 경로는 뒤의 판의 것.
+			Operation at = new Operation(b.operation().method(), b.operation().path(),
+					a.operation().operationId() != null ? a.operation().operationId() : b.operation().operationId(), b.operation().summary());
 			TreeSet<String> fields = new TreeSet<>(a.response().keySet());
 			fields.addAll(b.response().keySet());
 			for (String field : fields) {
@@ -217,8 +248,39 @@ final class ApiContracts {
 	private record Flat(Operation operation, TreeMap<String, String> response, TreeMap<String, Input> request) {
 	}
 
-	/** 주소마다 편 것. 열쇠는 "경로 메서드"다. */
+	/**
+	 * 그 자리가 필수인가: 그 자리와 그 위의 자리가 모두 저마다의 객체에서 필수여야 한다. 선택인 객체 안의 필수 필드는
+	 * 그 객체를 보내지 않으면 없어도 된다. 목록의 원소 안의 필드는 그 목록이 필수이고 원소에서 필수일 때다.
+	 */
+	private static boolean requiredAllTheWay(String field, Set<String> required) {
+		String at = field;
+		while (true) {
+			String plain = at.endsWith("[]") ? at.substring(0, at.length() - 2) : at;
+			if (!plain.equals(at)) {
+				at = plain;
+				continue;
+			}
+			if (at.isEmpty()) {
+				// 본문의 맨 위 (목록인 본문의 원소 따위): 본문 자체는 보내는 것으로 본다.
+				return true;
+			}
+			if (!required.contains(at)) {
+				return false;
+			}
+			int dot = at.lastIndexOf('.');
+			if (dot < 0) {
+				return true;
+			}
+			at = at.substring(0, dot);
+		}
+	}
+
+	/** 주소마다 편 것. 열쇠는 "경로 메서드"다 (경로의 변수는 이름을 뺀다). */
 	private static TreeMap<String, Flat> flatten(Map<String, Object> document) {
+		return flatten(document, new int[] { 0 });
+	}
+
+	private static TreeMap<String, Flat> flatten(Map<String, Object> document, int[] counter) {
 		TreeMap<String, Flat> flats = new TreeMap<>();
 		if (!(document.get("paths") instanceof Map<?, ?> paths)) {
 			return flats;
@@ -228,8 +290,11 @@ final class ApiContracts {
 				continue;
 			}
 			String path = String.valueOf(pathEntry.getKey());
+			// 메서드는 대소문자를 가리지 않고 읽는다.
+			Map<String, Object> byMethod = new TreeMap<>();
+			item.forEach((key, value) -> byMethod.put(String.valueOf(key).toLowerCase(java.util.Locale.ROOT), value));
 			for (String method : METHODS) {
-				if (!(item.get(method) instanceof Map<?, ?> operation)) {
+				if (!(byMethod.get(method) instanceof Map<?, ?> operation)) {
 					continue;
 				}
 				TreeMap<String, String> response = new TreeMap<>();
@@ -238,7 +303,7 @@ final class ApiContracts {
 						if (String.valueOf(one.getKey()).startsWith("2")) {
 							Object schema = jsonSchema(resolve(document, one.getValue(), new LinkedHashSet<>()));
 							if (schema != null) {
-								fields(document, schema, "", response, null, new LinkedHashSet<>(), 0);
+								fields(document, schema, "", response, null, new LinkedHashSet<>(), 0, counter);
 							}
 						}
 					}
@@ -254,8 +319,8 @@ final class ApiContracts {
 				for (Object raw : parameters) {
 					if (resolve(document, raw, new LinkedHashSet<>()) instanceof Map<?, ?> parameter && parameter.get("name") != null) {
 						TreeMap<String, String> type = new TreeMap<>();
-						fields(document, parameter.get("schema"), "", type, null, new LinkedHashSet<>(), 0);
-						request.put(parameter.get("in") + ":" + parameter.get("name"),
+						fields(document, parameter.get("schema"), "", type, null, new LinkedHashSet<>(), 0, counter);
+						request.put((parameter.get("in") == null ? "query" : parameter.get("in")) + ":" + parameter.get("name"),
 								new Input(type.getOrDefault("", "any"), Boolean.TRUE.equals(parameter.get("required"))));
 					}
 				}
@@ -270,17 +335,18 @@ final class ApiContracts {
 					if (schema != null) {
 						TreeMap<String, String> types = new TreeMap<>();
 						Set<String> required = new TreeSet<>();
-						fields(document, schema, "", types, required, new LinkedHashSet<>(), 0);
+						fields(document, schema, "", types, required, new LinkedHashSet<>(), 0, counter);
 						types.forEach((field, type) -> {
 							if (!field.isEmpty()) {
-								request.put("body:" + field, new Input(type, required.contains(field)));
+								request.put("body:" + field, new Input(type, requiredAllTheWay(field, required)));
 							}
 						});
 					}
 				}
 				Object id = operation.get("operationId");
 				Object summary = operation.get("summary");
-				flats.put(path + " " + method, new Flat(new Operation(method.toUpperCase(java.util.Locale.ROOT), path,
+				// 경로의 변수는 이름을 가리지 않는다: /a/{id} 와 /a/{key} 는 같은 주소다.
+				flats.put(path.replaceAll("\\{[^}/]*}", "{}") + " " + method, new Flat(new Operation(method.toUpperCase(java.util.Locale.ROOT), path,
 						id == null ? null : String.valueOf(id), summary == null ? null : String.valueOf(summary)), response, request));
 			}
 		}
@@ -315,10 +381,15 @@ final class ApiContracts {
 	/**
 	 * 모양을 필드의 자리마다의 형식으로 편다.
 	 *
-	 * @param required 필수인 필드의 자리를 모을 곳. 모으지 않으면 null. 그 객체의 required 에 든 것만 필수다
+	 * @param required 필수인 필드의 자리를 모을 곳. 모으지 않으면 null. 그 객체의 required 에 든 것을 그대로 모은다
+	 *        (위의 자리까지 필수인지는 {@link #requiredAllTheWay} 가 본다)
+	 * @param counter 펴는 걸음을 세는 곳. 한도를 넘으면 멈춘다
 	 */
 	private static void fields(Map<String, Object> document, Object raw, String at, TreeMap<String, String> types,
-			Set<String> required, Set<String> seen, int depth) {
+			Set<String> required, Set<String> seen, int depth, int[] counter) {
+		if (++counter[0] > MAX_STEPS) {
+			throw new TooLarge();
+		}
 		Set<String> path = new LinkedHashSet<>(seen);
 		Object resolved = resolve(document, raw, path);
 		if (!(resolved instanceof Map<?, ?> schema) || depth > MAX_DEPTH) {
@@ -327,34 +398,41 @@ final class ApiContracts {
 			}
 			return;
 		}
-		types.merge(at, typeOf(schema), ApiContracts::union);
-		for (String combined : List.of("allOf", "oneOf", "anyOf")) {
-			if (schema.get(combined) instanceof List<?> parts) {
+		boolean combined = schema.get("allOf") != null || schema.get("oneOf") != null || schema.get("anyOf") != null;
+		boolean own = schema.get("type") != null || schema.get("properties") != null || schema.get("items") != null;
+		// 겹쳐 쓴 모양 (allOf 따위)만 있는 자리는 그 가지들의 형식이 이 자리의 형식이다.
+		if (own || !combined) {
+			types.merge(at, typeOf(schema), ApiContracts::union);
+		}
+		for (String kind : List.of("allOf", "oneOf", "anyOf")) {
+			if (schema.get(kind) instanceof List<?> parts) {
 				for (Object part : parts) {
-					TreeMap<String, String> inside = new TreeMap<>();
-					fields(document, part, at, inside, "allOf".equals(combined) ? required : null, path, depth + 1);
-					inside.forEach((field, type) -> {
-						if (!field.equals(at)) {
-							types.merge(field, type, ApiContracts::union);
-						}
-					});
+					fields(document, part, at, types, "allOf".equals(kind) ? required : null, path, depth + 1, counter);
 				}
+			}
+		}
+		// 3.0 의 표기 (nullable: true)는 3.1 의 type 에 null 을 더한 것과 같다.
+		if (Boolean.TRUE.equals(schema.get("nullable"))) {
+			types.merge(at, "null", ApiContracts::union);
+		}
+		// 필수의 목록은 properties 가 다른 가지에 있어도 읽는다 (allOf: [{$ref: Base}, {required: [name]}]).
+		if (required != null && schema.get("required") instanceof List<?> names) {
+			for (Object name : names) {
+				required.add(at.isEmpty() ? String.valueOf(name) : at + "." + name);
 			}
 		}
 		if (schema.get("properties") instanceof Map<?, ?> properties) {
 			for (Map.Entry<?, ?> property : properties.entrySet()) {
 				String name = at.isEmpty() ? String.valueOf(property.getKey()) : at + "." + property.getKey();
-				fields(document, property.getValue(), name, types, required, path, depth + 1);
-			}
-			if (required != null && schema.get("required") instanceof List<?> names) {
-				for (Object name : names) {
-					required.add(at.isEmpty() ? String.valueOf(name) : at + "." + name);
-				}
+				fields(document, property.getValue(), name, types, required, path, depth + 1, counter);
 			}
 		}
 		if (schema.get("items") != null) {
-			// 목록의 원소의 필수는 그 원소 안의 일이다: 목록 자체가 선택이면 원소의 필드를 필수로 세지 않는다.
-			fields(document, schema.get("items"), at + "[]", types, null, path, depth + 1);
+			fields(document, schema.get("items"), at + "[]", types, required, path, depth + 1, counter);
+		}
+		// 열쇠가 정해지지 않은 지도의 값의 모양.
+		if (schema.get("additionalProperties") instanceof Map<?, ?> values) {
+			fields(document, values, at + "{}", types, null, path, depth + 1, counter);
 		}
 	}
 

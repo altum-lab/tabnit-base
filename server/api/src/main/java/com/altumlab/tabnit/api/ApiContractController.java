@@ -50,6 +50,9 @@ class ApiContractController {
 	/** 화면마다 부르는 주소. 실린 표 그대로다. */
 	private final List<ScreenUsage> usage;
 
+	/** 제품의 규격의 주소들. 앱이 뜰 때 한 번 읽는다. */
+	private final List<ApiContracts.Operation> productOperations;
+
 	record Call(String method, String path) {
 	}
 
@@ -77,6 +80,7 @@ class ApiContractController {
 			}
 		}
 		this.usage = List.copyOf(read);
+		this.productOperations = ApiContracts.operations(this.product);
 	}
 
 	private static String resource(String name) {
@@ -98,8 +102,7 @@ class ApiContractController {
 	@GetMapping("/api/v1/api-contract")
 	@Audited(action = "getApiContract")
 	Overview overview() {
-		List<ApiContracts.Operation> operations = ApiContracts.operations(this.product);
-		return new Overview(ApiContracts.version(this.product), operations.size(), operations);
+		return new Overview(ApiContracts.version(this.product), this.productOperations.size(), this.productOperations);
 	}
 
 	@GetMapping("/api/v1/api-contract-file")
@@ -123,8 +126,8 @@ class ApiContractController {
 	}
 
 	/** 규격의 ApiContractPackImpact: 빠지거나 형식이 바뀐 필드를 열로 읽는 매핑. */
-	record PackImpact(String packId, String inputSourceId, String inputSourceLabel, String operationId, String field, String column,
-			boolean declared, List<String> attributes, List<String> relationTypes) {
+	record PackImpact(String packId, String inputSourceId, String inputSourceLabel, String method, String path, String operationId,
+			String field, String column, boolean declared, List<String> attributes, List<String> relationTypes) {
 	}
 
 	/** 규격의 ApiContractComparison. */
@@ -149,7 +152,7 @@ class ApiContractController {
 		List<ApiContracts.Change> breaking = compared.changes().stream().filter(change -> change.kind().breaking()).toList();
 		// 화면의 영향은 제품의 규격과 견줄 때만 꼽는다: 올린 두 규격은 밖의 시스템의 것이라 제품의 화면이 부르지 않는다.
 		List<ScreenImpact> screens = before == null ? screens(breaking) : List.of();
-		List<PackImpact> impacted = packs(breaking);
+		List<PackImpact> impacted = packs(breaking, before != null);
 		String verdict = breaking.isEmpty() ? "PASS" : "WARNING";
 		AuditTrail.detail("verdict", verdict);
 		AuditTrail.detail("comparedWith", before == null ? "PRODUCT" : "UPLOADED");
@@ -160,6 +163,11 @@ class ApiContractController {
 	}
 
 	private static Map<String, Object> read(MultipartFile file, String field, String which) {
+		// 글로 풀기 전에 크기로 먼저 자른다 (UTF-8 의 한 글자는 많아야 네 바이트다).
+		if (file.getSize() > ApiContracts.MAX_CHARACTERS * 4L) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_API_CONTRACT", field,
+					which + " 규격이 너무 큽니다 (글자 " + ApiContracts.MAX_CHARACTERS + "개까지 받습니다).");
+		}
 		byte[] content = EditionsController.content(file);
 		String text;
 		try {
@@ -180,17 +188,17 @@ class ApiContractController {
 
 	/** 깨질 수 있는 주소를 부르는 화면. 표의 차례 그대로다. 메서드를 모르는 호출은 그 주소의 어느 메서드에든 맞는다. */
 	private List<ScreenImpact> screens(List<ApiContracts.Change> breaking) {
-		TreeSet<String> broken = new TreeSet<>();
-		breaking.forEach(change -> broken.add(change.path() + " " + change.method()));
+		// 경로의 변수는 이름을 가리지 않고 견준다 (규격과 화면의 코드가 다른 이름을 쓸 수 있다).
+		TreeMap<String, Call> broken = new TreeMap<>();
+		breaking.forEach(change -> broken.put(plain(change.path()) + " " + change.method(), new Call(change.method(), change.path())));
 		List<ScreenImpact> impacts = new ArrayList<>();
 		for (ScreenUsage screen : this.usage) {
 			TreeMap<String, Call> hit = new TreeMap<>();
 			for (Call call : screen.calls()) {
-				for (String key : broken) {
-					String path = key.substring(0, key.lastIndexOf(' '));
-					String method = key.substring(key.lastIndexOf(' ') + 1);
-					if (path.equals(call.path()) && (call.method() == null || call.method().equals(method))) {
-						hit.put(key, new Call(method, path));
+				for (Map.Entry<String, Call> one : broken.entrySet()) {
+					if (plain(one.getValue().path()).equals(plain(call.path()))
+							&& (call.method() == null || call.method().equals(one.getValue().method()))) {
+						hit.put(one.getKey(), one.getValue());
 					}
 				}
 			}
@@ -205,8 +213,11 @@ class ApiContractController {
 	 * 응답에서 빠지거나 형식이 바뀐 필드를 열로 읽는 매핑 (D2 AD-580). 그 입력 자료가 오는 주소를 적은 매핑은 그 주소의 것만,
 	 * 적지 않은 매핑은 열의 이름이 필드의 이름과 같은 것을 꼽는다 (declared 가 false: 이름이 우연히 같을 수 있다).
 	 * 주소가 빠졌으면 그 주소를 적은 매핑을 꼽는다. Pack, 입력 자료, 주소, 필드의 글자 코드 순이다.
+	 *
+	 * @param byName 적지 않은 매핑을 이름으로 꼽는가. 올린 두 규격 (밖의 시스템의 것)을 견줄 때만 그렇게 한다: 제품의
+	 *        규격과 견줄 때는 Pack 의 입력 자료가 제품의 API 에서 오지 않으므로, 제품의 응답의 필드와 이름이 같은 열은 우연이다
 	 */
-	private List<PackImpact> packs(List<ApiContracts.Change> breaking) {
+	private List<PackImpact> packs(List<ApiContracts.Change> breaking, boolean byName) {
 		TreeMap<String, PackImpact> impacts = new TreeMap<>();
 		for (String packId : this.packs.packIds()) {
 			PackDefinition pack = this.packs.find(packId).orElse(null);
@@ -216,7 +227,7 @@ class ApiContractController {
 			for (MappingDefinition mapping : pack.mappings()) {
 				for (ApiContracts.Change change : breaking) {
 					boolean declared = mapping.contractOperation() != null;
-					if (declared && !mapping.contractOperation().equals(change.operationId())) {
+					if (declared ? !mapping.contractOperation().equals(change.operationId()) : !byName) {
 						continue;
 					}
 					String column = null;
@@ -254,8 +265,10 @@ class ApiContractController {
 					}
 					String key = packId + "\u0000" + mapping.inputSourceId() + "\u0000" + change.path() + "\u0000" + change.method() + "\u0000"
 							+ change.field();
-					impacts.put(key, new PackImpact(packId, mapping.inputSourceId(), mapping.shownLabel(), change.operationId(),
-							change.field(), column, declared, List.copyOf(attributes), List.copyOf(relationTypes)));
+					attributes.sort(java.util.Comparator.naturalOrder());
+					relationTypes.sort(java.util.Comparator.naturalOrder());
+					impacts.put(key, new PackImpact(packId, mapping.inputSourceId(), mapping.shownLabel(), change.method(), change.path(),
+							change.operationId(), change.field(), column, declared, List.copyOf(attributes), List.copyOf(relationTypes)));
 				}
 			}
 		}
@@ -274,9 +287,15 @@ class ApiContractController {
 		return last.isEmpty() ? null : last;
 	}
 
+	/** 경로의 변수의 이름을 뺀 것. */
+	private static String plain(String path) {
+		return path.replaceAll("\\{[^}/]*}", "{}");
+	}
+
 	private static String message(ApiContracts.Change change) {
 		String at = change.method() + " " + change.path();
-		String field = change.field();
+		// 자리가 빈 글자면 응답이나 본문의 맨 위다 (응답이 통째로 생기거나 없어진 것, 맨 위의 형식이 바뀐 것).
+		String field = change.field() != null && change.field().isEmpty() ? "맨 위의 모양" : change.field();
 		return switch (change.kind()) {
 			case OPERATION_ADDED -> "주소 " + at + " 를 더했습니다. 부르던 쪽에 닿지 않습니다.";
 			case OPERATION_REMOVED -> "주소 " + at + " 를 뺐습니다. 이 주소를 부르던 쪽이 깨집니다.";

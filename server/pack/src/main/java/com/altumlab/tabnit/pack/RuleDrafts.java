@@ -155,28 +155,60 @@ public class RuleDrafts {
     }
 
     /**
-     * 결정표 하나를 그 행의 규칙과 함께 넣는다 (카드 B-40, D2 AD-568). 같은 번호의 표가 있으면 바꾸고 없으면 더한다.
-     * 한 번에 한다: 행의 규칙을 넣고 (같은 번호의 규칙은 바꾼다), 앞의 표에는 있었는데 이제 행이 아닌 규칙은 지운다.
+     * 결정표 하나를 그 행의 규칙과 함께 넣는다 (카드 B-40, B-43, D2 AD-568, AD-571). 같은 번호의 표가 있으면 바꾸고 없으면
+     * 더한다. 한 번에 한다: 행마다 규칙 하나를 넣고 (같은 번호의 규칙은 바꾼다), 앞의 표에는 있었는데 이제 행이 아닌 규칙은
+     * 지운다.
      *
-     * @param table 표. 행의 규칙 번호는 rowRules 의 차례와 같아야 한다
-     * @param rowRules 행의 규칙. 행의 차례다
-     * @throws PackInvalidException 그 표를 넣으면 Pack 이 읽히지 않을 때 (행의 규칙이 표의 열에 맞지 않는다 따위)
+     * <p>행의 규칙은 격자에서 만든다: 조건은 칸의 것이고, 격자에 없는 것 (걸리는 변동의 종류, 입력 자료, 바뀐 것, 기한을
+     * 세는 곳, 담당자 배정, 되풀이)은 작업 사본에 그 번호의 규칙이 있으면 그것의 것을 그대로 두고, 새 행이면 기본값이다
+     * (모든 변동, 미배정). 이것을 작업 사본의 지금의 규칙으로 한다 (본 뒤에 바뀌었으면 받지 않는다).
+     *
+     * @throws PackInvalidException 그 표를 넣으면 Pack 이 읽히지 않을 때 (조건이 같은 두 행, 없는 속성 따위)
+     * @throws RuleDraftRejectedException 이 표의 행이 아니던, 작업 사본에 이미 있는 규칙을 행으로 넣는데 그 규칙에 열로 적을
+     *         수 없는 조건이 있을 때 (말없이 잃지 않는다). 작업 사본이 없거나 고칠 수 없는 상태일 때
      */
-    public RuleDraft saveTable(String packId, DecisionTableDefinition table, List<RuleDefinition> rowRules, String changedBy,
-            Instant changedAt) {
-        Objects.requireNonNull(table, "결정표는 반드시 있어야 합니다");
-        if (!table.rowRuleNos().equals(rowRules.stream().map(RuleDefinition::ruleNo).toList())) {
-            throw new IllegalArgumentException("표의 행의 규칙 번호와 넘긴 행의 규칙이 맞지 않습니다. 표: " + table.tableNo() + ".");
-        }
+    public RuleDraft saveTable(String packId, DecisionTableDraft grid, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(grid, "결정표는 반드시 있어야 합니다");
         return change(packId, changedBy, changedAt, current -> {
             DecisionTableDefinition before = current.decisionTables().stream()
-                .filter(one -> one.tableNo().equals(table.tableNo())).findFirst().orElse(null);
+                .filter(one -> one.tableNo().equals(grid.tableNo())).findFirst().orElse(null);
             java.util.TreeMap<String, RuleDefinition> rules = new java.util.TreeMap<>(PackOrder.STRINGS);
             current.rules().forEach(rule -> rules.put(rule.ruleNo(), rule));
+            List<RuleDefinition> rowRules = new ArrayList<>();
+            for (DecisionTableDraft.Row row : grid.rows()) {
+                RuleDefinition existing = rules.get(row.ruleNo());
+                boolean wasRow = before != null && before.rowRuleNos().contains(row.ruleNo());
+                if (existing != null && !wasRow && existing.conditions().stream()
+                    .anyMatch(condition -> grid.columns().stream().noneMatch(column -> column.holds(condition)))) {
+                    throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.ROW_LOSES_CONDITIONS, "규칙 "
+                            + row.ruleNo() + " 은(는) 작업 사본에 이미 있고, 이 표의 열로 적을 수 없는 조건이 있습니다. 행으로 넣으면 그"
+                            + " 조건을 잃습니다: 다른 규칙 번호를 쓰거나, 그 규칙의 조건을 먼저 고치세요.");
+                }
+                List<RuleCondition> conditions = new ArrayList<>();
+                for (int c = 0; c < grid.columns().size(); c++) {
+                    if (!row.cells().get(c).isEmpty()) {
+                        DecisionTableDefinition.Column column = grid.columns().get(c);
+                        conditions.add(new RuleCondition(column.subject(), null, column.attributeName(), column.operator(),
+                                row.cells().get(c), RuleCompareTo.VALUE, null, null, column.linkedBy()));
+                    }
+                }
+                rowRules.add(new RuleDefinition(row.ruleNo(), row.label(), row.priority(),
+                        existing == null ? List.of(RuleChangeKind.values()) : existing.changeKinds(), grid.appliesTo(),
+                        grid.targetType(), conditions, row.actionText(), row.dueInDays(),
+                        existing == null ? List.of() : existing.inputSources(),
+                        existing == null ? List.of() : existing.changedAttributes(),
+                        existing == null ? List.of() : existing.changedRelationTypes(),
+                        existing == null ? null : existing.dueFromSubject(), existing == null ? null : existing.dueFromAttribute(),
+                        row.enabled(), existing == null ? null : existing.assigneeRole(),
+                        existing == null ? null : existing.assigneeScopeAttribute(),
+                        existing == null ? null : existing.repeatWithinDays(), existing == null ? null : existing.repeatAtLeast()));
+            }
             if (before != null) {
                 before.rowRuleNos().forEach(rules::remove);
             }
             rowRules.forEach(rule -> rules.put(rule.ruleNo(), rule));
+            DecisionTableDefinition table = new DecisionTableDefinition(grid.tableNo(), grid.label(), grid.uniqueRows(),
+                    grid.columns(), grid.rows().stream().map(DecisionTableDraft.Row::ruleNo).toList());
             List<DecisionTableDefinition> tables = new ArrayList<>(current.decisionTables());
             tables.remove(before);
             tables.add(table);
@@ -299,14 +331,14 @@ public class RuleDrafts {
     }
 
     /**
-     * 섀도를 거둔다: 작업 사본은 승인된 상태로 돌아간다. 섀도의 기록을 지우는 것은 부르는 쪽이 한다.
+     * 섀도를 거둔다: 작업 사본은 승인된 상태로 돌아간다. 상태만 바꾼다 (작업 사본의 규칙을 읽지 않는다): 규칙을 읽지 못하는
+     * 작업 사본도 거둘 수 있다. 섀도의 기록을 지우는 것과 답에 넣을 작업 사본을 읽는 것은 부르는 쪽이 한다.
      *
      * @throws RuleDraftRejectedException 작업 사본이 없거나 섀도가 아닐 때
      */
-    public RuleDraft stopShadow(String packId, Instant stoppedAt) {
-        Objects.requireNonNull(stoppedAt, "섀도를 거둔 때는 반드시 있어야 합니다");
-        // 상태를 먼저 바꾼다: 작업 사본의 규칙을 읽지 못하는 때 (그래서 섀도 평가가 실패로 쌓이는 때)에도 거둘 수 있다.
-        Row stopped = write(packId, () -> {
+    public void stopShadow(String packId) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = row(packId).orElseThrow(() -> notFound(packId));
             if (row.status() != RuleDraft.Status.SHADOW) {
@@ -314,9 +346,22 @@ public class RuleDrafts {
                         "Pack " + packId + " 의 작업 사본은 섀도로 걸려 있지 않습니다. 거둘 것이 없습니다.");
             }
             jdbc.update("update rule_draft set status = 'APPROVED' where pack_id = ?", packId);
-            return row(packId).orElseThrow();
+            return null;
         });
-        return draft(stopped, workspace(packId, stopped.rulesText(), stopped.tablesText(), null, stoppedAt, false).definition());
+    }
+
+    /**
+     * 섀도로 걸린 작업 사본이 낡았는가: 작업 사본을 만든 뒤에 Pack 이 다시 적재됐다 (바탕의 버전이 지금 적재된 것과 다르다).
+     * 섀도가 없으면 거짓이다. 낡은 섀도는 평가하지 않는다 ({@link #shadow} 가 비어 있다).
+     */
+    public boolean shadowStale(String packId) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Optional<Row> found = guarded(packId, () -> row(packId)).filter(row -> row.status() == RuleDraft.Status.SHADOW);
+        if (found.isEmpty()) {
+            return false;
+        }
+        String now = guarded(packId, () -> tables.read(packId)).map(PackDefinition::packVersion).orElse(null);
+        return !found.get().baseVersion().equals(now);
     }
 
     /**

@@ -239,9 +239,8 @@ class RuleDraftsTest {
                 3);
         drafts.create("rd-tables", "rd-author", AT);
 
-        RuleDraft saved = drafts.saveTable("rd-tables",
-                new DecisionTableDefinition("T01", "분담률의 표", true, List.of(column), List.of(second.ruleNo(), "9001")),
-                List.of(second, extra), "rd-author", AT.plusSeconds(1));
+        RuleDraft saved = drafts.saveTable("rd-tables", grid(second, column, row(second), row(extra)), "rd-author",
+                AT.plusSeconds(1));
 
         assertThat(saved.decisionTables()).extracting(DecisionTableDefinition::tableNo, DecisionTableDefinition::rowRuleNos)
             .containsExactly(tuple("T01", List.of(second.ruleNo(), "9001")));
@@ -251,14 +250,19 @@ class RuleDraftsTest {
         // 행을 하나 빼면 그 규칙도 작업 사본에서 없어진다. 조건이 같은 두 행은 받지 않는다 (같은 행의 표).
         RuleDefinition same = new RuleDefinition("9002", "같은 조건", 2, second.changeKinds(), second.appliesTo(), second.targetType(),
                 second.conditions(), "같은 조건의 행", 3);
-        assertThatThrownBy(() -> drafts.saveTable("rd-tables",
-                new DecisionTableDefinition("T01", "분담률의 표", true, List.of(column), List.of(second.ruleNo(), "9002")),
-                List.of(second, same), "rd-author", AT.plusSeconds(2)))
+        assertThatThrownBy(() -> drafts.saveTable("rd-tables", grid(second, column, row(second), row(same)), "rd-author",
+                AT.plusSeconds(2)))
             .isInstanceOfSatisfying(PackInvalidException.class, e -> assertThat(e.problems().toString()).contains("조건이 같은 행"));
         RuleDraft shrunk;
-        shrunk = drafts.saveTable("rd-tables",
-                new DecisionTableDefinition("T01", "분담률의 표", true, List.of(column), List.of("9001")), List.of(extra), "rd-author",
-                AT.plusSeconds(3));
+        // 표에 없는 것 (걸리는 변동의 종류 따위)은 그 번호의 규칙의 것이 그대로다: 있던 규칙 0002 는 표에 넣어도 같은 규칙이다.
+        assertThat(saved.rules()).contains(second);
+        // 열로 적을 수 없는 조건이 든 규칙 (첫 규칙: 유형을 보는 조건)의 번호를 행으로 넣으면 조건을 잃게 되므로 받지 않는다.
+        RuleDefinition typed = before.rules().get(0);
+        assertThatThrownBy(() -> drafts.saveTable("rd-tables", grid(second, column, row(extra), row(typed)), "rd-author",
+                AT.plusSeconds(2)))
+            .isInstanceOfSatisfying(RuleDraftRejectedException.class,
+                    e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.ROW_LOSES_CONDITIONS));
+        shrunk = drafts.saveTable("rd-tables", grid(second, column, row(extra)), "rd-author", AT.plusSeconds(3));
         assertThat(shrunk.rules()).extracting(RuleDefinition::ruleNo).contains("9001").doesNotContain(second.ruleNo());
         // 행인 규칙은 규칙을 지우는 길로 지우지 못한다: 표에서 뺀다. 켜고 끄는 것은 된다.
         assertThatThrownBy(() -> drafts.removeRule("rd-tables", "9001", "rd-author", AT.plusSeconds(4)))
@@ -318,13 +322,27 @@ class RuleDraftsTest {
             .isInstanceOfSatisfying(RuleDraftRejectedException.class,
                     e -> assertThat(e.reason()).isEqualTo(RuleDraftRejectedException.Reason.NOT_EDITABLE));
         // 거두면 승인된 상태로 돌아가고, 다시 걸어 그 상태에서 배포한다 (정식 전환).
-        assertThat(drafts.stopShadow("rd-shadow", AT.plusSeconds(8)).status()).isEqualTo(RuleDraft.Status.APPROVED);
+        drafts.stopShadow("rd-shadow");
+        assertThat(drafts.find("rd-shadow", AT.plusSeconds(8)).orElseThrow().status()).isEqualTo(RuleDraft.Status.APPROVED);
+        assertThat(drafts.shadowStale("rd-shadow")).isFalse();
         assertThat(drafts.shadow("rd-shadow", AT.plusSeconds(8))).isEmpty();
-        assertThatThrownBy(() -> drafts.stopShadow("rd-shadow", AT.plusSeconds(9))).isInstanceOf(RuleDraftRejectedException.class);
+        assertThatThrownBy(() -> drafts.stopShadow("rd-shadow")).isInstanceOf(RuleDraftRejectedException.class);
         drafts.startShadow("rd-shadow", "rd-reviewer", AT.plusSeconds(10));
         drafts.deploy("rd-shadow", AT.plusSeconds(11), null);
         assertThat(definitions.find("rd-shadow").orElseThrow().rules()).isEqualTo(edited.rules());
         assertThat(drafts.find("rd-shadow", AT.plusSeconds(12))).isEmpty();
+    }
+
+    /** 열 하나의 격자. 조치의 대상은 그 규칙의 것이다. */
+    private static DecisionTableDraft grid(RuleDefinition like, DecisionTableDefinition.Column column, DecisionTableDraft.Row... rows) {
+        return new DecisionTableDraft("T01", "분담률의 표", true, like.appliesTo(), like.targetType(), List.of(column), List.of(rows));
+    }
+
+    /** 규칙 하나를 행으로: 칸은 그 규칙의 첫 조건의 값이다 (조건이 없거나 값이 없으면 빈 칸). */
+    private static DecisionTableDraft.Row row(RuleDefinition rule) {
+        List<String> cell = rule.conditions().isEmpty() ? List.of() : rule.conditions().get(0).values();
+        return new DecisionTableDraft.Row(rule.ruleNo(), rule.label(), rule.priority(), rule.enabled(), List.of(cell),
+                rule.actionText(), rule.dueInDays());
     }
 
     private String hashOf(String packId) {

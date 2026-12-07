@@ -729,23 +729,33 @@ class EditionProcessing {
 	 * 이번 처리에서 쓸 섀도.
 	 *
 	 * @param drafted 섀도로 걸린 작업 사본의 규칙. 섀도가 없거나 (낡은 섀도 포함) 읽지 못했으면 null
-	 * @param unreadableHash 섀도가 걸려 있는데 그 규칙을 읽지 못했을 때의 그 작업 사본의 지문. 아니면 null
+	 * @param unreadableHash 섀도가 걸려 있는데 그 규칙으로 평가하지 않을 때 (읽지 못했다, 낡았다)의 그 작업 사본의 지문. 아니면 null
+	 * @param failureCode 평가하지 않는 까닭: SHADOW_UNREADABLE (읽지 못했다), SHADOW_STALE (작업 사본을 만든 뒤에 Pack 이 다시
+	 *        적재됐다. D2 AD-571). 평가하면 null
 	 */
-	private record ShadowContext(com.altumlab.tabnit.pack.RuleDrafts.Shadow drafted, String unreadableHash) {
+	private record ShadowContext(com.altumlab.tabnit.pack.RuleDrafts.Shadow drafted, String unreadableHash, String failureCode) {
 
-		static final ShadowContext NONE = new ShadowContext(null, null);
+		static final ShadowContext NONE = new ShadowContext(null, null, null);
 	}
 
 	/** 섀도로 걸린 작업 사본의 규칙을 읽는다. 읽지 못해도 변동의 처리는 그대로 한다: 변동마다 실패의 줄을 적는다. */
 	private ShadowContext shadowOf(String packId) {
 		try {
-			return this.ruleDrafts.shadow(packId, this.clock.instant()).map(drafted -> new ShadowContext(drafted, null))
-				.orElse(ShadowContext.NONE);
+			Optional<com.altumlab.tabnit.pack.RuleDrafts.Shadow> drafted = this.ruleDrafts.shadow(packId, this.clock.instant());
+			if (drafted.isPresent()) {
+				return new ShadowContext(drafted.get(), null, null);
+			}
+			// 섀도가 걸려 있는데 낡았다 (Pack 이 다시 적재됐다): 평가하지 않고, 변동마다 그 까닭을 적는다.
+			return this.ruleDrafts.shadowStale(packId)
+					? this.ruleDrafts.shadowHash(packId).map(hash -> new ShadowContext(null, hash, "SHADOW_STALE"))
+						.orElse(ShadowContext.NONE)
+					: ShadowContext.NONE;
 		}
 		catch (RuntimeException e) {
 			log.warn("Pack {} 의 섀도로 걸린 작업 사본을 읽지 못했습니다. 섀도 평가 없이 변동을 처리하고 실패로 적습니다.", packId, e);
 			try {
-				return this.ruleDrafts.shadowHash(packId).map(hash -> new ShadowContext(null, hash)).orElse(ShadowContext.NONE);
+				return this.ruleDrafts.shadowHash(packId).map(hash -> new ShadowContext(null, hash, "SHADOW_UNREADABLE"))
+					.orElse(ShadowContext.NONE);
 			}
 			catch (RuntimeException again) {
 				log.error("Pack {} 의 섀도로 걸린 작업 사본의 지문도 읽지 못했습니다. 섀도 평가의 실패를 적지 못합니다.", packId, again);
@@ -768,8 +778,8 @@ class EditionProcessing {
 			Instant now = this.clock.instant();
 			String packId = edition.packId();
 			if (shadow.drafted() == null) {
-				// 섀도의 규칙을 읽지 못했다: 그 까닭을 변동마다 남긴다 (평가가 빠진 자리가 말없이 비지 않는다).
-				this.shadows.recordFailure(packId, event.id(), shadow.unreadableHash(), "SHADOW_UNREADABLE", actual.size(), now);
+				// 섀도의 규칙으로 평가하지 않는다 (읽지 못했다, 낡았다): 그 까닭을 변동마다 남긴다 (빈 자리가 말없이 비지 않는다).
+				this.shadows.recordFailure(packId, event.id(), shadow.unreadableHash(), shadow.failureCode(), actual.size(), now);
 				return;
 			}
 			com.altumlab.tabnit.pack.RuleDrafts.Shadow drafted = shadow.drafted();

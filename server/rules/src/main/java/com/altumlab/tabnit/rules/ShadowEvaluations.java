@@ -6,9 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.TreeMap;
 import javax.sql.DataSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -59,21 +57,11 @@ public class ShadowEvaluations {
             recordFailure(packId, changeEventId, draftHash, "RULE_FAILED", actual.size(), evaluatedAt);
             return;
         }
-        Map<String, Action> before = keyed(actual);
-        Map<String, Action> after = keyed(shadow.actions());
+        // 견주는 기준은 사전 점검의 다시 평가와 같은 하나다 (D2 AD-571).
+        ActionDifferences found = ActionDifferences.between(actual, shadow.actions());
         List<ShadowEvaluation.Difference> differences = new ArrayList<>();
-        before.forEach((key, action) -> {
-            Action other = after.get(key);
-            if (other == null || !action.sameContentAs(other)) {
-                differences.add(difference(ShadowEvaluation.Kind.REMOVED, action));
-            }
-        });
-        after.forEach((key, action) -> {
-            Action other = before.get(key);
-            if (other == null || !other.sameContentAs(action)) {
-                differences.add(difference(ShadowEvaluation.Kind.ADDED, action));
-            }
-        });
+        found.removed().forEach(action -> differences.add(difference(ShadowEvaluation.Kind.REMOVED, action)));
+        found.added().forEach(action -> differences.add(difference(ShadowEvaluation.Kind.ADDED, action)));
         // 차례를 정해 둔다: 규칙 번호, 대상, 종류, 그 밖의 값.
         differences.sort(Comparator.comparing(ShadowEvaluation.Difference::ruleNo, RulesOrder.STRINGS)
             .thenComparing(ShadowEvaluation.Difference::targetEntityId, RulesOrder.STRINGS)
@@ -188,15 +176,6 @@ public class ShadowEvaluations {
             throw new ActionStorageException("Pack " + packId + " 의 섀도 평가를 지우지 못했습니다. 저장소의 상태를 확인한 뒤 다시"
                     + " 시도하세요.", e);
         }
-    }
-
-    /** 조치를 규칙 번호와 대상으로 찾는다 (변동 하나에서 한 규칙이 한 대상에 만드는 조치는 하나다). 차례가 정해진 지도다. */
-    private static Map<String, Action> keyed(List<Action> actions) {
-        Map<String, Action> keyed = new TreeMap<>();
-        for (Action action : actions) {
-            keyed.putIfAbsent(action.ruleNo() + "\u0000" + action.targetEntityId(), action);
-        }
-        return keyed;
     }
 
     private static ShadowEvaluation.Difference difference(ShadowEvaluation.Kind kind, Action action) {

@@ -78,6 +78,24 @@ class ShadowEvaluationsTest {
         assertThat(shadows.list("se-other", "hash", 0, 10).total()).isEqualTo(1);
     }
 
+    @Test
+    void 돌려_본_것끼리는_담당자도_견주고_저장된_것과는_담당자를_보지_않는다() {
+        Action unassigned = action("0001", "se-pack|unit|U-1", "같은 일", LocalDate.parse("2026-03-15"));
+        Action assigned = new Action(unassigned.id(), unassigned.packId(), unassigned.changeEventId(), unassigned.ruleNo(),
+                unassigned.ruleLabel(), unassigned.actionText(), unassigned.priority(), unassigned.appliesTo(),
+                unassigned.targetEntityId(), unassigned.targetEntityType(), unassigned.basisEntityId(),
+                unassigned.basisInputSourceId(), unassigned.basisEditionNo(), unassigned.effectiveDate(), unassigned.dueDate(),
+                unassigned.status(), unassigned.createdAt(), unassigned.revision(), "se-officer", unassigned.assignmentRevision());
+
+        // 저장된 조치와 견줄 때 (섀도 평가): 담당자는 사람이 바꿨을 수 있다. 같은 조치다.
+        assertThat(ActionDifferences.between(List.of(assigned), List.of(unassigned)).none()).isTrue();
+        // 둘 다 돌려 본 것일 때 (사전 점검): 담당자의 차이가 규칙의 차이다.
+        ActionDifferences found = ActionDifferences.betweenEvaluations(List.of(unassigned), List.of(assigned));
+        assertThat(found.removed()).containsExactly(unassigned);
+        assertThat(found.added()).containsExactly(assigned);
+        assertThat(ActionDifferences.betweenEvaluations(List.of(assigned), List.of(assigned)).none()).isTrue();
+    }
+
     private static Action action(String ruleNo, String target, String text, LocalDate due) {
         return new Action("id-" + ruleNo + "-" + target, "se-pack", "se-event", ruleNo, "규칙 " + ruleNo, text, 1,
                 RuleSubject.IMPACT_TARGET, target, "unit", "se-pack|unit|U-0", "source", 1, LocalDate.parse("2026-03-01"), due,

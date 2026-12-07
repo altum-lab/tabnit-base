@@ -463,6 +463,34 @@ class RuleDraftsApiTests {
 		assertThat(created.get("rw-repeat-10")).isZero();
 	}
 
+	@Test
+	void 되풀이는_서로_다른_판을_센다_한_판에서_같은_대상의_행_여럿이_바뀐_것은_한_번이다() throws Exception {
+		// 관계의 표 (지침과 사업)는 한 지침에 행이 여럿이다. 2026-04-15 의 판에서 G-01 의 행 둘을 한꺼번에 뺀다: 변동 이벤트는
+		// 둘이지만 판은 하나다. 규칙에 넘기는 "그 대상의 지난 변동"은 판마다 하나다 (D8 3절 "되풀이된 변동", D2 AD-574):
+		// 그 지침이 바뀐 03-01 의 판 (운영지침의 표)과 이 판, 둘이다. 창 안의 것을 세는 것은 rules 의 시험이 본다.
+		String packId = "rw-repeat-one-edition";
+		Path pack = PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		for (String[] edition : EDITIONS) {
+			upload(pack, packId, edition);
+		}
+		String without = Files.readString(pack.resolve("data/guideline-program-v2.csv"), StandardCharsets.UTF_8)
+			.replace("G-01,P-01\n", "").replace("G-01,P-02\n", "");
+		this.mvc
+			.perform(multipart("/api/v1/editions").with(user("rw-loader").roles(TestRoles.ADMIN_NAMES)).with(csrf())
+				.param("packId", packId).param("inputSourceId", "guideline-program").param("effectiveDate", "2026-04-15")
+				.file(new MockMultipartFile("file", "guideline-program-v3.csv", "text/csv", without.getBytes(StandardCharsets.UTF_8))))
+			.andExpect(status().isOk());
+		String edition = body(get("/api/v1/edition").param("editionId", packId + "|guideline-program|3"), AUTHOR);
+		List<String> events = JsonPath.read(edition, "$.changes[*].changeEventId");
+		assertThat(events).as(edition).hasSize(2);
+		assertThat(JsonPath.<List<String>>read(edition, "$.changes[*].primaryEntityId")).containsOnly(packId + "|운영지침|G-01");
+
+		List<java.time.LocalDate> dates = new com.altumlab.tabnit.link.ChangeEvents(this.dataSource).changeDatesOf(packId,
+				packId + "|운영지침|G-01", java.time.LocalDate.parse("2026-04-15"), events.get(0));
+
+		assertThat(dates).containsExactly(java.time.LocalDate.parse("2026-03-01"), java.time.LocalDate.parse("2026-04-15"));
+	}
+
 	private int ruleActions(String packId, String ruleNo) throws Exception {
 		String actions = body(get("/api/v1/actions").param("packId", packId).param("limit", "200"), AUTHOR);
 		return JsonPath.<List<String>>read(actions, "$.actions[?(@.ruleNo == '" + ruleNo + "')].ruleNo").size();

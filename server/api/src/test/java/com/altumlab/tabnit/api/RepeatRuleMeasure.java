@@ -69,11 +69,12 @@ class RepeatRuleMeasure {
 
 	private static final String DATES = """
 			select d.effective_date
-			  from change_event e
-			  join edition d on d.id = e.edition_id
-			 where d.pack_id = ? and e.primary_entity_id = ? and (e.status <> 'WITHDRAWN' or e.id = ?)
-			   and d.effective_date <= ?
-			 order by d.effective_date, e.id collate "C"
+			  from edition d
+			 where d.pack_id = ? and d.effective_date <= ?
+			   and exists (select 1 from change_event e
+			                where e.edition_id = d.id and e.primary_entity_id = ?
+			                  and (e.status <> 'WITHDRAWN' or e.id = ?))
+			 order by d.effective_date, d.id collate "C"
 			""";
 
 	private static final RequestPostProcessor ADMIN = user("rm-admin").roles(TestRoles.ADMIN_NAMES);
@@ -129,11 +130,11 @@ class RepeatRuleMeasure {
 					+ count(connection, "select count(*) from change_event e join edition d on d.id = e.edition_id where d.pack_id = '"
 							+ repeat + "'")
 					+ ", 그 주 개체 " + count(connection, "select count(*) from change_event where primary_entity_id = '" + entity + "'"));
-			explain(connection, "주 개체의 지난 변동의 적용일", DATES, repeat, entity, "", last);
+			explain(connection, "주 개체에 변동이 있었던 판의 적용일", DATES, repeat, last, entity, "");
 			// 색인 (V55: primary_entity_id, edition_id)이 없다면. 되돌린다.
 			connection.setAutoCommit(false);
 			connection.createStatement().execute("drop index change_event_primary_entity_ix");
-			explain(connection, "[색인이 없다면] 주 개체의 지난 변동의 적용일", DATES, repeat, entity, "", last);
+			explain(connection, "[색인이 없다면] 주 개체에 변동이 있었던 판의 적용일", DATES, repeat, last, entity, "");
 			connection.rollback();
 			connection.setAutoCommit(true);
 		}

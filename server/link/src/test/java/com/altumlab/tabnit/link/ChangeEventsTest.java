@@ -251,7 +251,7 @@ class ChangeEventsTest {
     // ── B-42: 주 개체의 지난 변동의 적용일 (D2 AD-570) ─────────────────────────────
 
     @Test
-    void 주_개체에_일어난_변동들의_적용일을_기준_날짜까지_철회된_것을_빼고_날짜_순으로_준다() {
+    void 주_개체에_변동이_있었던_판들의_적용일을_기준_날짜까지_철회된_것을_빼고_날짜_순으로_준다() {
         LocalDate d3 = LocalDate.parse("2026-09-01");
         PackDefinition pack = pack("e-dates", "src");
         // 첫 판은 변동을 만들지 않는다. 둘째 판 (D2)과 셋째 판 (d3)에서 B-1 이 바뀐다. B-2 는 둘째 판에서만 바뀐다.
@@ -282,6 +282,41 @@ class ChangeEventsTest {
         assertThat(events.changeDatesOf("e-dates", entity, d3, null)).containsExactly(D2, d3);
         // 두 번 읽어도 같다.
         assertThat(events.changeDatesOf("e-dates", entity, d3, null)).isEqualTo(events.changeDatesOf("e-dates", entity, d3, null));
+    }
+
+    @Test
+    void 한_판에서_같은_주_개체의_행_여럿이_바뀌어도_그_판의_날짜는_한_번_나온다() {
+        // 주 개체 (Base)하나에 행이 여럿인 표다: 행의 키는 code 와 part 다. 둘째 판에서 B-1 의 행 둘이 함께 바뀐다.
+        PackDefinition pack = manyRows("e-rows", "src");
+        put(pack, "src", D1, AT, "code,part,note\nB-1,P-1,하나\nB-1,P-2,둘\n");
+        put(pack, "src", D2, AT.plusSeconds(1), "code,part,note\nB-1,P-1,고침\nB-1,P-2,둘 고침\n");
+        String entity = "e-rows|Base|B-1";
+        List<ChangeEvent> changed = records.changeEvents("e-rows|src|2");
+        assertThat(changed).extracting(ChangeEvent::primaryEntityId).containsExactly(entity, entity);
+        String first = changed.get(0).id();
+        String second = changed.get(1).id();
+
+        // 변동 이벤트는 둘이지만 판은 하나다.
+        assertThat(events.changeDatesOf("e-rows", entity, D2, null)).containsExactly(D2);
+        // 하나만 철회하면 그 판은 남는다.
+        events.withdraw(first, "e-operator", AT.plusSeconds(10), "지어낸 사유");
+        assertThat(events.changeDatesOf("e-rows", entity, D2, null)).containsExactly(D2);
+        // 둘 다 철회하면 그 판은 빠진다. 평가하는 변동이 그 가운데 하나면 남는다.
+        events.withdraw(second, "e-operator", AT.plusSeconds(11), "지어낸 사유");
+        assertThat(events.changeDatesOf("e-rows", entity, D2, null)).isEmpty();
+        assertThat(events.changeDatesOf("e-rows", entity, D2, second)).containsExactly(D2);
+    }
+
+    @Test
+    void 같은_날의_다른_판은_따로_나온다() {
+        // 입력 자료 둘이 같은 날에 같은 주 개체의 서로 다른 행을 바꾼다: 판이 둘이다.
+        PackDefinition pack = manyRows("e-same-day", "src", "src2");
+        put(pack, "src", D1, AT, "code,part,note\nB-1,P-1,하나\n");
+        put(pack, "src2", D1, AT, "code,part,note\nB-1,Q-1,하나\n");
+        put(pack, "src", D2, AT.plusSeconds(1), "code,part,note\nB-1,P-1,고침\n");
+        put(pack, "src2", D2, AT.plusSeconds(2), "code,part,note\nB-1,Q-1,또 고침\n");
+
+        assertThat(events.changeDatesOf("e-same-day", "e-same-day|Base|B-1", D2, null)).containsExactly(D2, D2);
     }
 
     // ── 표시 ───────────────────────────────────────────────────
@@ -582,6 +617,23 @@ class ChangeEventsTest {
         IngestResult result = ingest.ingest(pack, source, "f.csv", csv.getBytes(StandardCharsets.UTF_8), effectiveDate,
                 receivedAt);
         assertThat(result.outcome()).isEqualTo(IngestOutcome.ACCEPTED);
+    }
+
+    /** 주 개체 (Base) 하나에 행이 여럿인 표를 입력 자료마다 하나씩 가진 Pack. 행의 키는 code 와 part, 값은 Part 의 note 다. */
+    private static PackDefinition manyRows(String packId, String... sources) {
+        List<MappingDefinition> mappings = java.util.Arrays.stream(sources)
+            .map(source -> new MappingDefinition(source, MappingFileFormat.CSV, null, null, List.of(),
+                    List.of("code", "part"), new MappedEntityRef("Base", "code"),
+                    List.of(new MappedEntity("Base", "code", List.of()),
+                            new MappedEntity("Part", "part",
+                                    List.of(new MappedAttribute("note", "note", null, null, null, null, null, null)))),
+                    List.of()))
+            .toList();
+        return new PackDefinition(packId, "이름표", 3, AT,
+                List.of(new EntityTypeDefinition("Base", "바탕", List.of(), null),
+                        new EntityTypeDefinition("Part", "딸린 것", List.of(), null)),
+                List.of(), List.of(new AttributeDefinition("note", "메모", "Part", ValueFormat.STRING)), List.of(),
+                mappings);
     }
 
     /** 유형 Base 의 개체에 제목을 넣는 매핑을 입력 자료마다 하나씩 가진 Pack. 열: code, title. */

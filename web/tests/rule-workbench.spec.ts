@@ -200,3 +200,40 @@ test("Pack 관리 권한이 없는 사람에게는 규칙 워크벤치의 메뉴
   await page.goto("/rule-workbench");
   await expect(page.getByRole("button", { name: "작업 사본 만들기" })).toHaveCount(0);
 });
+
+// 카드 B-48 (D2 AD-584): 작업 사본을 만든 뒤에 Pack 이 다시 적재됐으면 서버는 조회에 409 RULE_DRAFT_PACK_CHANGED 를 준다.
+// 화면은 그 까닭과 "작업 사본 버리기" 단추를 보이고, 버리면 다시 읽는다. 낡은 작업 사본을 실제로 만드는 길 (폴더로 다시
+// 적재)은 서버의 시험 (RuleDraftsApiTests)이 본다: 여기서는 서버의 답만 꾸민다.
+test("낡은 작업 사본은 서버가 준 까닭과 버리기 단추를 보이고, 버리면 다시 읽는다", async ({ page, context, baseURL }) => {
+  const admin = await apiAs(baseURL, E2E_OTHER_USER);
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+  const detail = "작업 사본을 만든 뒤에 Pack 이 다시 적재됐습니다. 이 작업 사본은 배포하지 않습니다: 버리고 지금의 규칙에서 새로 만드세요.";
+  let stale = true;
+  let discarded = 0;
+  await page.route("**/api/v1/rule-draft?*", (route) =>
+    stale
+      ? route.fulfill({
+          status: 409,
+          contentType: "application/problem+json",
+          body: JSON.stringify({ status: 409, title: "거부", code: "RULE_DRAFT_PACK_CHANGED", detail }),
+        })
+      : route.continue(),
+  );
+  await page.route("**/api/v1/rule-draft-discards", (route) => {
+    discarded += 1;
+    stale = false;
+    return route.continue();
+  });
+
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/rule-workbench");
+  const screen = page.getByRole("region", { name: "규칙 워크벤치" });
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(PACK_ID);
+  const notice = screen.getByTestId("workbench-stale");
+  await expect(notice).toContainText("다시 적재됐습니다");
+  page.once("dialog", (dialog) => dialog.accept());
+  await notice.getByRole("button", { name: "작업 사본 버리기" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(screen.getByTestId("workbench-none")).toBeVisible();
+  expect(discarded).toBe(1);
+});

@@ -587,6 +587,136 @@ class RuleDraftsApiTests {
 				"$.total")).isZero();
 	}
 
+	// ── 낡은 작업 사본 (카드 B-48) ─────────────────────────────────────────────
+
+	@Test
+	void 작업_사본을_만든_뒤에_Pack_이_다시_적재되면_열거나_고칠_때_그렇다고_알리고_버릴_수_있다() throws Exception {
+		String packId = "rw-stale-draft";
+		Path pack = PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		// 정의를 고친 작업 사본: 낡은 온톨로지의 글을 담고 있다.
+		body(call("/api/v1/rule-draft-labels", Map.of("packId", packId, "kind", "ENTITY_TYPE", "name", "운영지침", "label", "고친 이름표")),
+				AUTHOR);
+
+		// 폴더로 다시 적재한다: 속성 하나를 더하고 버전을 올린다. 낡은 온톨로지의 글에는 그 속성이 없다.
+		Path ontology = pack.resolve("ontology.ttl");
+		Files.writeString(ontology, Files.readString(ontology, StandardCharsets.UTF_8)
+				+ "\nex:폴더로더한속성 a owl:DatatypeProperty ; rdfs:label \"폴더로 더한 속성\" ; rdfs:domain ex:운영지침 ; rdfs:range xsd:string .\n",
+				StandardCharsets.UTF_8);
+		Path packFile = pack.resolve("pack.ttl");
+		String text = Files.readString(packFile, StandardCharsets.UTF_8);
+		java.util.regex.Matcher version = java.util.regex.Pattern.compile("tabnit:packVersion \"([^\"]+)\"").matcher(text);
+		assertThat(version.find()).isTrue();
+		Files.writeString(packFile, text.replace(version.group(0), "tabnit:packVersion \"99.0.0\""), StandardCharsets.UTF_8);
+		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(pack, java.time.Instant.parse("2026-03-02T00:00:00Z"), null,
+				"rw-loader");
+
+		// 열 때, 고칠 때, 검토를 청할 때 모두 같은 까닭이다 (정의가 읽히지 않는다는 엉뚱한 오류가 아니다).
+		send(get("/api/v1/rule-draft").param("packId", packId), AUTHOR).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_PACK_CHANGED")))
+			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("99.0.0")));
+		send(call("/api/v1/rule-draft-labels", Map.of("packId", packId, "kind", "ENTITY_TYPE", "name", "운영지침", "label", "또 고침")), AUTHOR)
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_PACK_CHANGED")));
+		send(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_PACK_CHANGED")));
+		// 버리면 새로 만들 수 있고, 새 작업 사본은 지금의 정의에서 시작한다.
+		send(call("/api/v1/rule-draft-discards", Map.of("packId", packId)), AUTHOR).andExpect(status().isOk());
+		String fresh = body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(fresh, "$.draft.ontology.attributes[*].name")).contains("폴더로더한속성");
+		assertThat(JsonPath.<String>read(fresh, "$.draft.baseVersion")).isEqualTo("99.0.0");
+	}
+
+	// ── 섀도의 남은 경우 (카드 B-48, D8 10절 "섀도 평가", D2 AD-569, AD-571) ──────────
+
+	/** 승인을 받아 섀도로 건 작업 사본을 만든다. 첫 판들은 올려 둔다. 규칙을 고치는 법을 받는다. */
+	private Path shadowed(String packId, java.util.function.UnaryOperator<Map<String, Object>> change) throws Exception {
+		Path pack = PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		for (String[] edition : EDITIONS) {
+			if (edition[2].equals("2026-01-01")) {
+				upload(pack, packId, edition);
+			}
+		}
+		String before = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		for (Map<String, Object> rule : JsonPath.<List<Map<String, Object>>>read(before, "$.rules")) {
+			body(call("/api/v1/rule-draft-rules", Map.of("packId", packId, "rule", change.apply(new LinkedHashMap<>(rule)))), AUTHOR);
+		}
+		String hash = JsonPath.read(body(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR), "$.draft.contentHash");
+		body(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)), REVIEWER);
+		body(call("/api/v1/rule-draft-shadows", Map.of("packId", packId)), REVIEWER);
+		return pack;
+	}
+
+	@Test
+	void 섀도의_규칙이_평가에_실패해도_변동은_적재된_규칙으로_처리되고_실패가_변동마다_적힌다() throws Exception {
+		String packId = "rw-shadow-rule-fails";
+		// 섀도의 규칙: 기한을 날짜로 담을 수 없게 한다. 그 규칙에 걸리는 변동의 섀도 평가가 실패한다.
+		Path pack = shadowed(packId, rule -> {
+			rule.put("dueInDays", Integer.MAX_VALUE);
+			return rule;
+		});
+
+		upload(pack, packId, EDITIONS[4]);
+
+		// 변동은 적재된 규칙으로 끝까지 처리됐다: 조치가 생겼고 처리되지 않은 변동이 없다.
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/actions").param("packId", packId), AUTHOR), "$.total")).isPositive();
+		assertThat(JsonPath.<List<Object>>read(body(get("/api/v1/unprocessed-changes").param("packId", packId), AUTHOR), "$.changes"))
+			.isEmpty();
+		// 섀도의 평가는 변동마다 적혔고, 규칙에 걸린 변동의 것은 실패다 (조치가 생긴 변동이 있으므로 하나 이상이다).
+		String evaluations = body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<Integer>read(evaluations, "$.total")).isPositive();
+		List<String> failed = JsonPath.read(evaluations, "$.evaluations[?(@.outcome == 'FAILED')].failureCode");
+		assertThat(failed).isNotEmpty().containsOnly("RULE_FAILED");
+		// 실패한 평가는 차이를 적지 않는다 (견줄 섀도의 조치가 없다). 실제의 조치의 수는 적힌다.
+		assertThat(JsonPath.<List<Object>>read(evaluations, "$.evaluations[?(@.outcome == 'FAILED')].differences[*]")).isEmpty();
+		assertThat(JsonPath.<List<Integer>>read(evaluations, "$.evaluations[?(@.outcome == 'FAILED')].actualCount")).allMatch(count -> count >= 0);
+		// 섀도에서 배포하려 하면 사전 점검이 막는다 (그 규칙으로는 저장된 변동이 실패한다): 적재된 규칙은 그대로다.
+		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isConflict());
+		assertThat(JsonPath.<List<Integer>>read(body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR), "$.rules[*].dueInDays"))
+			.doesNotContain(Integer.MAX_VALUE);
+	}
+
+	@Test
+	void 섀도로_건_작업_사본을_읽지_못해도_변동은_처리되고_까닭이_적히며_섀도를_거둘_수_있다() throws Exception {
+		String packId = "rw-shadow-unreadable";
+		Path pack = shadowed(packId, rule -> {
+			rule.put("dueInDays", (Integer) rule.get("dueInDays") + 1);
+			return rule;
+		});
+		// 저장소의 작업 사본의 규칙의 글이 깨졌다 (읽히지 않는 Turtle).
+		new org.springframework.jdbc.core.JdbcTemplate(this.dataSource)
+			.update("update rule_draft set rules_text = ? where pack_id = ?", "이것은 규칙 파일이 아니다 <<<", packId);
+
+		upload(pack, packId, EDITIONS[4]);
+
+		// 변동의 처리는 그대로 됐다.
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/actions").param("packId", packId), AUTHOR), "$.total")).isPositive();
+		assertThat(JsonPath.<List<Object>>read(body(get("/api/v1/unprocessed-changes").param("packId", packId), AUTHOR), "$.changes"))
+			.isEmpty();
+		// 평가하지 못한 까닭이 변동마다 적혔다.
+		String evaluations = body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<Integer>read(evaluations, "$.total")).isPositive();
+		assertThat(JsonPath.<List<String>>read(evaluations, "$.evaluations[*].outcome")).containsOnly("FAILED");
+		assertThat(JsonPath.<List<String>>read(evaluations, "$.evaluations[*].failureCode")).containsOnly("SHADOW_UNREADABLE");
+		// 읽지 못하는 작업 사본의 섀도도 거둘 수 있다: 기록이 지워지고 그 뒤의 변동은 평가하지 않는다.
+		// 거둔 답에 넣을 작업 사본은 읽히지 않는다: 고치다 틀린 것과 가려 알린다. 거둔 것은 그대로다.
+		send(call("/api/v1/rule-draft-shadow-stops", Map.of("packId", packId)), AUTHOR).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_UNREADABLE")))
+			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("버리고 새로 만드세요")));
+		send(get("/api/v1/rule-draft").param("packId", packId), AUTHOR).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_UNREADABLE")));
+		assertThat(new org.springframework.jdbc.core.JdbcTemplate(this.dataSource)
+			.queryForObject("select status from rule_draft where pack_id = ?", String.class, packId)).isEqualTo("APPROVED");
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR), "$.total"))
+			.isZero();
+		upload(pack, packId, EDITIONS[5]);
+		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR), "$.total"))
+			.isZero();
+		// 읽지 못하는 작업 사본은 버릴 수 있다.
+		send(call("/api/v1/rule-draft-discards", Map.of("packId", packId)), AUTHOR).andExpect(status().isOk());
+	}
+
 	@Test
 	void 되풀이를_적은_규칙은_그_대상에_창_안의_변동이_적은_수_이상일_때만_조치를_만든다() throws Exception {
 		// 첫 판은 변동을 만들지 않는다 (D2 AD-148). 시험용 Pack 의 운영지침 G-01 은 2026-03-01 의 판에서 바뀐다. 거기에

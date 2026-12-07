@@ -454,6 +454,92 @@ class VerificationResultsApiTests {
 		return pack;
 	}
 
+	// ── B-44: 규칙 워크벤치의 사전 점검이 배포를 막는 것과 막지 않는 것 (D7 10절 "규칙 워크벤치", D2 AD-566, AD-571) ──
+
+	private static final RequestPostProcessor AUTHOR = user("vr-author").roles("RULE_MANAGER");
+
+	@Test
+	void 시나리오와_같은_저장소에서_조치가_달라지는_작업_사본은_배포가_막히고_달라지지_않는_것은_배포된다() throws Exception {
+		String packId = "vr-workbench";
+		Path pack = PackCopies.copyInto(PACKS, packId, text -> text);
+		// 지어낸 담당자 배정 표: 규칙이 이 역할을 적지 않는 동안에는 아무 조치에도 닿지 않는다 (경고만 난다).
+		Files.writeString(pack.resolve("assignments.ttl"), """
+				@prefix tabnit: <urn:tabnit:vocab:> .
+				@prefix ex:     <urn:tabnit:pack:%s:> .
+				ex:배정-하나 a tabnit:Assignment ; tabnit:role "지어낸 역할" ; tabnit:assignee "vr-officer" .
+				""".formatted(packId), StandardCharsets.UTF_8);
+		load(packId);
+		uploadScenario(packId, pack, Integer.MAX_VALUE);
+		String definition = this.mvc.perform(get("/api/v1/pack-definition").param("packId", packId).with(ADMIN))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		String version = JsonPath.read(definition, "$.packVersion");
+		java.util.Map<String, Object> first = JsonPath.read(definition, "$.rules[0]");
+		java.util.Map<String, Object> second = JsonPath.read(definition, "$.rules[1]");
+
+		// (1) 규칙을 끈다: 시나리오의 변동에서 조치가 없어진다. 사전 점검이 막고, 승인을 받아도 배포되지 않는다.
+		java.util.Map<String, Object> off = new java.util.LinkedHashMap<>(first);
+		off.put("enabled", false);
+		String blocked = approvedDraft(packId, off);
+		assertThat(JsonPath.<Boolean>read(blocked, "$.deployable")).isFalse();
+		assertThat(JsonPath.<List<Boolean>>read(blocked, "$.checks[?(@.key == 'VERIFICATION')].ok")).containsExactly(true);
+		assertThat(JsonPath.<List<Boolean>>read(blocked, "$.checks[?(@.key == 'REPLAY')].ok")).containsExactly(false);
+		assertThat(JsonPath.<List<Integer>>read(blocked, "$.actionDifferences[*].removed")).isNotEmpty();
+		send("/api/v1/rule-draft-deployments", "{\"packId\":\"" + packId + "\"}", ADMIN).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_CHECK_FAILED")));
+		assertThat(JsonPath.<String>read(this.mvc.perform(get("/api/v1/pack-definition").param("packId", packId).with(ADMIN))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.packVersion")).isEqualTo(version);
+		send("/api/v1/rule-draft-discards", "{\"packId\":\"" + packId + "\"}", AUTHOR).andExpect(status().isOk());
+
+		// (2) 담당자를 정하는 역할만 적는다: 조치의 할 일과 기한은 같고 담당자만 달라진다. 이것도 달라지는 것이다.
+		java.util.Map<String, Object> assigned = new java.util.LinkedHashMap<>(first);
+		assigned.put("assigneeRole", "지어낸 역할");
+		String byAssignee = approvedDraft(packId, assigned);
+		assertThat(JsonPath.<Boolean>read(byAssignee, "$.deployable")).isFalse();
+		List<Integer> added = JsonPath.read(byAssignee, "$.actionDifferences[*].added");
+		assertThat(added).isNotEmpty();
+		assertThat(JsonPath.<List<Integer>>read(byAssignee, "$.actionDifferences[*].removed")).isEqualTo(added);
+		send("/api/v1/rule-draft-discards", "{\"packId\":\"" + packId + "\"}", AUTHOR).andExpect(status().isOk());
+
+		// (3) 시나리오의 어느 변동에도 걸리지 않는 규칙을 더한다 (분담률이 999 이상): 조치가 달라지지 않아 배포된다.
+		java.util.Map<String, Object> never = new java.util.LinkedHashMap<>(second);
+		never.put("ruleNo", "9001");
+		never.put("label", "지어낸, 걸리지 않는 규칙");
+		java.util.Map<String, Object> condition = new java.util.LinkedHashMap<>(
+				JsonPath.<java.util.Map<String, Object>>read(definition, "$.rules[1].conditions[0]"));
+		condition.put("values", List.of("999"));
+		never.put("conditions", List.of(condition));
+		String allowed = approvedDraft(packId, never);
+		assertThat(JsonPath.<Boolean>read(allowed, "$.deployable")).as(allowed).isTrue();
+		assertThat(JsonPath.<List<Object>>read(allowed, "$.actionDifferences")).isEmpty();
+		assertThat(JsonPath.<Integer>read(allowed, "$.evaluatedChangeEvents")).isPositive();
+		send("/api/v1/rule-draft-deployments", "{\"packId\":\"" + packId + "\"}", ADMIN).andExpect(status().isOk())
+			.andExpect(jsonPath("$.outcome", is("UPDATED")));
+		// 배포한 뒤에도 검증 질문은 모두 통과한다 (서버의 폴더의 질문은 그대로다. 확정된 정답과 달라지지 않았다).
+		String after = results(packId);
+		assertThat(JsonPath.<Boolean>read(after, "$.scenarios[0].matched")).isTrue();
+		assertThat(JsonPath.<List<String>>read(after, "$.scenarios[0].results[?(@.passed == false)].id")).isEmpty();
+	}
+
+	/** 작업 사본을 만들어 규칙 하나를 넣고, 검토를 청해 다른 사람이 승인한 뒤, 사전 점검의 답을 준다. */
+	private String approvedDraft(String packId, java.util.Map<String, Object> rule) throws Exception {
+		tools.jackson.databind.ObjectMapper json = new tools.jackson.databind.ObjectMapper();
+		send("/api/v1/rule-drafts", "{\"packId\":\"" + packId + "\"}", AUTHOR).andExpect(status().isOk());
+		send("/api/v1/rule-draft-rules", json.writeValueAsString(java.util.Map.of("packId", packId, "rule", rule)), AUTHOR)
+			.andExpect(status().isOk());
+		String submitted = send("/api/v1/rule-draft-submissions", "{\"packId\":\"" + packId + "\"}", AUTHOR)
+			.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		send("/api/v1/rule-draft-decisions", json.writeValueAsString(java.util.Map.of("packId", packId, "decision", "APPROVE",
+				"contentHash", JsonPath.<String>read(submitted, "$.draft.contentHash"))), ADMIN)
+			.andExpect(status().isOk());
+		return send("/api/v1/rule-draft-checks", "{\"packId\":\"" + packId + "\"}", AUTHOR).andExpect(status().isOk())
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+	}
+
+	private org.springframework.test.web.servlet.ResultActions send(String path, String body, RequestPostProcessor who)
+			throws Exception {
+		return this.mvc.perform(post(path).with(who).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
 	/** 시나리오의 단계: 입력 자료, 파일, 적용일. 파일에 적힌 차례다. */
 	private static List<String[]> steps(Path pack) throws IOException {
 		List<String[]> steps = new ArrayList<>();

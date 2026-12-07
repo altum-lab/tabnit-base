@@ -495,6 +495,51 @@ class RuleDraftsApiTests {
 			.andExpect(jsonPath("$.field", is("rule.repeatAtLeast")));
 	}
 
+	@Test
+	void 섀도의_규칙이_조치를_더_만들었을_것이어도_조치와_알림은_적재된_규칙의_것뿐이다() throws Exception {
+		// 같은 Pack 둘: 둘 다 첫 규칙을 꺼 둔 채 적재한다. 하나는 그대로 두고, 하나는 그 규칙을 켠 작업 사본을 섀도로 건다.
+		// 같은 판을 올리면 섀도의 규칙은 조치를 더 만들었을 것이지만 (생김), 저장된 조치와 알림의 수는 둘이 같아야 한다.
+		org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(this.dataSource);
+		Map<String, Integer> actions = new LinkedHashMap<>();
+		Map<String, Integer> notifications = new LinkedHashMap<>();
+		for (String packId : List.of("rw-quiet-plain", "rw-quiet-shadow")) {
+			Path pack = PackCopies.load(this.dataSource, this.temp, packId,
+					text -> text.replace("tabnit:ruleNo \"0001\" ;", "tabnit:ruleNo \"0001\" ;\n    tabnit:enabled false ;"));
+			for (String[] edition : EDITIONS) {
+				if (edition[2].equals("2026-01-01")) {
+					upload(pack, packId, edition);
+				}
+			}
+			if (packId.endsWith("shadow")) {
+				String definition = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+				Map<String, Object> on = new LinkedHashMap<>(JsonPath.<Map<String, Object>>read(definition, "$.rules[0]"));
+				assertThat(on.get("enabled")).isEqualTo(false);
+				on.put("enabled", true);
+				body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+				body(call("/api/v1/rule-draft-rules", Map.of("packId", packId, "rule", on)), AUTHOR);
+				String hash = JsonPath.read(body(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR),
+						"$.draft.contentHash");
+				body(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)),
+						REVIEWER);
+				body(call("/api/v1/rule-draft-shadows", Map.of("packId", packId)), REVIEWER);
+			}
+			int before = jdbc.queryForObject("select count(*) from action_notification", Integer.class);
+			for (String[] edition : EDITIONS) {
+				if (edition[2].equals("2026-03-01")) {
+					upload(pack, packId, edition);
+				}
+			}
+			notifications.put(packId, jdbc.queryForObject("select count(*) from action_notification", Integer.class) - before);
+			actions.put(packId, JsonPath.<Integer>read(body(get("/api/v1/actions").param("packId", packId), AUTHOR), "$.total"));
+		}
+		// 섀도의 규칙은 조치를 더 만들었을 것이다.
+		String evaluations = body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", "rw-quiet-shadow"), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(evaluations, "$.evaluations[*].differences[*].kind")).isNotEmpty().containsOnly("ADDED");
+		// 그러나 저장된 조치와 알림은 섀도가 없는 Pack 과 같다: 섀도는 조치도 알림도 만들지 않는다.
+		assertThat(actions.get("rw-quiet-shadow")).isEqualTo(actions.get("rw-quiet-plain"));
+		assertThat(notifications.get("rw-quiet-shadow")).isEqualTo(notifications.get("rw-quiet-plain"));
+	}
+
 	private void upload(Path pack, String packId, String[] edition) throws Exception {
 		Path file = pack.resolve("data/" + edition[1]);
 		this.mvc.perform(multipart("/api/v1/editions").with(user("rw-loader").roles(TestRoles.ADMIN_NAMES)).with(csrf())

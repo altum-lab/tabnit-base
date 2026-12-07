@@ -188,9 +188,18 @@ class RuleDraftsController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "sensitive",
 					"가릴 속성의 표시 (sensitive)는 true 나 false 여야 합니다.");
 		}
+		// 이름은 온톨로지의 주소의 끝이 된다: 주소에 쓸 수 없는 글자를 먼저 걸러 까닭을 알린다.
+		if (!name.equals(name.strip()) || name.codePoints().anyMatch(c -> c <= 0x20 || "<>\"{}|^`\\".indexOf(c) >= 0)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "name",
+					"속성의 이름에 쓸 수 없는 글자가 있습니다 (빈칸, < > \" { } | ^ ` \\). 그런 글자 없이 다시 보내세요.");
+		}
 		AuditTrail.target("attribute", name);
-		RuleDraft draft = guarded(() -> this.drafts.saveAttribute(packId, new com.altumlab.tabnit.pack.AttributeDefinition(name, label,
-				entityType, format, null, Boolean.TRUE.equals(sensitive)), actor, this.clock.instant()));
+		if (sensitive != null) {
+			AuditTrail.detail("sensitive", String.valueOf(sensitive));
+		}
+		// 가릴 속성의 표시를 주지 않으면 있는 속성은 지금의 표시 그대로 둔다 (이름표만 고치려다 가림이 풀리지 않는다).
+		RuleDraft draft = guarded(() -> this.drafts.saveAttribute(packId, name, label, entityType, format, (Boolean) sensitive, actor,
+				this.clock.instant()));
 		return state(stored(packId), Optional.of(draft));
 	}
 

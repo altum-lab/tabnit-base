@@ -1,0 +1,252 @@
+import { useState } from "react";
+import type { components } from "../api/schema";
+import { Badge } from "../Badge";
+
+// 작업 사본의 정의 (카드 B-47, D7 10절 "규칙 워크벤치", D2 AD-582). 규칙 워크벤치가 쓴다.
+//
+// 화면에서 고칠 수 있는 것은 셋이다: 있는 개체 유형에 속성을 더한다, 개체 유형·관계 유형·속성의 이름표를 고친다, 속성의
+// 가릴 속성의 표시를 켜고 끈다. 화면은 적은 것을 서버에 보낼 뿐이다: 그 정의로 Pack 이 읽히는지, 형식과 유형을 바꾸지
+// 못하는 것, 가릴 수 없는 속성 (표시 이름, 키의 열 따위)은 서버가 본다. 상태 (그대로, 고침, 더함)도 서버가 준 것이다.
+
+type Ontology = components["schemas"]["RuleDraftOntology"];
+type Attribute = Ontology["attributes"][number];
+type Labeled = components["schemas"]["RuleDraftLabeled"];
+
+const FORMATS: [Attribute["valueFormat"], string][] = [
+  ["STRING", "글자"],
+  ["INTEGER", "정수"],
+  ["DECIMAL", "소수"],
+  ["DATE", "날짜"],
+  ["BOOLEAN", "참·거짓"],
+];
+const STATES: Record<string, string> = { SAME: "그대로", CHANGED: "고침", ADDED: "더함" };
+
+type Props = {
+  ontology: Ontology;
+  editable: boolean;
+  busy: boolean;
+  onSaveAttribute: (attribute: { name: string; label: string; entityType: string; valueFormat: string; sensitive: boolean }) => Promise<boolean>;
+  onSaveLabel: (kind: "ENTITY_TYPE" | "RELATION_TYPE", name: string, label: string) => Promise<boolean>;
+};
+
+export function DraftOntology({ ontology, editable, busy, onSaveAttribute, onSaveLabel }: Props) {
+  const [name, setName] = useState("");
+  const [label, setLabel] = useState("");
+  const [entityType, setEntityType] = useState("");
+  const [valueFormat, setValueFormat] = useState<Attribute["valueFormat"]>("STRING");
+  const [sensitive, setSensitive] = useState(false);
+  const type = entityType || (ontology.entityTypes[0]?.name ?? "");
+
+  return (
+    <section aria-label="작업 사본의 정의" data-changed={ontology.changed}>
+      <h3>정의</h3>
+      <p>
+        <small>
+          화면에서 고치는 것은 셋입니다: 속성을 더한다, 이름표를 고친다, 가릴 속성의 표시를 켜고 끈다. 규칙과 함께 검토와 승인을
+          거쳐 한 번에 배포됩니다. 유형과 관계 유형을 더하거나, 있는 속성의 형식을 바꾸거나, 지우는 것은 파일로 합니다. 더한
+          속성은 입력 자료의 매핑이 읽지 않습니다: 값은 하나씩 등록하거나 매핑을 파일로 고쳐 넣습니다.
+        </small>
+      </p>
+      <table aria-label="작업 사본의 속성">
+        <thead>
+          <tr>
+            <th scope="col">이름</th>
+            <th scope="col">이름표</th>
+            <th scope="col">개체 유형</th>
+            <th scope="col">값의 형식</th>
+            <th scope="col">가릴 속성</th>
+            <th scope="col">상태</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ontology.attributes.map((attribute) => (
+            <AttributeRow
+              // 서버가 준 값이 바뀌면 그 줄의 칸을 새 값으로 다시 채운다 (펼쳐 둔 칸은 그대로 둔다).
+              key={`${attribute.name}|${attribute.label}|${attribute.sensitive}`}
+              attribute={attribute} editable={editable} busy={busy} onSave={onSaveAttribute} />
+          ))}
+        </tbody>
+      </table>
+      {editable && (
+        <form
+          aria-label="속성 더하기"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onSaveAttribute({ name, label, entityType: type, valueFormat, sensitive }).then((ok) => {
+              if (ok) {
+                setName("");
+                setLabel("");
+                setSensitive(false);
+              }
+            });
+          }}
+        >
+          <label>
+            새 속성의 이름 <input value={name} onChange={(event) => setName(event.target.value)} required />
+          </label>{" "}
+          <label>
+            이름표 <input value={label} onChange={(event) => setLabel(event.target.value)} required />
+          </label>{" "}
+          <label>
+            개체 유형{" "}
+            <select value={type} onChange={(event) => setEntityType(event.target.value)}>
+              {ontology.entityTypes.map((one) => (
+                <option key={one.name} value={one.name}>
+                  {one.label} ({one.name})
+                </option>
+              ))}
+            </select>
+          </label>{" "}
+          <label>
+            값의 형식{" "}
+            <select value={valueFormat} onChange={(event) => setValueFormat(event.target.value as Attribute["valueFormat"])}>
+              {FORMATS.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </label>{" "}
+          <label>
+            <input type="checkbox" checked={sensitive} onChange={(event) => setSensitive(event.target.checked)} /> 가릴 속성
+          </label>{" "}
+          <button type="submit" disabled={busy}>
+            속성 더하기
+          </button>
+        </form>
+      )}
+      <LabelTable title="개체 유형의 이름표" items={ontology.entityTypes} editable={editable} busy={busy} onSave={(n, l) => onSaveLabel("ENTITY_TYPE", n, l)} />
+      <LabelTable title="관계 유형의 이름표" items={ontology.relationTypes} editable={editable} busy={busy} onSave={(n, l) => onSaveLabel("RELATION_TYPE", n, l)} />
+    </section>
+  );
+}
+
+function AttributeRow({
+  attribute,
+  editable,
+  busy,
+  onSave,
+}: {
+  attribute: Attribute;
+  editable: boolean;
+  busy: boolean;
+  onSave: Props["onSaveAttribute"];
+}) {
+  const [label, setLabel] = useState(attribute.label);
+  const [sensitive, setSensitive] = useState(attribute.sensitive);
+  const dirty = label !== attribute.label || sensitive !== attribute.sensitive;
+  return (
+    <tr data-name={attribute.name} data-state={attribute.state}>
+      <td>
+        <code>{attribute.name}</code>
+      </td>
+      <td>
+        {editable ? (
+          <input aria-label={`${attribute.name} 의 이름표`} value={label} onChange={(event) => setLabel(event.target.value)} />
+        ) : (
+          attribute.label
+        )}
+      </td>
+      <td>{attribute.entityType}</td>
+      <td>{FORMATS.find(([value]) => value === attribute.valueFormat)?.[1] ?? attribute.valueFormat}</td>
+      <td>
+        {editable ? (
+          <input
+            type="checkbox"
+            aria-label={`${attribute.name} 을(를) 가릴 속성으로`}
+            checked={sensitive}
+            onChange={(event) => setSensitive(event.target.checked)}
+          />
+        ) : attribute.sensitive ? (
+          "가림"
+        ) : (
+          ""
+        )}{" "}
+        {editable && dirty && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void onSave({ name: attribute.name, label, entityType: attribute.entityType, valueFormat: attribute.valueFormat, sensitive })
+            }
+          >
+            넣기
+          </button>
+        )}
+      </td>
+      <td>{attribute.state !== "SAME" && <Badge tone={attribute.state === "ADDED" ? "ok" : "warn"}>{STATES[attribute.state]}</Badge>}</td>
+    </tr>
+  );
+}
+
+function LabelTable({
+  title,
+  items,
+  editable,
+  busy,
+  onSave,
+}: {
+  title: string;
+  items: Labeled[];
+  editable: boolean;
+  busy: boolean;
+  onSave: (name: string, label: string) => Promise<boolean>;
+}) {
+  return (
+    <details>
+      <summary>
+        {title} ({items.length})
+      </summary>
+      <table aria-label={title}>
+        <thead>
+          <tr>
+            <th scope="col">이름</th>
+            <th scope="col">이름표</th>
+            <th scope="col">상태</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <LabelRow key={`${item.name}|${item.label}`} item={item} editable={editable} busy={busy} onSave={onSave} />
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
+function LabelRow({
+  item,
+  editable,
+  busy,
+  onSave,
+}: {
+  item: Labeled;
+  editable: boolean;
+  busy: boolean;
+  onSave: (name: string, label: string) => Promise<boolean>;
+}) {
+  const [label, setLabel] = useState(item.label);
+  return (
+    <tr data-name={item.name} data-state={item.state}>
+      <td>
+        <code>{item.name}</code>
+      </td>
+      <td>
+        {editable ? (
+          <>
+            <input aria-label={`${item.name} 의 이름표`} value={label} onChange={(event) => setLabel(event.target.value)} />{" "}
+            {label !== item.label && (
+              <button type="button" disabled={busy} onClick={() => void onSave(item.name, label)}>
+                넣기
+              </button>
+            )}
+          </>
+        ) : (
+          item.label
+        )}
+      </td>
+      <td>{item.state !== "SAME" && <Badge tone="warn">{STATES[item.state]}</Badge>}</td>
+    </tr>
+  );
+}

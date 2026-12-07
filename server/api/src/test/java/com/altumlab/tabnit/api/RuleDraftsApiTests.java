@@ -299,6 +299,81 @@ class RuleDraftsApiTests {
 	}
 
 	@Test
+	@SuppressWarnings("unchecked")
+	void 더한_속성을_같은_작업_사본의_규칙이_쓰고_가림을_켜고_끈_것은_기록에_적히며_되돌리면_고치지_않은_것이_된다() throws Exception {
+		String packId = "rw-ontology-rule";
+		load(packId);
+		String before = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		String created = body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		String untouched = JsonPath.read(created, "$.draft.contentHash");
+
+		// 속성을 더하고, 그 속성으로 조건을 건 규칙을 같은 작업 사본에 넣는다 (규칙 0003 의 조건의 속성을 새 속성으로 바꾼다).
+		body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "지어낸수", "label", "지어낸 수", "entityType", "운영지침",
+				"valueFormat", "INTEGER")), AUTHOR);
+		Map<String, Object> rule = new LinkedHashMap<>(
+				JsonPath.<List<Map<String, Object>>>read(before, "$.rules[?(@.ruleNo == '0003')]").get(0));
+		List<Map<String, Object>> conditions = new java.util.ArrayList<>();
+		for (Map<String, Object> condition : (List<Map<String, Object>>) rule.get("conditions")) {
+			Map<String, Object> copy = new LinkedHashMap<>(condition);
+			if ("점검주기일".equals(copy.get("attributeName"))) {
+				copy.put("attributeName", "지어낸수");
+			}
+			conditions.add(copy);
+		}
+		rule.put("conditions", conditions);
+		String withRule = body(call("/api/v1/rule-draft-rules", Map.of("packId", packId, "rule", rule)), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(withRule, "$.draft.rules[?(@.rule.ruleNo == '0003')].state")).containsExactly("CHANGED");
+		assertThat(JsonPath.<List<String>>read(withRule, "$.draft.rules[?(@.rule.ruleNo == '0003')].rule.conditions[*].attributeName"))
+			.contains("지어낸수");
+
+		// 가림을 켠다: 기록의 이름표에 켰다고 적힌다. 가릴 속성의 표시를 빼고 이름표만 고치면 가림은 그대로다.
+		String on = body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "지어낸수", "label", "지어낸 수",
+				"entityType", "운영지침", "valueFormat", "INTEGER", "sensitive", true)), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(on, "$.draft.changes[*].label")).last().isEqualTo("지어낸 수 (가릴 속성: 켬)");
+		String relabeled = body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "지어낸수", "label", "지어낸 수 (고침)",
+				"entityType", "운영지침", "valueFormat", "INTEGER")), AUTHOR);
+		assertThat(JsonPath.<List<Boolean>>read(relabeled, "$.draft.ontology.attributes[?(@.name == '지어낸수')].sensitive")).containsExactly(true);
+		assertThat(JsonPath.<List<String>>read(relabeled, "$.draft.changes[*].label")).last().isEqualTo("지어낸 수 (고침)");
+		String off = body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "지어낸수", "label", "지어낸 수 (고침)",
+				"entityType", "운영지침", "valueFormat", "INTEGER", "sensitive", false)), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(off, "$.draft.changes[*].label")).last().isEqualTo("지어낸 수 (고침) (가릴 속성: 끔)");
+
+		// 받지 않는 이름: 주소에 쓸 수 없는 글자, 이미 유형의 이름인 것.
+		for (String bad : List.of("빈칸 든 이름", "꺾쇠<든>이름", " 앞에빈칸")) {
+			send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", bad, "label", "이름표", "entityType", "운영지침",
+					"valueFormat", "STRING")), AUTHOR).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code", is("INVALID_DEFINITION_EDIT")))
+				.andExpect(jsonPath("$.field", is("name")));
+		}
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", "의료사업", "label", "이름표", "entityType", "운영지침",
+				"valueFormat", "STRING")), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("이미 개체 유형이나 관계 유형의 이름")));
+
+		// 배포하면 새 속성과 그 속성을 쓰는 규칙이 함께 들어간다.
+		String hash = JsonPath.read(body(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR), "$.draft.contentHash");
+		body(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)), REVIEWER);
+		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isOk());
+		String after = body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(after, "$.attributes[*].name")).contains("지어낸수");
+		assertThat(JsonPath.<List<String>>read(after, "$.rules[?(@.ruleNo == '0003')].conditions[*].attributeName")).contains("지어낸수");
+
+		// 이름표를 고쳤다가 되돌리면 정의를 고치지 않은 작업 사본이 된다 (지문도 처음과 같다).
+		String again = body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		String fresh = JsonPath.read(again, "$.draft.contentHash");
+		assertThat(fresh).isNotEqualTo(untouched);
+		String label = JsonPath.<List<String>>read(again, "$.draft.ontology.entityTypes[?(@.name == '운영지침')].label").get(0);
+		String changed = body(call("/api/v1/rule-draft-labels", Map.of("packId", packId, "kind", "ENTITY_TYPE", "name", "운영지침", "label", "잠깐 고침")),
+				AUTHOR);
+		assertThat(JsonPath.<Boolean>read(changed, "$.draft.ontology.changed")).isTrue();
+		String reverted = body(call("/api/v1/rule-draft-labels", Map.of("packId", packId, "kind", "ENTITY_TYPE", "name", "운영지침", "label", label)),
+				AUTHOR);
+		assertThat(JsonPath.<Boolean>read(reverted, "$.draft.ontology.changed")).isFalse();
+		assertThat(JsonPath.<String>read(reverted, "$.draft.contentHash")).isEqualTo(fresh);
+		send(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_NOTHING_CHANGED")));
+	}
+
+	@Test
 	void 결정표를_격자로_넣으면_행이_규칙으로_풀리고_배포하면_Pack_의_정의에_표가_있다() throws Exception {
 		String packId = "rw-tables";
 		load(packId);

@@ -30,6 +30,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 규칙과 같은 검증을 거치고, 적재 이력에 남고, 되돌릴 수 있다. 서버의 Pack 폴더는 보지도 고치지도 않는다.
  *
  * <p>작업 사본은 늘 읽히는 규칙이다: 틀린 규칙은 받지 않는다. 엔진은 작업 사본을 보지 않는다.
+ *
+ * <p><b>정의의 변경 셋도 함께 담는다</b> (카드 B-47, D2 AD-582): 있는 개체 유형에 속성 더하기, 이름표 고치기, 가릴 속성의
+ * 표시. 정의를 고치면 온톨로지 파일을 정의에서 다시 쓴 글 ({@link OntologyWriter})을 담고, 읽을 때 보관한 온톨로지 파일을
+ * 그 글로 바꾼다. 지문에 그 글이 들고, 고친 사람은 쓴 사람에 든다 (스스로 승인하지 못한다).
  */
 public class RuleDrafts {
 
@@ -140,30 +144,61 @@ public class RuleDrafts {
      */
     public RuleDraft saveAttribute(String packId, AttributeDefinition attribute, String changedBy, Instant changedAt) {
         Objects.requireNonNull(attribute, "속성은 반드시 있어야 합니다");
+        return saveAttribute(packId, attribute.name(), attribute.label(), attribute.entityType(), attribute.valueFormat(),
+                attribute.sensitive(), changedBy, changedAt);
+    }
+
+    /**
+     * 속성 하나를 넣는다. 가릴 속성의 표시를 주지 않을 수 있다.
+     *
+     * @param sensitive 가릴 속성인가. null 이면 있는 속성은 지금의 표시 그대로 두고 (이름표만 고치려다 가림이 풀리지 않게
+     *        한다), 새 속성은 가리지 않는다
+     * @see #saveAttribute(String, AttributeDefinition, String, Instant) 예외는 같다
+     */
+    public RuleDraft saveAttribute(String packId, String name, String label, String entityType, ValueFormat valueFormat,
+            Boolean sensitive, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(name, "속성의 이름은 반드시 있어야 합니다");
+        Objects.requireNonNull(label, "이름표는 반드시 있어야 합니다");
+        Objects.requireNonNull(entityType, "개체 유형은 반드시 있어야 합니다");
+        Objects.requireNonNull(valueFormat, "값의 형식은 반드시 있어야 합니다");
         return change(packId, changedBy, changedAt, current -> {
-            AttributeDefinition before = current.attributes().stream().filter(one -> one.name().equals(attribute.name())).findFirst()
-                .orElse(null);
+            AttributeDefinition before = current.attributes().stream().filter(one -> one.name().equals(name)).findFirst().orElse(null);
             List<AttributeDefinition> next = new ArrayList<>(current.attributes());
+            String noted = label;
             if (before == null) {
-                next.add(attribute);
+                // 온톨로지의 이름은 한 공간이다: 유형이나 관계 유형의 이름과 겹치면 받지 않는다.
+                if (current.entityTypes().stream().anyMatch(type -> type.name().equals(name))
+                        || current.relationTypes().stream().anyMatch(relation -> relation.name().equals(name))) {
+                    throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "이름 " + name
+                            + " 은(는) 이미 개체 유형이나 관계 유형의 이름입니다. 다른 이름으로 더하세요.");
+                }
+                boolean hide = Boolean.TRUE.equals(sensitive);
+                next.add(new AttributeDefinition(name, label, entityType, valueFormat, null, hide));
+                noted = label + (hide ? " (가릴 속성: 켬)" : "");
             }
             else {
-                if (before.valueFormat() != attribute.valueFormat() || !before.entityType().equals(attribute.entityType())) {
+                if (before.valueFormat() != valueFormat || !before.entityType().equals(entityType)) {
                     throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "속성 "
-                            + attribute.name() + " 의 형식이나 개체 유형은 바꿀 수 없습니다 (이미 들어온 값이 어긋납니다). 이름표와 가릴"
+                            + name + " 의 형식이나 개체 유형은 바꿀 수 없습니다 (이미 들어온 값이 어긋납니다). 이름표와 가릴"
                             + " 속성의 표시만 고치거나, 새 이름의 속성을 더하세요.");
                 }
+                boolean hide = sensitive == null ? before.sensitive() : sensitive;
+                if (hide && before.mapGroupLevel() != null) {
+                    throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "속성 "
+                            + name + " 은(는) 지도를 묶는 속성이라 가릴 속성으로 켤 수 없습니다 (묶음의 이름으로 값이 드러납니다).");
+                }
                 // 지도를 묶는 단계는 화면에서 고치지 않는다: 있던 것을 그대로 둔다.
-                AttributeDefinition kept = new AttributeDefinition(before.name(), attribute.label(), before.entityType(),
-                        before.valueFormat(), before.mapGroupLevel(), attribute.sensitive());
+                AttributeDefinition kept = new AttributeDefinition(before.name(), label, before.entityType(), before.valueFormat(),
+                        before.mapGroupLevel(), hide);
                 if (kept.equals(before)) {
                     return null;
                 }
                 next.set(current.attributes().indexOf(before), kept);
+                // 가림을 켜고 끈 것은 기록에 따로 적는다: 검토하는 사람이 이름표를 고친 것과 가를 수 있게 한다.
+                noted = label + (hide == before.sensitive() ? "" : hide ? " (가릴 속성: 켬)" : " (가릴 속성: 끔)");
             }
-            return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.ATTRIBUTE_SAVED, attribute.name(),
-                    attribute.label(), OntologyWriter.write(packId, current.entityTypes(), current.relationTypes(), next,
-                            current.localizedLabels()));
+            return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.ATTRIBUTE_SAVED, name, noted,
+                    OntologyWriter.write(packId, current.entityTypes(), current.relationTypes(), next, current.localizedLabels()));
         });
     }
 
@@ -612,8 +647,12 @@ public class RuleDrafts {
                 DecisionTableWriter.write(packId, edit.tables()), edited, null, changedAt, false).definition();
         String text = RuleWriter.write(next);
         String tablesText = DecisionTableWriter.write(packId, next.decisionTables());
-        // 정의를 고쳤으면 읽힌 정의에서 다시 쓴 글을 담는다 (정해진 표기).
-        String ontologyText = edited == null ? null : OntologyWriter.write(next);
+        // 정의를 고쳤으면 읽힌 정의에서 다시 쓴 글을 담는다 (정해진 표기). 고쳤다가 되돌려 적재된 정의와 같아졌으면 담지
+        // 않는다: 고치지 않은 작업 사본으로 돌아간다 (보관한 온톨로지 파일 그대로 배포된다).
+        PackDefinition loaded = guarded(packId, () -> tables.read(packId)).orElseThrow(() -> noPack(packId));
+        boolean sameOntology = loaded.entityTypes().equals(next.entityTypes()) && loaded.relationTypes().equals(next.relationTypes())
+                && loaded.attributes().equals(next.attributes()) && loaded.localizedLabels().equals(next.localizedLabels());
+        String ontologyText = edited == null || sameOntology ? null : OntologyWriter.write(next);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);

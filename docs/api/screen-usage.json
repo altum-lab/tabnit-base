@@ -322,6 +322,10 @@
           "path": "/api/v1/rule-draft"
         },
         {
+          "method": null,
+          "path": "/api/v1/rule-draft-attributes"
+        },
+        {
           "method": "POST",
           "path": "/api/v1/rule-draft-checks"
         },
@@ -336,6 +340,10 @@
         {
           "method": null,
           "path": "/api/v1/rule-draft-discards"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-labels"
         },
         {
           "method": null,

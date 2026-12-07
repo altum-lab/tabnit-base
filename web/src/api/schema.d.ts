@@ -6483,10 +6483,7 @@ export interface operations {
                     entityType: string;
                     /** @enum {string} */
                     valueFormat: "STRING" | "INTEGER" | "DECIMAL" | "DATE" | "BOOLEAN";
-                    /**
-                     * @description 가릴 속성인가 (D2 AD-577)
-                     * @default false
-                     */
+                    /** @description 가릴 속성인가 (D2 AD-577). 주지 않으면 있는 속성은 지금의 표시 그대로 두고 새 속성은 가리지 않는다. 지도를 묶는 속성은 켤 수 없다 (400). 켜고 끈 것은 바꾼 것의 기록의 이름표에 함께 적힌다 */
                     sensitive?: boolean;
                 };
             };

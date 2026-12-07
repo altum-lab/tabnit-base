@@ -1,3 +1,4 @@
+import { DraftOntology } from "./DraftOntology";
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   api,
@@ -36,6 +37,8 @@ const KIND: Record<string, string> = {
   ENABLED: "켬",
   DISABLED: "끔",
   TABLE_SAVED: "결정표를 넣음",
+  ATTRIBUTE_SAVED: "속성을 넣음",
+  LABEL_CHANGED: "이름표를 고침",
   TABLE_REMOVED: "결정표를 지움",
 };
 const SUBJECT: Record<string, string> = { CHANGE_TARGET: "변동 대상", IMPACT_TARGET: "영향 대상", LINKED_TARGET: "이어진 대상" };
@@ -192,7 +195,9 @@ export function RuleWorkbenchPage() {
       | "/api/v1/rule-draft-table-removals"
       | "/api/v1/rule-draft-submissions"
       | "/api/v1/rule-draft-decisions"
-      | "/api/v1/rule-draft-discards",
+      | "/api/v1/rule-draft-discards"
+      | "/api/v1/rule-draft-attributes"
+      | "/api/v1/rule-draft-labels",
     body: Record<string, unknown>,
     done: string,
   ): Promise<boolean> {
@@ -299,6 +304,22 @@ export function RuleWorkbenchPage() {
   }
 
   const draft = state?.draft ?? null;
+  // 규칙의 폼과 결정표가 고를 속성은 작업 사본의 정의의 것이다 (D2 AD-582): 이 작업 사본에서 더한 속성을 같은 작업
+  // 사본의 규칙이 쓸 수 있다. 그 밖의 것 (유형, 관계 유형, 매핑)은 적재된 정의 그대로다. 값은 서버가 준 것을 옮길 뿐이다.
+  const drafted: PackDefinition | null =
+    definition && draft
+      ? {
+          ...definition,
+          attributes: draft.ontology.attributes.map((attribute) => ({
+            name: attribute.name,
+            label: attribute.label,
+            entityType: attribute.entityType,
+            valueFormat: attribute.valueFormat,
+            mapGroupLevel: definition.attributes.find((one) => one.name === attribute.name)?.mapGroupLevel ?? null,
+            sensitive: attribute.sensitive,
+          })),
+        }
+      : definition;
   const editable = draft !== null && (draft.status === "DRAFT" || draft.status === "REJECTED");
   // 쓴 사람 (만든 사람, 고친 사람, 검토를 청한 사람)에게는 승인의 단추를 보이지 않는다. 최종 확인은 서버가 한다.
   const mine =
@@ -575,7 +596,7 @@ export function RuleWorkbenchPage() {
                 <RuleForm
                   rule={editing}
                   existing={editingExisting}
-                  definition={definition}
+                  definition={drafted ?? definition}
                   busy={busy}
                   onChange={setEditing}
                   onSubmit={saveRule}
@@ -586,13 +607,24 @@ export function RuleWorkbenchPage() {
               {definition && (
                 <DecisionTables
                   tables={draft.decisionTables}
-                  definition={definition}
+                  definition={drafted ?? definition}
                   editable={editable}
                   busy={busy}
                   onSave={(table) => send("/api/v1/rule-draft-tables", { table }, `결정표 ${table.tableNo} 을(를) 행의 규칙과 함께 작업 사본에 넣었습니다.`)}
                   onRemove={(tableNo) => void send("/api/v1/rule-draft-table-removals", { tableNo }, `결정표 ${tableNo} 을(를) 행의 규칙과 함께 작업 사본에서 지웠습니다.`)}
                 />
               )}
+              <DraftOntology
+                ontology={draft.ontology}
+                editable={editable}
+                busy={busy}
+                onSaveAttribute={(attribute) =>
+                  send("/api/v1/rule-draft-attributes", attribute, `속성 ${attribute.name} 을(를) 작업 사본의 정의에 넣었습니다.`)
+                }
+                onSaveLabel={(kind, name, label) =>
+                  send("/api/v1/rule-draft-labels", { kind, name, label }, `${name} 의 이름표를 작업 사본에서 고쳤습니다.`)
+                }
+              />
               <h3>바꾼 것의 기록</h3>
               {draft.changes.length === 0 ? (
                 <p data-testid="workbench-no-changes">아직 바꾼 것이 없습니다.</p>

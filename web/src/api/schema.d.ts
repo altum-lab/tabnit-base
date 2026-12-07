@@ -889,6 +889,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rule-draft-attributes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본의 정의에 속성 하나를 넣는다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 작업 사본은 규칙의 변경과 정의의 변경을 함께 담는다 (D7 10절 "규칙 워크벤치", D2 AD-582). 없는 이름이면 그 개체 유형에 속성을 더한다. 있는 속성이면 이름표와 가릴 속성의 표시를 바꾼다: 형식과 개체 유형은 바꾸지 못한다 (400, INVALID_DEFINITION_EDIT). 그 정의로 Pack 이 읽히지 않으면 (없는 유형, 표시 이름으로 쓰는 속성을 가릴 속성으로 켠 것 따위) 422 PACK_INVALID 에 문제를 모두 담는다. 지도를 묶는 단계는 고치지 않는다 (있던 것 그대로다)
+         */
+        post: operations["saveRuleDraftAttribute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본의 정의에서 개체 유형이나 관계 유형, 속성의 이름표를 고친다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 이름 (식별자)은 바꾸지 못한다. 그런 이름의 것이 없으면 400 (INVALID_DEFINITION_EDIT)이다 (D7 10절 "규칙 워크벤치", D2 AD-582)
+         */
+        post: operations["saveRuleDraftLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rule-draft-rule-removals": {
         parameters: {
             query?: never;
@@ -2910,8 +2950,32 @@ export interface components {
             packVersion: string;
             draft: components["schemas"]["RuleDraft"] | null;
         };
-        /** @description 규칙의 작업 사본 (D2 AD-566) */
+        /** @description 작업 사본의 정의 (D2 AD-582). 화면에서 고칠 수 있는 것을 보인다: 속성을 더한다, 이름표를 고친다, 가릴 속성의 표시를 켜고 끈다. 저마다 적재된 정의와 견준 상태가 붙는다. 이름의 글자 코드 순이다 */
+        RuleDraftOntology: {
+            /** @description 정의를 고쳤는가. false 면 적재된 정의 그대로다 */
+            changed: boolean;
+            entityTypes: components["schemas"]["RuleDraftLabeled"][];
+            relationTypes: components["schemas"]["RuleDraftLabeled"][];
+            attributes: {
+                name: string;
+                label: string;
+                entityType: string;
+                /** @enum {string} */
+                valueFormat: "STRING" | "INTEGER" | "DECIMAL" | "DATE" | "BOOLEAN";
+                sensitive: boolean;
+                /** @enum {string} */
+                state: "SAME" | "CHANGED" | "ADDED";
+            }[];
+        };
+        RuleDraftLabeled: {
+            name: string;
+            label: string;
+            /** @enum {string} */
+            state: "SAME" | "CHANGED" | "ADDED";
+        };
+        /** @description 규칙의 작업 사본 (D2 AD-566). 정의의 변경도 함께 담는다 (D2 AD-582) */
         RuleDraft: {
+            ontology: components["schemas"]["RuleDraftOntology"];
             /** @description 작업 사본의 결정표. 표의 번호 순이다 */
             decisionTables: components["schemas"]["DecisionTable"][];
             /** @description 작업 사본을 만든 때의 Pack 의 버전. 지금 적재된 버전과 다르면 배포하지 못한다 */
@@ -2953,7 +3017,7 @@ export interface components {
                 changedAt: string;
                 changedBy: string;
                 /** @enum {string} */
-                kind: "ADDED" | "CHANGED" | "REMOVED" | "ENABLED" | "DISABLED" | "TABLE_SAVED" | "TABLE_REMOVED";
+                kind: "ADDED" | "CHANGED" | "REMOVED" | "ENABLED" | "DISABLED" | "TABLE_SAVED" | "TABLE_REMOVED" | "ATTRIBUTE_SAVED" | "LABEL_CHANGED";
                 /** @description 규칙 번호. 결정표를 넣거나 지운 것이면 표의 번호다 */
                 ruleNo: string;
                 label: string;
@@ -4627,7 +4691,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
+            code: "INVALID_DEFINITION_EDIT" | "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -6383,6 +6447,86 @@ export interface operations {
         };
         responses: {
             /** @description 넣었다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    saveRuleDraftAttribute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @description 속성의 이름 (식별자) */
+                    name: string;
+                    /** @description 화면에 보일 이름표 */
+                    label: string;
+                    /** @description 이 속성을 갖는 개체 유형의 이름. 있는 유형이어야 한다 */
+                    entityType: string;
+                    /** @enum {string} */
+                    valueFormat: "STRING" | "INTEGER" | "DECIMAL" | "DATE" | "BOOLEAN";
+                    /** @description 가릴 속성인가 (D2 AD-577). 주지 않으면 있는 속성은 지금의 표시 그대로 두고 새 속성은 가리지 않는다. 지도를 묶는 속성은 켤 수 없다 (400). 켜고 끈 것은 바꾼 것의 기록의 이름표에 함께 적힌다 */
+                    sensitive?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 넣었다. 바뀐 것이 없으면 작업 사본은 그대로다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    saveRuleDraftLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @enum {string} */
+                    kind: "ENTITY_TYPE" | "RELATION_TYPE" | "ATTRIBUTE";
+                    name: string;
+                    label: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 넣었다. 바뀐 것이 없으면 작업 사본은 그대로다 */
             200: {
                 headers: {
                     [name: string]: unknown;

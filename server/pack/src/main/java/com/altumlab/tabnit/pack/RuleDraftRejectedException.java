@@ -18,6 +18,8 @@ public class RuleDraftRejectedException extends RuntimeException {
         NOT_EDITABLE,
         /** 그런 번호의 규칙이 작업 사본에 없다. */
         RULE_NOT_FOUND,
+        /** 정의를 그렇게 고칠 수 없다: 없는 이름이거나, 있는 속성의 형식이나 유형을 바꾸려 했다 (D2 AD-582). */
+        DEFINITION_NOT_EDITABLE,
         /** 그 규칙을 결정표의 행으로 넣으면 표의 열로 적을 수 없는 조건을 잃는다. */
         ROW_LOSES_CONDITIONS,
         /** 그 규칙은 결정표의 행이다: 표에서 고치거나 뺀다. */

@@ -120,6 +120,80 @@ test("작업 사본을 만들어 규칙을 끄고 더하고, 사전 점검을 �
   await admin.dispose();
 });
 
+// B-47 수용 기준 (D2 AD-582): 작업 사본에서 속성을 더하고, 이름표를 고치고, 가릴 속성의 표시를 켠다. 상태와 기록은 서버가
+// 준 것이다. 승인과 배포는 서버의 시험이 본다. 같은 Pack 을 쓰므로 끝에 작업 사본을 버린다.
+test("작업 사본의 정의에서 속성을 더하고 이름표를 고치고 가릴 속성으로 켜면 서버가 준 상태와 기록이 보인다", async ({ page, context, baseURL }) => {
+  const admin = await apiAs(baseURL, E2E_OTHER_USER);
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+  const definition = (await (await admin.get("/api/v1/pack-definition", { params: { packId: PACK_ID } })).json()) as {
+    attributes: { name: string; label: string; entityType: string }[];
+    entityTypes: { name: string; label: string; displayNameAttribute: string | null }[];
+  };
+  // 표시 이름으로 쓰지 않는 속성 하나와 표시 이름으로 쓰는 속성 하나를 서버의 답에서 고른다.
+  const displays = new Set(definition.entityTypes.map((type) => type.displayNameAttribute));
+  const plain = definition.attributes.find((attribute) => !displays.has(attribute.name))!;
+  const display = definition.attributes.find((attribute) => displays.has(attribute.name))!;
+  const type = definition.entityTypes[0]!;
+
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/rule-workbench");
+  const screen = page.getByRole("region", { name: "규칙 워크벤치" });
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(PACK_ID);
+  await screen.getByRole("button", { name: "작업 사본 만들기" }).click();
+  const ontology = screen.getByRole("region", { name: "작업 사본의 정의" });
+  await expect(ontology).toHaveAttribute("data-changed", "false");
+  const attributes = ontology.getByRole("table", { name: "작업 사본의 속성" });
+  await expect(attributes.locator("tbody tr")).toHaveCount(definition.attributes.length);
+
+  // 속성을 더한다.
+  const add = ontology.getByRole("form", { name: "속성 더하기" });
+  await add.getByLabel("새 속성의 이름").fill("화면에서더한속성");
+  await add.getByLabel("이름표").fill("화면에서 더한 속성");
+  await add.getByLabel("개체 유형").selectOption(type.name);
+  await add.getByLabel("값의 형식").selectOption("DATE");
+  await add.getByRole("button", { name: "속성 더하기" }).click();
+  await expect(ontology).toHaveAttribute("data-changed", "true");
+  await expect(attributes.locator('tr[data-name="화면에서더한속성"]')).toHaveAttribute("data-state", "ADDED");
+  await expect(attributes.locator("tbody tr")).toHaveCount(definition.attributes.length + 1);
+
+  // 있는 속성의 이름표를 고치고 가릴 속성으로 켠다.
+  const row = attributes.locator(`tr[data-name="${plain.name}"]`);
+  await row.getByLabel(`${plain.name} 의 이름표`).fill(`${plain.label} (고침)`);
+  await row.getByLabel(`${plain.name} 을(를) 가릴 속성으로`).check();
+  await row.getByRole("button", { name: "넣기" }).click();
+  const changed = attributes.locator(`tr[data-name="${plain.name}"]`);
+  await expect(changed).toHaveAttribute("data-state", "CHANGED");
+  await expect(changed.getByLabel(`${plain.name} 을(를) 가릴 속성으로`)).toBeChecked();
+
+  // 표시 이름으로 쓰는 속성은 가릴 수 없다: 서버가 준 까닭이 보이고 작업 사본은 그대로다.
+  const refused = attributes.locator(`tr[data-name="${display.name}"]`);
+  await refused.getByLabel(`${display.name} 을(를) 가릴 속성으로`).check();
+  await refused.getByRole("button", { name: "넣기" }).click();
+  await expect(screen.getByRole("alert")).toContainText("표시 이름");
+  await expect(attributes.locator(`tr[data-name="${display.name}"]`)).toHaveAttribute("data-state", "SAME");
+
+  // 개체 유형의 이름표를 고친다.
+  await ontology.getByText("개체 유형의 이름표").click();
+  const types = ontology.getByRole("table", { name: "개체 유형의 이름표" });
+  await types.getByLabel(`${type.name} 의 이름표`).fill(`${type.label} (고침)`);
+  await types.locator(`tr[data-name="${type.name}"]`).getByRole("button", { name: "넣기" }).click();
+  await expect(types.locator(`tr[data-name="${type.name}"]`)).toHaveAttribute("data-state", "CHANGED");
+
+  // 바꾼 것의 기록: 속성 둘과 이름표 하나.
+  const changes = screen.getByRole("list", { name: "바꾼 것의 기록" }).locator("li");
+  await expect(changes).toHaveCount(3);
+  await expect(changes.nth(0)).toContainText("속성을 넣음");
+  await expect(changes.nth(2)).toContainText("이름표를 고침");
+
+  // 적재된 정의는 그대로다. 작업 사본을 버린다.
+  const after = (await (await admin.get("/api/v1/pack-definition", { params: { packId: PACK_ID } })).json()) as typeof definition;
+  expect(after.attributes.map((attribute) => attribute.name)).not.toContain("화면에서더한속성");
+  page.once("dialog", (dialog) => dialog.accept());
+  await screen.getByRole("button", { name: "작업 사본 버리기" }).click();
+  await expect(screen.getByTestId("workbench-none")).toBeVisible();
+  await admin.dispose();
+});
+
 test("Pack 관리 권한이 없는 사람에게는 규칙 워크벤치의 메뉴가 보이지 않고 주소로 열어도 쓰지 못한다", async ({ page }) => {
   await page.goto("/pack-definition");
   await expect(page.getByRole("link", { name: "규칙 워크벤치" })).toHaveCount(0);

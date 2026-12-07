@@ -16,15 +16,36 @@ import java.util.List;
  * @param rules 작업 사본의 규칙. 규칙 번호 순이다
  * @param changes 바꾼 것의 기록. 바꾼 차례다
  * @param decisionTables 작업 사본의 결정표. 표의 번호 순이다 (D2 AD-568)
+ * @param ontology 작업 사본의 정의 (D2 AD-582). 화면에서 고칠 수 있는 것을 보이는 데 쓴다
  */
 public record RuleDraft(String packId, String baseVersion, Status status, String createdBy, Instant createdAt, String note,
         String submittedBy, Instant submittedAt, String contentHash, String decidedBy, Instant decidedAt, String decisionComment, List<RuleDefinition> rules,
-        List<Change> changes, List<DecisionTableDefinition> decisionTables) {
+        List<Change> changes, List<DecisionTableDefinition> decisionTables, Ontology ontology) {
 
     public RuleDraft {
         rules = List.copyOf(rules);
         changes = List.copyOf(changes);
         decisionTables = List.copyOf(decisionTables);
+    }
+
+    /**
+     * 작업 사본의 정의 (카드 B-47, D2 AD-582). 이름의 글자 코드 순이다.
+     *
+     * @param changed 정의를 고쳤는가. false 면 적재된 정의 그대로다
+     */
+    public record Ontology(boolean changed, List<EntityTypeDefinition> entityTypes, List<RelationTypeDefinition> relationTypes,
+            List<AttributeDefinition> attributes) {
+
+        public Ontology {
+            entityTypes = List.copyOf(entityTypes);
+            relationTypes = List.copyOf(relationTypes);
+            attributes = List.copyOf(attributes);
+        }
+    }
+
+    /** 이름표를 고칠 수 있는 것의 종류. */
+    public enum Labeled {
+        ENTITY_TYPE, RELATION_TYPE, ATTRIBUTE
     }
 
     /**
@@ -40,7 +61,11 @@ public record RuleDraft(String packId, String baseVersion, Status status, String
         /** 결정표를 넣었다 (더하거나 바꿨다). 그때 ruleNo 는 표의 번호다. */
         TABLE_SAVED,
         /** 결정표를 그 행의 규칙과 함께 지웠다. */
-        TABLE_REMOVED
+        TABLE_REMOVED,
+        /** 속성을 넣었다 (더했거나, 이름표나 가릴 속성의 표시를 바꿨다). 그때 ruleNo 는 속성의 이름이다 (D2 AD-582). */
+        ATTRIBUTE_SAVED,
+        /** 개체 유형이나 관계 유형의 이름표를 고쳤다. 그때 ruleNo 는 그 이름이다. */
+        LABEL_CHANGED
     }
 
     /** 바꾼 것 하나. 켜고 끈 것만 바뀌었으면 ENABLED, DISABLED 다. */

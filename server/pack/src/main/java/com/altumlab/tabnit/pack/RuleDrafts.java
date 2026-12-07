@@ -30,6 +30,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 규칙과 같은 검증을 거치고, 적재 이력에 남고, 되돌릴 수 있다. 서버의 Pack 폴더는 보지도 고치지도 않는다.
  *
  * <p>작업 사본은 늘 읽히는 규칙이다: 틀린 규칙은 받지 않는다. 엔진은 작업 사본을 보지 않는다.
+ *
+ * <p><b>정의의 변경 셋도 함께 담는다</b> (카드 B-47, D2 AD-582): 있는 개체 유형에 속성 더하기, 이름표 고치기, 가릴 속성의
+ * 표시. 정의를 고치면 온톨로지 파일을 정의에서 다시 쓴 글 ({@link OntologyWriter})을 담고, 읽을 때 보관한 온톨로지 파일을
+ * 그 글로 바꾼다. 지문에 그 글이 들고, 고친 사람은 쓴 사람에 든다 (스스로 승인하지 못한다).
  */
 public class RuleDrafts {
 
@@ -65,7 +69,7 @@ public class RuleDrafts {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(readAt, "읽는 때는 반드시 있어야 합니다");
         Optional<Row> row = guarded(packId, () -> row(packId));
-        return row.map(found -> draft(found, workspace(packId, found.rulesText(), found.tablesText(), null, readAt, false).definition()));
+        return row.map(found -> draft(found, workspace(packId, found.rulesText(), found.tablesText(), found.ontologyText(), null, readAt, false).definition()));
     }
 
     /**
@@ -81,7 +85,7 @@ public class RuleDrafts {
         String text = RuleWriter.write(stored);
         // 쓴 것이 보관한 정의와 함께 읽히는지, 버전을 올릴 수 있는지를 먼저 본다 (보관한 것이 없거나 pack.ttl 의 버전의
         // 줄을 찾지 못하면 다 고친 뒤가 아니라 여기서 알린다).
-        workspace(packId, text, DecisionTableWriter.write(packId, stored.decisionTables()), nextVersion(packId), createdAt, false);
+        workspace(packId, text, DecisionTableWriter.write(packId, stored.decisionTables()), null, nextVersion(packId), createdAt, false);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             if (row(packId).isPresent()) {
@@ -127,6 +131,137 @@ public class RuleDrafts {
                             : RuleDraft.ChangeKind.CHANGED;
             }
             return new Edit(next, current.decisionTables(), kind, rule.ruleNo(), rule.label());
+        });
+    }
+
+    /**
+     * 속성 하나를 넣는다 (카드 B-47, D2 AD-582). 없는 이름이면 그 개체 유형에 더한다. 있는 속성이면 이름표와 가릴 속성의 표시를
+     * 바꾼다: 형식과 개체 유형은 바꾸지 못한다 (이미 들어온 값이 어긋난다). 반려된 작업 사본은 초안으로 돌아간다.
+     *
+     * @throws PackInvalidException 그 속성을 넣으면 Pack 이 읽히지 않을 때 (없는 유형, 표시 이름이나 키의 열로 쓰는 속성을 가릴
+     *         속성으로 켠 것 따위). 문제 전부를 담는다. 작업 사본은 그대로다
+     * @throws RuleDraftRejectedException 있는 속성의 형식이나 유형을 바꾸려 했거나, 작업 사본이 없거나 고칠 수 없는 상태일 때
+     */
+    public RuleDraft saveAttribute(String packId, AttributeDefinition attribute, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(attribute, "속성은 반드시 있어야 합니다");
+        return saveAttribute(packId, attribute.name(), attribute.label(), attribute.entityType(), attribute.valueFormat(),
+                attribute.sensitive(), changedBy, changedAt);
+    }
+
+    /**
+     * 속성 하나를 넣는다. 가릴 속성의 표시를 주지 않을 수 있다.
+     *
+     * @param sensitive 가릴 속성인가. null 이면 있는 속성은 지금의 표시 그대로 두고 (이름표만 고치려다 가림이 풀리지 않게
+     *        한다), 새 속성은 가리지 않는다
+     * @see #saveAttribute(String, AttributeDefinition, String, Instant) 예외는 같다
+     */
+    public RuleDraft saveAttribute(String packId, String name, String label, String entityType, ValueFormat valueFormat,
+            Boolean sensitive, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(name, "속성의 이름은 반드시 있어야 합니다");
+        Objects.requireNonNull(label, "이름표는 반드시 있어야 합니다");
+        Objects.requireNonNull(entityType, "개체 유형은 반드시 있어야 합니다");
+        Objects.requireNonNull(valueFormat, "값의 형식은 반드시 있어야 합니다");
+        return change(packId, changedBy, changedAt, current -> {
+            AttributeDefinition before = current.attributes().stream().filter(one -> one.name().equals(name)).findFirst().orElse(null);
+            List<AttributeDefinition> next = new ArrayList<>(current.attributes());
+            String noted = label;
+            if (before == null) {
+                // 온톨로지의 이름은 한 공간이다: 유형이나 관계 유형의 이름과 겹치면 받지 않는다.
+                if (current.entityTypes().stream().anyMatch(type -> type.name().equals(name))
+                        || current.relationTypes().stream().anyMatch(relation -> relation.name().equals(name))) {
+                    throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "이름 " + name
+                            + " 은(는) 이미 개체 유형이나 관계 유형의 이름입니다. 다른 이름으로 더하세요.");
+                }
+                boolean hide = Boolean.TRUE.equals(sensitive);
+                next.add(new AttributeDefinition(name, label, entityType, valueFormat, null, hide));
+                noted = label + (hide ? " (가릴 속성: 켬)" : "");
+            }
+            else {
+                if (before.valueFormat() != valueFormat || !before.entityType().equals(entityType)) {
+                    throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "속성 "
+                            + name + " 의 형식이나 개체 유형은 바꿀 수 없습니다 (이미 들어온 값이 어긋납니다). 이름표와 가릴"
+                            + " 속성의 표시만 고치거나, 새 이름의 속성을 더하세요.");
+                }
+                boolean hide = sensitive == null ? before.sensitive() : sensitive;
+                if (hide && before.mapGroupLevel() != null) {
+                    throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "속성 "
+                            + name + " 은(는) 지도를 묶는 속성이라 가릴 속성으로 켤 수 없습니다 (묶음의 이름으로 값이 드러납니다).");
+                }
+                // 지도를 묶는 단계는 화면에서 고치지 않는다: 있던 것을 그대로 둔다.
+                AttributeDefinition kept = new AttributeDefinition(before.name(), label, before.entityType(), before.valueFormat(),
+                        before.mapGroupLevel(), hide);
+                if (kept.equals(before)) {
+                    return null;
+                }
+                next.set(current.attributes().indexOf(before), kept);
+                // 가림을 켜고 끈 것은 기록에 따로 적는다: 검토하는 사람이 이름표를 고친 것과 가를 수 있게 한다.
+                noted = label + (hide == before.sensitive() ? "" : hide ? " (가릴 속성: 켬)" : " (가릴 속성: 끔)");
+            }
+            return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.ATTRIBUTE_SAVED, name, noted,
+                    OntologyWriter.write(packId, current.entityTypes(), current.relationTypes(), next, current.localizedLabels()));
+        });
+    }
+
+    /**
+     * 개체 유형이나 관계 유형, 속성의 이름표를 고친다 (카드 B-47, D2 AD-582). 이름 (식별자)은 바꾸지 못한다.
+     *
+     * @throws RuleDraftRejectedException 그런 이름의 것이 없거나, 작업 사본이 없거나 고칠 수 없는 상태일 때
+     * @throws PackInvalidException 그 이름표로는 Pack 이 읽히지 않을 때 (빈 이름표 따위)
+     */
+    public RuleDraft saveLabel(String packId, RuleDraft.Labeled kind, String name, String label, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(kind, "종류는 반드시 있어야 합니다");
+        Objects.requireNonNull(name, "이름은 반드시 있어야 합니다");
+        Objects.requireNonNull(label, "이름표는 반드시 있어야 합니다");
+        return change(packId, changedBy, changedAt, current -> {
+            List<EntityTypeDefinition> types = new ArrayList<>(current.entityTypes());
+            List<RelationTypeDefinition> relations = new ArrayList<>(current.relationTypes());
+            List<AttributeDefinition> attributes = new ArrayList<>(current.attributes());
+            boolean found = false;
+            boolean changed = false;
+            switch (kind) {
+                case ENTITY_TYPE -> {
+                    for (int i = 0; i < types.size(); i++) {
+                        EntityTypeDefinition one = types.get(i);
+                        if (one.name().equals(name)) {
+                            found = true;
+                            changed = !one.label().equals(label);
+                            types.set(i, new EntityTypeDefinition(one.name(), label, one.parents(), one.displayNameAttribute()));
+                        }
+                    }
+                }
+                case RELATION_TYPE -> {
+                    for (int i = 0; i < relations.size(); i++) {
+                        RelationTypeDefinition one = relations.get(i);
+                        if (one.name().equals(name)) {
+                            found = true;
+                            changed = !one.label().equals(label);
+                            relations.set(i, new RelationTypeDefinition(one.name(), label, one.sourceType(), one.targetType(),
+                                    one.impactDirection()));
+                        }
+                    }
+                }
+                case ATTRIBUTE -> {
+                    for (int i = 0; i < attributes.size(); i++) {
+                        AttributeDefinition one = attributes.get(i);
+                        if (one.name().equals(name)) {
+                            found = true;
+                            changed = !one.label().equals(label);
+                            attributes.set(i, new AttributeDefinition(one.name(), label, one.entityType(), one.valueFormat(),
+                                    one.mapGroupLevel(), one.sensitive()));
+                        }
+                    }
+                }
+            }
+            if (!found) {
+                throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE,
+                        "작업 사본의 정의에 " + name + " 이(가) 없습니다. 이름을 확인하세요. 이름 (식별자)은 바꿀 수 없습니다.");
+            }
+            if (!changed) {
+                return null;
+            }
+            return new Edit(current.rules(), current.decisionTables(),
+                    kind == RuleDraft.Labeled.ATTRIBUTE ? RuleDraft.ChangeKind.ATTRIBUTE_SAVED : RuleDraft.ChangeKind.LABEL_CHANGED, name,
+                    label, OntologyWriter.write(packId, types, relations, attributes, current.localizedLabels()));
         });
     }
 
@@ -250,15 +385,18 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(submittedBy);
         String kept = note == null || note.isBlank() ? null : limited(note, "검토를 청하는 글");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
-        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), null, submittedAt, false).definition();
+        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), null, submittedAt, false).definition();
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
             requireEditable(row);
             PackDefinition stored = tables.read(packId).orElseThrow(() -> noPack(packId));
-            if (stored.rules().equals(drafted.rules()) && stored.decisionTables().equals(drafted.decisionTables())) {
+            // 정의 (D2 AD-582)도 견준다: 정의만 고친 작업 사본도 검토를 청한다.
+            if (stored.rules().equals(drafted.rules()) && stored.decisionTables().equals(drafted.decisionTables())
+                    && stored.entityTypes().equals(drafted.entityTypes()) && stored.relationTypes().equals(drafted.relationTypes())
+                    && stored.attributes().equals(drafted.attributes())) {
                 throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.NOTHING_CHANGED,
-                        "작업 사본의 규칙이 지금 적재된 규칙과 같습니다. 바꾼 것이 없어 검토를 청하지 않습니다.");
+                        "작업 사본의 규칙과 정의가 지금 적재된 것과 같습니다. 바꾼 것이 없어 검토를 청하지 않습니다.");
             }
             jdbc.update("""
                     update rule_draft set status = 'REVIEW', note = ?, submitted_by = ?, submitted_at = ?, decided_by = null,
@@ -283,7 +421,7 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(decidedBy);
         String kept = comment == null || comment.isBlank() ? null : limited(comment, "판정의 글");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
-        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), null, decidedAt, false).definition();
+        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), null, decidedAt, false).definition();
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
@@ -316,7 +454,7 @@ public class RuleDrafts {
         Objects.requireNonNull(startedAt, "섀도를 건 때는 반드시 있어야 합니다");
         PackLoadRequests.requireActor(startedBy);
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
-        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), null, startedAt, false).definition();
+        PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), null, startedAt, false).definition();
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
@@ -396,7 +534,7 @@ public class RuleDrafts {
             return Optional.empty();
         }
         return Optional.of(new Shadow(
-                workspace(packId, row.rulesText(), row.tablesText(), null, readAt, false).definition(), hash(row.content())));
+                workspace(packId, row.rulesText(), row.tablesText(), row.ontologyText(), null, readAt, false).definition(), hash(row.content())));
     }
 
     /**
@@ -424,7 +562,7 @@ public class RuleDrafts {
     public Preview preview(String packId, Instant checkedAt, Collection<String> inputSourcesWithEditions) {
         Objects.requireNonNull(checkedAt, "보는 때는 반드시 있어야 합니다");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
-        Workspace workspace = workspace(packId, seen.rulesText(), seen.tablesText(), nextVersion(packId), checkedAt, true);
+        Workspace workspace = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), nextVersion(packId), checkedAt, true);
         PackLoader.Plan plan = guarded(packId, () -> transaction.execute(tx -> {
             requireBase(sameAs(seen, packId), packId);
             return loader.plan(workspace.definition(), inputSourcesWithEditions);
@@ -446,7 +584,7 @@ public class RuleDrafts {
         Objects.requireNonNull(deployedAt, "배포한 때는 반드시 있어야 합니다");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
         requireApproved(seen, packId);
-        Workspace workspace = workspace(packId, seen.rulesText(), seen.tablesText(), nextVersion(packId), deployedAt, true);
+        Workspace workspace = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), nextVersion(packId), deployedAt, true);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
@@ -463,16 +601,24 @@ public class RuleDrafts {
     // ── 안쪽 ─────────────────────────────────────────────────────────────────
 
     private record Row(String packId, String baseVersion, RuleDraft.Status status, String createdBy, Instant createdAt,
-            String note, String submittedBy, Instant submittedAt, String decidedBy, Instant decidedAt, String decisionComment, String rulesText, String tablesText) {
+            String note, String submittedBy, Instant submittedAt, String decidedBy, Instant decidedAt, String decisionComment, String rulesText, String tablesText,
+            String ontologyText) {
 
-        /** 규칙과 결정표의 글을 함께 뜬 지문. */
+        /** 규칙과 결정표의 글, 정의를 고쳤으면 그 글 (D2 AD-582)을 함께 뜬 지문. 정의를 고치지 않은 작업 사본의 지문은 앞과 같다. */
         String content() {
-            return rulesText + "\u0000" + tablesText;
+            return rulesText + "\u0000" + tablesText + (ontologyText == null ? "" : "\u0000" + ontologyText);
         }
     }
 
+    /**
+     * @param ontology 정의를 고쳤으면 고친 정의에서 쓴 온톨로지의 글. 정의를 고치지 않는 일이면 null (지금의 것 그대로)
+     */
     private record Edit(List<RuleDefinition> rules, List<DecisionTableDefinition> tables, RuleDraft.ChangeKind kind, String ruleNo,
-            String label) {
+            String label, String ontology) {
+
+        Edit(List<RuleDefinition> rules, List<DecisionTableDefinition> tables, RuleDraft.ChangeKind kind, String ruleNo, String label) {
+            this(rules, tables, kind, ruleNo, label, null);
+        }
     }
 
     private interface Editing {
@@ -490,24 +636,31 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(changedBy);
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
         requireEditable(seen);
-        PackDefinition current = workspace(packId, seen.rulesText(), seen.tablesText(), null, changedAt, false).definition();
+        PackDefinition current = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), null, changedAt, false).definition();
         Edit edit = editing.apply(current);
         if (edit == null) {
             return draft(seen, current);
         }
         // 바꾼 규칙으로 Pack 이 읽히는지를 본다. 읽힌 것 (규칙 번호 순, 정해진 표기)을 다시 써서 담는다.
+        String edited = edit.ontology() != null ? edit.ontology() : seen.ontologyText();
         PackDefinition next = workspace(packId, RuleWriter.write(packId, edit.rules(), current),
-                DecisionTableWriter.write(packId, edit.tables()), null, changedAt, false).definition();
+                DecisionTableWriter.write(packId, edit.tables()), edited, null, changedAt, false).definition();
         String text = RuleWriter.write(next);
         String tablesText = DecisionTableWriter.write(packId, next.decisionTables());
+        // 정의를 고쳤으면 읽힌 정의에서 다시 쓴 글을 담는다 (정해진 표기). 고쳤다가 되돌려 적재된 정의와 같아졌으면 담지
+        // 않는다: 고치지 않은 작업 사본으로 돌아간다 (보관한 온톨로지 파일 그대로 배포된다).
+        PackDefinition loaded = guarded(packId, () -> tables.read(packId)).orElseThrow(() -> noPack(packId));
+        boolean sameOntology = loaded.entityTypes().equals(next.entityTypes()) && loaded.relationTypes().equals(next.relationTypes())
+                && loaded.attributes().equals(next.attributes()) && loaded.localizedLabels().equals(next.localizedLabels());
+        String ontologyText = edited == null || sameOntology ? null : OntologyWriter.write(next);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
             Row row = sameAs(seen, packId);
             requireEditable(row);
             jdbc.update("""
-                    update rule_draft set rules_text = ?, tables_text = ?, status = 'DRAFT', submitted_by = null,
+                    update rule_draft set rules_text = ?, tables_text = ?, ontology_text = ?, status = 'DRAFT', submitted_by = null,
                            submitted_at = null, decided_by = null, decided_at = null, decision_comment = null where pack_id = ?
-                    """, text, tablesText, packId);
+                    """, text, tablesText, ontologyText, packId);
             Integer position = jdbc.queryForObject("select coalesce(max(position), 0) + 1 from rule_draft_change where pack_id = ?",
                     Integer.class, packId);
             jdbc.update("""
@@ -522,8 +675,8 @@ public class RuleDrafts {
      * 가장 최근 적재의 보관한 정의 파일을 풀어, 규칙 파일을 그 글 하나로 바꾸고 (버전을 주면 버전도 바꿔) 다시 읽는다.
      * 저장소를 고치지 않는다. 임시 폴더는 지운다.
      */
-    private Workspace workspace(String packId, String rulesText, String tablesText, String version, Instant readAt,
-            boolean archive) {
+    private Workspace workspace(String packId, String rulesText, String tablesText, String ontologyText, String version,
+            Instant readAt, boolean archive) {
         PackArchive.Archived latest = guarded(packId, () -> {
             if (tables.read(packId).isEmpty()) {
                 throw noPack(packId);
@@ -546,6 +699,10 @@ public class RuleDrafts {
             }
             Files.createDirectories(rules);
             Files.writeString(rules.resolve(RuleWriter.FILE_NAME), rulesText, StandardCharsets.UTF_8);
+            // 정의를 고친 작업 사본이면 온톨로지 파일도 그 글로 바꾼다 (D2 AD-582). 아니면 보관한 것 그대로다.
+            if (ontologyText != null) {
+                Files.writeString(directory.resolve(PackReader.ONTOLOGY_FILE), ontologyText, StandardCharsets.UTF_8);
+            }
             // 결정표의 파일도 작업 사본의 것으로 바꾼다. 표가 없으면 파일을 두지 않는다.
             Path tables = directory.resolve(DecisionTableReader.FILE);
             Files.deleteIfExists(tables);
@@ -614,11 +771,11 @@ public class RuleDrafts {
     private Optional<Row> row(String packId) {
         return jdbc.query("""
                 select pack_id, base_version, status, created_by, created_at, note, submitted_by, submitted_at, decided_by,
-                       decided_at, decision_comment, rules_text, tables_text
+                       decided_at, decision_comment, rules_text, tables_text, ontology_text
                   from rule_draft where pack_id = ?
                 """, (rs, n) -> new Row(rs.getString(1), rs.getString(2), RuleDraft.Status.valueOf(rs.getString(3)), rs.getString(4),
                 instant(rs.getTimestamp(5)), rs.getString(6), rs.getString(7), instant(rs.getTimestamp(8)), rs.getString(9),
-                instant(rs.getTimestamp(10)), rs.getString(11), rs.getString(12), rs.getString(13)), packId)
+                instant(rs.getTimestamp(10)), rs.getString(11), rs.getString(12), rs.getString(13), rs.getString(14)), packId)
             .stream()
             .findFirst();
     }
@@ -631,7 +788,8 @@ public class RuleDrafts {
                 RuleDraft.ChangeKind.valueOf(rs.getString(4)), rs.getString(5), rs.getString(6)), row.packId());
         return new RuleDraft(row.packId(), row.baseVersion(), row.status(), row.createdBy(), row.createdAt(), row.note(),
                 row.submittedBy(), row.submittedAt(), hash(row.content()), row.decidedBy(), row.decidedAt(), row.decisionComment(), drafted.rules(), changes,
-                drafted.decisionTables());
+                drafted.decisionTables(), new RuleDraft.Ontology(row.ontologyText() != null, drafted.entityTypes(),
+                        drafted.relationTypes(), drafted.attributes()));
     }
 
     /** 작업 사본을 쓴 사람들: 만든 사람, 규칙을 고친 사람 모두, 검토를 청한 사람. */
@@ -695,7 +853,7 @@ public class RuleDrafts {
     private static void requireUpdate(PackLoadResult.Outcome outcome, String packId) {
         if (outcome != PackLoadResult.Outcome.UPDATED) {
             throw new PackChangeRejectedException(packId,
-                    List.of("작업 사본의 규칙이 지금 적재된 규칙과 같습니다. 배포할 것이 없습니다."));
+                    List.of("작업 사본의 규칙과 정의가 지금 적재된 것과 같습니다. 배포할 것이 없습니다."));
         }
     }
 

@@ -64,11 +64,20 @@ public class RuleDrafts {
     public record Preview(PackLoadCheck check, PackDefinition definition) {
     }
 
-    /** 그 Pack 의 작업 사본. 없으면 비어 있다. */
+    /**
+     * 그 Pack 의 작업 사본. 없으면 비어 있다.
+     *
+     * @throws RuleDraftRejectedException 작업 사본을 만든 뒤에 Pack 이 다시 적재됐을 때 (PACK_CHANGED, 카드 B-48). 그 작업
+     *         사본은 지금의 정의 파일과 함께 읽지 않는다 (맞지 않아 엉뚱한 까닭으로 읽히지 않을 수 있다): 버리고 새로 만든다
+     */
     public Optional<RuleDraft> find(String packId, Instant readAt) {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
         Objects.requireNonNull(readAt, "읽는 때는 반드시 있어야 합니다");
         Optional<Row> row = guarded(packId, () -> row(packId));
+        row.ifPresent(found -> guarded(packId, () -> {
+            requireBase(found, packId);
+            return found;
+        }));
         return row.map(found -> draft(found, workspace(packId, found.rulesText(), found.tablesText(), found.ontologyText(), null, readAt, false).definition()));
     }
 
@@ -385,6 +394,10 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(submittedBy);
         String kept = note == null || note.isBlank() ? null : limited(note, "검토를 청하는 글");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
+        guarded(packId, () -> {
+            requireBase(seen, packId);
+            return seen;
+        });
         PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), null, submittedAt, false).definition();
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
@@ -421,6 +434,10 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(decidedBy);
         String kept = comment == null || comment.isBlank() ? null : limited(comment, "판정의 글");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
+        guarded(packId, () -> {
+            requireBase(seen, packId);
+            return seen;
+        });
         PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), null, decidedAt, false).definition();
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
@@ -636,6 +653,11 @@ public class RuleDrafts {
         PackLoadRequests.requireActor(changedBy);
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
         requireEditable(seen);
+        // 낡은 작업 사본 (만든 뒤에 Pack 이 다시 적재됐다)은 읽기 전에 그렇다고 알린다.
+        guarded(packId, () -> {
+            requireBase(seen, packId);
+            return seen;
+        });
         PackDefinition current = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), null, changedAt, false).definition();
         Edit edit = editing.apply(current);
         if (edit == null) {

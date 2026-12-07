@@ -127,7 +127,27 @@ class RuleDraftsController {
 		String name = requirePackId(packId);
 		actor(authentication);
 		PackDefinition stored = stored(name);
-		return state(stored, guarded(() -> this.drafts.find(name, this.clock.instant())));
+		return state(stored, read(name));
+	}
+
+	/**
+	 * 답에 넣을 작업 사본을 읽는다. 저장된 작업 사본이 읽히지 않으면 (저장소의 글이 깨졌다) 고치다 틀린 것과 가려 알린다
+	 * (카드 B-48): 409 RULE_DRAFT_UNREADABLE. 그 작업 사본은 버릴 수 있다.
+	 */
+	private Optional<RuleDraft> read(String packId) {
+		try {
+			return this.drafts.find(packId, this.clock.instant());
+		}
+		catch (com.altumlab.tabnit.pack.PackInvalidException e) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_UNREADABLE", null, "Pack " + packId
+					+ " 의 작업 사본을 읽지 못합니다 (저장된 글이 Pack 으로 읽히지 않습니다). 이 작업 사본은 버리고 새로 만드세요."
+					+ " 까닭은 서버의 기록에 있습니다.");
+		}
+		catch (RuntimeException e) {
+			return guarded(() -> {
+				throw e;
+			});
+		}
 	}
 
 	@PostMapping("/api/v1/rule-drafts")
@@ -427,7 +447,8 @@ class RuleDraftsController {
 			clearShadows(packId);
 			return null;
 		});
-		return state(stored(packId), guarded(() -> this.drafts.find(packId, this.clock.instant())));
+		// 섀도는 거뒀다. 작업 사본을 읽지 못하면 그렇다고 알린다 (RULE_DRAFT_UNREADABLE): 거둔 것은 그대로다.
+		return state(stored(packId), read(packId));
 	}
 
 	/** 섀도 평가의 목록 (규격의 listRuleDraftShadowEvaluations). 차례와 수는 rules 가 준 그대로다. */

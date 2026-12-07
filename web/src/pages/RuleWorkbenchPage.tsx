@@ -114,6 +114,8 @@ export function RuleWorkbenchPage() {
   const [state, setState] = useState<RuleDraftState | null>(null);
   const [definition, setDefinition] = useState<PackDefinition | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // 작업 사본을 만든 뒤에 Pack 이 다시 적재됐을 때 서버가 준 까닭. 그때는 작업 사본을 읽지 못하고 버릴 수만 있다.
+  const [stale, setStale] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<PackRule | null>(null);
@@ -155,6 +157,7 @@ export function RuleWorkbenchPage() {
     setChecks(null);
     setEditing(null);
     setFailed(null);
+    setStale(null);
     if (id === "") {
       return;
     }
@@ -169,6 +172,13 @@ export function RuleWorkbenchPage() {
       if (draft.data && pack.data) {
         setState(draft.data);
         setDefinition(pack.data);
+      } else if (
+        pack.data &&
+        ["RULE_DRAFT_PACK_CHANGED", "RULE_DRAFT_UNREADABLE"].includes((draft.error as { code?: string } | undefined)?.code ?? "")
+      ) {
+        // 작업 사본을 만든 뒤에 Pack 이 다시 적재됐거나, 저장된 작업 사본이 읽히지 않는다: 서버가 준 까닭을 보이고 버릴 수
+        // 있게 한다 (카드 B-48).
+        setStale(messageOf(draft.error, draft.response.status));
       } else {
         setFailed(messageOf(draft.error ?? pack.error, (draft.data ? pack : draft).response.status));
       }
@@ -352,6 +362,26 @@ export function RuleWorkbenchPage() {
         </select>
       </label>
       {failed && <p role="alert">{failed}</p>}
+      {stale && (
+        <p role="alert" data-testid="workbench-stale">
+          {stale}{" "}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm("작업 사본의 모든 변경을 버립니다. 적재된 규칙은 그대로입니다.")) {
+                setBusy(true);
+                void api
+                  .POST("/api/v1/rule-draft-discards", { body: { packId } as never })
+                  .then(() => load(packId))
+                  .finally(() => setBusy(false));
+              }
+            }}
+          >
+            작업 사본 버리기
+          </button>
+        </p>
+      )}
       {notice && (
         <div role={notice.ok ? "status" : "alert"} data-testid="workbench-notice">
           <p>{notice.message}</p>

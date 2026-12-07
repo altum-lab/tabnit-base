@@ -14,6 +14,9 @@ web/playwright-report
 tools/forbidden-words.local.txt
 .claude
 docs
+# 앱에 싣는 둘은 보낸다 (제품의 API 규격과 화면마다 부르는 주소의 표: D7 9절 "데이터 계약", D2 AD-578).
+!docs/api/openapi.yaml
+!docs/api/screen-usage.json
 packs
 verify
 # 만든 배포 폴더 (이미지 파일이 들어 있어 아주 크다).

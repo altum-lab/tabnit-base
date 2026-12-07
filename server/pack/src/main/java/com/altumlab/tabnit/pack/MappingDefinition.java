@@ -17,10 +17,14 @@ import java.util.List;
  * @param relations 행이 만드는 관계. 관계 유형, 출발, 도착 순
  * @param label 화면에 보일 입력 자료의 이름표. 적지 않았으면 null 이고 화면은 식별자를 보인다 (D2 AD-384).
  *        읽는 법과 적재되는 것에는 닿지 않는다
+ * @param contractOperation 이 입력 자료가 오는 API 주소의 이름 (그 API 의 규격의 operationId). 적지 않았으면 null
+ *        (카드 I-12, D2 AD-580). API 규격의 두 판을 견줄 때 그 주소에서 빠진 필드를 이 매핑이 열로 읽는지를 보는 데 쓴다.
+ *        읽는 법과 적재되는 것에는 닿지 않는다
  */
 public record MappingDefinition(String inputSourceId, MappingFileFormat fileFormat, String sheetName,
         String defaultDatePattern, List<String> requiredColumns, List<String> itemKeyColumns, MappedEntityRef primaryEntity,
-        List<MappedEntity> entities, List<MappedRelation> relations, String label, java.math.BigDecimal qualityThreshold) {
+        List<MappedEntity> entities, List<MappedRelation> relations, String label, java.math.BigDecimal qualityThreshold,
+        String contractOperation) {
 
     /**
      * 변경 묶음의 파일에서 행마다 넣는지 지우는지를 적는 예약 열의 이름 (D6 7절 "변경 묶음", D2 AD-494).
@@ -34,6 +38,50 @@ public record MappingDefinition(String inputSourceId, MappingFileFormat fileForm
         itemKeyColumns = List.copyOf(itemKeyColumns);
         entities = List.copyOf(entities);
         relations = List.copyOf(relations);
+    }
+
+    /** 오는 주소를 적지 않은 매핑. */
+    public MappingDefinition(String inputSourceId, MappingFileFormat fileFormat, String sheetName, String defaultDatePattern,
+            List<String> requiredColumns, List<String> itemKeyColumns, MappedEntityRef primaryEntity,
+            List<MappedEntity> entities, List<MappedRelation> relations, String label, java.math.BigDecimal qualityThreshold) {
+        this(inputSourceId, fileFormat, sheetName, defaultDatePattern, requiredColumns, itemKeyColumns, primaryEntity, entities,
+                relations, label, qualityThreshold, null);
+    }
+
+    /**
+     * 이 매핑이 파일에서 읽는 열의 이름들 (필수 열, 항목의 키, 개체의 키, 속성의 열, 유효기간의 열, 관계의 양 끝의 키).
+     * 이름의 글자 코드 순이다. API 규격을 견줄 때 빠진 필드가 이 가운데 있는지를 본다 (D2 AD-580).
+     */
+    public java.util.SortedSet<String> readColumns() {
+        java.util.TreeSet<String> columns = new java.util.TreeSet<>(PackOrder.STRINGS);
+        columns.addAll(requiredColumns);
+        columns.addAll(itemKeyColumns);
+        if (primaryEntity != null && primaryEntity.keyColumn() != null) {
+            columns.add(primaryEntity.keyColumn());
+        }
+        for (MappedEntity entity : entities) {
+            columns.add(entity.keyColumn());
+            for (MappedAttribute attribute : entity.attributes()) {
+                columns.add(attribute.column());
+                if (attribute.validFromColumn() != null) {
+                    columns.add(attribute.validFromColumn());
+                }
+                if (attribute.validToColumn() != null) {
+                    columns.add(attribute.validToColumn());
+                }
+            }
+        }
+        for (MappedRelation relation : relations) {
+            columns.add(relation.source().keyColumn());
+            columns.add(relation.target().keyColumn());
+            if (relation.validFromColumn() != null) {
+                columns.add(relation.validFromColumn());
+            }
+            if (relation.validToColumn() != null) {
+                columns.add(relation.validToColumn());
+            }
+        }
+        return java.util.Collections.unmodifiableSortedSet(columns);
     }
 
     /** 격리의 기준이 없는 매핑: 행을 격리하지 않는다. */
@@ -60,7 +108,7 @@ public record MappingDefinition(String inputSourceId, MappingFileFormat fileForm
     /**
      * 이름표를 빼고 같은가: 파일을 읽는 법과 행이 만드는 것이 같은가. 판이 들어온 입력 자료의 매핑을 바꿔도 되는지 가리는 데
      * 쓴다. 이름표는 화면에 보이는 글자라 바꿔도 된다 (D2 AD-129, AD-384). 격리의 기준도 견주지 않는다: 행이 만드는 것은
-     * 그대로이고, 어느 행을 넣을지만 다음 판부터 달라진다 (D2 AD-496).
+     * 그대로이고, 어느 행을 넣을지만 다음 판부터 달라진다 (D2 AD-496). 오는 주소의 이름도 견주지 않는다 (D2 AD-580).
      */
     public boolean readsLike(MappingDefinition other) {
         return inputSourceId.equals(other.inputSourceId) && fileFormat == other.fileFormat

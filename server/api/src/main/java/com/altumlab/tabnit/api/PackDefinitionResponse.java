@@ -103,7 +103,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 	/** 입력 자료와 그 매핑. */
 	record InputSource(String inputSourceId, String label, String fileFormat, String sheetName, String defaultDatePattern,
 			java.math.BigDecimal qualityThreshold, List<String> requiredColumns, List<String> itemKeyColumns, EntityRef primaryEntity, List<MappedEntityItem> entities,
-			List<MappedRelationItem> relations) {
+			List<MappedRelationItem> relations, String contractOperation) {
 	}
 
 	record Condition(String subject, String typeIs, String attributeName, String operator, List<String> values,
@@ -149,7 +149,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 				mapping.defaultDatePattern(), mapping.qualityThreshold(), mapping.requiredColumns(), mapping.itemKeyColumns(),
 				EntityRef.of(mapping.primaryEntity()),
 				mapping.entities().stream().map(PackDefinitionResponse::mappedEntity).toList(),
-				mapping.relations().stream().map(PackDefinitionResponse::mappedRelation).toList());
+				mapping.relations().stream().map(PackDefinitionResponse::mappedRelation).toList(), mapping.contractOperation());
 	}
 
 	private static MappedEntityItem mappedEntity(MappedEntity entity) {

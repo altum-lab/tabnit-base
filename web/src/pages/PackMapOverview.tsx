@@ -3,7 +3,7 @@ import { api, type PackRelationMap, type PackSummary } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { addDays } from "../time";
 import { buildPackGraph, filterPackMap, type PackGraphProps, type PackMapFilter } from "./packMapData";
-import { GroupedMap, GroupList, type GroupedNode } from "./GroupedMap";
+import { GroupedMapSwitch, GroupList, type GroupedNode } from "./GroupedMap";
 import { PackMapGraph, type Spot } from "./PackMapGraph";
 import { TimeBar } from "./TimeBar";
 import { useLastPack } from "../lastPack";
@@ -401,7 +401,7 @@ function Overview({
             )}
             {shownNodes.length > 0 && view === "boxes" && (
               <>
-                <GroupedMap
+                <GroupedMapSwitch
                   nodes={boxed.nodes}
                   edges={boxed.edges}
                   levels={map.groupLevels}

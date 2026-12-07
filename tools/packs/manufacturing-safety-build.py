@@ -968,6 +968,8 @@ CONFIRMED = {
     "1-4-a": ("2026-12-03", "406b2a924978ea45"),
     # 남긴 판정의 정답 (2026-12-04, 카드 C-29, D2 AD-532)
     "1-4-b": ("2026-12-04", "9bc7fb18be2b48e6"),
+    # 초안으로 남아 있던 다섯 (2026-12-07, 카드 T-12, D2 AD-579): 대표가 확인마다의 입력과 정답을 보고 확정했다
+    "3-1-a": ("2026-12-07", "77808ec26c7648cb"), "4-1-a": ("2026-12-07", "c45809fce2e0f887"), "4-1-b": ("2026-12-07", "e1cde7227e19a96e"), "4-7-a": ("2026-12-07", "b36a642188cf3c52"), "4-7-b": ("2026-12-07", "bdcbb76ed227255b"),
 }
 def answer_print(c):
     kept = {k: v for k, v in c.items() if k not in ("title", "sources", "confirmed", "status", "reason")}
@@ -1659,7 +1661,16 @@ feature("5-1", "로그인·사용자·권한", "읽기만 하는 토큰의 쓰�
     check("5-1-b", "읽기만 하는 토큰으로 쓰는 호출을 하면 거부한다", "seam", ["기준의 글 그대로: 읽기만 하는 토큰의 쓰기 호출은 403 이어야 한다",
            "보기 (READ)만 가진 토큰을 만들어 그 토큰으로 부른다. 토큰은 권한을 직접 갖는다 (docs/D7-api-contract.md 9절 '밖의 시스템이 쓰는 토큰', D2 AD-488, 카드 E-30)"],
           seam="read-only-token-write", input={"method": "POST", "path": "/api/v1/pack-loads"}, expect={"status": 403}),
-], [unwritten("가린 필드의 미노출", "어느 속성을 어느 권한에게 가리는지를 Pack 이 적는 방식과 역할이 정해지지 않았다", [13, 21, 23])],
+    check("5-1-d", "가린 값 보기 권한이 없는 토큰에는 가릴 속성의 값이 가려지고, 권한이 있는 토큰에는 그대로 온다", "seam",
+          ["ontology.ttl 의 속성 검진구분 (작업인원): tabnit:sensitive true 로 적은 가릴 속성이다 (지어낸 속성. docs/D6-pack-spec.md 5절 '가릴 속성')",
+           "이 확인이 작업인원 하나 (사번 W-9001)를 검진구분의 값과 함께 등록하고, 보기만 가진 토큰과 보기와 가린 값 보기를 가진 토큰으로 그 개체의 속성 값을 읽는다",
+           "역할 넷은 모두 가린 값 보기를 갖는다 (D2 AD-577): 권한 밖의 요청은 그 권한을 주지 않은 토큰의 것이다",
+           "정답: 권한이 없으면 값의 자리는 null 이고 masked 가 true, 권한이 있으면 넣은 값 그대로이고 masked 가 false 다 (docs/D7-api-contract.md 2절 '속성의 가림')"],
+          seam="masked-attribute-read",
+          input={"entityType": "작업인원", "key": "W-9001", "attribute": "검진구분",
+                 "values": {"인원이름": "지어낸 인원", "인원역할": "설비기술자", "교육이수일": "2026-01-15", "검진구분": "특수검진 대상"}},
+          expect={"withoutPermission": {"masked": True, "value": None}, "withPermission": {"masked": False, "value": "특수검진 대상"}}),
+], [],
     users=[{"loginId": OFFICER, "roles": FORMER_OFFICER}] + [{"loginId": ROLE_USERS[role], "roles": [role]} for role in sorted(ROLE_USERS)])
 
 # 5-2

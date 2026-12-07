@@ -56,6 +56,9 @@ final class ProductSeams {
         if ("register-entity".equals(seam) && context != null && context.admin() != null) {
             return registerEntity(input, context);
         }
+        if ("masked-attribute-read".equals(seam) && context != null && context.admin() != null) {
+            return maskedAttributeRead(input, context);
+        }
         if ("ingest-feed".equals(seam) && context != null && context.admin() != null) {
             return ingestFeed(input, context);
         }
@@ -295,6 +298,67 @@ final class ProductSeams {
             throw new IllegalStateException("등록이 제약이 아닌 까닭으로 거부됐습니다: HTTP 400 " + reply.body());
         }
         return Map.of("status", reply.status());
+    }
+
+    /**
+     * 가릴 속성의 값을 두 토큰으로 읽는다 (합격 기준 5-1 의 "가린 필드 미노출", D7 2절 "속성의 가림", D2 AD-577).
+     * 개체 하나를 가릴 속성의 값과 함께 등록하고, 가린 값 보기를 주지 않은 토큰과 준 토큰으로 그 개체의 속성 값을 읽는다.
+     * 역할은 모두 가린 값 보기를 가져, 권한 밖의 요청은 그 권한을 주지 않은 토큰의 것이다.
+     *
+     * @param input entityType, key, values (등록할 값), attribute (가릴 속성의 이름)
+     * @return withoutPermission 과 withPermission: 그 속성의 masked 와 value
+     */
+    private static Map<String, Object> maskedAttributeRead(Map<String, Object> input, AcceptanceChecks.Context context) {
+        HttpProduct admin = context.admin();
+        int registered = ((Number) registerEntity(input, context).get("status")).intValue();
+        if (registered != 200 && registered != 201) {
+            throw new IllegalStateException("가릴 속성의 값을 가진 개체를 등록하지 못했습니다: HTTP " + registered);
+        }
+        String entityId = context.packId() + "|" + input.get("entityType") + "|" + input.get("key");
+        String path = "/api/v1/attribute-values?entityId=" + HttpProduct.encoded(entityId);
+        Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        answer.put("withoutPermission", readAs(admin, "acceptance-masked-plain-", "\"READ\"", path, String.valueOf(input.get("attribute"))));
+        answer.put("withPermission",
+                readAs(admin, "acceptance-masked-seeing-", "\"READ\",\"SENSITIVE_READ\"", path, String.valueOf(input.get("attribute"))));
+        return answer;
+    }
+
+    /** 그 권한의 토큰을 만들어 속성 값을 읽고, 그 속성의 masked 와 value 를 준다. 쓴 토큰은 폐기한다. */
+    private static Map<String, Object> readAs(HttpProduct admin, String namePrefix, String permissions, String path, String attribute) {
+        String token = null;
+        String name = null;
+        for (int number = 1; number <= MAX_TOKEN_NAMES && token == null; number++) {
+            name = namePrefix + number;
+            Product.Reply issued = admin.postJson("/api/v1/api-tokens",
+                    "{\"name\":" + HttpProduct.quoted(name) + ",\"permissions\":[" + permissions + "]}");
+            if (issued.status() == 200 && issued.body() instanceof Map<?, ?> body && body.get("token") instanceof String value) {
+                token = value;
+            }
+            else if (issued.status() != 409) {
+                throw new IllegalStateException("토큰을 만들지 못했습니다: HTTP " + issued.status() + " " + issued.body());
+            }
+        }
+        if (token == null) {
+            throw new IllegalStateException("토큰을 만들지 못했습니다: 쓸 이름이 남지 않았습니다 (" + namePrefix + "1 ~ " + MAX_TOKEN_NAMES + ")");
+        }
+        try {
+            Product.Reply reply = admin.withToken(token, "GET", path, null);
+            if (reply.status() != 200 || !(reply.body() instanceof Map<?, ?> body) || !(body.get("values") instanceof List<?> values)) {
+                throw new IllegalStateException("토큰으로 속성 값을 읽지 못했습니다: HTTP " + reply.status() + " " + reply.body());
+            }
+            for (Object one : values) {
+                if (one instanceof Map<?, ?> value && attribute.equals(value.get("attributeName"))) {
+                    Map<String, Object> found = new java.util.LinkedHashMap<>();
+                    found.put("masked", value.get("masked"));
+                    found.put("value", value.get("value"));
+                    return found;
+                }
+            }
+            throw new IllegalStateException("속성 " + attribute + " 의 값이 답에 없습니다: " + reply.body());
+        }
+        finally {
+            revoke(admin, name);
+        }
     }
 
     /**

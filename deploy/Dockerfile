@@ -19,6 +19,8 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk AS server
 WORKDIR /src/server
 COPY server/ ./
+# 앱에 싣는 제품의 API 규격과 화면마다 부르는 주소의 표 (api 의 빌드가 ../../docs/api 에서 읽는다. D2 AD-578).
+COPY docs/api/openapi.yaml docs/api/screen-usage.json /src/docs/api/
 RUN ./gradlew :api:bootJar --no-daemon -x test \
     && cp "$(ls api/build/libs/*.jar | grep -v -- '-plain\.jar$')" /app.jar
 

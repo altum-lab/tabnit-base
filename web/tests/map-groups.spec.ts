@@ -51,6 +51,21 @@ test("묶는 속성을 적지 않은 Pack 의 전체 지도는 유형의 상자�
   await expect(drawing.locator("g[data-box-id]")).toHaveCount(1);
   await list.getByRole("button", { name: "모두 보기" }).click();
   await expect(drawing.locator("g[data-node-id]")).toHaveCount(answer.nodes.length);
+
+  // 3D 상자 (카드 D-42): 평면의 그림과 같은 상자와 노드다. 격리는 목록의 단추로 한다.
+  await overview(page).getByRole("checkbox", { name: "3D 상자로 보기" }).check();
+  const solid = overview(page).getByTestId("grouped-map-3d");
+  await expect(solid).toBeVisible();
+  await expect(solid.locator("canvas")).toBeVisible();
+  await expect(solid).toHaveAttribute("data-boxes", String(types.length));
+  await expect(solid).toHaveAttribute("data-nodes", String(answer.nodes.length));
+  await expect(drawing).toHaveCount(0);
+  await list.locator(`li[data-box-id='${JSON.stringify([first])}']`).getByRole("button", { name: "이 묶음만 보기" }).click();
+  await expect(solid).toHaveAttribute("data-boxes", "1");
+  await expect(solid).toHaveAttribute("data-nodes", String(kept));
+  await list.getByRole("button", { name: "모두 보기" }).click();
+  await overview(page).getByRole("checkbox", { name: "3D 상자로 보기" }).uncheck();
+  await expect(drawing).toBeVisible();
 });
 
 test("Pack 이 묶는 속성을 적었으면 개체 하나의 둘레의 지도가 그 값의 상자로 묶이고 값이 없는 개체는 공통에 놓인다", async ({ page, request }) => {

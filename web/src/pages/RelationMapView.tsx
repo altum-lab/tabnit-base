@@ -2,7 +2,7 @@ import { type ComponentType, useEffect, useMemo, useRef, useState } from "react"
 import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject } from "react-force-graph-2d";
 import { api, type RelationMap, type RelationPath } from "../api/client";
 import { ExportButtons } from "./ExportButtons";
-import { GroupedMap, GroupList, type GroupedNode } from "./GroupedMap";
+import { GroupedMapSwitch, GroupList, type GroupedNode } from "./GroupedMap";
 import { MapInspector } from "./MapInspector";
 import {
   buildGraph,
@@ -320,7 +320,7 @@ export function RelationMapView({
       )}
       {drawn.nodes.length > 0 && view === "boxes" && (
         <>
-          <GroupedMap
+          <GroupedMapSwitch
             nodes={grouped.nodes}
             edges={grouped.edges}
             levels={map.groupLevels}

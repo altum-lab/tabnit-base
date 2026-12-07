@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { BOX_STROKE, type Box, groupLayout, type Groupable } from "./mapGroups";
 
 // 상자로 묶어 그린 지도 (카드 D-41, D7 4절 "지도의 묶음", D2 AD-565). 관계 지도와 Pack 전체 보기가 함께 쓴다.
@@ -123,6 +123,73 @@ export function GroupedMap({ nodes, edges, levels, isolated, onIsolate, onPick, 
         );
       })}
     </svg>
+  );
+}
+
+type Boxes3D = ComponentType<Omit<Props, "onIsolate">>;
+
+// 3D 상자의 그림의 코드. 한 번 받으면 다시 받지 않는다 (three.js 가 커서 고를 때만 받는다).
+let loadedBoxes3D: Boxes3D | null = null;
+
+// 묶음의 그림: 평면이 먼저이고, 고르면 3D 상자로 그린다 (카드 D-42, D2 AD-576). 두 그림은 같은 자리다.
+// 격리는 3D 에서도 된다: 아래의 묶음 목록의 단추로 한다 (3D 의 상자의 이름은 누르지 못한다).
+export function GroupedMapSwitch(props: Props) {
+  const [solid, setSolid] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [, setArrived] = useState(0);
+
+  useEffect(() => {
+    if (!solid || loadedBoxes3D) {
+      return;
+    }
+    let current = true;
+    setFailed(false);
+    import("./GroupedMap3D")
+      .then((module) => {
+        loadedBoxes3D = module.default;
+        if (current) {
+          setArrived((count) => count + 1);
+        }
+      })
+      .catch(() => {
+        if (current) {
+          setFailed(true);
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [solid]);
+
+  const Solid = loadedBoxes3D;
+  return (
+    <>
+      <p>
+        <label>
+          <input type="checkbox" checked={solid} onChange={(event) => setSolid(event.target.checked)} /> 3D 상자로 보기
+        </label>
+      </p>
+      {!solid && <GroupedMap {...props} />}
+      {solid && Solid && (
+        <Solid
+          nodes={props.nodes}
+          edges={props.edges}
+          levels={props.levels}
+          isolated={props.isolated}
+          onPick={props.onPick}
+          label={`${props.label} (3D 상자)`}
+        />
+      )}
+      {solid && !Solid && !failed && <p>3D 상자의 그림을 불러오는 중입니다…</p>}
+      {solid && !Solid && failed && (
+        <p role="alert" data-testid="grouped-map-3d-failed">
+          3D 상자의 그림을 불러오지 못했습니다. 평면의 묶음 그림으로 보세요: 같은 내용입니다.{" "}
+          <button type="button" onClick={() => setSolid(false)}>
+            평면으로 보기
+          </button>
+        </p>
+      )}
+    </>
   );
 }
 

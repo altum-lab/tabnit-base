@@ -310,6 +310,133 @@ class AuditChainTest {
 
     // ── 도우미 ────────────────────────────────────────────────────
 
+    // ── 열쇠로 서명한 줄 (카드 E-39, D2 AD-575) ───────────────────────
+
+    /** 지어낸 열쇠 둘. 시험에만 쓴다. */
+    private static final byte[] KEY = "지어낸-감사-열쇠-0123456789-abcdefghij".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+    private static final byte[] OTHER_KEY = "다른-지어낸-열쇠-9876543210-zyxwvutsrq".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+    @Test
+    void 열쇠가_있으면_새_줄을_서명하고_서명하지_않은_옛_줄에_이어_검증된다() {
+        DataSource dataSource = fresh(null);
+        AuditLog plain = new AuditLog(dataSource);
+        AuditLog keyed = new AuditLog(dataSource, KEY);
+        assertThat(plain.signs()).isFalse();
+        assertThat(keyed.signs()).isTrue();
+        // 열쇠를 넣기 전의 줄 둘 (서명하지 않은 줄), 넣은 뒤의 줄 셋.
+        plain.record(entry("가", "listPacks", AuditOutcome.SUCCESS, 200, null));
+        plain.record(entry("가", "listPacks", AuditOutcome.SUCCESS, 200, null));
+        for (int i = 0; i < 3; i++) {
+            keyed.record(entry("나", "submitEdition", AuditOutcome.SUCCESS, 200, null));
+        }
+
+        AuditChainCheck check = keyed.verify();
+
+        assertThat(check.intact()).isTrue();
+        assertThat(check.checkedCount()).isEqualTo(5);
+        assertThat(check.signedCount()).isEqualTo(3);
+        assertThat(check.lastSigned()).isTrue();
+        long firstSigned = check.firstSignedId();
+        assertThat(firstSigned).isEqualTo(check.lastId() - 2);
+        assertThat(new JdbcTemplate(dataSource).queryForList("select hash_version from audit_log order by id", Integer.class))
+            .containsExactly(1, 1, 2, 2, 2);
+        // 같은 열쇠로 다른 저장소를 다루는 것도 서명한다.
+        assertThat(keyed.on(dataSource).verify()).isEqualTo(check);
+        // 서명하지 않은 줄만 있으면 마지막 줄은 서명한 줄이 아니다.
+        AuditChainCheck unsigned = new AuditLog(fresh(null)).verify();
+        assertThat(unsigned.signedCount()).isZero();
+        assertThat(unsigned.lastSigned()).isFalse();
+    }
+
+    @Test
+    void 줄을_고치고_열쇠_없는_해시를_처음부터_다시_계산해_넣어도_서명한_줄에서_걸린다() {
+        DataSource dataSource = fresh(null);
+        AuditLog keyed = new AuditLog(dataSource, KEY);
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        new AuditLog(dataSource).record(entry("가", "listPacks", AuditOutcome.SUCCESS, 200, null));
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            ids.add(keyed.record(entry("가", "submitEdition", AuditOutcome.SUCCESS, 200, null)));
+        }
+        assertThat(keyed.verify().intact()).isTrue();
+
+        // 손댄 사람은 열쇠가 없다: 누가를 바꾸고 모든 줄의 해시를 열쇠 없는 법 (v1)으로 처음부터 다시 이어 넣는다.
+        // 서명한 줄이라는 표시는 그대로 둔다.
+        rehashWithoutKey(jdbc, "다른 사람");
+        AuditChainCheck kept = keyed.verify();
+        assertThat(kept.intact()).isFalse();
+        assertThat(kept.brokenId()).isEqualTo(ids.get(0));
+        assertThat(kept.brokenReason()).isEqualTo(AuditChainBreak.CONTENT_MISMATCH);
+        assertThat(kept.checkedCount()).isEqualTo(1);
+
+        // 표시까지 서명하지 않은 줄로 바꾸면 체인은 이어져 보인다: 서명한 줄이 하나도 없다는 것으로 안다 (복원이 이것을 본다).
+        tamper(jdbc, "update audit_log set hash_version = 1");
+        AuditChainCheck stripped = keyed.verify();
+        assertThat(stripped.intact()).isTrue();
+        assertThat(stripped.signedCount()).isZero();
+        assertThat(stripped.lastSigned()).isFalse();
+        assertThat(stripped.firstSignedId()).isNull();
+        // 그 뒤에 앱이 줄을 이으면 서명한 첫 줄의 번호가 뒤로 밀린다: 밖에 적어 둔 번호와 견줘 안다.
+        long appended = keyed.record(entry("가", "listPacks", AuditOutcome.SUCCESS, 200, null));
+        assertThat(keyed.verify().firstSignedId()).isEqualTo(appended).isGreaterThan(ids.get(0));
+    }
+
+    @Test
+    void 서명한_줄_뒤에_서명하지_않은_줄을_이으면_어긋난_줄로_알리고_열쇠_없이는_잇지_못한다() {
+        DataSource dataSource = fresh(null);
+        AuditLog keyed = new AuditLog(dataSource, KEY);
+        AuditLog plain = new AuditLog(dataSource);
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        long first = keyed.record(entry("가", "listPacks", AuditOutcome.SUCCESS, 200, null));
+        long second = keyed.record(entry("가", "listPacks", AuditOutcome.SUCCESS, 200, null));
+
+        // 열쇠를 잃은 설치는 줄을 남기지 못한다: 조용히 옛 법으로 돌아가지 않는다.
+        assertThatThrownBy(() -> plain.record(entry("가", "listPacks", AuditOutcome.SUCCESS, 200, null)))
+            .isInstanceOf(AuditLogException.class)
+            .hasMessageContaining("TABNIT_AUDIT_KEY");
+        assertThat(jdbc.queryForObject("select count(*) from audit_log", Long.class)).isEqualTo(2);
+        // 열쇠 없이는 서명한 줄이 맞는지 볼 수 없다고 알린다.
+        AuditChainCheck blind = plain.verify();
+        assertThat(blind.intact()).isFalse();
+        assertThat(blind.brokenId()).isEqualTo(first);
+        assertThat(blind.brokenReason()).isEqualTo(AuditChainBreak.KEY_MISSING);
+        // 다른 열쇠로는 맞지 않는다.
+        AuditChainCheck wrong = new AuditLog(dataSource, OTHER_KEY).verify();
+        assertThat(wrong.brokenId()).isEqualTo(first);
+        assertThat(wrong.brokenReason()).isEqualTo(AuditChainBreak.CONTENT_MISMATCH);
+
+        // 둘째 줄을 서명하지 않은 줄로 바꿔 넣었다 (해시도 열쇠 없는 법으로 맞췄다): 서명한 줄 뒤의 서명하지 않은 줄이다.
+        String previous = jdbc.queryForObject("select hash from audit_log where id = ?", String.class, first);
+        String forged = AuditChain.hash(previous, second, AT, "가", "listPacks", "packId=지어낸-pack; note=3:a;N;",
+                LocalDate.parse("2026-06-30"), "SUCCESS", 200, "그 밖의 내용 'x' \uD83D\uDE00", null);
+        tamper(jdbc, "update audit_log set hash = ?, hash_version = 1 where id = ?", forged, second);
+        AuditChainCheck downgraded = keyed.verify();
+        assertThat(downgraded.intact()).isFalse();
+        assertThat(downgraded.brokenId()).isEqualTo(second);
+        assertThat(downgraded.brokenReason()).isEqualTo(AuditChainBreak.UNSIGNED_AFTER_SIGNED);
+        assertThat(downgraded.signedCount()).isEqualTo(1);
+    }
+
+    @Test
+    void 너무_짧은_열쇠는_받지_않는다() {
+        assertThatThrownBy(() -> new AuditLog(CommonTestDatabase.dataSource(), new byte[AuditLog.MIN_KEY_BYTES - 1]))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("열쇠");
+    }
+
+    /** 모든 줄의 누가를 바꾸고, 해시를 열쇠 없는 법으로 처음부터 다시 이어 넣는다. 서명의 표시는 그대로 둔다. */
+    private static void rehashWithoutKey(JdbcTemplate jdbc, String actor) {
+        String previous = GENESIS;
+        for (Long id : jdbc.queryForList("select id from audit_log order by id", Long.class)) {
+            String hash = AuditChain.hash(previous, id, AT, actor, jdbc.queryForObject(
+                    "select action from audit_log where id = ?", String.class, id), "packId=지어낸-pack; note=3:a;N;",
+                    LocalDate.parse("2026-06-30"), "SUCCESS", 200, "그 밖의 내용 'x' \uD83D\uDE00", null);
+            tamper(jdbc, "update audit_log set actor = ?, prev_hash = ?, hash = ? where id = ?", actor, previous, hash, id);
+            previous = hash;
+        }
+    }
+
     private static AuditEntry entry(String actor, String action, AuditOutcome outcome, Integer status, Long startedId) {
         return new AuditEntry(AT, actor, action, "packId=지어낸-pack; note=3:a;N;", LocalDate.parse("2026-06-30"), outcome,
                 status, "그 밖의 내용 'x' 😀", startedId);

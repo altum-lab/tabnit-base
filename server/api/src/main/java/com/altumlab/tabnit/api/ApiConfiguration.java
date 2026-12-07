@@ -156,8 +156,19 @@ class ApiConfiguration implements WebMvcConfigurer {
 
 	/** 감사 기록의 저장 (common). */
 	@Bean
-	AuditLog auditLog(DataSource dataSource) {
-		return new AuditLog(dataSource);
+	AuditLog auditLog(DataSource dataSource, @Value("${tabnit.audit.key:}") String auditKey) {
+		// 감사 기록의 열쇠 (D2 AD-575). 설치 스크립트가 만들어 환경 변수 TABNIT_AUDIT_KEY 로 준다: 설정 파일에 적지 않는다.
+		// 없으면 새 줄을 서명하지 않는다 (개발용 실행). 서명한 줄이 이미 있는 저장소에는 열쇠 없이 줄을 남기지 못한다.
+		String trimmed = auditKey == null ? "" : auditKey.trim();
+		if (trimmed.isEmpty()) {
+			return new AuditLog(dataSource);
+		}
+		byte[] key = trimmed.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		if (key.length < AuditLog.MIN_KEY_BYTES) {
+			throw new IllegalStateException("설치 설정 tabnit.audit.key (환경 변수 TABNIT_AUDIT_KEY)가 너무 짧습니다: "
+					+ AuditLog.MIN_KEY_BYTES + "바이트 (영문과 숫자로 " + AuditLog.MIN_KEY_BYTES + "자) 이상이어야 합니다. 설치 폴더의 .env 를 확인하세요.");
+		}
+		return new AuditLog(dataSource, key);
 	}
 
 	/** 요청을 감사 기록에 남긴다 (D7 2절). */

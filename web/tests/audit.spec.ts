@@ -219,6 +219,8 @@ baseTest("관리자가 감사 기록을 검증하면 이어져 있다는 것과 
   await baseExpect(result).toContainText(`${answer.lastId}번`);
   await baseExpect(result.getByTestId("audit-chain-last-hash")).toHaveText(answer.lastHash);
   baseExpect(answer.lastHash).toMatch(/^[0-9a-f]{64}$/);
+  // 시험용 서버에는 감사 기록의 열쇠가 없다: 서명하지 않는다고 알린다 (D2 AD-575).
+  await baseExpect(result.getByTestId("audit-chain-signing")).toContainText("새 줄을 서명하지 않습니다");
 });
 
 baseTest("검증에서 어긋난 줄이 나오면 어느 줄이 왜 어긋났는지 경고로 보인다", async ({ page, context }) => {
@@ -227,7 +229,7 @@ baseTest("검증에서 어긋난 줄이 나오면 어느 줄이 왜 어긋났는
   await baseExpect(page.getByRole("table", { name: "감사 기록" })).toBeVisible();
   // 시험용 서버의 감사 기록은 고치지 않는다 (다른 시험이 함께 쓴다). 서버의 답을 바꿔 끼워 화면이 그대로 보이는지 본다.
   // 서버가 고친 줄을 찾아내는 것은 서버의 시험(AuditChainTest, AuditChainApiTests)이 본다.
-  const broken = { intact: false, checkedCount: 41, lastId: 41, lastHash: "a".repeat(64), brokenId: 42, brokenReason: "CONTENT_MISMATCH" };
+  const broken = { intact: false, checkedCount: 41, lastId: 41, lastHash: "a".repeat(64), brokenId: 42, brokenReason: "CONTENT_MISMATCH", signing: true, signedCount: 3, firstSignedId: 39 };
   await page.route("**/api/v1/audit-chain-check", (route) => route.fulfill({ json: broken }));
 
   await page.getByRole("button", { name: "감사 기록 검증" }).click();

@@ -64,7 +64,25 @@ public class AuditLog {
 
     private static final int SCAN_FETCH_SIZE = 1000;
 
+    /** 감사 기록의 열쇠의 가장 짧은 길이 (바이트). */
+    public static final int MIN_KEY_BYTES = 32;
+
+    /** 이 설치의 감사 기록의 열쇠 (D2 AD-575). 없으면 null: 새 줄을 서명하지 않는다. */
+    private final byte[] key;
+
+    /** 열쇠 없이: 새 줄을 서명하지 않는다. 서명한 줄이 이미 있는 저장소에는 줄을 잇지 못한다. */
     public AuditLog(DataSource dataSource) {
+        this(dataSource, null);
+    }
+
+    /**
+     * @param key 이 설치의 감사 기록의 열쇠. null 이면 서명하지 않는다. 있으면 {@link #MIN_KEY_BYTES} 바이트 이상이어야 한다
+     */
+    public AuditLog(DataSource dataSource, byte[] key) {
+        if (key != null && key.length < MIN_KEY_BYTES) {
+            throw new IllegalArgumentException("감사 기록의 열쇠가 너무 짧습니다 (" + MIN_KEY_BYTES + "바이트 이상이어야 합니다).");
+        }
+        this.key = key == null ? null : key.clone();
         this.jdbc = new JdbcTemplate(Objects.requireNonNull(dataSource, "데이터 원본은 반드시 있어야 합니다"));
         this.snapshot = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         this.snapshot.setReadOnly(true);
@@ -75,6 +93,16 @@ public class AuditLog {
         this.append.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.scan = new JdbcTemplate(dataSource);
         this.scan.setFetchSize(SCAN_FETCH_SIZE);
+    }
+
+    /** 새 줄을 열쇠로 서명하는가 (D2 AD-575). */
+    public boolean signs() {
+        return key != null;
+    }
+
+    /** 같은 열쇠로 다른 저장소의 감사 기록을 다룬다 (복원해 본 저장소 따위). */
+    public AuditLog on(DataSource other) {
+        return new AuditLog(other, key);
     }
 
     /**
@@ -96,22 +124,32 @@ public class AuditLog {
             Long id = append.execute(status -> {
                 // 체인의 끝을 붙든다: 함께 남기는 요청들이 한 줄로 선다. 트랜잭션이 끝나면 풀린다.
                 jdbc.query("select pg_advisory_xact_lock(?)", rs -> null, CHAIN_LOCK);
-                String previous = jdbc.query("select hash from audit_log order by id desc limit 1",
-                        rs -> rs.next() ? rs.getString(1) : AuditChain.GENESIS);
+                String[] end = jdbc.query("select hash, hash_version from audit_log order by id desc limit 1",
+                        rs -> rs.next() ? new String[] { rs.getString(1), Integer.toString(rs.getInt(2)) }
+                                : new String[] { AuditChain.GENESIS, Integer.toString(AuditChain.PLAIN) });
+                String previous = end[0];
+                if (key == null && Integer.parseInt(end[1]) == AuditChain.SIGNED) {
+                    // 서명한 줄 뒤에 서명하지 않은 줄을 잇지 않는다: 열쇠를 잃은 설치가 조용히 옛 법으로 돌아가지 않는다.
+                    throw new AuditLogException("감사 기록의 열쇠가 없어 감사 기록을 남기지 못했습니다. 이 저장소의 감사 기록은 열쇠로"
+                            + " 서명되어 있습니다: 설치 폴더의 .env 에 TABNIT_AUDIT_KEY 를 앞서 쓰던 값으로 되돌려 놓으세요.", null);
+                }
                 // 일련번호가 해시에 들어가므로 먼저 받는다. 붙든 채로 받으니 번호의 차례가 체인의 차례다.
                 Long next = jdbc.queryForObject("select nextval(pg_get_serial_sequence('audit_log', 'id'))", Long.class);
                 if (next == null) {
                     throw new AuditLogException("감사 기록의 일련번호를 받지 못했습니다. 저장소의 상태를 확인하세요.", null);
                 }
-                String hash = AuditChain.hash(previous, next, occurredAt, storedActor, action, target, entry.asOf(),
-                        entry.outcome().name(), entry.httpStatus(), detail, entry.startedId());
+                String hash = key == null
+                        ? AuditChain.hash(previous, next, occurredAt, storedActor, action, target, entry.asOf(),
+                                entry.outcome().name(), entry.httpStatus(), detail, entry.startedId())
+                        : AuditChain.signedHash(key, previous, next, occurredAt, storedActor, action, target, entry.asOf(),
+                                entry.outcome().name(), entry.httpStatus(), detail, entry.startedId());
                 jdbc.update(connection -> {
                     PreparedStatement statement = connection.prepareStatement("""
                             insert into audit_log
                                 (id, occurred_at, actor, action, target, as_of, outcome, http_status, detail, started_id,
-                                 prev_hash, hash)
+                                 prev_hash, hash, hash_version)
                             overriding system value
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """);
                     statement.setLong(1, next);
                     statement.setObject(2, OffsetDateTime.ofInstant(occurredAt, ZoneOffset.UTC));
@@ -140,6 +178,7 @@ public class AuditLog {
                     }
                     statement.setString(11, previous);
                     statement.setString(12, hash);
+                    statement.setInt(13, key == null ? AuditChain.PLAIN : AuditChain.SIGNED);
                     return statement;
                 });
                 return next;
@@ -154,6 +193,11 @@ public class AuditLog {
         }
     }
 
+    private static AuditChainCheck broken(long checked, Long lastId, String lastHash, long brokenId, AuditChainBreak reason,
+            long signed, boolean lastSigned, Long firstSigned) {
+        return new AuditChainCheck(false, checked, lastId, lastHash, brokenId, reason, signed, lastSigned, firstSigned);
+    }
+
     /**
      * 해시 체인을 처음부터 검증한다 (카드 E-27, D2 AD-445). 읽기만 한다: 줄을 더하지 않는다.
      *
@@ -161,7 +205,11 @@ public class AuditLog {
      * 값), 내용으로 다시 계산한 해시가 적어 둔 해시와 같은가. 처음 어긋난 줄에서 멈춘다. 한 시점의 것으로 읽는다.
      *
      * <p>알 수 없는 것: 맨 끝의 줄들이 지워진 것 (남은 줄은 서로 이어져 있다). 답의 마지막 줄의 번호와 해시를 밖에
-     * 적어 두고 다음에 견준다. 줄과 해시를 처음부터 모두 다시 계산해 넣은 것도 이것으로만 안다.
+     * 적어 두고 다음에 견준다. 서명하지 않은 줄 (열쇠 없는 해시)만 있는 저장소는 줄과 해시를 처음부터 모두 다시 계산해
+     * 넣은 것도 이것으로만 안다. 열쇠로 서명한 줄 (D2 AD-575)은 열쇠 없이 다시 만들 수 없다: 서명한 줄과 그 앞의 줄을 고치면
+     * 어긋난 줄로 나온다. 서명한 줄은 그 설치의 열쇠가 있어야 본다 (없으면 KEY_MISSING). <b>모든 줄을 서명하지 않은 줄로
+     * 바꿔 처음부터 다시 이은 것은 이것만으로는 모른다</b> (열쇠를 막 넣은 저장소와 같아 보인다): 답의 서명한 첫 줄의 번호를
+     * 밖에 적어 두고 견준다.
      *
      * @throws AuditLogException 읽지 못했을 때
      */
@@ -169,18 +217,29 @@ public class AuditLog {
         try {
             return snapshot.execute(status -> scan.query("""
                     select id, occurred_at, actor, action, target, as_of, outcome, http_status, detail, started_id,
-                           prev_hash, hash
+                           prev_hash, hash, hash_version
                     from audit_log
                     order by id
                     """, rs -> {
                 long checked = 0;
+                long signed = 0;
+                boolean lastSigned = false;
+                Long firstSigned = null;
                 Long lastId = null;
                 String lastHash = null;
                 while (rs.next()) {
                     long id = rs.getLong("id");
                     String expectedPrevious = lastHash == null ? AuditChain.GENESIS : lastHash;
                     if (!expectedPrevious.equals(rs.getString("prev_hash"))) {
-                        return new AuditChainCheck(false, checked, lastId, lastHash, id, AuditChainBreak.PREVIOUS_MISMATCH);
+                        return broken(checked, lastId, lastHash, id, AuditChainBreak.PREVIOUS_MISMATCH, signed, lastSigned, firstSigned);
+                    }
+                    boolean signedRow = rs.getInt("hash_version") == AuditChain.SIGNED;
+                    if (!signedRow && lastSigned) {
+                        // 서명한 줄 뒤의 서명하지 않은 줄: 열쇠 없이 이어 붙인 줄이다 (D2 AD-575).
+                        return broken(checked, lastId, lastHash, id, AuditChainBreak.UNSIGNED_AFTER_SIGNED, signed, lastSigned, firstSigned);
+                    }
+                    if (signedRow && key == null) {
+                        return broken(checked, lastId, lastHash, id, AuditChainBreak.KEY_MISSING, signed, lastSigned, firstSigned);
                     }
                     // 날짜는 저장소의 달력 그대로 읽는다. java.sql.Date 를 거치면 옛 달력으로 바뀌어 1582 년 10 월의
                     // 열흘과 그 앞의 날짜가 달라진다.
@@ -191,25 +250,39 @@ public class AuditLog {
                     Long startedId = rs.wasNull() ? null : started;
                     String computed;
                     try {
-                        computed = AuditChain.hash(expectedPrevious, id,
-                                rs.getObject("occurred_at", OffsetDateTime.class).toInstant(), rs.getString("actor"),
-                                rs.getString("action"), rs.getString("target"), asOf, rs.getString("outcome"), httpStatus,
-                                rs.getString("detail"), startedId);
+                        Instant occurredAt = rs.getObject("occurred_at", OffsetDateTime.class).toInstant();
+                        computed = signedRow
+                                ? AuditChain.signedHash(key, expectedPrevious, id, occurredAt, rs.getString("actor"),
+                                        rs.getString("action"), rs.getString("target"), asOf, rs.getString("outcome"),
+                                        httpStatus, rs.getString("detail"), startedId)
+                                : AuditChain.hash(expectedPrevious, id, occurredAt, rs.getString("actor"),
+                                        rs.getString("action"), rs.getString("target"), asOf, rs.getString("outcome"),
+                                        httpStatus, rs.getString("detail"), startedId);
                     }
                     catch (ArithmeticException | DateTimeException e) {
                         // 제품이 남길 수 없는 값(끝없는 시각 따위)으로 고쳐진 줄이다. 셀 수 없으니 해시가 같을 수 없다:
                         // 오류로 끝내지 않고 이 줄을 알린다.
-                        return new AuditChainCheck(false, checked, lastId, lastHash, id, AuditChainBreak.CONTENT_MISMATCH);
+                        return broken(checked, lastId, lastHash, id, AuditChainBreak.CONTENT_MISMATCH, signed, lastSigned, firstSigned);
                     }
                     String stored = rs.getString("hash");
-                    if (!computed.equals(stored)) {
-                        return new AuditChainCheck(false, checked, lastId, lastHash, id, AuditChainBreak.CONTENT_MISMATCH);
+                    // 견주는 시간이 맞은 글자의 수에 달라지지 않게 한다 (서명한 해시를 한 글자씩 맞춰 보지 못하게).
+                    if (stored == null || !java.security.MessageDigest.isEqual(
+                            computed.getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                            stored.getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
+                        return broken(checked, lastId, lastHash, id, AuditChainBreak.CONTENT_MISMATCH, signed, lastSigned, firstSigned);
                     }
                     checked++;
+                    if (signedRow) {
+                        signed++;
+                        if (firstSigned == null) {
+                            firstSigned = id;
+                        }
+                    }
+                    lastSigned = signedRow;
                     lastId = id;
                     lastHash = stored;
                 }
-                return new AuditChainCheck(true, checked, lastId, lastHash, null, null);
+                return new AuditChainCheck(true, checked, lastId, lastHash, null, null, signed, lastSigned, firstSigned);
             }));
         }
         catch (DataAccessException | TransactionException e) {

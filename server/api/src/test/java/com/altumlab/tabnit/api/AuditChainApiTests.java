@@ -64,6 +64,10 @@ class AuditChainApiTests {
 		String body = this.mvc.perform(get(PATH).with(ADMIN))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.intact", is(true)))
+			// 시험의 설정에는 감사 기록의 열쇠가 없다: 서명하지 않는다 (D2 AD-575).
+			.andExpect(jsonPath("$.signing", is(false)))
+			.andExpect(jsonPath("$.signedCount", is(0)))
+			.andExpect(jsonPath("$.firstSignedId").value(org.hamcrest.Matchers.nullValue()))
 			.andExpect(jsonPath("$.lastHash", matchesPattern("[0-9a-f]{64}")))
 			.andExpect(jsonPath("$.brokenId", nullValue()))
 			.andExpect(jsonPath("$.brokenReason", nullValue()))

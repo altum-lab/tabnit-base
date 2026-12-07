@@ -53,6 +53,9 @@ services:
       TABNIT_TIME_ZONE: ${TABNIT_TIME_ZONE:-Asia/Seoul}
       # 자체 서명 인증서를 담은 보관소의 비밀번호. 받은 인증서를 쓸 때는 쓰이지 않는다.
       SERVER_SSL_KEY_STORE_PASSWORD: ${TABNIT_TLS_PASSWORD:-}
+      # 감사 기록의 열쇠 (D2 AD-575). 설치 스크립트가 처음 한 번 만들어 .env 에 둔다. 새 줄의 해시를 이 열쇠로 서명한다.
+      # 백업 파일에는 들어 있지 않다. 잃으면 서명한 줄을 검증하지 못하고 줄을 남기지 못한다: .env 를 지킨다.
+      TABNIT_AUDIT_KEY: ${TABNIT_AUDIT_KEY:-}
       # Pack 의 서명 (D7 10절 "Pack 의 서명", D2 AD-490). 공개 열쇠는 base64 한 줄로 적는다 (여럿이면 쉼표로 나눈다).
       # 적지 않으면 서명한 Pack 을 받지 않고 서명이 없는 Pack 은 받는다. REQUIRED 를 true 로 하면 서명이 없는 Pack 을 거부한다.
       TABNIT_PACK_SIGNATURE_PUBLIC_KEYS: ${TABNIT_PACK_SIGNATURE_PUBLIC_KEYS:-}

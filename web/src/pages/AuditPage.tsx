@@ -46,6 +46,9 @@ type ChainView =
 const BREAK_REASONS: Record<NonNullable<AuditChainCheck["brokenReason"]>, string> = {
   PREVIOUS_MISMATCH: "이 줄이 적어 둔 앞 줄의 해시가 실제 앞 줄과 다릅니다: 앞의 줄이 지워졌거나 줄이 끼어들었습니다.",
   CONTENT_MISMATCH: "이 줄의 내용으로 다시 계산한 해시가 적어 둔 해시와 다릅니다: 이 줄의 내용이나 해시가 고쳐졌습니다.",
+  KEY_MISSING:
+    "이 줄은 열쇠로 서명한 줄인데 이 설치에 감사 기록의 열쇠가 없어 맞는지 볼 수 없습니다: 서버를 다루는 사람에게 설치 폴더의 .env 에 감사 기록의 열쇠가 있는지 물어보세요.",
+  UNSIGNED_AFTER_SIGNED: "열쇠로 서명한 줄 뒤에 서명하지 않은 줄이 있습니다: 열쇠 없이 이어 붙인 줄입니다.",
 };
 
 // 감사 기록의 해시 체인 검증 (카드 E-27, D7 9절 "감사 기록의 검증", D2 AD-445).
@@ -91,6 +94,13 @@ function AuditChainPanel() {
           <p>
             모든 줄이 이어져 있습니다. 확인한 줄 {view.check.checkedCount}건
             {view.check.lastId !== null && <> (마지막은 {view.check.lastId}번 줄)</>}.
+          </p>
+          <p data-testid="audit-chain-signing">
+            {view.check.signing
+              ? `이 설치는 새 줄을 열쇠로 서명합니다. 확인한 줄 가운데 서명한 줄 ${view.check.signedCount}건${
+                  view.check.firstSignedId !== null ? ` (서명한 첫 줄은 ${view.check.firstSignedId}번 줄)` : ""
+                }. 서명한 첫 줄의 번호도 따로 적어 두세요: 다음에 검증할 때 이 번호가 뒤로 밀려 있으면 그 앞의 줄들이 바뀐 것입니다.`
+              : "이 설치에는 감사 기록의 열쇠가 없어 새 줄을 서명하지 않습니다: 데이터베이스에 직접 손을 대 줄과 해시를 처음부터 다시 계산해 넣은 것은 이 검증으로 알 수 없습니다."}
           </p>
           {view.check.lastHash !== null && (
             <p>

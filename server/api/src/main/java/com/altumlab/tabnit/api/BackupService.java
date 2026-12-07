@@ -1,5 +1,6 @@
 package com.altumlab.tabnit.api;
 
+import com.altumlab.tabnit.common.AuditChainCheck;
 import com.altumlab.tabnit.common.AuditEntry;
 import com.altumlab.tabnit.common.AuditLog;
 import com.altumlab.tabnit.common.AuditOutcome;
@@ -484,13 +485,27 @@ class BackupService {
 						log.error("백업 {} 의 자료를 옮겨 담지 못했습니다.", name, e);
 						throw new Stop("copyFailed", "그 백업의 자료를 이 제품의 표에 옮겨 담지 못했습니다 (표나 열이 맞지 않습니다).");
 					}
+					// 이 설치가 감사 기록을 열쇠로 서명하면 (D2 AD-575), 백업 안의 감사 기록이 이 설치의 열쇠로 맞고 마지막 줄이
+					// 서명한 줄일 때만 받는다. 백업 안의 줄을 고치고 열쇠 없는 해시를 다시 계산해 넣은 것은 여기서 걸린다:
+					// 열쇠는 백업에 들어 있지 않다.
+					// 열쇠가 없는 설치는 서명한 줄이 든 백업을 받지 않는다: 그 뒤에 줄을 이을 수 없다.
+					reason = "auditCheckFailed";
+					AuditChainCheck check;
+					try (Connection into = open(reference)) {
+						check = this.audit.on(new SingleConnectionDataSource(into, true)).verify();
+					}
+					Stop refusal = auditRefusal(check, this.audit.signs());
+					if (refusal != null) {
+						throw refusal;
+					}
+					reason = "restoreFailed";
 					try (Connection maintenance = open("postgres"); Statement sql = maintenance.createStatement()) {
 						dropDatabase(sql, staged);
 						dropLoader(sql, loader);
 					}
 					// 복원한 것을 그 안의 감사 기록에 남긴다.
 					try (Connection restored = open(reference)) {
-						AuditLog inside = new AuditLog(new SingleConnectionDataSource(restored, true));
+						AuditLog inside = this.audit.on(new SingleConnectionDataSource(restored, true));
 						long started = record(inside, actor, "restore", target, AuditOutcome.STARTED, null, null);
 						record(inside, actor, "restore", target, AuditOutcome.SUCCESS,
 								"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256(), started);
@@ -510,6 +525,7 @@ class BackupService {
 							+ (e instanceof Stop stop ? stop.getMessage() : switch (why) {
 								case "startFailed" -> "이 버전의 앱이 그 백업으로 뜨지 않습니다: 이 제품보다 새 버전에서 뜬 백업이면 그 버전에서"
 										+ " 복원하세요.";
+								case "auditCheckFailed" -> "그 백업의 감사 기록을 검증하지 못했습니다.";
 								case "swapFailed" -> "확인한 것으로 바꿔 끼우지 못했습니다: 데이터베이스에 다른 것이 붙어 있지 않은지 확인하세요.";
 								default -> "백업을 넣어 보지 못했습니다: 백업 파일과 서버의 디스크의 빈 곳을 확인하세요.";
 							}) + " 까닭은 서버의 기록 (bash install.sh logs)에도 있습니다.");
@@ -532,8 +548,37 @@ class BackupService {
 		});
 	}
 
+	/**
+	 * 그 백업의 감사 기록을 받지 않는 까닭. 받으면 null (D2 AD-575).
+	 *
+	 * <p>열쇠가 없는 설치 (signs 가 false)는 서명한 줄이 든 백업만 받지 않는다 (그 뒤에 줄을 잇지 못한다). 그 밖의 것은
+	 * 앞서와 같이 받는다. 아래는 열쇠로 서명하는 설치의 것이다.
+	 *
+	 * <p>어긋난 줄이 있으면 받지 않는다 (다른 설치의 열쇠로 서명한 것도 여기에 든다). 이어져 있어도 마지막 줄이 서명한 줄이
+	 * 아니면 받지 않는다: 서명한 줄을 모두 떼고 열쇠 없는 해시로 다시 이은 것과, 열쇠를 넣기 전에 뜬 백업을 가를 수 없다.
+	 */
+	static Stop auditRefusal(AuditChainCheck check, boolean signs) {
+		if (!signs) {
+			return check.brokenReason() == com.altumlab.tabnit.common.AuditChainBreak.KEY_MISSING
+					? new Stop("auditKeyMissing", "그 백업의 감사 기록은 열쇠로 서명되어 있는데 이 설치에 감사 기록의 열쇠가 없습니다. 그 백업을"
+							+ " 뜬 설치의 .env 를 이 서버로 옮긴 뒤에 복원하세요.")
+					: null;
+		}
+		if (!check.intact()) {
+			return new Stop("auditBroken", "그 백업의 감사 기록이 이 설치의 열쇠로 맞지 않습니다 (" + check.brokenId()
+					+ "번 줄에서 어긋났습니다). 백업 파일이 고쳐졌거나 다른 설치에서 뜬 백업입니다. 다른 설치의 백업이면 그 설치의"
+					+ " .env 를 이 서버로 옮긴 뒤에 복원하세요.");
+		}
+		if (!check.lastSigned()) {
+			return new Stop("auditUnsigned", "그 백업의 감사 기록의 끝이 이 설치의 열쇠로 서명되어 있지 않습니다. 감사 기록의 열쇠를"
+					+ " 넣기 전에 뜬 백업이거나 서명한 줄을 뗀 백업입니다. 믿을 수 있는 백업이면 서버에서 bash install.sh restore 로"
+					+ " 복원하세요.");
+		}
+		return null;
+	}
+
 	/** 복원을 그만둔다는 표시. 까닭의 코드와 사용자에게 보일 문구. */
-	private static final class Stop extends Exception {
+	static final class Stop extends Exception {
 
 		private static final long serialVersionUID = 1L;
 

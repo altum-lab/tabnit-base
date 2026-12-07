@@ -112,6 +112,7 @@ class RolesApiTests {
 		java.util.List<Guarded> table = java.util.List.of(
 				// 보기: 모든 역할.
 				new Guarded("Pack 의 목록", get("/api/v1/packs"), null),
+				new Guarded("제품의 API 규격", get("/api/v1/api-contract"), null),
 				new Guarded("수집의 이력", get("/api/v1/source-collection-runs").param("sourceId", "999999999"), null),
 				new Guarded("조치의 목록", get("/api/v1/actions").param("packId", "없는-pack"), null),
 				new Guarded("규칙 돌려 보기", get("/api/v1/rule-simulation").param("changeEventId", "없는-변동"), null),

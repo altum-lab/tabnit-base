@@ -743,8 +743,14 @@ class PackMappingTest {
         assertThat(one.readsLike(gated)).isTrue();
         assertThat(gated.readsLike(one)).isTrue();
         // 항목이 늘면 readsLike 도 고쳐야 한다. 이 시험이 그것을 알린다: 위의 목록에 그 항목을 바꾼 것을 더하고 수를 고친다.
-        // 견주지 않는 항목은 둘이다: 이름표와 격리의 기준.
-        assertThat(MappingDefinition.class.getRecordComponents()).hasSize(others.size() + 2);
+        // 오는 주소의 이름만 다른 매핑도 읽는 법이 같다 (D2 AD-580): 규격을 견줄 때 영향을 꼽는 데만 쓴다.
+        MappingDefinition sourced = new MappingDefinition("src", MappingFileFormat.XLSX, "시트", "yyyy.M.d", List.of("code"),
+                List.of("code"), base, List.of(entity), List.of(relation), "이름표", null, "listRows");
+        assertThat(one.readsLike(sourced)).isTrue();
+        assertThat(sourced.readsLike(one)).isTrue();
+        assertThat(sourced.readColumns()).containsExactly("code", "other");
+        // 견주지 않는 항목은 셋이다: 이름표, 격리의 기준, 오는 주소의 이름.
+        assertThat(MappingDefinition.class.getRecordComponents()).hasSize(others.size() + 3);
     }
 
     // ── 문제의 차례 ──────────────────────────────────────────────

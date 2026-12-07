@@ -5,6 +5,7 @@ import { CONNECTION_FAILED, messageOf } from "./api/problem";
 import { ActionsPage } from "./pages/ActionsPage";
 import { AuditPage } from "./pages/AuditPage";
 import { ChangesPage } from "./pages/ChangesPage";
+import { ContractPage } from "./pages/ContractPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { Brand } from "./Brand";
 import { GlobalSearch } from "./GlobalSearch";
@@ -82,6 +83,7 @@ const SCREENS: {
   { path: "/pack-definition", label: "Pack 정의", element: <PackDefinitionPage />, needs: null, group: "관계와 정의", icon: "layers" },
   { path: "/rule-workbench", label: "규칙 워크벤치", element: <RuleWorkbenchPage />, needs: "PACK_MANAGE", group: "관계와 정의", icon: "layers" },
   { path: "/glossary", label: "용어 사전", element: <GlossaryPage />, needs: null, group: "관계와 정의", icon: "book" },
+  { path: "/contract", label: "데이터 계약", element: <ContractPage />, needs: null, group: "관계와 정의", icon: "book" },
   { path: "/audit", label: "감사 기록", element: <AuditPage />, needs: "AUDIT_READ", group: "운영", icon: "shield" },
   { path: "/users", label: "사용자", element: <UsersPage />, needs: "USER_MANAGE", group: "운영", icon: "users" },
   { path: "/sources", label: "소스", element: <SourcesPage />, needs: "SYSTEM", group: "운영", icon: "database" },

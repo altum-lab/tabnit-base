@@ -65,6 +65,35 @@ final class HttpProduct implements Product {
                 Map.of("manifest", manifest, "signature", signature));
     }
 
+    /**
+     * API 규격의 두 판을 견주게 한다 (D7 9절 "데이터 계약"). 앞의 판을 주지 않으면 제품의 규격과 견준다.
+     *
+     * @param before 앞의 판. 제품의 규격과 견주려면 null
+     */
+    Reply compareApiContract(byte[] after, byte[] before) {
+        String boundary = "----tabnit-verify-boundary";
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        try {
+            // 이름의 글자 코드 순으로 더한다: 보내는 바이트가 늘 같다.
+            Map<String, byte[]> files = new java.util.TreeMap<>();
+            files.put("after", after);
+            if (before != null) {
+                files.put("before", before);
+            }
+            for (Map.Entry<String, byte[]> file : files.entrySet()) {
+                body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + file.getKey() + "\"; filename=\""
+                        + file.getKey() + ".yaml\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                body.write(file.getValue());
+                body.write("\r\n".getBytes(StandardCharsets.UTF_8));
+            }
+            body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return send("POST", "/api/v1/api-contract-comparisons", "multipart/form-data; boundary=" + boundary, body.toByteArray());
+    }
+
     private Reply postFile(String path, String packId, String inputSourceId, LocalDate effectiveDate, String fileName,
             byte[] content) {
         return postFile(path, packId, inputSourceId, effectiveDate, fileName, content, Map.of());

@@ -1149,6 +1149,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/api-contract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 제품의 API 규격의 버전과 주소의 목록을 돌려준다
+         * @description 데이터 계약 (D7 9절, D2 AD-578). 앱에 실린 규격 (이 파일)에서 읽은 것이다. 주소는 경로, 메서드의 글자 코드 순이다. 보기 권한 (READ)이 있어야 부른다
+         */
+        get: operations["getApiContract"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-contract-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 제품의 API 규격의 파일을 내려받는다
+         * @description 앱에 실린 OpenAPI 규격의 파일 그대로다 (YAML). 보기 권한 (READ)이 있어야 부른다
+         */
+        get: operations["downloadApiContract"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-contract-comparisons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * API 규격의 두 판을 견줘 호환을 판정한다
+         * @description 올린 새 규격 (after)을 제품의 규격과 견준다. before 도 올리면 올린 두 규격을 견준다 (밖의 시스템의 규격). 부르던 쪽이 그대로 쓸 수 있으면 통과 (PASS), 깨질 수 있는 것이 하나라도 있으면 경고 (WARNING)다. 통과: 주소를 더했다, 응답의 필드를 더했다, 요청에 선택 항목을 더했다, 요청의 필수를 선택으로 바꿨다. 경고: 주소를 뺐다, 응답의 필드를 뺐다, 형식을 바꿨다, 요청에 필수 항목을 더했다, 선택을 필수로 바꿨다, 요청의 항목을 뺐다. 경고에는 영향을 함께 준다: 그 주소를 부르는 화면 (제품의 규격과 견줄 때만), 그 필드를 열로 읽는 Pack 의 매핑. 저장하지 않는다: 판정은 감사 기록에 남는다. 보기 권한 (READ)이 있어야 부른다. 보는 것은 2xx 의 application/json 의 응답과 요청의 파라미터와 본문이다 (D7 9절 "데이터 계약", D2 AD-578, AD-580)
+         */
+        post: operations["compareApiContract"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rule-drl-exports": {
         parameters: {
             query?: never;
@@ -2360,6 +2420,85 @@ export interface components {
             /** @description 이 요청으로 폐기했는가. 이미 폐기한 토큰이면 거짓이고 처음 폐기한 때가 남는다 */
             changed: boolean;
         };
+        ApiContract: {
+            /** @description 규격의 버전 (info.version) */
+            version: string | null;
+            operationCount: number;
+            operations: components["schemas"]["ApiContractOperation"][];
+        };
+        ApiContractOperation: {
+            method: string;
+            path: string;
+            operationId: string | null;
+            summary: string | null;
+        };
+        ApiContractComparison: {
+            /**
+             * @description 깨질 수 있는 것이 하나도 없으면 PASS, 하나라도 있으면 WARNING
+             * @enum {string}
+             */
+            verdict: "PASS" | "WARNING";
+            /**
+             * @description 앞의 판이 무엇인가. PRODUCT 는 제품의 규격, UPLOADED 는 올린 파일
+             * @enum {string}
+             */
+            comparedWith: "PRODUCT" | "UPLOADED";
+            beforeVersion: string | null;
+            afterVersion: string | null;
+            changeCount: number;
+            /** @description 바뀐 것 가운데 깨질 수 있는 것의 수 */
+            breakingCount: number;
+            /** @description 바뀐 것. 경로, 메서드, 필드, 종류의 글자 코드 순이다 */
+            changes: components["schemas"]["ApiContractChange"][];
+            /** @description 깨질 수 있는 주소를 부르는 제품의 화면. 제품의 규격과 견줄 때만 꼽는다 (올린 두 규격을 견주면 비어 있다). 화면의 코드에서 뽑아 앱에 실어 둔 표로 본다: 그 화면이 그 필드를 읽는지까지는 보지 않는다 */
+            screens: components["schemas"]["ApiContractScreenImpact"][];
+            /** @description 응답에서 빠지거나 형식이 바뀐 필드를 열로 읽는 적재된 Pack 의 매핑, 빠진 주소를 적은 매핑. 제품의 규격과 견줄 때 (PRODUCT)는 그 주소를 적은 매핑만 꼽고, 올린 두 규격을 견줄 때 (UPLOADED)는 적지 않은 매핑도 열의 이름이 같으면 꼽는다. Pack, 입력 자료, 주소, 필드의 글자 코드 순이다 */
+            packs: components["schemas"]["ApiContractPackImpact"][];
+        };
+        ApiContractChange: {
+            /** @enum {string} */
+            kind: "OPERATION_ADDED" | "OPERATION_REMOVED" | "RESPONSE_FIELD_ADDED" | "RESPONSE_FIELD_REMOVED" | "RESPONSE_FIELD_TYPE_CHANGED" | "REQUEST_FIELD_ADDED_OPTIONAL" | "REQUEST_FIELD_ADDED_REQUIRED" | "REQUEST_FIELD_REMOVED" | "REQUEST_FIELD_NOW_REQUIRED" | "REQUEST_FIELD_NOW_OPTIONAL" | "REQUEST_FIELD_TYPE_CHANGED";
+            /** @description 부르던 쪽이 깨질 수 있는가 */
+            breaking: boolean;
+            method: string;
+            path: string;
+            operationId: string | null;
+            /** @description 필드의 자리. 객체 안은 점으로, 목록의 원소는 [] 로 잇는다 (items[].name). 요청의 파라미터는 query:이름, 본문의 필드는 body:자리의 꼴이다. 주소를 더하거나 뺀 것이면 null */
+            field: string | null;
+            /** @description 앞의 판의 형식 */
+            before: string | null;
+            /** @description 뒤의 판의 형식 */
+            after: string | null;
+            /** @description 사람이 읽는 한국어 문구 */
+            message: string;
+        };
+        ApiContractScreenImpact: {
+            /** @description 화면의 주소. 화면에 속하지 않는 공통의 것 (위 띠, 로그인, 수신함)이면 null */
+            path: string | null;
+            label: string;
+            operations: {
+                method: string;
+                path: string;
+            }[];
+        };
+        ApiContractPackImpact: {
+            packId: string;
+            inputSourceId: string;
+            inputSourceLabel: string;
+            method: string;
+            path: string;
+            /** @description 그 주소의 이름. 앞의 판의 것이다 (부르던 쪽이 아는 이름) */
+            operationId: string | null;
+            field: string | null;
+            /** @description 그 매핑이 읽는 열의 이름 (필드의 마지막 이름과 같다). 주소가 빠진 것이면 null */
+            column: string | null;
+            /** @description 그 매핑이 이 주소에서 온다고 적었는가 (contractOperation). false 면 열의 이름이 필드의 이름과 같아 꼽은 것이다: 이름이 우연히 같은 것일 수 있다 */
+            declared: boolean;
+            /** @description 그 열에서 읽는 속성의 이름. 글자 코드 순이다 */
+            attributes: string[];
+            /** @description 그 열을 양 끝의 키로 읽는 관계 유형의 이름. 글자 코드 순이다 */
+            relationTypes: string[];
+        };
         /**
          * @description 토큰에 줄 수 있는 권한. Permission 에서 USER_MANAGE 와 SYSTEM 을 뺀 것이다 (D2 AD-488). SENSITIVE_READ (가린 값 보기)를 주지 않은 토큰의 답에서는 Pack 이 가릴 속성으로 적은 속성의 값이 가려진다 (D2 AD-577)
          * @enum {string}
@@ -2753,6 +2892,8 @@ export interface components {
             defaultDatePattern: string | null;
             /** @description 격리의 기준. 행의 점수가 이 값에 못 미치면 넣지 않고 격리한다. 없으면 격리하지 않는다 */
             qualityThreshold: number | null;
+            /** @description 이 입력 자료가 오는 API 주소의 이름 (그 API 의 규격의 operationId). Pack 이 적지 않았으면 null 이다. API 규격을 견줄 때 그 주소에서 빠진 필드를 이 매핑이 열로 읽는지를 보는 데 쓴다 (D6 7절, D2 AD-580) */
+            contractOperation: string | null;
             requiredColumns: string[];
             /** @description 항목의 키 열. 판을 비교할 때 이 열로 같은 항목을 찾는다 */
             itemKeyColumns: string[];
@@ -4486,7 +4627,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
+            code: "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -6680,6 +6821,91 @@ export interface operations {
                     "application/json": {
                         rule: components["schemas"]["PackRule"];
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getApiContract: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 규격의 버전과 주소들 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiContract"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    downloadApiContract: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 규격의 파일. 파일 이름은 Content-Disposition 에 있다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    compareApiContract: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description 뒤의 판. OpenAPI 3 의 YAML 이나 JSON 파일 (UTF-8)
+                     */
+                    after: string;
+                    /**
+                     * Format: binary
+                     * @description 앞의 판. 주지 않으면 제품의 규격이다
+                     */
+                    before?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 판정과 바뀐 것, 영향 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiContractComparison"];
                 };
             };
             400: components["responses"]["Problem"];

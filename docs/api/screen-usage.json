@@ -1,0 +1,575 @@
+{
+  "note": "화면마다 부르는 API 주소. web/scripts/gen-api-usage.mjs 가 화면의 코드에서 만든다: 손으로 고치지 않는다 (D2 AD-578).",
+  "screens": [
+    {
+      "path": "/dashboard",
+      "label": "대시보드",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/actions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/change-events"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/editions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        }
+      ]
+    },
+    {
+      "path": "/changes",
+      "label": "변동 감지",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/action-groups"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/change-event-withdrawals"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/change-event-withdrawals"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/change-events"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/change-reprocessings"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/constraint-violations"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/edition"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/edition-comparison"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/editions"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/editions"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/mapping-tests"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/quarantine-decisions"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/quarantine-rule-updates"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/quarantine-rules"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/quarantined-rows"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/rule-simulation"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/source-collection-runs"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/source-collections"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/source-schedules"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/sources"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/unprocessed-changes"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/unreadable-row-acknowledgements"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/unreadable-rows"
+        }
+      ]
+    },
+    {
+      "path": "/impact",
+      "label": "영향 범위",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/impact"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/impact-scopes"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/impact-target-exports"
+        }
+      ]
+    },
+    {
+      "path": "/actions",
+      "label": "조치",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/action"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/action-assignments"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/action-bulk-decisions"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/action-decisions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/action-exports"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/action-groups"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/actions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/assignable-users"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/impact-scopes"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        }
+      ]
+    },
+    {
+      "path": "/relations",
+      "label": "관계 지도",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/attribute-values"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/entities"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-definition"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-relation-map"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relation-ends"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/relation-ends"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relation-exports"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relation-map"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relation-map-node-exports"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relation-path"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/relation-releases"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relations"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/relations"
+        }
+      ]
+    },
+    {
+      "path": "/pack-definition",
+      "label": "Pack 정의",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-definition"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-folders"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-load-archives"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-load-changes"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/pack-load-decisions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-load-requests"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/pack-load-requests"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-loads"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/pack-loads"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/pack-rollbacks"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/verification-results"
+        }
+      ]
+    },
+    {
+      "path": "/rule-workbench",
+      "label": "규칙 워크벤치",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-definition"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/rule-draft"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/rule-draft-checks"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-decisions"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/rule-draft-deployments"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-discards"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-rule-removals"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-rules"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/rule-draft-shadow-evaluations"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-shadow-stops"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-shadows"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-submissions"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-table-removals"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-tables"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-drafts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/rule-drl-exports"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/rule-dsl-rules"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/rule-dsl-texts"
+        }
+      ]
+    },
+    {
+      "path": "/glossary",
+      "label": "용어 사전",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/pack-definition"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        }
+      ]
+    },
+    {
+      "path": "/contract",
+      "label": "데이터 계약",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/api-contract"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/api-contract-comparisons"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/api-contract-file"
+        }
+      ]
+    },
+    {
+      "path": "/audit",
+      "label": "감사 기록",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/audit-chain-check"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/audit-record-exports"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/audit-records"
+        }
+      ]
+    },
+    {
+      "path": "/users",
+      "label": "사용자",
+      "calls": [
+        {
+          "method": "POST",
+          "path": "/api/v1/user-updates"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users"
+        }
+      ]
+    },
+    {
+      "path": "/sources",
+      "label": "소스",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/source-collection-runs"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/source-connection-tests"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/source-updates"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/sources"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/sources"
+        }
+      ]
+    },
+    {
+      "path": "/mock-mails",
+      "label": "모의 발송함",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/mock-mails"
+        }
+      ]
+    },
+    {
+      "path": "/backups",
+      "label": "백업",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/backup-files"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/backup-restores"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/backup-summary-uploads"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/backup-uploads"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/backups"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/backups"
+        }
+      ]
+    },
+    {
+      "path": null,
+      "label": "공통 (위 띠, 로그인, 수신함)",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/entities"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/notification-count"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/notification-reads"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/notifications"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/password-changes"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/session"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/v1/session"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/session"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/session"
+        }
+      ]
+    }
+  ]
+}

@@ -433,6 +433,7 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 | `label` | text, 없을 수 있다 | 화면에 보일 입력 자료의 이름표. 적지 않았으면 없다. 빈 글자는 아니다 (스키마 변경 V20) | [AD-384] |
 | `default_date_pattern` | text, 없을 수 있다 | 날짜의 기본 모양. 변경 파일 `V6__pack_mapping_default_date_pattern.sql` 에서 더했다 | [AD-143] |
 | `quality_threshold` | numeric(3,2), 없을 수 있다 | 격리의 기준. 0 보다 크고 1 이하. 행의 점수가 이 값에 못 미치면 넣지 않고 격리한다. 없으면 격리하지 않는다. 변경 파일 `V38__link_quarantined_row.sql` 에서 더했다 | [AD-496] |
+| `contract_operation` | text, 없을 수 있다 | 이 입력 자료가 오는 API 주소의 이름 (그 API 의 규격의 operationId). API 규격을 견줄 때 영향을 꼽는 데 쓴다. 읽는 법에는 닿지 않는다 (V58) | [AD-580] [D6 7절] |
 | `primary_entity_type`, `primary_key_column` | text | 행의 주 개체. 유형과 키 열 | [AD-120] |
 
 **pack_mapping_column** — 차례가 있는 열 목록.

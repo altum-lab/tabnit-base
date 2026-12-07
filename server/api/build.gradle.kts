@@ -70,3 +70,21 @@ tasks.cyclonedxDirectBom {
 	includeBuildSystem.set(false)
 	jsonOutput.set(layout.buildDirectory.file("components/server-bom.json"))
 }
+
+// 제품의 API 규격과, 화면마다 부르는 주소의 표를 앱에 싣는다 (카드 I-12, D7 9절 "데이터 계약", D2 AD-578).
+// 규격은 docs/api/openapi.yaml 하나다 (D2 AD-77): 베껴 두지 않고 빌드할 때 그 파일을 넣는다. 표는 web 의
+// npm run gen:usage 가 화면의 코드에서 만든 것이다.
+tasks.processResources {
+	// 두 파일이 없으면 앱이 뜨다가 멈춘다: 빌드에서 먼저 알린다 (이미지를 만드는 곳에 docs/api 가 빠졌을 때).
+	doFirst {
+		listOf("openapi.yaml", "screen-usage.json").forEach { name ->
+			if (!file("../../docs/api/$name").isFile) {
+				throw GradleException("docs/api/$name 이 없습니다. 앱에 싣는 파일입니다: 빌드하는 곳에 docs/api 를 함께 두세요 (deploy/Dockerfile 의 COPY).")
+			}
+		}
+	}
+	from("../../docs/api") {
+		include("openapi.yaml", "screen-usage.json")
+		into("contract")
+	}
+}

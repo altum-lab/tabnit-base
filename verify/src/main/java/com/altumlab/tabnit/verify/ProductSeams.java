@@ -56,6 +56,12 @@ final class ProductSeams {
         if ("register-entity".equals(seam) && context != null && context.admin() != null) {
             return registerEntity(input, context);
         }
+        if ("contract-compatibility".equals(seam) && context != null && context.admin() != null) {
+            return contractCompatibility(input, context.admin());
+        }
+        if ("contract-impact".equals(seam) && context != null && context.admin() != null) {
+            return contractImpact(input, context);
+        }
         if ("masked-attribute-read".equals(seam) && context != null && context.admin() != null) {
             return maskedAttributeRead(input, context);
         }
@@ -298,6 +304,96 @@ final class ProductSeams {
             throw new IllegalStateException("등록이 제약이 아닌 까닭으로 거부됐습니다: HTTP 400 " + reply.body());
         }
         return Map.of("status", reply.status());
+    }
+
+    /** 지어낸 밖의 규격: 주소 하나가 열을 필드로 가진 객체의 목록을 답한다. */
+    private static byte[] externalSpec(String operationId, List<?> columns) {
+        StringBuilder spec = new StringBuilder("openapi: 3.0.3\ninfo: { title: 합격 기준의 시험의 규격, version: '1' }\npaths:\n  /rows:\n"
+                + "    get:\n      operationId: " + operationId + "\n      responses:\n        '200':\n          description: 됨\n"
+                + "          content:\n            application/json:\n              schema:\n                type: array\n"
+                + "                items:\n                  type: object\n                  properties:\n");
+        for (Object column : columns) {
+            spec.append("                    ").append(HttpProduct.quoted(String.valueOf(column))).append(": { type: string }\n");
+        }
+        return spec.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static Map<?, ?> compared(HttpProduct admin, byte[] after, byte[] before) {
+        Product.Reply reply = admin.compareApiContract(after, before);
+        if (reply.status() != 200 || !(reply.body() instanceof Map<?, ?> body)) {
+            throw new IllegalStateException("규격을 견주지 못했습니다: HTTP " + reply.status() + " " + reply.body());
+        }
+        return body;
+    }
+
+    /**
+     * 규격의 두 판을 만들어 견주게 한다 (합격 기준 1-6, D7 9절 "데이터 계약", D2 AD-578). 두 판은 이 확인이 만든다:
+     * 앞의 판은 필드 둘의 응답이고, 뒤의 판은 필드 하나를 더했거나 뺐다.
+     *
+     * @param input change: ADD_RESPONSE_FIELD 또는 REMOVE_RESPONSE_FIELD
+     * @return verdict: 제품의 판정
+     */
+    private static Map<String, Object> contractCompatibility(Map<String, Object> input, HttpProduct admin) {
+        String change = String.valueOf(input.get("change"));
+        byte[] before = externalSpec("listRows", List.of("id", "name"));
+        byte[] after = switch (change) {
+            case "ADD_RESPONSE_FIELD" -> externalSpec("listRows", List.of("id", "name", "grade"));
+            case "REMOVE_RESPONSE_FIELD" -> externalSpec("listRows", List.of("id"));
+            default -> throw new IllegalStateException("모르는 변경입니다: " + change);
+        };
+        return Map.of("verdict", String.valueOf(compared(admin, after, before).get("verdict")));
+    }
+
+    /**
+     * 필드를 뺀 규격의 영향 목록을 본다 (합격 기준 1-6 의 "제거는 경고와 영향 목록", D2 AD-578, AD-580).
+     * 화면: 제품의 규격을 내려받아 필드 하나를 빼고 제품의 규격과 견준다. Pack: 지어낸 밖의 규격의 두 판 (뒤의 판이 이 Pack 의
+     * 매핑이 읽는 열 하나를 뺐다)을 견준다.
+     *
+     * @param input productField (제품의 규격에서 뺄 필드의 이름), operationId 와 columns 와 removedColumn (밖의 규격)
+     * @return verdict (화면 쪽의 판정), screens (영향을 받는 화면의 이름), packs (이 Pack 의 영향을 받는 매핑)
+     */
+    private static Map<String, Object> contractImpact(Map<String, Object> input, AcceptanceChecks.Context context) {
+        HttpProduct admin = context.admin();
+        Product.Reply file = admin.get("/api/v1/api-contract-file");
+        if (file.status() != 200 || !(file.body() instanceof String product)) {
+            throw new IllegalStateException("제품의 규격을 내려받지 못했습니다: HTTP " + file.status());
+        }
+        String marker = "        " + input.get("productField") + ":\n";
+        if (product.indexOf(marker) < 0 || product.indexOf(marker) != product.lastIndexOf(marker)) {
+            throw new IllegalStateException("제품의 규격에 필드 " + input.get("productField") + " 의 줄이 하나가 아닙니다. 정답의 입력을 고쳐야 합니다.");
+        }
+        Map<?, ?> screens = compared(admin, product.replace(marker, "        removedByAcceptance:\n").getBytes(StandardCharsets.UTF_8), null);
+        List<String> labels = new ArrayList<>();
+        if (screens.get("screens") instanceof List<?> listed) {
+            for (Object one : listed) {
+                if (one instanceof Map<?, ?> screen) {
+                    labels.add(String.valueOf(screen.get("label")));
+                }
+            }
+        }
+        List<?> columns = (List<?>) input.get("columns");
+        List<Object> kept = new ArrayList<>(columns);
+        kept.remove(input.get("removedColumn"));
+        Map<?, ?> packs = compared(admin, externalSpec(String.valueOf(input.get("operationId")), kept),
+                externalSpec(String.valueOf(input.get("operationId")), columns));
+        List<Map<String, Object>> impacted = new ArrayList<>();
+        if (packs.get("packs") instanceof List<?> listed) {
+            for (Object one : listed) {
+                if (one instanceof Map<?, ?> pack && context.packId().equals(pack.get("packId"))) {
+                    Map<String, Object> shown = new java.util.LinkedHashMap<>();
+                    shown.put("inputSourceId", pack.get("inputSourceId"));
+                    shown.put("column", pack.get("column"));
+                    shown.put("declared", pack.get("declared"));
+                    shown.put("attributes", pack.get("attributes"));
+                    impacted.add(shown);
+                }
+            }
+        }
+        Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        answer.put("verdict", String.valueOf(screens.get("verdict")));
+        answer.put("screens", labels);
+        answer.put("packs", impacted);
+        return answer;
     }
 
     /**

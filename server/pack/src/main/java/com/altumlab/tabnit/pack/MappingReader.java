@@ -277,6 +277,14 @@ final class MappingReader {
         }
         // 격리의 기준 (D6 7절 "품질 게이트", D2 AD-496).
         java.math.BigDecimal qualityThreshold = threshold(top, item);
+        // 이 입력 자료가 오는 API 주소의 이름 (D6 7절 "입력 자료가 오는 주소", D2 AD-580). 규격을 여기서 보지 않는다: 글자다.
+        String contractOperation = text(top, V + "contractOperation", "tabnit:contractOperation", item, "", false);
+        if (contractOperation != null && (contractOperation.isBlank() || contractOperation.length() > 200
+                || !contractOperation.equals(contractOperation.strip()))) {
+            problem(item, "tabnit:contractOperation 은(는) 앞뒤에 빈칸이 없는 200자까지의 이름이어야 합니다 (그 API 의 규격의"
+                    + " operationId 를 그대로 적습니다. 예: tabnit:contractOperation \"listWorkers\").");
+            contractOperation = null;
+        }
         List<String> required = columns(top, V + "requiredColumns", "tabnit:requiredColumns", item, false);
         List<String> itemKey = columns(top, V + "itemKeyColumns", "tabnit:itemKeyColumns", item, true);
 
@@ -348,7 +356,7 @@ final class MappingReader {
             return null;
         }
         return new MappingDefinition(source, format, sheet, defaultDatePattern, required, itemKey, primary, List.copyOf(entities.values()),
-                List.copyOf(relations), label, qualityThreshold);
+                List.copyOf(relations), label, qualityThreshold, contractOperation);
     }
 
     /**

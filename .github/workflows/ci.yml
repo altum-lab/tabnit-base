@@ -169,6 +169,12 @@ jobs:
         working-directory: web
         run: npm run gen:api:check
 
+      # 화면마다 부르는 주소의 표 (docs/api/screen-usage.json)가 화면의 코드에서 만든 것과 같은지 (D2 AD-578).
+      - name: 화면이 부르는 주소의 표가 코드와 같은지
+        if: hashFiles('web/package-lock.json') != ''
+        working-directory: web
+        run: npm run gen:usage:check
+
       # 시험용 서버와 PostgreSQL 컨테이너를 스스로 띄워 실제 API 에 붙는다 (web/playwright.config.ts).
       - name: 화면 흐름 시험
         if: hashFiles('web/playwright.config.ts') != ''

@@ -63,7 +63,7 @@ class AttributeValuesController {
 	 * @param validTo 종료일. 없으면 null 로 적는다. 항목을 빼지 않는다
 	 */
 	record ValueItem(String attributeName, String attributeLabel, String value, String valueDisplay, String validFrom,
-			String validTo, RelationsAsOfResponse.ProvenanceItem provenance, String recordedAt) {
+			String validTo, RelationsAsOfResponse.ProvenanceItem provenance, String recordedAt, boolean masked) {
 	}
 
 	@GetMapping("/api/v1/attribute-values")
@@ -93,15 +93,21 @@ class AttributeValuesController {
 			formats.put(attribute.name(), attribute.valueFormat());
 		}));
 		InputSourceLabels sources = this.entityViews.inputSourceLabels();
+		// 가릴 속성 (D2 AD-577): 값은 주지 않는다. 그 속성에 값이 있다는 것과 유효기간, 출처는 준다.
+		java.util.SortedSet<String> hidden = Masking.hidden(pack);
 		List<ValueItem> items = found.stream().map(value -> {
 			LocalDate to = value.period().to();
 			boolean truth = formats.get(value.attributeName()) == ValueFormat.BOOLEAN;
+			boolean masked = hidden.contains(value.attributeName());
+			if (masked) {
+				Masking.noteMasked();
+			}
 			return new ValueItem(value.attributeName(), labels.getOrDefault(value.attributeName(), value.attributeName()),
-					value.value(), display(value.value(), truth), value.period().from().toString(),
+					masked ? null : value.value(), masked ? null : display(value.value(), truth), value.period().from().toString(),
 					to == null ? null : to.toString(),
 					new RelationsAsOfResponse.ProvenanceItem(value.provenance().inputSourceId(),
 							sources.label(value.packId(), value.provenance().inputSourceId()), value.provenance().editionNo()),
-					value.recordedAt().toString());
+					value.recordedAt().toString(), masked);
 		}).toList();
 		return new Response(date.toString(), entityId, entity, items);
 	}

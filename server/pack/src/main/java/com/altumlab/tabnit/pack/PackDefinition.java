@@ -131,6 +131,17 @@ public record PackDefinition(String packId, String label, int defaultMaxDepth, I
         return Optional.empty();
     }
 
+    /** 가릴 속성의 이름들 (카드 B-46, D2 AD-577). 이름의 글자 코드 순이다. 없으면 비어 있다. */
+    public java.util.SortedSet<String> sensitiveAttributes() {
+        TreeSet<String> names = new TreeSet<>(PackOrder.STRINGS);
+        for (AttributeDefinition attribute : attributes) {
+            if (attribute.sensitive()) {
+                names.add(attribute.name());
+            }
+        }
+        return java.util.Collections.unmodifiableSortedSet(names);
+    }
+
     /** 지도를 묶는 단계의 수 (카드 D-41, D2 AD-565): 속성에 적힌 가장 큰 단계. 적은 속성이 없으면 0. */
     public int mapGroupLevels() {
         int levels = 0;

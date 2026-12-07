@@ -1,3 +1,4 @@
+import { Masked } from "./Masked";
 import { useEffect, useState } from "react";
 import { api, type AttributeValuesAsOf } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
@@ -87,7 +88,7 @@ export function EntityValues({ entityId, asOf }: { entityId: string; asOf: strin
                     </td>
                     {/* 보이는 글자는 서버가 준 것이다: 참·거짓은 예, 아니오로 온다. */}
                     <td data-testid="value-display" className="changed-value">
-                      {value.valueDisplay}
+                      {value.masked ? <Masked /> : value.valueDisplay}
                     </td>
                     <td data-testid="value-from">{value.validFrom}</td>
                     <td data-testid="value-to">{value.validTo ?? "종료일 없음"}</td>

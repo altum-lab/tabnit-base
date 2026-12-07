@@ -130,8 +130,7 @@ class EntityRegistrationController {
 			}
 			catch (DirectRegistration.ConstraintsViolatedException e) {
 				// 제약을 어긴다 (D2 AD-476). 어긴 것을 모두 담아 알린다.
-				throw new ConstraintViolationProblem(e.field(), e.getMessage() + " 어긴 것은 violations 에 모두 있습니다.",
-						e.violations().stream().map(EntityRegistrationController::violation).toList());
+				throw violated(e, Masking.hidden(pack));
 			}
 			catch (DirectRegistration.RejectedException e) {
 				// 문구는 link 가 쓴 사용자 문구다: 무엇이 틀렸고 무엇을 하면 되는지가 있다. 이미 있는 개체만 409 다.
@@ -232,8 +231,7 @@ class EntityRegistrationController {
 						DirectRegistration.prepare(pack, entityType, key, values, this.entities, prepared), prepared);
 			}
 			catch (DirectRegistration.ConstraintsViolatedException e) {
-				throw new ConstraintViolationProblem(e.field(), e.getMessage() + " 어긴 것은 violations 에 모두 있습니다.",
-						e.violations().stream().map(EntityRegistrationController::violation).toList());
+				throw violated(e, Masking.hidden(pack));
 			}
 			catch (DirectRegistration.RejectedException e) {
 				throw new ApiProblemException("ENTITY_EXISTS".equals(e.code()) ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST,
@@ -319,10 +317,54 @@ class EntityRegistrationController {
 	static final int MAX_RELATIONS = 50;
 
 	/** 어긴 것 하나를 답의 모양으로. 속성에 건 제약이 아니면 속성의 이름은 없다. */
-	private static ConstraintViolationProblem.Violation violation(ConstraintViolation violation) {
-		return new ConstraintViolationProblem.Violation(
-				violation.pathKind() == ConstraintViolation.PathKind.ATTRIBUTE ? violation.pathName() : null, violation.value(),
-				violation.constraintKind(), violation.constraintName(), violation.message());
+	/**
+	 * 제약을 어겼다는 답. link 의 문구에는 처음 어긴 것의 문구 (값이 들어 있다)가 실린다: 어긴 것 가운데 가리는 것이 하나라도
+	 * 있으면 맨 위의 문구에는 건수만 적는다 (D2 AD-577). 어긴 것은 violations 에 하나씩 (가릴 것은 가려서) 있다.
+	 */
+	private static ConstraintViolationProblem violated(DirectRegistration.ConstraintsViolatedException e,
+			java.util.SortedSet<String> hidden) {
+		boolean any = e.violations().stream().anyMatch(violation -> masks(violation, hidden));
+		String detail = any
+				? "등록할 개체가 Pack 의 제약을 " + e.violations().size() + "건 어깁니다. 값을 고쳐 다시 보내세요."
+				: e.getMessage();
+		return new ConstraintViolationProblem(any ? "values" : e.field(), detail + " 어긴 것은 violations 에 모두 있습니다.",
+				e.violations().stream().map(violation -> violation(violation, hidden)).toList());
+	}
+
+	private static ConstraintViolationProblem.Violation violation(ConstraintViolation violation, java.util.SortedSet<String> hidden) {
+		boolean attribute = violation.pathKind() == ConstraintViolation.PathKind.ATTRIBUTE;
+		// 가릴 속성 (D2 AD-577): 값을 넣은 사람도 권한을 따른다. 어느 속성이 어느 제약을 어겼는지는 준다.
+		if (masks(violation, hidden)) {
+			Masking.noteMasked();
+			return new ConstraintViolationProblem.Violation(attribute ? violation.pathName() : null, null,
+					violation.constraintKind(), violation.constraintName(), Masking.MASKED_TEXT, true);
+		}
+		return new ConstraintViolationProblem.Violation(attribute ? violation.pathName() : null, violation.value(),
+				violation.constraintKind(), violation.constraintName(), violation.message(), false);
+	}
+
+	/**
+	 * 그 위반의 값과 문구를 가리는가. 가릴 속성에 건 제약이면 가린다. 속성이나 관계에 걸지 않은 제약 (여러 값을 함께 보는 것)은
+	 * 어느 속성의 값이 문구에 실리는지 가를 수 없어, 가릴 속성이 하나라도 있으면 가린다. 두 속성을 견주는 제약도 그렇다.
+	 * 관계에 건 제약의 값은 개체다.
+	 */
+	/** 두 속성을 견주는 제약의 종류 (SHACL 의 이름). */
+	private static final java.util.Set<String> PAIR_CONSTRAINTS = java.util.Set.of("Equals", "Disjoint", "LessThan", "LessThanOrEquals");
+
+	static boolean masks(ConstraintViolation violation, java.util.SortedSet<String> hidden) {
+		if (hidden.isEmpty()) {
+			return false;
+		}
+		// 두 속성을 견주는 제약 (같다, 겹치지 않는다, 작다)은 어긴 값에 상대 속성의 값이 실릴 수 있다: 상대가 가릴 속성인지
+		// 여기서 알 수 없어, 가릴 속성이 하나라도 있으면 가린다.
+		if (PAIR_CONSTRAINTS.contains(violation.constraintKind())) {
+			return true;
+		}
+		return switch (violation.pathKind()) {
+			case ATTRIBUTE -> hidden.contains(violation.pathName());
+			case RELATION -> false;
+			default -> true;
+		};
 	}
 
 	/** 요청의 값들: 속성의 이름에서 값으로 가는 객체다. 없으면 빈 모음이다. 값 하나하나는 link 가 읽는다. */

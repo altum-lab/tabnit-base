@@ -1,3 +1,4 @@
+import { Masked } from "./Masked";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, type AttributeValuesAsOf, type EntityRef, type RelationsAsOf } from "../api/client";
@@ -114,7 +115,7 @@ export function MapInspector({ entity, asOf, isCenter, onCenter, onPathFrom, onP
                 <tr key={`${value.attributeName}|${value.validFrom}`} data-value-attribute={value.attributeName}>
                   <td>{value.attributeLabel}</td>
                   {/* 보이는 글자는 서버가 준 것이다: 참·거짓은 예, 아니오로 온다. */}
-                  <td>{value.valueDisplay}</td>
+                  <td>{value.masked ? <Masked /> : value.valueDisplay}</td>
                   <td>{value.validFrom}</td>
                 </tr>
               ))}

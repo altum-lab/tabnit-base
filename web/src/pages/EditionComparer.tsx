@@ -1,3 +1,4 @@
+import { Masked } from "./Masked";
 import { useEffect, useRef, useState } from "react";
 import { api, type EditionComparison, type EditionList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
@@ -223,11 +224,18 @@ function ComparedValues({
       {values.map((value, index) => (
         <li key={`${value.entityId}|${value.attributeName}|${index}`} data-attribute-name={value.attributeName}>
           {value.attributeLabel}{" "}
-          <small>({value.entity.displayName ?? value.entity.entityKey})</small>: <Value value={value.beforeDisplay} testId="compared-before" /> →{" "}
-          <Value value={value.afterDisplay} testId="compared-after" />
+          <small>({value.entity.displayName ?? value.entity.entityKey})</small>:{" "}
+          {value.masked ? (
+            <Masked />
+          ) : (
+            <>
+              <Value value={value.beforeDisplay} testId="compared-before" /> →{" "}
+              <Value value={value.afterDisplay} testId="compared-after" />
+            </>
+          )}
           {/* 앞뒤의 값이 같은 것: 서버는 유효기간만 달라진 것도 변경으로 준다 (D2 AD-418). 값이 같아 보이는 까닭을 적는다.
               왜 달라졌는지(사이의 판에서 바뀌었다가 되돌아왔는지 따위)는 서버가 주지 않으므로 적지 않는다. */}
-          {value.before !== null && value.before === value.after && (
+          {!value.masked && value.before !== null && value.before === value.after && (
             <small data-testid="same-value-note"> 값은 같고 유효기간이 다릅니다.</small>
           )}
         </li>

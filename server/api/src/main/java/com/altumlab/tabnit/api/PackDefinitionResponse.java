@@ -76,7 +76,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 	record EntityType(String name, String label, List<String> parents, String displayNameAttribute) {
 	}
 
-	record Attribute(String name, String label, String entityType, String valueFormat, Integer mapGroupLevel) {
+	record Attribute(String name, String label, String entityType, String valueFormat, Integer mapGroupLevel, boolean sensitive) {
 	}
 
 	record RelationType(String name, String label, String sourceType, String targetType, String impactDirection) {
@@ -137,7 +137,7 @@ record PackDefinitionResponse(String packId, String label, int defaultMaxDepth, 
 
 	private static Attribute attribute(AttributeDefinition attribute) {
 		return new Attribute(attribute.name(), attribute.label(), attribute.entityType(), attribute.valueFormat().name(),
-				attribute.mapGroupLevel());
+				attribute.mapGroupLevel(), attribute.sensitive());
 	}
 
 	private static RelationType relationType(RelationTypeDefinition type) {

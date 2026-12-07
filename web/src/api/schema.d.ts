@@ -2023,13 +2023,15 @@ export interface components {
             values: components["schemas"]["AttributeValueAsOf"][];
         };
         AttributeValueAsOf: {
+            /** @description 이 속성이 가릴 속성이고 가린 값 보기 권한 (SENSITIVE_READ)이 없어 가렸는가 (D7 2절 "속성의 가림", D2 AD-577). true 면 값의 자리는 null 이다: value 와 valueDisplay 가 null 이다. 그 속성에 값이 있다는 것과 유효기간, 출처는 준다 */
+            masked: boolean;
             attributeName: string;
             /** @description Pack 의 정의의 이름표. 없으면 속성의 이름이다 */
             attributeLabel: string;
-            /** @description 저장한 글자 그대로다 */
-            value: string;
-            /** @description 화면에 보일 글자. 참·거짓 속성이면 예, 아니오다. 그 밖에는 value 와 같다 */
-            valueDisplay: string;
+            /** @description 저장한 글자 그대로다. 가렸으면 (masked) null 이다 */
+            value: string | null;
+            /** @description 화면에 보일 글자. 참·거짓 속성이면 예, 아니오다. 그 밖에는 value 와 같다. 가렸으면 null 이다 */
+            valueDisplay: string | null;
             /** Format: date */
             validFrom: string;
             /** @description 종료일. 없으면 null (계속 유효하다) */
@@ -2359,20 +2361,20 @@ export interface components {
             changed: boolean;
         };
         /**
-         * @description 토큰에 줄 수 있는 권한. Permission 에서 USER_MANAGE 와 SYSTEM 을 뺀 것이다 (D2 AD-488)
+         * @description 토큰에 줄 수 있는 권한. Permission 에서 USER_MANAGE 와 SYSTEM 을 뺀 것이다 (D2 AD-488). SENSITIVE_READ (가린 값 보기)를 주지 않은 토큰의 답에서는 Pack 이 가릴 속성으로 적은 속성의 값이 가려진다 (D2 AD-577)
          * @enum {string}
          */
-        ApiTokenPermission: "READ" | "EDITION_WRITE" | "ACTION_DECIDE" | "PACK_MANAGE" | "CHANGE_MANAGE" | "AUDIT_READ";
+        ApiTokenPermission: "READ" | "EDITION_WRITE" | "ACTION_DECIDE" | "PACK_MANAGE" | "CHANGE_MANAGE" | "AUDIT_READ" | "SENSITIVE_READ";
         /**
-         * @description 역할: 권한의 묶음 (D2 AD-470, AD-486). DATA_MANAGER 데이터 관리자 (READ, EDITION_WRITE), RULE_MANAGER 규칙 관리자 (READ, PACK_MANAGE), FIELD_OFFICER 현업 담당자 (READ, ACTION_DECIDE), SYSTEM_OPERATOR 시스템 운영자 (READ, CHANGE_MANAGE, USER_MANAGE, AUDIT_READ, SYSTEM). 한 사람이 여럿을 가질 수 있다
+         * @description 역할: 권한의 묶음 (D2 AD-470, AD-486). DATA_MANAGER 데이터 관리자 (READ, EDITION_WRITE), RULE_MANAGER 규칙 관리자 (READ, PACK_MANAGE), FIELD_OFFICER 현업 담당자 (READ, ACTION_DECIDE), SYSTEM_OPERATOR 시스템 운영자 (READ, CHANGE_MANAGE, USER_MANAGE, AUDIT_READ, SYSTEM). 네 역할 모두 SENSITIVE_READ (가린 값 보기)를 갖는다 (D2 AD-577). 한 사람이 여럿을 가질 수 있다
          * @enum {string}
          */
         Role: "DATA_MANAGER" | "RULE_MANAGER" | "FIELD_OFFICER" | "SYSTEM_OPERATOR";
         /**
-         * @description 권한. READ 보기 (조회, 규칙 돌려 보기, 내보내기, 자기 수신함), EDITION_WRITE 판 올리기 (판 올리기, 매핑에 돌려 보기), ACTION_DECIDE 조치 결정 (상태를 바꾸기, 담당자 바꾸기), PACK_MANAGE Pack 관리 (적재, 서버의 Pack 폴더 보기, 검증 질문 돌리기), CHANGE_MANAGE 변동 관리 (다시 처리, 변동 이벤트의 철회), USER_MANAGE 사용자 관리 (사용자, 밖의 시스템이 쓰는 토큰), AUDIT_READ 감사 보기 (감사 기록, 해시 체인의 검증), SYSTEM 시스템 (운영용 상태 주소)
+         * @description 권한. READ 보기 (조회, 규칙 돌려 보기, 내보내기, 자기 수신함), EDITION_WRITE 판 올리기 (판 올리기, 매핑에 돌려 보기), ACTION_DECIDE 조치 결정 (상태를 바꾸기, 담당자 바꾸기), PACK_MANAGE Pack 관리 (적재, 서버의 Pack 폴더 보기, 검증 질문 돌리기), CHANGE_MANAGE 변동 관리 (다시 처리, 변동 이벤트의 철회), USER_MANAGE 사용자 관리 (사용자, 밖의 시스템이 쓰는 토큰), AUDIT_READ 감사 보기 (감사 기록, 해시 체인의 검증), SYSTEM 시스템 (운영용 상태 주소), SENSITIVE_READ 가린 값 보기 (Pack 이 가릴 속성으로 적은 속성의 값. 없으면 그 값이 가려진다)
          * @enum {string}
          */
-        Permission: "READ" | "EDITION_WRITE" | "ACTION_DECIDE" | "PACK_MANAGE" | "CHANGE_MANAGE" | "USER_MANAGE" | "AUDIT_READ" | "SYSTEM";
+        Permission: "READ" | "EDITION_WRITE" | "ACTION_DECIDE" | "PACK_MANAGE" | "CHANGE_MANAGE" | "USER_MANAGE" | "AUDIT_READ" | "SYSTEM" | "SENSITIVE_READ";
         /** @description 로그인한 사람 */
         Session: {
             /** @description 아이디 */
@@ -2693,6 +2695,8 @@ export interface components {
             entityType: string;
             /** @enum {string} */
             valueFormat: "STRING" | "INTEGER" | "DECIMAL" | "DATE" | "BOOLEAN";
+            /** @description 가릴 속성인가 (D6 5절 "가릴 속성", D2 AD-577). true 면 가린 값 보기 권한이 없는 요청의 답에서 이 속성의 값이 가려진다 */
+            sensitive: boolean;
             /** @description 지도의 노드를 이 속성의 값으로 묶는 단계 (D6 5절, D2 AD-565). 1 이 가장 바깥이다. 묶지 않으면 null */
             mapGroupLevel: number | null;
         };
@@ -3818,6 +3822,8 @@ export interface components {
         };
         /** @description 등록할 개체가 어긴 제약 하나 */
         EntityRegistrationViolation: {
+            /** @description 가릴 속성에 건 제약이고 가린 값 보기 권한 (SENSITIVE_READ)이 없어 가렸는가 (D7 2절 "속성의 가림", D2 AD-577). true 면 값의 자리는 null 이다: value 가 null 이고 message 는 가렸다는 문구다. 값을 넣은 사람도 권한을 따른다 */
+            masked: boolean;
             /** @description 어긴 속성의 이름. 속성에 건 제약이 아니면 null */
             attribute: string | null;
             /** @description 걸린 값 (표준 표기). 값이 없어서 어긴 것이면 null */
@@ -3831,6 +3837,8 @@ export interface components {
         };
         /** @description 제약의 위반 하나 */
         ConstraintViolation: {
+            /** @description 가릴 속성에 건 제약이거나 (속성이나 관계에 걸지 않은 제약이면 그 Pack 에 가릴 속성이 있고) 가린 값 보기 권한 (SENSITIVE_READ)이 없어 가렸는가 (D7 2절 "속성의 가림", D2 AD-577). true 면 값의 자리는 null 이다: value 가 null 이고 message 는 가렸다는 문구다 */
+            masked: boolean;
             /**
              * @description 심각도. 제약에 sh:severity 를 적지 않았으면 VIOLATION 이다. 그것을 적은 제약의 것이다 (바깥 제약에서 내려받지 않는다)
              * @enum {string}
@@ -3958,6 +3966,8 @@ export interface components {
         };
         /** @description 그 행에서 바뀐 속성 값 하나. before 와 after 는 저장한 글자 그대로다 */
         ChangedValue: {
+            /** @description 이 속성이 가릴 속성이고 가린 값 보기 권한 (SENSITIVE_READ)이 없어 가렸는가 (D7 2절 "속성의 가림", D2 AD-577). true 면 값의 자리는 null 이다: 앞뒤의 값 넷이 모두 null 이다. 그 속성이 바뀌었다는 것은 준다 */
+            masked: boolean;
             /** @description 어느 개체의 속성인가 */
             entityId: string;
             /** @description 그 개체. entityId 와 같은 개체를 유형, 키, 표시 이름과 함께 준다. 표시 이름은 그 판의 적용일의 값이다 */
@@ -3996,6 +4006,8 @@ export interface components {
         };
         /** @description 평가에 실패한 규칙 하나와 그 까닭 */
         ChangeFailure: {
+            /** @description 그 Pack 에 가릴 속성이 있고 가린 값 보기 권한 (SENSITIVE_READ)이 없어 가렸는가 (D7 2절 "속성의 가림", D2 AD-577). true 면 값의 자리는 null 이다: value 가 null 이다 (규칙이 읽다 실패한 값은 글로 실려 어느 속성의 것이든 가린다) */
+            masked: boolean;
             /** @description 규칙 번호 */
             ruleNo: string;
             /** @description 까닭의 코드. 문구가 아니다 (예. VALUE_FORMAT_MISMATCH, DUE_DATE_OUT_OF_RANGE, DUE_DATE_SOURCE_MISSING) */
@@ -4292,8 +4304,10 @@ export interface components {
             /** @description 그 행의 칸 가운데 매핑이 읽는 열의 것. 파일의 열의 차례 그대로다. 승인하면 이 값이 들어간다 */
             cells: {
                 column: string;
-                /** @description 읽은 값. 빈 칸은 빈 글자 */
-                value: string;
+                /** @description 읽은 값. 빈 칸은 빈 글자. 가렸으면 (masked) null 이다 */
+                value: string | null;
+                /** @description 그 Pack 에 가릴 속성이 있고 가린 값 보기 권한이 없어 가렸는가 (D2 AD-577). 칸은 원본의 행 그대로라 가릴 때는 모든 칸의 값을 가린다. 열의 이름은 준다 */
+                masked: boolean;
             }[];
             status: components["schemas"]["QuarantineStatus"];
             /** @description 판정한 사람의 아이디. 판정하지 않았으면 null */
@@ -4436,6 +4450,8 @@ export interface components {
         };
         /** @description 투입의 알림 하나. 종류와 이유의 코드와 값, 그리고 그것을 풀어 쓴 문구다 */
         EditionNotice: {
+            /** @description 그 Pack 에 가릴 속성이 있고 가린 값 보기 권한 (SENSITIVE_READ)이 없어 가렸는가 (D7 2절 "속성의 가림", D2 AD-577). true 면 값의 자리는 null 이다: detail 이 null 이고 message 는 가렸다는 문구다 (알림에는 원본의 칸의 값과 저장된 값이 글로 실려 통째로 가린다). 종류, 행, 코드, 대상은 준다 */
+            masked: boolean;
             /** @description 종류. SKIPPED_ROW, REFERENCE_ONLY_ENTITY, ATTRIBUTE_CONFLICT, RELATION_CONFLICT, PERIOD_ADJUSTED, QUARANTINED_ROW (점수가 기준에 못 미쳐 격리한 행. 코드 BELOW_THRESHOLD), AUTO_DECIDED_ROW (남긴 판정으로 자동으로 처리한 행. 코드 RULE_APPROVED 그 판에 넣었다, RULE_REJECTED 넣지 않았다), ENDED_RELATION (관계의 등록이나 끝내기가 끝낸 관계. 코드 SAME_RELATION 같은 관계를 다시 등록했다, REPLACED 바꾸는 등록이다, ENDED 끝내기다). 등록이 끝낸 관계를 파일의 판이 여전히 적으면 RELATION_CONFLICT 의 코드 ENDED_BY_REGISTRATION 이고, 직접 등록한 값과 다른 값을 가져온 속성은 ATTRIBUTE_CONFLICT 의 코드 DIRECTLY_REGISTERED_VALUE 다 */
             kind: string;
             /** @description 걸린 행의 번호 */
@@ -4470,7 +4486,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
+            code: "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */

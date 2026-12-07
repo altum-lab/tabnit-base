@@ -164,7 +164,7 @@ class ApiTokensController {
 		}
 		throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_PERMISSION", "permissions",
 				"권한(permissions)이 없거나 틀렸습니다. READ (보기), EDITION_WRITE (판 올리기), ACTION_DECIDE (조치 결정), PACK_MANAGE"
-						+ " (Pack 관리), CHANGE_MANAGE (변동 관리), AUDIT_READ (감사 보기) 가운데 하나 이상을 목록으로 넣어 다시"
+						+ " (Pack 관리), CHANGE_MANAGE (변동 관리), AUDIT_READ (감사 보기), SENSITIVE_READ (가린 값 보기) 가운데 하나 이상을 목록으로 넣어 다시"
 						+ " 보내세요. 사용자 관리와 시스템은 토큰에 주지 않습니다.");
 	}
 

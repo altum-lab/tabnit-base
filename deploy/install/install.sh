@@ -17,7 +17,7 @@
 #                                           read -rs TABNIT_NEW_USER_PASSWORD; export TABNIT_NEW_USER_PASSWORD
 #                                         로 넣은 뒤 부른다
 #   bash install.sh token 이름 권한 [만료일]  밖의 시스템이 쓰는 토큰을 만든다. 권한은 READ, EDITION_WRITE, ACTION_DECIDE,
-#                                         PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ 가운데 하나 이상을 쉼표로 이어 적는다
+#                                         PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ, SENSITIVE_READ 가운데 하나 이상을 쉼표로 이어 적는다
 #                                         (읽기만 하는 토큰은 READ). 만료일은 2027-01-01T00:00:00Z 처럼 적는다 (없어도 된다)
 #                                         토큰의 값은 화면에 한 번만 나온다. 다시 볼 수 없다: 안전한 곳에 둔다
 #   bash install.sh revoke-token 이름       토큰을 폐기한다. 그때부터 그 토큰은 쓰지 못한다
@@ -530,7 +530,7 @@ case "${1:-install}" in
     ;;
   token)
     # 밖의 시스템이 쓰는 토큰 (D2 AD-488). 값은 서버가 만들어 화면에 한 번만 낸다: 이 스크립트나 설정 파일에 적지 않는다.
-    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "쓰는 법: bash install.sh token 이름 권한 [만료일] (권한: READ, EDITION_WRITE, ACTION_DECIDE, PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ 가운데 하나 이상을 쉼표로 잇는다. 만료일: 2027-01-01T00:00:00Z 처럼)" >&2; exit 2; }
+    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "쓰는 법: bash install.sh token 이름 권한 [만료일] (권한: READ, EDITION_WRITE, ACTION_DECIDE, PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ, SENSITIVE_READ 가운데 하나 이상을 쉼표로 잇는다. 만료일: 2027-01-01T00:00:00Z 처럼)" >&2; exit 2; }
     require_installed
     # 옛 버전의 앱은 이 명령을 모른다 (모르는 인자로 서버를 통째로 띄운다).
     require_this_version

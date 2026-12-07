@@ -42,7 +42,7 @@ public class ApiTokens {
      */
     public static final Set<Permission> GRANTABLE = Collections.unmodifiableSet(EnumSet.of(Permission.READ,
             Permission.EDITION_WRITE, Permission.ACTION_DECIDE, Permission.PACK_MANAGE, Permission.CHANGE_MANAGE,
-            Permission.AUDIT_READ));
+            Permission.AUDIT_READ, Permission.SENSITIVE_READ));
 
     /** 만료일로 받는 가장 늦은 때. 저장소가 담지 못하는 먼 해의 때를 받지 않는다. */
     public static final Instant MAX_EXPIRES_AT = Instant.parse("9999-12-31T23:59:59Z");

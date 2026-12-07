@@ -216,6 +216,60 @@ class EntitySearchAttributeFilterTest {
             .entities().stream().map(EntityRef::entityKey).toList();
     }
 
+    // ── 검색어로 찾지 않을 속성 (카드 B-46, D5 3절, D2 AD-577) ───────────────────
+
+    @Test
+    void 찾지_않을_속성의_값에만_맞는_개체는_빠지고_다른_속성이나_키로_맞으면_남는다() {
+        String pack = "af-unsearched";
+        EntityRef onlyHidden = entity(pack, "T", "a");
+        EntityRef alsoOpen = entity(pack, "T", "b");
+        EntityRef byKey = entity(pack, "T", "찾는말-c");
+        EntityRef ended = entity(pack, "T", "d");
+        value(onlyHidden, "secret", "찾는말 하나", "2026-01-01", null);
+        value(alsoOpen, "secret", "찾는말 둘", "2026-01-01", null);
+        value(alsoOpen, "note", "찾는말 셋", "2026-01-01", null);
+        value(byKey, "secret", "찾는말 넷", "2026-01-01", null);
+        // 빼지 않은 속성의 값이 기준 날짜에 끝났다 (종료일 제외): 찾아지지 않는다.
+        value(ended, "note", "찾는말 다섯", "2026-01-01", DAY.toString());
+        value(ended, "secret", "찾는말 여섯", "2026-01-01", null);
+
+        // 빈 목록이면 앞의 메서드와 같다.
+        EntityPage all = query.search(pack, "찾는말", ALL_TYPES, null, List.of(), DAY, 0, 50);
+        assertThat(all).isEqualTo(query.search(pack, "찾는말", ALL_TYPES, null, DAY, 0, 50));
+        assertThat(all.entities()).containsExactly(onlyHidden, alsoOpen, ended, byKey);
+
+        EntityPage found = query.search(pack, "찾는말", ALL_TYPES, null, List.of("secret"), DAY, 0, 50);
+        assertThat(found.entities()).containsExactly(alsoOpen, byKey);
+        assertThat(found.total()).isEqualTo(2);
+        // 나눠 받아도 수는 같다.
+        assertThat(query.search(pack, "찾는말", ALL_TYPES, null, List.of("secret"), DAY, 1, 1).entities()).containsExactly(byKey);
+        assertThat(query.search(pack, "찾는말", ALL_TYPES, null, List.of("secret"), DAY, 1, 1).total()).isEqualTo(2);
+        // 겹친 이름, 차례, 없는 속성의 이름은 결과에 닿지 않는다.
+        assertThat(query.search(pack, "찾는말", ALL_TYPES, null, List.of("없는-속성", "secret", "secret"), DAY, 0, 50)).isEqualTo(found);
+        // 둘 다 빼면 키로 맞는 것만 남는다. 검색어가 없으면 빼는 것이 없다.
+        assertThat(query.search(pack, "찾는말", ALL_TYPES, null, List.of("note", "secret"), DAY, 0, 50).entities()).containsExactly(byKey);
+        assertThat(query.search(pack, "", ALL_TYPES, null, List.of("note", "secret"), DAY, 0, 50).total()).isEqualTo(4);
+        // 속성으로 거르는 것에는 걸리지 않는다 (막는 일은 부르는 쪽이 한다).
+        assertThat(query.search(pack, "", ALL_TYPES, new AttributeMatch("secret", "찾는말 하나"), List.of("secret"), DAY, 0, 50).entities())
+            .containsExactly(onlyHidden);
+        // 두 번 물어도 같다.
+        assertThat(query.search(pack, "찾는말", ALL_TYPES, null, List.of("secret"), DAY, 0, 50)).isEqualTo(found);
+    }
+
+    @Test
+    void 찾지_않을_속성의_목록이_없거나_이름이_비었으면_받지_않는다() {
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> query.search("af-unsearched-bad", "", ALL_TYPES, null, null, DAY, 0, 50))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("찾지 않을 속성");
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> query.search("af-unsearched-bad", "", ALL_TYPES, null, List.of(""), DAY, 0, 50))
+            .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions
+            .assertThatThrownBy(() -> query.search("af-unsearched-bad", "", ALL_TYPES, null, List.of("a\u0000b"), DAY, 0, 50))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private EntityRef entity(String packId, String type, String key) {
         EntityRef entity = new EntityRef(packId, type, key);
         relations.saveEntity(entity, RECORDED_AT);

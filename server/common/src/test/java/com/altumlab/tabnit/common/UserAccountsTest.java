@@ -515,20 +515,21 @@ class UserAccountsTest {
 
     @Test
     void 역할마다의_권한이_정한_표와_같고_권한의_합은_선언한_차례다() {
-        assertThat(Role.DATA_MANAGER.permissions()).containsExactly(Permission.READ, Permission.EDITION_WRITE);
-        assertThat(Role.RULE_MANAGER.permissions()).containsExactly(Permission.READ, Permission.PACK_MANAGE);
-        assertThat(Role.FIELD_OFFICER.permissions()).containsExactly(Permission.READ, Permission.ACTION_DECIDE);
+        assertThat(Role.DATA_MANAGER.permissions()).containsExactly(Permission.READ, Permission.EDITION_WRITE, Permission.SENSITIVE_READ);
+        assertThat(Role.RULE_MANAGER.permissions()).containsExactly(Permission.READ, Permission.PACK_MANAGE, Permission.SENSITIVE_READ);
+        assertThat(Role.FIELD_OFFICER.permissions()).containsExactly(Permission.READ, Permission.ACTION_DECIDE, Permission.SENSITIVE_READ);
         assertThat(Role.SYSTEM_OPERATOR.permissions()).containsExactly(Permission.READ, Permission.CHANGE_MANAGE,
-                Permission.USER_MANAGE, Permission.AUDIT_READ, Permission.SYSTEM);
-        // 모든 역할이 보기를 갖고, 저장된 것을 바꾸는 권한은 역할 하나에만 있다.
+                Permission.USER_MANAGE, Permission.AUDIT_READ, Permission.SYSTEM, Permission.SENSITIVE_READ);
+        // 모든 역할이 보기와 가린 값 보기 (D2 AD-577)를 갖고, 저장된 것을 바꾸는 권한은 역할 하나에만 있다.
         assertThat(Role.holding(Permission.READ)).containsExactly(Role.values());
+        assertThat(Role.holding(Permission.SENSITIVE_READ)).containsExactly(Role.values());
         for (Permission permission : Permission.values()) {
-            if (permission != Permission.READ) {
+            if (permission != Permission.READ && permission != Permission.SENSITIVE_READ) {
                 assertThat(Role.holding(permission)).as(permission.name()).hasSize(1);
             }
         }
         assertThat(Role.permissionsOf(java.util.List.of(Role.FIELD_OFFICER, Role.DATA_MANAGER)))
-            .containsExactly(Permission.READ, Permission.EDITION_WRITE, Permission.ACTION_DECIDE);
+            .containsExactly(Permission.READ, Permission.EDITION_WRITE, Permission.ACTION_DECIDE, Permission.SENSITIVE_READ);
         assertThat(Role.permissionsOf(Role.ALL)).containsExactly(Permission.values());
         assertThat(Role.permissionsOf(java.util.List.of())).isEmpty();
     }

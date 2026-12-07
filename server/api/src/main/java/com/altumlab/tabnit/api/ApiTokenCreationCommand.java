@@ -120,7 +120,7 @@ class ApiTokenCreationCommand implements ApplicationRunner, AccountCommands.Comm
 		}
 		if (permissions.isEmpty()) {
 			throw new IllegalStateException("토큰을 만들지 못했습니다. 권한은 READ (보기), EDITION_WRITE (판 올리기), ACTION_DECIDE (조치 결정),"
-					+ " PACK_MANAGE (Pack 관리), CHANGE_MANAGE (변동 관리), AUDIT_READ (감사 보기) 가운데 하나 이상을 쉼표로 이어"
+					+ " PACK_MANAGE (Pack 관리), CHANGE_MANAGE (변동 관리), AUDIT_READ (감사 보기), SENSITIVE_READ (가린 값 보기) 가운데 하나 이상을 쉼표로 이어"
 					+ " 적습니다. 사용자 관리와 시스템은 토큰에 주지 않습니다. --tabnit.create-token.permissions 를 고쳐 다시"
 					+ " 실행하세요.");
 		}

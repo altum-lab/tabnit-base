@@ -1,3 +1,4 @@
+import { Masked } from "./Masked";
 import { SourceCollector } from "./SourceCollector";
 import { EntityName } from "./EntityName";
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -656,8 +657,15 @@ function ChangedValues({ change }: { change: EditionChange }) {
             ({value.entity.displayName ?? value.entity.entityKey})
           </small>
           {/* 보이는 글자는 서버가 준 것이다: 참·거짓은 예, 아니오로 온다. 화면은 값을 바꿔 적지 않는다. */}
-          : <ChangedValue value={value.beforeDisplay} testId="value-before" /> →{" "}
-          <ChangedValue value={value.afterDisplay} testId="value-after" />
+          :{" "}
+          {value.masked ? (
+            <Masked />
+          ) : (
+            <>
+              <ChangedValue value={value.beforeDisplay} testId="value-before" /> →{" "}
+              <ChangedValue value={value.afterDisplay} testId="value-after" />
+            </>
+          )}
         </li>
       ))}
     </ul>

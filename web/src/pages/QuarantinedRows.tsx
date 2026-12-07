@@ -1,3 +1,4 @@
+import { Masked } from "./Masked";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type QuarantinedRow, type QuarantinedRowSummary, type QuarantineRuleList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
@@ -264,7 +265,7 @@ export function QuarantinedRows({
                     <ul>
                       {row.cells.map((cell) => (
                         <li key={cell.column}>
-                          {cell.column}: {cell.value === "" ? <em>(빈 칸)</em> : cell.value}
+                          {cell.column}: {cell.masked ? <Masked /> : cell.value === "" ? <em>(빈 칸)</em> : cell.value}
                         </li>
                       ))}
                     </ul>

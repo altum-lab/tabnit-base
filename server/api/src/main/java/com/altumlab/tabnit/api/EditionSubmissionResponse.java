@@ -44,7 +44,7 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 	 * @param afterDisplay after 를 화면에 보일 글자
 	 */
 	record ChangedValue(String entityId, EntityViews.Item entity, String attributeName, String attributeLabel, String before,
-			String after, String beforeDisplay, String afterDisplay) {
+			String after, String beforeDisplay, String afterDisplay, boolean masked) {
 
 		/** 참과 거짓을 화면에 보일 글자 (D2 AD-381). 저장한 글자는 true, false 다 (D6 5절). */
 		private static final String TRUE_DISPLAY = "예";
@@ -63,11 +63,19 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 				labels.put(attribute.name(), attribute.label());
 				formats.put(attribute.name(), attribute.valueFormat());
 			}));
+			// 가릴 속성 (D2 AD-577): 앞뒤의 값을 주지 않는다. 그 속성이 바뀌었다는 것은 준다.
+			java.util.SortedSet<String> hidden = Masking.hidden(pack);
 			return values.stream().map(value -> {
 				boolean truth = formats.get(value.attributeName()) == ValueFormat.BOOLEAN;
+				if (hidden.contains(value.attributeName())) {
+					Masking.noteMasked();
+					return new ChangedValue(value.entityId(), EntityViews.require(entities, value.entityId(), "바뀐 값의 개체"),
+							value.attributeName(), labels.getOrDefault(value.attributeName(), value.attributeName()), null, null,
+							null, null, true);
+				}
 				return new ChangedValue(value.entityId(), EntityViews.require(entities, value.entityId(), "바뀐 값의 개체"),
 						value.attributeName(), labels.getOrDefault(value.attributeName(), value.attributeName()),
-						value.before(), value.after(), display(value.before(), truth), display(value.after(), truth));
+						value.before(), value.after(), display(value.before(), truth), display(value.after(), truth), false);
 			}).toList();
 		}
 
@@ -83,19 +91,27 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 	record Processing(String status, String failedStage, String failureCode, List<Failure> failures, int actionCount) {
 
 		/** 이 요청이 처리한 결과에서 만든다. */
-		static Processing of(ProcessedChange change) {
+		static Processing of(ProcessedChange change, boolean hide) {
 			return new Processing(change.processed() ? ChangeEventStatus.PROCESSED.name() : ChangeEventStatus.FAILED.name(),
-					change.failedStage(), change.failureCode(), Failure.of(change.failures()), change.actionCount());
+					change.failedStage(), change.failureCode(), Failure.of(change.failures(), hide), change.actionCount());
 		}
 	}
 
 	/** 평가에 실패한 규칙 하나. 규격의 ChangeFailure. */
-	record Failure(String ruleNo, String code, String entityId, String attributeName, String value) {
+	record Failure(String ruleNo, String code, String entityId, String attributeName, String value, boolean masked) {
 
-		static List<Failure> of(List<ChangeFailureDetail> details) {
-			return details.stream()
-				.map(d -> new Failure(d.ruleNo(), d.code(), d.entityId(), d.attributeName(), d.value()))
-				.toList();
+		/**
+		 * 규칙이 읽다 실패한 값은 글로 실린다. 그 Pack 에 가릴 속성이 있고 가린 값 보기 권한이 없으면 (hide) 값을 주지 않는다
+		 * (D2 AD-577). 실패한 규칙과 까닭의 코드, 개체, 속성의 이름은 준다.
+		 */
+		static List<Failure> of(List<ChangeFailureDetail> details, boolean hide) {
+			return details.stream().map(d -> {
+				boolean masked = hide && d.value() != null;
+				if (masked) {
+					Masking.noteMasked();
+				}
+				return new Failure(d.ruleNo(), d.code(), d.entityId(), d.attributeName(), masked ? null : d.value(), masked);
+			}).toList();
 		}
 	}
 
@@ -103,7 +119,20 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 	}
 
 	/** 규격의 EditionNotice. 문구는 종류와 코드와 값을 풀어 쓴 것이다 (D2 AD-348). */
-	record Notice(String kind, int rowNo, String code, String subject, String detail, String message) {
+	record Notice(String kind, int rowNo, String code, String subject, String detail, String message, boolean masked) {
+
+		/**
+		 * 알림의 세부와 문구에는 원본의 칸의 값과 저장된 값이 글로 들어간다 (어느 속성의 값인지 가를 수 없다). 그 Pack 에 가릴
+		 * 속성이 있고 가린 값 보기 권한이 없으면 세부와 문구를 통째로 가린다 (D2 AD-577). 종류, 행, 코드, 대상은 준다.
+		 */
+		static Notice of(IngestNotice notice, boolean hide) {
+			if (hide) {
+				Masking.noteMasked();
+				return new Notice(notice.kind(), notice.rowNo(), notice.code(), notice.subject(), null, Masking.MASKED_TEXT, true);
+			}
+			return new Notice(notice.kind(), notice.rowNo(), notice.code(), notice.subject(), notice.detail(),
+					EditionNotices.message(notice), false);
+		}
 	}
 
 	/**
@@ -127,12 +156,11 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 					ChangedValue.of(event.changedValues(), pack, entities),
 					new Processing(event.status().name(), event.failedStage(), event.failureCode(),
 							event.status() == ChangeEventStatus.FAILED
-									? Failure.of(failures.getOrDefault(event.id(), List.of())) : List.of(),
+									? Failure.of(failures.getOrDefault(event.id(), List.of()), Masking.hidesText(pack)) : List.of(),
 							actionCounts.getOrDefault(event.id(), 0))));
 		}
 		List<Notice> shown = notices.stream()
-			.map(notice -> new Notice(notice.kind(), notice.rowNo(), notice.code(), notice.subject(), notice.detail(),
-					EditionNotices.message(notice)))
+			.map(notice -> Notice.of(notice, Masking.hidesText(pack)))
 			.toList();
 		return new EditionSubmissionResponse(IngestOutcome.ACCEPTED.name(), edition.id(), edition.packId(),
 				edition.inputSourceId(), inputSourceLabel(edition, pack), edition.editionNo(), edition.kind().name(),
@@ -184,7 +212,7 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 			else if (change.processed() || change.failedStage() != null) {
 				// 앞선 판의 변동을 함께 다시 처리한 것. 결과를 표시하지 못한 것은 넣지 않는다 (상태가 바뀌지 않았다).
 				retried.add(new Retried(change.changeEventId(), change.editionId(), change.itemKey(),
-						Processing.of(change)));
+						Processing.of(change, Masking.hidesText(pack))));
 			}
 		}
 		List<Change> changes = new ArrayList<>();
@@ -199,15 +227,14 @@ record EditionSubmissionResponse(String outcome, String editionId, String packId
 						ChangedValue.of(event.changedValues(), pack, entities),
 						new Processing(event.status().name(), event.failedStage(), event.failureCode(),
 								done == null || event.status() != ChangeEventStatus.FAILED ? List.of()
-										: Failure.of(done.failures()),
+										: Failure.of(done.failures(), Masking.hidesText(pack)),
 								done == null ? 0 : done.actionCount())));
 			}
 		}
 		List<Notice> notices = new ArrayList<>();
 		if (mapping != null) {
 			for (IngestNotice notice : mapping.notices()) {
-				notices.add(new Notice(notice.kind(), notice.rowNo(), notice.code(), notice.subject(), notice.detail(),
-						EditionNotices.message(notice)));
+				notices.add(Notice.of(notice, Masking.hidesText(pack)));
 			}
 		}
 		return new EditionSubmissionResponse(result.ingest().outcome().name(), edition.id(), edition.packId(),

@@ -1,3 +1,4 @@
+import { MASKED_TEXT } from "./Masked";
 import { EntityName } from "./EntityName";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type ChangeProcessing, type ChangeReprocessing, type UnprocessedChange } from "../api/client";
@@ -234,7 +235,7 @@ function failureSubject(failure: ChangeProcessing["failures"][number]): string {
   const parts = [
     failure.entityId != null ? `개체 ${failure.entityId}` : null,
     failure.attributeName != null ? `속성 ${failure.attributeName}` : null,
-    failure.value != null ? `값 ${failure.value}` : null,
+    failure.masked ? `값 ${MASKED_TEXT}` : failure.value != null ? `값 ${failure.value}` : null,
   ].filter((part) => part != null);
   return parts.length > 0 ? ` (${parts.join(", ")})` : "";
 }

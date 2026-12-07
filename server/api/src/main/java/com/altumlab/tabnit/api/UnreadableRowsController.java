@@ -76,7 +76,7 @@ class UnreadableRowsController {
 					"그런 Pack 이 없습니다. Pack 의 식별자를 확인하세요.");
 		}
 		InputSourceLabels sources = new InputSourceLabels(this.packs, packId, pack);
-		List<Row> shown = this.rows.list(packId, only, page.offset(), page.limit()).stream().map(row -> row(row, sources)).toList();
+		List<Row> shown = this.rows.list(packId, only, page.offset(), page.limit()).stream().map(row -> row(row, sources, Masking.hidesText(pack))).toList();
 		return new ListResponse(packId, only == null ? null : only.name(), this.rows.count(packId, only), page.offset(),
 				page.limit(), shown);
 	}
@@ -120,15 +120,15 @@ class UnreadableRowsController {
 		}
 		AuditTrail.target("packId", done.packId());
 		AuditTrail.detail("status", done.status().name());
-		return row(done, new InputSourceLabels(this.packs, done.packId(), this.packs.find(done.packId())));
+		Optional<PackDefinition> donePack = this.packs.find(done.packId());
+		return row(done, new InputSourceLabels(this.packs, done.packId(), donePack), Masking.hidesText(donePack));
 	}
 
-	private static Row row(UnreadableRow row, InputSourceLabels sources) {
+	private static Row row(UnreadableRow row, InputSourceLabels sources, boolean hide) {
 		return new Row(row.id(), row.packId(), row.inputSourceId(), sources.label(row.packId(), row.inputSourceId()), row.editionId(),
 				row.editionNo(), row.effectiveDate(), row.rowNo(),
 				row.reasons().stream()
-					.map(notice -> new EditionSubmissionResponse.Notice(notice.kind(), notice.rowNo(), notice.code(),
-							notice.subject(), notice.detail(), EditionNotices.message(notice)))
+					.map(notice -> EditionSubmissionResponse.Notice.of(notice, hide))
 					.toList(),
 				row.status().name(), row.acknowledgedBy(), row.acknowledgedAt(), row.note(), row.closedByEditionId(),
 				row.status() == UnreadableRow.Status.PENDING);

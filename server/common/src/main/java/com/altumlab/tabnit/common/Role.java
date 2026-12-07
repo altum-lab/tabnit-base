@@ -14,16 +14,17 @@ import java.util.Set;
 public enum Role {
 
     /** 데이터 관리자. 판을 올린다. */
-    DATA_MANAGER(Permission.READ, Permission.EDITION_WRITE),
+    DATA_MANAGER(Permission.READ, Permission.EDITION_WRITE, Permission.SENSITIVE_READ),
 
     /** 규칙 관리자. Pack 을 적재하고 검증 질문을 돌린다. */
-    RULE_MANAGER(Permission.READ, Permission.PACK_MANAGE),
+    RULE_MANAGER(Permission.READ, Permission.PACK_MANAGE, Permission.SENSITIVE_READ),
 
     /** 현업 담당자. 조치를 결정한다. */
-    FIELD_OFFICER(Permission.READ, Permission.ACTION_DECIDE),
+    FIELD_OFFICER(Permission.READ, Permission.ACTION_DECIDE, Permission.SENSITIVE_READ),
 
     /** 시스템 운영자. 사용자를 관리하고, 감사 기록을 보고, 변동을 다시 처리하거나 철회한다. */
-    SYSTEM_OPERATOR(Permission.READ, Permission.USER_MANAGE, Permission.AUDIT_READ, Permission.CHANGE_MANAGE, Permission.SYSTEM);
+    SYSTEM_OPERATOR(Permission.READ, Permission.USER_MANAGE, Permission.AUDIT_READ, Permission.CHANGE_MANAGE, Permission.SYSTEM,
+            Permission.SENSITIVE_READ);
 
     /** 모든 역할. 설치할 때 만드는 첫 사용자가 갖는다. */
     public static final Set<Role> ALL = Collections.unmodifiableSet(EnumSet.allOf(Role.class));

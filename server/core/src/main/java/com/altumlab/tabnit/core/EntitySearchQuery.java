@@ -33,7 +33,8 @@ public class EntitySearchQuery {
 
     /*
      * 인자의 차례: Pack, 모든 유형인가, 유형의 배열, 검색어가 비었는가, 검색어 그대로(식별자와 견준다),
-     * 소문자로 바꾼 검색어(키), 기준 날짜 둘, 소문자로 바꾼 검색어(값), 속성으로 거르지 않는가, 속성의 이름,
+     * 소문자로 바꾼 검색어(키), 기준 날짜 둘, 소문자로 바꾼 검색어(값), 검색어로 찾지 않을 속성의 이름들,
+     * 속성으로 거르지 않는가, 속성의 이름,
      * 기준 날짜 둘, 소문자로 바꾼 견줄 값.
      * lower 는 "C" 순서에서 영어 글자만 바꾼다. entity_key 는 열이 "C" 다.
      * 유효기간: 시작일 포함, 종료일 제외. 종료일이 없으면 계속 유효하다 (D3 4절).
@@ -48,7 +49,8 @@ public class EntitySearchQuery {
                    or exists (select 1 from attribute_value v
                               where v.pack_id = e.pack_id and v.entity_id = e.id
                                 and v.valid_from <= ? and (v.valid_to is null or ? < v.valid_to)
-                                and position(? in lower(v.value collate "C")) > 0))
+                                and position(? in lower(v.value collate "C")) > 0
+                                and not (v.attribute_name = any(?))))
               and (? or exists (select 1 from attribute_value f
                                 where f.pack_id = e.pack_id and f.entity_id = e.id
                                   and f.attribute_name = ?
@@ -104,7 +106,28 @@ public class EntitySearchQuery {
      */
     public EntityPage search(String packId, String text, Collection<String> entityTypes, AttributeMatch attribute,
             LocalDate asOf, int offset, int limit) {
+        return search(packId, text, entityTypes, attribute, List.of(), asOf, offset, limit);
+    }
+
+    /**
+     * 개체를 찾아 나눠 돌려준다. 검색어로 찾지 않을 속성을 줄 수 있다 (카드 B-46, D2 AD-577).
+     *
+     * @param unsearchedAttributes 검색어를 그 값과 견주지 않을 속성의 이름들 (왜 빼는지는 부르는 쪽의 일이다: D7 2절
+     *        "속성의 가림"). 식별자와 키, 다른 속성의 값으로는 그대로 찾는다. 속성으로 거르는 것 (attribute)에는 걸리지 않는다.
+     *        겹친 이름과 차례는 결과에 닿지 않는다. 없으면 빈 목록
+     * @throws NullPointerException 목록이 null 일 때
+     * @throws IllegalArgumentException 목록의 이름이 비었거나 글자에 쓸 수 없는 것이 들었을 때
+     * @see #search(String, String, Collection, AttributeMatch, LocalDate, int, int) 나머지 인자와 예외는 같다
+     */
+    public EntityPage search(String packId, String text, Collection<String> entityTypes, AttributeMatch attribute,
+            Collection<String> unsearchedAttributes, LocalDate asOf, int offset, int limit) {
         Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(unsearchedAttributes, "검색어로 찾지 않을 속성의 목록은 반드시 있어야 합니다. 없으면 빈 목록을 넘깁니다");
+        TreeSet<String> unsearched = new TreeSet<>(CodePointOrder.STRINGS);
+        for (String name : unsearchedAttributes) {
+            unsearched.add(Identifiers.requireNotBlank(name, "검색어로 찾지 않을 속성"));
+        }
+        String[] unsearchedNames = unsearched.toArray(String[]::new);
         Objects.requireNonNull(text, "검색어는 반드시 있어야 합니다. 없으면 빈 글자를 넘깁니다");
         Objects.requireNonNull(entityTypes, "개체 유형의 목록은 반드시 있어야 합니다. 모든 유형이면 빈 목록을 넘깁니다");
         Identifiers.requireNotBlank(packId, "Pack 의 식별자");
@@ -127,10 +150,11 @@ public class EntitySearchQuery {
         try {
             // 전체 수와 그 쪽은 한 시점의 것으로 읽는다. 따로 읽으면 그 사이에 개체가 늘어 수와 목록이 어긋날 수 있다.
             return snapshot.execute(status -> {
-                Integer total = jdbc.query(COUNT, statement -> bind(statement, packId, typeNames, text, folded, attribute, asOf),
+                Integer total = jdbc.query(COUNT,
+                        statement -> bind(statement, packId, typeNames, text, folded, unsearchedNames, attribute, asOf),
                         rs -> rs.next() ? rs.getInt(1) : 0);
                 List<EntityRef> entities = jdbc.query(PAGE, statement -> {
-                    int next = bind(statement, packId, typeNames, text, folded, attribute, asOf);
+                    int next = bind(statement, packId, typeNames, text, folded, unsearchedNames, attribute, asOf);
                     statement.setInt(next, limit);
                     statement.setInt(next + 1, offset);
                 }, EntityQuery::toEntity);
@@ -145,7 +169,7 @@ public class EntitySearchQuery {
 
     /** 조건의 인자를 채운다. 다음에 채울 자리를 돌려준다. */
     private static int bind(PreparedStatement statement, String packId, String[] typeNames, String text, String folded,
-            AttributeMatch attribute, LocalDate asOf) throws SQLException {
+            String[] unsearchedNames, AttributeMatch attribute, LocalDate asOf) throws SQLException {
         Array types = statement.getConnection().createArrayOf("text", typeNames);
         statement.setString(1, packId);
         statement.setBoolean(2, typeNames.length == 0);
@@ -156,13 +180,14 @@ public class EntitySearchQuery {
         statement.setObject(7, asOf);
         statement.setObject(8, asOf);
         statement.setString(9, folded);
+        statement.setArray(10, statement.getConnection().createArrayOf("text", unsearchedNames));
         // 속성으로 거르지 않으면 뒤의 넷은 쓰이지 않는다: 빈 글자로 채운다.
-        statement.setBoolean(10, attribute == null);
-        statement.setString(11, attribute == null ? "" : attribute.attributeName());
-        statement.setObject(12, asOf);
+        statement.setBoolean(11, attribute == null);
+        statement.setString(12, attribute == null ? "" : attribute.attributeName());
         statement.setObject(13, asOf);
-        statement.setString(14, attribute == null ? "" : foldEnglishCase(attribute.value()));
-        return 15;
+        statement.setObject(14, asOf);
+        statement.setString(15, attribute == null ? "" : foldEnglishCase(attribute.value()));
+        return 16;
     }
 
     /** 영어 대문자(A ~ Z)만 소문자로 바꾼다. 저장소의 lower 가 "C" 순서에서 하는 것과 같다. */

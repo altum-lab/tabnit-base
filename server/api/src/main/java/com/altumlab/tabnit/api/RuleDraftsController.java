@@ -243,6 +243,7 @@ class RuleDraftsController {
 	Checks check(@RequestBody Map<String, Object> request, Authentication authentication) {
 		String packId = packId(request);
 		actor(authentication);
+		requireSensitiveRead(packId);
 		Checks checks = checks(packId, this.verification.run(packId));
 		AuditTrail.detail("deployable", Boolean.toString(checks.deployable()));
 		return checks;
@@ -261,6 +262,7 @@ class RuleDraftsController {
 			throw new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_NOT_APPROVED", null,
 					"Pack " + packId + " 의 작업 사본은 승인되지 않았습니다. 검토를 청해 다른 사람의 승인을 받은 뒤에 배포하세요.");
 		}
+		requireSensitiveRead(packId);
 		// 검증 질문은 차례를 잡기 전에 돌린다: 적재된 것을 읽을 뿐이고 오래 걸릴 수 있어, 다른 Pack 의 적재를 그동안 막지 않는다.
 		VerificationRuns.Results verified = this.verification.run(packId);
 		// 적재와 같은 차례로 한다: 그 Pack 의 판 처리가 끝난 뒤에. 다시 평가와 배포 사이에 판이 처리되지 않는다.
@@ -457,6 +459,17 @@ class RuleDraftsController {
 	}
 
 	// ── 사전 점검 ─────────────────────────────────────────────────────────────
+
+	/**
+	 * 사전 점검의 결과에는 검증 질문의 정답과 제품의 답이 글로 실린다. 가릴 속성이 있는 Pack 의 것은 가린 값 보기 권한이
+	 * 있어야 본다 (D2 AD-577. 검증 질문 돌리기와 같다).
+	 */
+	private void requireSensitiveRead(String packId) {
+		if (Masking.hidesText(this.packs.find(packId))) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", "packId",
+					"이 Pack 에는 가릴 속성이 있습니다. 사전 점검과 배포는 가린 값 보기 권한이 있어야 합니다.");
+		}
+	}
 
 	private Checks checks(String packId, VerificationRuns.Results results) {
 		PackDefinition stored = stored(packId);

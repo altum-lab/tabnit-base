@@ -67,9 +67,9 @@ class ApiTokensTest {
     }
 
     @Test
-    void 줄_수_있는_권한은_사용자_관리와_시스템을_뺀_여섯이다() {
+    void 줄_수_있는_권한은_사용자_관리와_시스템을_뺀_일곱이다() {
         assertThat(ApiTokens.GRANTABLE).containsExactly(Permission.READ, Permission.EDITION_WRITE, Permission.ACTION_DECIDE,
-                Permission.PACK_MANAGE, Permission.CHANGE_MANAGE, Permission.AUDIT_READ);
+                Permission.PACK_MANAGE, Permission.CHANGE_MANAGE, Permission.AUDIT_READ, Permission.SENSITIVE_READ);
         for (Permission refused : List.of(Permission.USER_MANAGE, Permission.SYSTEM)) {
             assertThatThrownBy(() -> tokens.issue("t-refused", secret("refused"), EnumSet.of(Permission.READ, refused), null,
                     T0, null))

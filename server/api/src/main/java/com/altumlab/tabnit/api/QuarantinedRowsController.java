@@ -58,7 +58,7 @@ class QuarantinedRowsController {
 	}
 
 	/** 규격의 QuarantinedRow 의 칸 하나. */
-	record Cell(String column, String value) {
+	record Cell(String column, String value, boolean masked) {
 	}
 
 	/** 규격의 QuarantinedRow. */
@@ -109,7 +109,7 @@ class QuarantinedRowsController {
 		InputSourceLabels sources = new InputSourceLabels(this.packs, packId, pack);
 		List<Row> shown = this.rows.list(packId, only, page.offset(), page.limit())
 			.stream()
-			.map(row -> row(row, labels, sources))
+			.map(row -> row(row, labels, sources, Masking.hidesText(pack)))
 			.toList();
 		return new ListResponse(packId, only == null ? null : only.name(), this.rows.count(packId, only), page.offset(),
 				page.limit(), shown);
@@ -176,7 +176,7 @@ class QuarantinedRowsController {
 		}
 		Optional<PackDefinition> pack = this.packs.find(before.packId());
 		Row row = row(outcome.decision().row(), QuarantinedRowSummary.labels(pack),
-				new InputSourceLabels(this.packs, before.packId(), pack));
+				new InputSourceLabels(this.packs, before.packId(), pack), Masking.hidesText(pack));
 		AuditTrail.detail("status", row.status());
 		InputSourceLabels sourceLabels = new InputSourceLabels(this.packs, before.packId(), pack);
 		QuarantineRulesController.Rule rule = outcome.decision().rule() == null ? null
@@ -205,11 +205,18 @@ class QuarantinedRowsController {
 				rule);
 	}
 
-	private static Row row(QuarantinedRowRecord row, Map<String, String> labels, InputSourceLabels sources) {
+	/**
+	 * @param hide 칸의 값을 가리는가 (D2 AD-577). 칸은 원본의 행 그대로라 어느 칸이 어느 속성의 값인지 여기서 가르지 않는다:
+	 *        그 Pack 에 가릴 속성이 있고 가린 값 보기 권한이 없으면 모든 칸의 값을 가린다. 열의 이름과 점수, 어긴 속성은 준다
+	 */
+	private static Row row(QuarantinedRowRecord row, Map<String, String> labels, InputSourceLabels sources, boolean hide) {
+		if (hide) {
+			Masking.noteMasked();
+		}
 		return new Row(row.id(), row.packId(), row.inputSourceId(), sources.label(row.packId(), row.inputSourceId()),
 				row.editionId(), row.editionNo(), row.effectiveDate(), row.rowNo(), row.itemKey(), row.score(), row.threshold(),
 				QuarantinedRowSummary.failed(row.failedAttributes(), labels),
-				row.cells().stream().map(cell -> new Cell(cell.column(), cell.value())).toList(), row.status().name(),
+				row.cells().stream().map(cell -> new Cell(cell.column(), hide ? null : cell.value(), hide)).toList(), row.status().name(),
 				row.decidedBy(), row.decidedAt(), row.note(), row.releasedEditionId(), row.closedByEditionId(), row.ruleId(),
 				row.status() == QuarantineStatus.PENDING ? DECISIONS : List.of());
 	}

@@ -141,10 +141,15 @@ class RuleSimulationController {
 						: new Impact(simulated.scope().targets().size(), simulated.scope().truncated(),
 								simulated.pack().defaultMaxDepth()),
 				shown.size(), shown,
-				failed.stream()
-					.map(failure -> new EditionSubmissionResponse.Failure(failure.ruleNo(), failure.code(), failure.entityId(),
-							failure.attributeName(), failure.value()))
-					.toList(),
+				failed.stream().map(failure -> {
+					// 가릴 속성이 있는 Pack 이고 가린 값 보기 권한이 없으면 규칙이 읽다 실패한 값을 주지 않는다 (D2 AD-577).
+					boolean masked = Masking.hidesText(simulated.pack()) && failure.value() != null;
+					if (masked) {
+						Masking.noteMasked();
+					}
+					return new EditionSubmissionResponse.Failure(failure.ruleNo(), failure.code(), failure.entityId(),
+							failure.attributeName(), masked ? null : failure.value(), masked);
+				}).toList(),
 				new Stored(compared, storedActions.size(), storedActions.size() - matched));
 	}
 

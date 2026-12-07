@@ -1,3 +1,4 @@
+import { MASKED_TEXT } from "./Masked";
 import { useEffect, useState } from "react";
 import { api, type RuleSimulation as Simulation } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
@@ -125,10 +126,12 @@ function Loaded({ result }: { result: Simulation }) {
           {result.failures.map((failure) => (
             <li key={failure.ruleNo} data-rule-no={failure.ruleNo} data-failure-code={failure.code}>
               규칙 {failure.ruleNo}: {guide(RULE_FAILURE_GUIDE, failure.code)}
-              {(failure.entityId !== null || failure.attributeName !== null || failure.value !== null) && (
+              {(failure.entityId !== null || failure.attributeName !== null || failure.value !== null || failure.masked) && (
                 <small>
                   {" "}
-                  ({[failure.entityId, failure.attributeName, failure.value].filter((part) => part !== null).join(", ")})
+                  ({[failure.entityId, failure.attributeName, failure.masked ? MASKED_TEXT : failure.value]
+                    .filter((part) => part !== null)
+                    .join(", ")})
                 </small>
               )}
             </li>

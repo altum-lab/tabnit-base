@@ -402,6 +402,24 @@
       ]
     },
     {
+      "path": "/contract",
+      "label": "데이터 계약",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/api-contract"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/api-contract-comparisons"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/api-contract-file"
+        }
+      ]
+    },
+    {
       "path": "/audit",
       "label": "감사 기록",
       "calls": [

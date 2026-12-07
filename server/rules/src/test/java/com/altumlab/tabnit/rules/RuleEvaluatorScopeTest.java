@@ -486,7 +486,7 @@ class RuleEvaluatorScopeTest {
         // 이번 것뿐이면 걸리지 않는다.
         assertThat(evaluator.select(pack, repeatedChange(start, day, List.of(day)), scope(start)).matches())
             .extracting(RuleMatch::ruleNo).containsExactly("0002");
-        // 같은 날의 변동 여럿도 센다. 적용일 뒤의 날짜는 세지 않는다.
+        // 같은 날의 다른 판 여럿도 센다 (날짜는 판마다 하나씩 온다). 적용일 뒤의 날짜는 세지 않는다.
         assertThat(evaluator.select(pack, repeatedChange(start, day, List.of(day, day, day, day.plusDays(1))), scope(start))
             .matches()).extracting(RuleMatch::ruleNo).containsExactly("0001", "0002");
         assertThat(evaluator.select(pack, repeatedChange(start, day, List.of(day, day, day.plusDays(1))), scope(start)).matches())

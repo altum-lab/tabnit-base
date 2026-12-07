@@ -19,8 +19,8 @@ import java.util.Objects;
  *        바뀐 것을 모르면 null (D2 AD-291)
  * @param changedRelationTypes 그 행에서 바뀐 관계 유형의 이름. 바뀐 것을 모르면 null.
  *        속성과 관계 유형 가운데 하나라도 null 이면 바뀐 것을 모르는 변동이다
- * @param recentChangeDates 그 주 개체에 일어난 변동들의 판의 적용일 (이 변동의 것을 넣는다. 철회된 변동은 뺀다). 되풀이된
- *        변동에만 걸리는 규칙이 센다 (D2 AD-570). 지난 변동을 모르면 null
+ * @param recentChangeDates 그 주 개체에 변동이 있었던 판들의 적용일. 판마다 하나다 (이 변동의 판을 넣는다. 철회된 변동은
+ *        뺀다). 되풀이된 변동에만 걸리는 규칙이 센다 (D2 AD-570, AD-574). 지난 변동을 모르면 null
  */
 public record RuleChange(String changeEventId, RuleChangeKind kind, String primaryEntityId, List<String> targetEntityIds,
         LocalDate effectiveDate, String inputSourceId, List<String> changedAttributes,
@@ -63,7 +63,8 @@ public record RuleChange(String changeEventId, RuleChangeKind kind, String prima
     }
 
     /**
-     * 그 주 개체에, 적용일에서 withinDays 일 전의 날부터 적용일까지 (두 끝을 넣는다) 일어난 변동의 수. 이 변동을 넣어 센다.
+     * 그 주 개체에, 적용일에서 withinDays 일 전의 날부터 적용일까지 (두 끝을 넣는다) 변동이 있었던 판의 수. 이 변동의 판을
+     * 넣어 센다.
      * 적용일 뒤의 날짜의 변동은 세지 않는다. 지난 변동을 모르면 부르지 않는다.
      */
     public int changesWithin(int withinDays) {

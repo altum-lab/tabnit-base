@@ -240,7 +240,7 @@ public class RuleEvaluator {
                     return false;
                 }
             }
-            // 되풀이된 변동에만 걸리는 규칙 (D8 3절 "되풀이된 변동", D2 AD-570): 그 변동 대상에 창 안의 변동이 적은 수 이상인가.
+            // 되풀이된 변동에만 걸리는 규칙 (D8 3절 "되풀이된 변동", D2 AD-570, AD-574): 그 변동 대상에 창 안에 변동이 있었던 판이 적은 수 이상인가.
             // 규칙이 가리는데 변동이 지난 변동을 모르면, 조용히 건너뛰지 않고 실패로 알린다.
             if (rule.limitsRepeats()) {
                 if (change.recentChangeDates() == null) {

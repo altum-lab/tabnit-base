@@ -30,8 +30,8 @@ import java.util.List;
  * @param assigneeScopeAttribute 배정 표의 범위 값과 견줄, 조치의 대상의 속성의 이름. 적지 않았으면 null 이고 그 역할의
  *        "그 밖"의 줄만 쓴다. assigneeRole 없이 있을 수 없다
  * @param repeatWithinDays 되풀이된 변동에만 걸리는 규칙의 창의 길이 (일). 그 변동 대상에, 판의 적용일에서 이만큼 전의 날부터
- *        적용일까지 (두 끝을 넣는다) 일어난 변동을 센다. 되풀이를 가리지 않으면 null (D2 AD-570)
- * @param repeatAtLeast 그 창 안의 변동이 이 수 이상일 때 걸린다 (이번 변동을 넣어 센다). repeatWithinDays 와 함께 있거나 함께 없다
+ *        적용일까지 (두 끝을 넣는다) 변동이 있었던 판을 센다. 되풀이를 가리지 않으면 null (D2 AD-570, AD-574)
+ * @param repeatAtLeast 그 창 안의 그런 판이 이 수 이상일 때 걸린다 (이번 판을 넣어 센다). repeatWithinDays 와 함께 있거나 함께 없다
  */
 public record RuleDefinition(String ruleNo, String label, int priority, List<RuleChangeKind> changeKinds,
         RuleSubject appliesTo, String targetType, List<RuleCondition> conditions, String actionText, int dueInDays,

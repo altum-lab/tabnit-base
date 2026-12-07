@@ -33,6 +33,17 @@ class EntityViews {
 
 	private final PackDefinitions packs;
 
+	/**
+	 * 이 요청에 그 Pack 의 원본의 글을 통째로 가리는가 (D2 AD-577, {@link Masking#hidesText}). Pack 의 식별자만 아는 곳이 쓴다.
+	 * 없는 Pack 이거나 쓸 수 없는 글자가 든 식별자면 가리지 않는다 (가릴 속성이 없다).
+	 */
+	boolean hidesText(String packId) {
+		if (packId == null || packId.isEmpty() || packId.indexOf('\u0000') >= 0) {
+			return false;
+		}
+		return Masking.hidesText(this.packs.find(packId));
+	}
+
 	EntityViews(EntityQuery entities, AttributeValueQuery values, PackDefinitions packs) {
 		this.entities = entities;
 		this.values = values;

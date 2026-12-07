@@ -95,9 +95,16 @@ class EntitiesController {
 		TreeSet<String> types = expand(pack, entityType == null ? List.of() : Arrays.asList(entityType));
 
 		AttributeMatch attribute = attributeOf(pack, request);
+		// 가릴 속성 (D2 AD-577): 가린 값 보기 권한이 없으면 그 속성의 값으로는 거르지 못하고, 검색어도 그 값과 견주지 않는다
+		// (값을 맞혀 볼 수 없게 한다).
+		java.util.SortedSet<String> hidden = Masking.hidden(pack);
+		if (attribute != null && hidden.contains(attribute.attributeName())) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", "attribute",
+					"속성 " + attribute.attributeName() + " 은(는) 가릴 속성입니다. 가린 값 보기 권한이 있어야 이 속성의 값으로 거릅니다.");
+		}
 
 		// 찾고 나누는 일은 core 가 한다. 여기서는 값을 확인해 넘긴다.
-		EntityPage found1 = this.search.search(packId, text, types, attribute, date, page.offset(), page.limit());
+		EntityPage found1 = this.search.search(packId, text, types, attribute, hidden, date, page.offset(), page.limit());
 		List<String> ids = found1.entities().stream().map(EntityRef::id).toList();
 		Map<String, EntityViews.Item> views = this.entityViews.items(ids, date);
 		List<EntityViews.Item> items = new ArrayList<>();

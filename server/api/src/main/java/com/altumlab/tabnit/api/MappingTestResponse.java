@@ -52,8 +52,7 @@ record MappingTestResponse(String outcome, String packId, String inputSourceId, 
 		int removed = 0;
 		if (mapping != null) {
 			for (IngestNotice notice : mapping.notices()) {
-				notices.add(new EditionSubmissionResponse.Notice(notice.kind(), notice.rowNo(), notice.code(),
-						notice.subject(), notice.detail(), EditionNotices.message(notice)));
+				notices.add(EditionSubmissionResponse.Notice.of(notice, Masking.hidesText(pack)));
 			}
 			for (ItemChange change : mapping.changes()) {
 				if (change.kind() == ChangeKind.ADDED) {

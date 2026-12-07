@@ -772,6 +772,42 @@ class PackLoaderTest {
         assertThat(definitions.find("p-rel")).isEmpty();
     }
 
+    // ── 가릴 속성 (카드 B-46, D6 5절 "가릴 속성", D2 AD-577) ────────────────────
+
+    @Test
+    void 속성에_가릴_속성의_표시를_적으면_그대로_읽히고_다시_읽어도_같다() throws IOException {
+        loader.load(pack("p-sensitive", 1, """
+                ex:A a owl:Class ; rdfs:label "가" ; tabnit:displayNameProperty ex:title .
+                ex:title a owl:DatatypeProperty ; rdfs:label "이름" ; rdfs:domain ex:A ; rdfs:range xsd:string .
+                ex:secret a owl:DatatypeProperty ; rdfs:label "가릴 것" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:sensitive true .
+                ex:open a owl:DatatypeProperty ; rdfs:label "보일 것" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:sensitive false .
+                """), LOADED_AT);
+        PackDefinition found = definitions.find("p-sensitive").orElseThrow();
+
+        assertThat(found.attributes()).extracting(AttributeDefinition::name, AttributeDefinition::sensitive)
+            .containsExactlyInAnyOrder(org.assertj.core.api.Assertions.tuple("title", false),
+                    org.assertj.core.api.Assertions.tuple("secret", true), org.assertj.core.api.Assertions.tuple("open", false));
+        assertThat(found.sensitiveAttributes()).containsExactly("secret");
+        assertThat(definitions.find("p-sensitive").orElseThrow()).isEqualTo(found);
+    }
+
+    @Test
+    void 가릴_속성을_표시_이름이나_지도를_묶는_속성으로_쓰거나_표시가_틀리면_어느_항목인지_알린다() throws IOException {
+        Path dir = pack("p-sensitive-bad", 1, """
+                ex:A a owl:Class ; rdfs:label "가" ; tabnit:displayNameProperty ex:title .
+                ex:title a owl:DatatypeProperty ; rdfs:label "이름" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:sensitive true .
+                ex:zone a owl:DatatypeProperty ; rdfs:label "구역" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:mapGroupLevel 1 ;
+                    tabnit:sensitive true .
+                ex:text a owl:DatatypeProperty ; rdfs:label "글" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:sensitive "true" .
+                ex:two a owl:DatatypeProperty ; rdfs:label "둘" ; rdfs:domain ex:A ; rdfs:range xsd:string ; tabnit:sensitive true , false .
+                """);
+        List<PackProblem> problems = problemsOf(dir);
+        assertThat(problems).extracting(PackProblem::item).containsExactly("text", "title", "two", "zone");
+        assertThat(problems.get(1).message()).contains("표시 이름").contains("A");
+        assertThat(problems.get(3).message()).contains("지도를 묶는");
+        assertThat(problems).allSatisfy(problem -> assertThat(problem.file()).isEqualTo("ontology.ttl"));
+    }
+
     // ── 지도를 묶는 단계 (카드 D-41, D6 5절 "지도를 묶는 속성", D2 AD-565) ────────────
 
     @Test

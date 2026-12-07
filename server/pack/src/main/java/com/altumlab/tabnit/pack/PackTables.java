@@ -42,11 +42,11 @@ final class PackTables {
                         PackImpactDirection.valueOf(rs.getString("impact_direction"))),
                 packId);
         List<AttributeDefinition> attributes = jdbc.query("""
-                select name, label, entity_type, value_format, map_group_level from pack_attribute
+                select name, label, entity_type, value_format, map_group_level, sensitive from pack_attribute
                 where pack_id = ? order by name collate "C\"""",
                 (rs, n) -> new AttributeDefinition(rs.getString("name"), rs.getString("label"),
                         rs.getString("entity_type"), ValueFormat.valueOf(rs.getString("value_format")),
-                        (Integer) rs.getObject("map_group_level")),
+                        (Integer) rs.getObject("map_group_level"), rs.getBoolean("sensitive")),
                 packId);
         List<LocalizedLabel> localizedLabels = jdbc.query("""
                 select name, language, label from pack_localized_label
@@ -219,10 +219,10 @@ final class PackTables {
         }
         for (AttributeDefinition attribute : pack.attributes()) {
             jdbc.update(
-                    "insert into pack_attribute (pack_id, name, label, entity_type, value_format, map_group_level)"
-                            + " values (?, ?, ?, ?, ?, ?)",
+                    "insert into pack_attribute (pack_id, name, label, entity_type, value_format, map_group_level, sensitive)"
+                            + " values (?, ?, ?, ?, ?, ?, ?)",
                     pack.packId(), attribute.name(), attribute.label(), attribute.entityType(),
-                    attribute.valueFormat().name(), attribute.mapGroupLevel());
+                    attribute.valueFormat().name(), attribute.mapGroupLevel(), attribute.sensitive());
         }
         for (LocalizedLabel label : pack.localizedLabels()) {
             jdbc.update("insert into pack_localized_label (pack_id, name, language, label) values (?, ?, ?, ?)",

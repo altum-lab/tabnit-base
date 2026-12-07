@@ -1,3 +1,4 @@
+import { Masked } from "./Masked";
 import { useEffect, useRef, useState } from "react";
 import { api, type ConstraintViolationList } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
@@ -198,7 +199,7 @@ export function ConstraintViolations({ packId, refreshKey }: Props) {
                           )}
                         </td>
                         <td data-testid="violation-value">
-                          {violation.valueEntity ? <EntityName entity={violation.valueEntity} /> : violation.value}
+                          {violation.masked ? <Masked /> : violation.valueEntity ? <EntityName entity={violation.valueEntity} /> : violation.value}
                         </td>
                         <td data-testid="violation-message">{violation.message}</td>
                         <td data-testid="violation-constraint">

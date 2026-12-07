@@ -75,7 +75,7 @@ class ConstraintViolationsController {
 
 	/** 규격의 ConstraintViolation. */
 	record Item(String severity, EntityViews.Item entity, String pathKind, String pathName, String pathLabel, String value,
-			EntityViews.Item valueEntity, String constraintKind, String constraintName, String message) {
+			EntityViews.Item valueEntity, String constraintKind, String constraintName, String message, boolean masked) {
 	}
 
 	@GetMapping("/api/v1/constraint-violations")
@@ -124,16 +124,22 @@ class ConstraintViolationsController {
 			labels.put(relationType.name(), relationType.label());
 		}
 		List<Item> items = new ArrayList<>();
+		// 가릴 속성 (D2 AD-577): 값과 문구를 주지 않는다. 어느 개체의 어느 속성이 어느 제약을 어겼는지는 준다.
+		java.util.SortedSet<String> hidden = Masking.hidden(pack);
 		for (ConstraintViolation violation : shown) {
+			boolean masked = EntityRegistrationController.masks(violation, hidden);
+			if (masked) {
+				Masking.noteMasked();
+			}
 			boolean named = violation.pathKind() == ConstraintViolation.PathKind.ATTRIBUTE
 					|| violation.pathKind() == ConstraintViolation.PathKind.RELATION;
 			items.add(new Item(violation.severity().name(),
 					violation.entityId() == null ? null : EntityViews.require(entities, violation.entityId(), "제약을 어긴 개체"),
 					violation.pathKind().name(), violation.pathName(), named ? labels.get(violation.pathName()) : null,
-					violation.value(),
+					masked ? null : violation.value(),
 					violation.valueEntityId() == null ? null
 							: EntityViews.require(entities, violation.valueEntityId(), "제약을 어긴 값의 개체"),
-					violation.constraintKind(), violation.constraintName(), violation.message()));
+					violation.constraintKind(), violation.constraintName(), masked ? Masking.MASKED_TEXT : violation.message(), masked));
 		}
 		return new ListResponse(packId, date.toString(), true, this.maxRows, data.entityCount(), data.relationCount(),
 				data.valueCount(), violations.size(), page.offset(), page.limit(), items);

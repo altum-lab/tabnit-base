@@ -72,6 +72,7 @@ class UnprocessedChangesController {
 		Map<LocalDate, Map<String, EntityViews.Item>> entitiesByDate = new TreeMap<>();
 		idsByDate.forEach((date, ids) -> entitiesByDate.put(date, this.entityViews.items(ids, date)));
 		InputSourceLabels labels = this.entityViews.inputSourceLabels();
+		boolean hide = this.entityViews.hidesText(packId);
 		List<Item> items = new ArrayList<>();
 		for (EditionProcessing.UnprocessedChange change : unprocessed) {
 			ChangeEvent event = change.event();
@@ -81,7 +82,7 @@ class UnprocessedChangesController {
 					edition.effectiveDate(), event.itemKey(), event.kind().name(), event.primaryEntityId(),
 					EntityViews.require(entitiesByDate.get(edition.effectiveDate()), event.primaryEntityId(), "주 개체"),
 					new EditionSubmissionResponse.Processing(event.status().name(), event.failedStage(),
-							event.failureCode(), EditionSubmissionResponse.Failure.of(change.failures()), 0)));
+							event.failureCode(), EditionSubmissionResponse.Failure.of(change.failures(), hide), 0)));
 		}
 		return new ListResponse(packId, items);
 	}
@@ -98,6 +99,7 @@ class UnprocessedChangesController {
 		String name = packId instanceof String text ? text : String.valueOf(packId);
 		AuditTrail.target("packId", name);
 		List<EditionSubmissionResponse.Retried> changes = new ArrayList<>();
+		boolean hide = this.entityViews.hidesText(name);
 		int processed = 0;
 		for (ProcessedChange change : this.processing.processPending(name)) {
 			if (!change.processed() && change.failedStage() == null) {
@@ -106,7 +108,7 @@ class UnprocessedChangesController {
 			}
 			processed += change.processed() ? 1 : 0;
 			changes.add(new EditionSubmissionResponse.Retried(change.changeEventId(), change.editionId(),
-					change.itemKey(), EditionSubmissionResponse.Processing.of(change)));
+					change.itemKey(), EditionSubmissionResponse.Processing.of(change, hide)));
 		}
 		AuditTrail.detail("reprocessed", Integer.toString(changes.size()));
 		AuditTrail.detail("processed", Integer.toString(processed));

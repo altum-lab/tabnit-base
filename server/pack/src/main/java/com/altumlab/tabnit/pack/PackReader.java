@@ -166,6 +166,8 @@ final class PackReader {
         List<DecisionTableDefinition> decisionTables = ontologyRead
                 ? DecisionTableReader.read(directory, prefix, attributes, relationTypes, rules, problems) : List.of();
 
+        checkSensitive(entityTypes, attributes, mappings, rules);
+
         if (!problems.isEmpty()) {
             // 같은 문제를 두 번 알리지 않고, 차례를 정해 둔다.
             TreeSet<PackProblem> ordered = new TreeSet<>(PackOrder.PROBLEMS);
@@ -304,9 +306,86 @@ final class PackReader {
                     ValueFormat format = s.oneOf(RDFS + "range", "rdfs:range", FORMATS,
                             "xsd:string, xsd:integer, xsd:decimal, xsd:date, xsd:boolean", name);
                     Integer mapGroupLevel = s.mapGroupLevel(name);
-                    s.rejectOthers(ONTOLOGY_FILE, name, RDF_TYPE, LABEL, RDFS + "domain", RDFS + "range", VOCAB + "mapGroupLevel");
-                    attributes.put(name, new AttributeDefinition(name, label, owner, format, mapGroupLevel));
+                    boolean sensitive = s.sensitive(name);
+                    s.rejectOthers(ONTOLOGY_FILE, name, RDF_TYPE, LABEL, RDFS + "domain", RDFS + "range", VOCAB + "mapGroupLevel",
+                            VOCAB + "sensitive");
+                    if (sensitive && mapGroupLevel != null) {
+                        problem(ONTOLOGY_FILE, name, "가릴 속성 (tabnit:sensitive true)은 지도를 묶는 속성 (tabnit:mapGroupLevel)으로 쓸 수"
+                                + " 없습니다: 묶음의 이름으로 값이 드러납니다. 둘 가운데 하나를 빼세요.");
+                        sensitive = false;
+                    }
+                    attributes.put(name, new AttributeDefinition(name, label, owner, format, mapGroupLevel, sensitive));
                 }
+            }
+        }
+    }
+
+    /**
+     * 가릴 속성 (D2 AD-577)을 값이 드러나는 자리에 쓰지 못하게 한다: 표시 이름으로 쓰는 속성 (개체가 나오는 모든 답에 실린다),
+     * 키의 열에서 읽는 속성 (키는 식별자에 들어간다), 가리지 않는 속성과 같은 열에서 읽는 속성, 조치의 기한을 세는 속성
+     * (기한이 그 값에서 정해진다), 담당자 배정의 범위 속성 (배정 표의 값과 담당자로 값이 정확히 드러난다).
+     * 규칙의 조건에 쓰는 것은 막지 않는다: 조치의 있고 없음은 가리지 않는다.
+     */
+    private void checkSensitive(Map<String, EntityTypeDefinition> entityTypes, Map<String, AttributeDefinition> attributes,
+            List<MappingDefinition> mappings, List<RuleDefinition> rules) {
+        for (EntityTypeDefinition type : entityTypes.values()) {
+            AttributeDefinition display = type.displayNameAttribute() == null ? null : attributes.get(type.displayNameAttribute());
+            if (display != null && display.sensitive()) {
+                problem(ONTOLOGY_FILE, display.name(), "가릴 속성 (tabnit:sensitive true)은 표시 이름으로 쓸 수 없습니다 (유형 " + type.name()
+                        + " 의 tabnit:displayNameProperty): 표시 이름은 개체가 나오는 모든 답에 실립니다. 표시를 빼거나 다른 속성을 표시"
+                        + " 이름으로 쓰세요.");
+            }
+        }
+        for (MappingDefinition mapping : mappings) {
+            TreeSet<String> keys = new TreeSet<>(PackOrder.STRINGS);
+            keys.addAll(mapping.itemKeyColumns());
+            if (mapping.primaryEntity() != null) {
+                keys.add(mapping.primaryEntity().keyColumn());
+            }
+            mapping.entities().forEach(entity -> keys.add(entity.keyColumn()));
+            mapping.relations().forEach(relation -> {
+                keys.add(relation.source().keyColumn());
+                keys.add(relation.target().keyColumn());
+            });
+            // 가리지 않는 속성이 읽는 열. 가릴 속성이 같은 열에서 읽으면 가리지 않는 쪽으로 값이 그대로 나간다.
+            TreeMap<String, String> openColumns = new TreeMap<>(PackOrder.STRINGS);
+            for (MappedEntity entity : mapping.entities()) {
+                for (MappedAttribute mapped : entity.attributes()) {
+                    AttributeDefinition attribute = attributes.get(mapped.attributeName());
+                    if (attribute != null && !attribute.sensitive()) {
+                        openColumns.putIfAbsent(mapped.column(), attribute.name());
+                    }
+                }
+            }
+            for (MappedEntity entity : mapping.entities()) {
+                for (MappedAttribute mapped : entity.attributes()) {
+                    AttributeDefinition attribute = attributes.get(mapped.attributeName());
+                    if (attribute != null && attribute.sensitive() && openColumns.containsKey(mapped.column())) {
+                        problem(ONTOLOGY_FILE, attribute.name(), "가릴 속성 (tabnit:sensitive true)을 가리지 않는 속성과 같은 열에서 읽을 수"
+                                + " 없습니다 (입력 자료 " + mapping.inputSourceId() + " 의 열 " + mapped.column() + " 을(를) 속성 "
+                                + openColumns.get(mapped.column()) + " 도 읽습니다): 그 속성으로 값이 그대로 나갑니다. 표시를 빼거나"
+                                + " 매핑을 고치세요.");
+                    }
+                    if (attribute != null && attribute.sensitive() && keys.contains(mapped.column())) {
+                        problem(ONTOLOGY_FILE, attribute.name(), "가릴 속성 (tabnit:sensitive true)은 키의 열에서 읽을 수 없습니다 (입력 자료 "
+                                + mapping.inputSourceId() + " 의 열 " + mapped.column() + "): 키는 개체와 항목의 식별자에 들어가 가릴 수"
+                                + " 없습니다. 표시를 빼거나 다른 열에서 읽으세요.");
+                    }
+                }
+            }
+        }
+        for (RuleDefinition rule : rules) {
+            AttributeDefinition scope = rule.assigneeScopeAttribute() == null ? null
+                    : attributes.get(rule.assigneeScopeAttribute());
+            if (scope != null && scope.sensitive()) {
+                problem(ONTOLOGY_FILE, scope.name(), "가릴 속성 (tabnit:sensitive true)은 담당자 배정의 범위 속성으로 쓸 수 없습니다 (규칙 "
+                        + rule.ruleNo() + " 의 tabnit:assigneeScopeProperty): 배정 표의 범위 값과 조치의 담당자로 값이 드러납니다."
+                        + " 표시를 빼거나 규칙을 고치세요.");
+            }
+            AttributeDefinition due = rule.dueFromAttribute() == null ? null : attributes.get(rule.dueFromAttribute());
+            if (due != null && due.sensitive()) {
+                problem(ONTOLOGY_FILE, due.name(), "가릴 속성 (tabnit:sensitive true)은 조치의 기한을 세는 속성으로 쓸 수 없습니다 (규칙 "
+                        + rule.ruleNo() + " 의 tabnit:dueFromProperty): 조치의 기한으로 값이 드러납니다. 표시를 빼거나 규칙을 고치세요.");
             }
         }
     }
@@ -771,6 +850,21 @@ final class PackReader {
             }
             problem(PACK_FILE, item, "tabnit:formatVersion 은 1 이상의 정수 하나여야 합니다 (따옴표 없이 적습니다)." + how);
             return 0;
+        }
+
+        /** 가릴 속성의 표시 (D2 AD-577). 적지 않았으면 false. 틀리면 문제를 남기고 false. */
+        boolean sensitive(String item) {
+            List<Node> objects = objects(VOCAB + "sensitive");
+            if (objects.isEmpty()) {
+                return false;
+            }
+            if (objects.size() == 1 && objects.get(0).isLiteral()
+                    && (XSD + "boolean").equals(objects.get(0).getLiteralDatatypeURI())
+                    && objects.get(0).getLiteralLexicalForm().matches("true|false")) {
+                return Boolean.parseBoolean(objects.get(0).getLiteralLexicalForm());
+            }
+            problem(ONTOLOGY_FILE, item, "tabnit:sensitive 는 true 나 false 하나여야 합니다 (따옴표 없이 적습니다). 예: tabnit:sensitive true");
+            return false;
         }
 
         /** 지도를 묶는 단계 (D2 AD-565). 적지 않았으면 null. 틀리면 문제를 남기고 null. */

@@ -22,7 +22,8 @@ class ConstraintViolationProblem extends ApiProblemException {
 	 * @param constraintName 그 제약이 딸린, 이름 있는 제약의 이름. 없으면 null
 	 * @param message 알리는 문구
 	 */
-	record Violation(String attribute, String value, String constraintKind, String constraintName, String message) {
+	record Violation(String attribute, String value, String constraintKind, String constraintName, String message,
+			boolean masked) {
 	}
 
 	ConstraintViolationProblem(String field, String detail, List<Violation> violations) {

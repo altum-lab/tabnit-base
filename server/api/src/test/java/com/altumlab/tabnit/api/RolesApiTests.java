@@ -209,7 +209,7 @@ class RolesApiTests {
 		this.mvc.perform(get("/api/v1/session").with(both))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("RULE_MANAGER", "FIELD_OFFICER")))
-			.andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.contains("READ", "ACTION_DECIDE", "PACK_MANAGE")));
+			.andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.contains("READ", "ACTION_DECIDE", "PACK_MANAGE", "SENSITIVE_READ")));
 	}
 
 	// ── 수용 기준 ─────────────────────────────────────────────────

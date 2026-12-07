@@ -259,7 +259,11 @@ function Definition({
         <tbody>
           {definition.attributes.map((attribute) => (
             <tr key={attribute.name} data-name={attribute.name}>
-              <td>{attribute.label}</td>
+              <td>
+                {attribute.label}
+                {/* 가릴 속성 (D2 AD-577): 가린 값 보기 권한이 없는 요청의 답에서 이 속성의 값이 가려진다. */}
+                {attribute.sensitive && <small data-testid="attribute-sensitive"> (가릴 속성)</small>}
+              </td>
               <td>
                 <code>{attribute.name}</code>
               </td>

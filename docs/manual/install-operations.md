@@ -112,7 +112,7 @@ bash install.sh token erp-loader READ,EDITION_WRITE 2027-12-31T00:00:00Z
 bash install.sh revoke-token erp-reader
 ```
 
-- 권한은 `READ` (보기), `EDITION_WRITE` (판 올리기), `ACTION_DECIDE` (조치 결정), `PACK_MANAGE` (Pack 관리), `CHANGE_MANAGE` (변동 관리), `AUDIT_READ` (감사 보기) 가운데 하나 이상을 쉼표로 이어 적는다. **읽기만 하게 하려면 `READ` 만 준다.** 사용자 관리와 시스템은 토큰에 주지 않는다.
+- 권한은 `READ` (보기), `EDITION_WRITE` (판 올리기), `ACTION_DECIDE` (조치 결정), `PACK_MANAGE` (Pack 관리), `CHANGE_MANAGE` (변동 관리), `AUDIT_READ` (감사 보기), `SENSITIVE_READ` (가린 값 보기) 가운데 하나 이상을 쉼표로 이어 적는다. `SENSITIVE_READ` 를 주지 않은 토큰의 답에서는 Pack 이 가릴 속성으로 적은 속성의 값이 가려진다 (앞서 만든 토큰에는 없다). **읽기만 하게 하려면 `READ` 만 준다.** 사용자 관리와 시스템은 토큰에 주지 않는다.
 - 만료일은 없어도 된다. 주면 그 때부터 쓰지 못한다.
 - **토큰의 값은 만들 때 화면에 한 번만 나온다** ("토큰의 값" 아래의 `tbn_` 로 시작하는 줄). 서버는 값을 저장하지 않는다: 잃어버리면 폐기하고 새 이름으로 다시 만든다. 값을 코드나 설정 파일에 적지 않는다.
 - 부르는 쪽은 요청마다 `Authorization: Bearer 값` 을 싣는다.

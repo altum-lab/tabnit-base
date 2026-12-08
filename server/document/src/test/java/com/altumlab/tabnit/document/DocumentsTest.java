@@ -398,6 +398,21 @@ class DocumentsTest {
         assertThat(this.documents.linkedEntities(id, LocalDate.parse("2026-05-01"))).containsExactly("e|P-01");
         // 다른 문서의 것은 닿지 않는다.
         assertThat(this.documents.openLinks("doc-period|절차서|PR-99")).isEmpty();
+
+        // 더 뒤의 확정된 개정이 있으면 앞의 개정은 확정하지 못한다. 확인을 기다리는 제안이 남은 개정도 그렇다.
+        String other = "doc-period|절차서|PR-02";
+        this.documents.register(revision("doc-period", "PR-02", "1", "2026-02-01"), bytes("건강 교육"), AT, "doc-writer");
+        this.documents.register(revision("doc-period", "PR-02", "2", "2026-03-01"), bytes("건강 교육"), AT, "doc-writer");
+        this.documents.proposeLinks(other, "2", List.of(name("e|P-03", "건강 교육"), name("e|P-08", "건강 교육")), AT);
+        assertThatThrownBy(() -> this.documents.confirmed(other, "2", "지어낸-입력자료", 5, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_LINKS_PENDING"));
+        this.documents.decide(other, "2", 1, false, null, null, AT, "doc-checker");
+        this.documents.confirmed(other, "2", "지어낸-입력자료", 5, AT, "doc-checker");
+        assertThatThrownBy(() -> this.documents.confirmed(other, "1", "지어낸-입력자료", 6, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_OUT_OF_ORDER"));
+        assertThat(this.documents.previousConfirmed(this.documents.revision(id, "4").orElseThrow()).orElseThrow().revisionNo()).isEqualTo("3");
+        assertThat(this.documents.previousConfirmed(this.documents.revision(id, "1").orElseThrow())).isEmpty();
+        assertThat(this.documents.revision(id, "4").orElseThrow().title()).isEqualTo("지어낸 절차서 PR-01");
     }
 
     @Test

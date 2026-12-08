@@ -157,10 +157,33 @@ class DocumentsApiTests {
 
 	/** 시험용 Pack 의 사본을 만들고 문서 통합의 것 (유형, 관계 유형, 매핑)을 더한다. 적재하지 않는다. */
 	private static Path copyWithDocuments(Path parent, String packId, java.util.function.UnaryOperator<String> change) throws IOException {
+		return copyWithDocuments(parent, packId, change, mapping(packId));
+	}
+
+	private static Path copyWithDocuments(Path parent, String packId, java.util.function.UnaryOperator<String> change, String mapping)
+			throws IOException {
 		Path copy = PackCopies.copyInto(parent, packId,
 				text -> text.contains("ex:운영지침 a owl:Class") ? change.apply(text) + ONTOLOGY_MORE : change.apply(text));
-		Files.writeString(copy.resolve("mappings/procedure-links.ttl"), mapping(packId), StandardCharsets.UTF_8);
+		Files.writeString(copy.resolve("mappings/procedure-links.ttl"), mapping, StandardCharsets.UTF_8);
 		return copy;
+	}
+
+	/** 사본을 그 매핑과 그 선언으로 적재하고, 선언을 읽힌 알림의 문구를 돌려준다. */
+	private List<String> declaredWith(String packId, String mapping, String declaration) throws IOException {
+		Path copy = copyWithDocuments(this.temp.resolve(String.valueOf(System.nanoTime())), packId, text -> text, mapping);
+		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(copy, java.time.Instant.parse("2026-07-01T00:00:00Z"));
+		Files.writeString(copy.resolve(DocumentBindings.FILE), declaration, StandardCharsets.UTF_8);
+		return this.bindings.refresh(this.definitions.find(packId).orElseThrow(), copy, java.time.Instant.parse("2026-07-01T00:00:00Z"))
+			.stream().map(com.altumlab.tabnit.pack.PackWarning::message).toList();
+	}
+
+	/** 개정 번호의 속성을 읽지 않는 매핑과 그것을 적지 않은 선언: 제목도 연결도 같은 개정은 바꾸는 것이 없다. */
+	private static String mappingWithoutRevision(String packId) {
+		return mapping(packId).replace("\"제목\" \"개정\" \"사업코드\"", "\"제목\" \"사업코드\"").replace(" ;\n        tabnit:attribute [ tabnit:property ex:절차서개정 ; tabnit:column \"개정\" ]", "");
+	}
+
+	private static String declarationWithoutRevision(String packId) {
+		return declaration(packId).replace("    doc:revisionProperty ex:절차서개정 ;\n", "");
 	}
 
 	/** 시험용 Pack 의 사본을 선언과 함께 적재한다: 적재한 뒤에 api 가 하는 것 (선언을 읽힌다)을 그대로 한다. */
@@ -580,15 +603,24 @@ class DocumentsApiTests {
 		this.processing.submit(packId, "program", "program-v1.csv", Files.readAllBytes(copy.resolve("data/program-v1.csv")),
 				java.time.LocalDate.parse("2026-01-01"));
 		String id = packId + "|절차서|PR-01";
-		upload(packId, "절차서", "PR-01", "지어낸 점검 절차서", "1", "2026-02-01",
-				"사업 P-01 과 감염병 대응 교육 사업을 다룬다".getBytes(StandardCharsets.UTF_8), WRITER).andExpect(status().isCreated());
+		// 제목에 쉼표와 따옴표가 있어도 그대로 들어간다.
+		String title = "지어낸, \"점검\" 절차서";
+		this.mvc.perform(multipart("/api/v1/documents").file(new MockMultipartFile("file", "PR-01.txt", "text/plain",
+				"사업 P-01 과 감염병 대응 교육 사업을 다룬다".getBytes(StandardCharsets.UTF_8))).param("packId", packId).param("documentType", "절차서")
+			.param("documentNo", "PR-01").param("title", title).param("revisionNo", "1").param("validFrom", "2026-02-01").with(WRITER).with(csrf()))
+			.andExpect(status().isCreated()).andExpect(jsonPath("$.revisions[0].title").value(title));
+		// 뒤 개정의 초안을 먼저 올려 문서의 제목이 바뀌어도, 확정하는 개정의 제목이 들어간다.
+		upload(packId, "절차서", "PR-01", "훗날의 제목", "9", "2026-09-01", "훗날의 글".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
 
 		// 보기 권한만으로는 확정하지 못한다.
 		confirm(id, "1", READER).andExpect(status().isForbidden());
 		confirm(id, "1", WRITER).andExpect(status().isOk())
 			.andExpect(jsonPath("$.editionId").value(packId + "|procedure-links|1"))
 			.andExpect(jsonPath("$.editionCreated").value(true))
-			.andExpect(jsonPath("$.changeCount").value(org.hamcrest.Matchers.greaterThan(0)))
+			// 문서의 행 하나와 연결의 행 둘이 변동이다. 건너뛴 행은 없다.
+			.andExpect(jsonPath("$.changeCount").value(3))
+			.andExpect(jsonPath("$.noticeCount").value(0))
 			.andExpect(jsonPath("$.asOf").value("2026-02-01"))
 			.andExpect(jsonPath("$.document.effectiveRevision.revisionNo").value("1"))
 			.andExpect(jsonPath("$.revisions[0].status").value("CONFIRMED"))
@@ -600,10 +632,14 @@ class DocumentsApiTests {
 		assertThat(documentLinks(id)).isEqualTo(engineRelations(packId, "PR-01"));
 		assertThat(new org.springframework.jdbc.core.JdbcTemplate(this.dataSource).queryForList("select attribute_name || '=' || value"
 				+ " from attribute_value where pack_id = ? and entity_id = ? and valid_to is null order by 1", String.class, packId, id))
-			.containsExactly("절차서개정=1", "절차서제목=지어낸 점검 절차서");
-		// 그 판은 변경 묶음이다: 다른 입력 자료의 것은 그대로다.
-		this.mvc.perform(get("/api/v1/editions").param("packId", packId).with(READER)).andExpect(status().isOk());
+			.containsExactly("절차서개정=1", "절차서제목=" + title);
+		// 그 판은 변경 묶음이다.
+		assertThat(new org.springframework.jdbc.core.JdbcTemplate(this.dataSource).queryForObject("select kind from edition where"
+				+ " pack_id = ? and input_source_id = 'procedure-links' and edition_no = 1", String.class, packId)).isEqualTo("PARTIAL");
 
+		// 훗날의 초안은 거둔다 (그보다 앞선 날의 개정을 이어서 올린다).
+		this.mvc.perform(post("/api/v1/document-revision-withdrawals").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"documentId\":\"" + id + "\",\"revisionNo\":\"9\"}").with(WRITER).with(csrf())).andExpect(status().isOk());
 		// 확정한 개정은 다시 확정하지도, 연결을 고치지도 못한다.
 		confirm(id, "1", WRITER).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_REVISION_NOT_DRAFT"));
 		this.mvc.perform(post("/api/v1/document-link-decisions").contentType(MediaType.APPLICATION_JSON)
@@ -624,8 +660,13 @@ class DocumentsApiTests {
 			.andExpect(status().isOk());
 
 		confirm(id, "2", WRITER).andExpect(status().isOk()).andExpect(jsonPath("$.editionId").value(packId + "|procedure-links|2"))
-			.andExpect(jsonPath("$.document.title").value("고친 점검 절차서"))
-			.andExpect(jsonPath("$.document.effectiveRevision.revisionNo").value("2"));
+			.andExpect(jsonPath("$.document.effectiveRevision.revisionNo").value("2"))
+			.andExpect(jsonPath("$.document.effectiveRevision.title").value("고친 점검 절차서"))
+			// 문서의 행 (제목과 개정 번호), 끝난 연결, 새 연결이 변동이다. 이어지는 연결은 변동이 아니다.
+			.andExpect(jsonPath("$.changeCount").value(3)).andExpect(jsonPath("$.noticeCount").value(0));
+		assertThat(jdbc.queryForList("select value || ' ' || valid_from || '~' || coalesce(valid_to::text, '') from attribute_value where"
+				+ " pack_id = ? and entity_id = ? and attribute_name = '절차서제목' order by valid_from", String.class, packId, id))
+			.containsExactly(title + " 2026-02-01~2026-03-01", "고친 점검 절차서 2026-03-01~");
 		// 이어지는 관계는 그대로, 끝난 관계는 새 개정의 유효 시작일이 종료일 (지우지 않는다), 새 관계는 그 날부터.
 		assertThat(engineRelations(packId, "PR-01")).containsExactly("P-01 2026-02-01~", "P-02 2026-02-01~2026-03-01", "P-03 2026-03-01~");
 		assertThat(documentLinks(id)).isEqualTo(engineRelations(packId, "PR-01"));
@@ -668,6 +709,35 @@ class DocumentsApiTests {
 	}
 
 	@Test
+	void 앞_개정과_제목도_연결도_같은_개정은_판을_만들지_않고_그_문서의_앞_개정의_판을_적는다() throws Exception {
+		String packId = "doc-api-same";
+		assertThat(declaredWith(packId, mappingWithoutRevision(packId), declarationWithoutRevision(packId))).isEmpty();
+		this.processing.submit(packId, "program", "program-v1.csv", Files.readAllBytes(PackCopies.SOURCE.resolve("data/program-v1.csv")),
+				java.time.LocalDate.parse("2026-01-01"));
+		String id = packId + "|절차서|PR-01";
+		byte[] text = "사업 P-01 을 다룬다".getBytes(StandardCharsets.UTF_8);
+		upload(packId, "절차서", "PR-01", "같은 제목", "1", "2026-02-01", text, WRITER).andExpect(status().isCreated());
+		confirm(id, "1", WRITER).andExpect(status().isOk()).andExpect(jsonPath("$.editionId").value(packId + "|procedure-links|1"));
+		// 그 사이에 다른 문서가 그 입력 자료의 판을 만든다.
+		upload(packId, "절차서", "PR-02", "다른 문서", "1", "2026-02-10", "사업 P-02 를 다룬다".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		confirm(packId + "|절차서|PR-02", "1", WRITER).andExpect(status().isOk())
+			.andExpect(jsonPath("$.editionId").value(packId + "|procedure-links|2"));
+
+		upload(packId, "절차서", "PR-01", "같은 제목", "2", "2026-03-01", text, WRITER).andExpect(status().isCreated());
+		upload(packId, "절차서", "PR-01", "같은 제목", "3", "2026-04-01", text, WRITER).andExpect(status().isCreated());
+		// 뒤의 개정을 먼저 확정한다: 바꾸는 것이 없어 판이 생기지 않고, 적는 판은 이 문서의 앞 개정의 것이다 (다른 문서의 것이 아니다).
+		confirm(id, "3", WRITER).andExpect(status().isOk()).andExpect(jsonPath("$.editionCreated").value(false))
+			.andExpect(jsonPath("$.changeCount").value(0)).andExpect(jsonPath("$.editionId").value(packId + "|procedure-links|1"))
+			.andExpect(jsonPath("$.document.effectiveRevision.revisionNo").value("3"));
+		assertThat(engineRelations(packId, "PR-01")).containsExactly("P-01 2026-02-01~");
+		assertThat(documentLinks(id)).isEqualTo(engineRelations(packId, "PR-01"));
+		// 그 뒤에 앞선 날의 개정은 확정하지 못한다: 연결의 기간이 거꾸로 닫히지 않는다.
+		confirm(id, "2", WRITER).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_REVISION_OUT_OF_ORDER"));
+		assertThat(documentLinks(id)).containsExactly("P-01 2026-02-01~");
+	}
+
+	@Test
 	void 확정된_연결의_표를_읽을_수_없는_매핑의_선언은_받지_않는다() throws Exception {
 		String packId = "doc-api-layout";
 		Path copy = declared(packId, text -> text);
@@ -679,20 +749,28 @@ class DocumentsApiTests {
 		assertThat(layout.itemColumn()).isEqualTo("항목");
 		assertThat(layout.targetColumns()).containsExactly(java.util.Map.entry("의료사업", "사업코드"));
 
-		// 주 개체가 문서 유형이 아닌 입력 자료, 그 관계를 만들지 않는 입력 자료.
+		// 주 개체가 문서 유형이 아닌 입력 자료, 없는 입력 자료.
 		java.util.function.Function<String, List<String>> problems = source -> DocumentBindings
 			.check(new com.altumlab.tabnit.document.DocumentBinding(good.documentType(), source, good.titleProperty(), good.revisionProperty(),
 					good.targets()), definition)
 			.stream().map(com.altumlab.tabnit.document.BindingInvalidException.Problem::message).toList();
 		assertThat(problems.apply("guideline-program")).anyMatch(message -> message.contains("주 개체"));
 		assertThat(problems.apply("없는-자료")).anyMatch(message -> message.contains("매핑에 없는"));
-		// 개정 번호의 속성을 매핑이 읽지 않으면 알린다. 가리킬 유형의 관계가 매핑에 없으면 알린다.
-		assertThat(DocumentBindings.check(new com.altumlab.tabnit.document.DocumentBinding(good.documentType(), good.inputSource(),
-				good.titleProperty(), "절차서제목2", good.targets()), definition)).isNotEmpty();
-		assertThat(DocumentBindings.check(new com.altumlab.tabnit.document.DocumentBinding(good.documentType(), good.inputSource(),
-				good.titleProperty(), good.revisionProperty(), List.of(new com.altumlab.tabnit.document.DocumentBinding.Target("협력기관",
-						"절차서가다룸", List.of(com.altumlab.tabnit.document.DocumentBinding.ENTITY_KEY), List.of()))), definition))
-			.extracting(com.altumlab.tabnit.document.BindingInvalidException.Problem::message).isNotEmpty();
+
+		// 매핑이 표에 없는 것을 읽으면 받지 않는다: 확정마다 판 올리기가 거부하거나 행을 건너뛰게 된다.
+		assertThat(declaredWith("doc-api-layout-a", mapping("doc-api-layout-a").replace("\"사업코드\" )", "\"사업코드\" \"비고\" )"),
+				declaration("doc-api-layout-a"))).anyMatch(message -> message.contains("\"비고\""));
+		assertThat(declaredWith("doc-api-layout-b", mapping("doc-api-layout-b").replace("tabnit:itemKeyColumns ( \"항목\" )",
+				"tabnit:itemKeyColumns ( \"절차서번호\" )"), declaration("doc-api-layout-b"))).anyMatch(message -> message.contains("항목의 키"));
+		// 선언에 없는 속성을 읽는 매핑 (개정 번호를 선언하지 않았는데 매핑은 읽는다).
+		assertThat(declaredWith("doc-api-layout-c", mapping("doc-api-layout-c"), declarationWithoutRevision("doc-api-layout-c")))
+			.anyMatch(message -> message.contains("선언에 없는 속성 절차서개정"));
+		// 선언한 개정 번호의 속성을 읽지 않는 매핑.
+		assertThat(declaredWith("doc-api-layout-d", mappingWithoutRevision("doc-api-layout-d"), declaration("doc-api-layout-d")))
+			.anyMatch(message -> message.contains("절차서개정") && message.contains("읽지 않습니다"));
+		// 맞는 짝은 알림이 없다.
+		assertThat(declaredWith("doc-api-layout-e", mappingWithoutRevision("doc-api-layout-e"), declarationWithoutRevision("doc-api-layout-e")))
+			.isEmpty();
 		assertThat(copy).exists();
 	}
 

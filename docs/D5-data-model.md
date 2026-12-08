@@ -1122,6 +1122,8 @@ connect 는 엔진 밖의 모듈이다 (밖의 시스템에 붙는 코드). [AD-
 | `registered_at`, `registered_by`, `confirmed_at`, `confirmed_by`, `withdrawn_at`, `withdrawn_by` | 올린 때와 사람, 확정한 때와 사람, 거둔 때와 사람 |
 | `input_source_id`, `edition_no` | 확정하며 넘긴 판 (D3 8-1절). 확정 전에는 비어 있다 |
 
+`document_revision.title` (변경 파일 `V65__document_revision_title.sql`, 카드 M-06): **그 개정을 올릴 때 적은 제목.** 확정할 때 엔진에 넘기는 제목은 이것이다. `document.title` 은 마지막으로 올린 개정의 제목이다 (목록과 찾기에 쓴다): 뒤 개정의 초안을 올린 뒤에 앞 개정을 확정해도 앞 개정의 제목이 들어간다 [AD-603].
+
 ### document_fragment — 조각
 
 | 열 | 뜻 |

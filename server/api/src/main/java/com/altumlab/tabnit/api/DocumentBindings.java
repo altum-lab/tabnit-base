@@ -234,17 +234,53 @@ final class DocumentBindings {
 		String keyColumn = mapping.primaryEntity().keyColumn();
 		String titleColumn = null;
 		String revisionColumn = null;
+		// 표는 문서의 제목 (과 개정 번호)과 선언한 연결만 담는다. 매핑이 그 밖의 것을 읽으면 그 열이 표에 없어 판 올리기가
+		// 거부하거나 행을 건너뛴다: 선언을 읽을 때 막는다.
+		if (mapping.qualityThreshold() != null) {
+			problems.add(new BindingInvalidException.Problem(item, source + "에 품질의 기준 (tabnit:qualityThreshold)이 있습니다. 기준에 못"
+					+ " 미친 행은 들어가지 않아 문서의 연결과 어긋납니다: 이 입력 자료에서는 빼세요."));
+		}
 		for (com.altumlab.tabnit.pack.MappedEntity entity : mapping.entities()) {
 			if (!entity.entityType().equals(binding.documentType()) || !entity.keyColumn().equals(keyColumn)) {
+				problems.add(new BindingInvalidException.Problem(item, source + "이 문서 유형이 아닌 개체 (" + entity.entityType()
+						+ ")의 속성을 읽습니다. 이 입력 자료의 tabnit:entity 는 문서 유형 하나만 적으세요."));
 				continue;
 			}
 			for (com.altumlab.tabnit.pack.MappedAttribute attribute : entity.attributes()) {
-				if (attribute.attributeName().equals(binding.titleProperty())) {
+				boolean title = attribute.attributeName().equals(binding.titleProperty());
+				boolean revision = attribute.attributeName().equals(binding.revisionProperty());
+				if (!title && !revision) {
+					problems.add(new BindingInvalidException.Problem(item, source + "이 선언에 없는 속성 " + attribute.attributeName()
+							+ " 을(를) 읽습니다. 이 입력 자료는 제목 (doc:titleProperty)과 개정 번호 (doc:revisionProperty)의 속성만 읽게"
+							+ " 하세요."));
+					continue;
+				}
+				if (attribute.validFromColumn() != null || attribute.validToColumn() != null) {
+					problems.add(new BindingInvalidException.Problem(item, source + "의 속성 " + attribute.attributeName() + " 에 유효기간의"
+							+ " 열이 있습니다. 그 기간은 개정의 유효 시작일이 정합니다: 그 열을 빼세요."));
+				}
+				if (definition.attributes().stream().anyMatch(one -> one.name().equals(attribute.attributeName())
+						&& one.valueFormat() != com.altumlab.tabnit.pack.ValueFormat.STRING)) {
+					problems.add(new BindingInvalidException.Problem(item, "속성 " + attribute.attributeName() + " 의 형식이 글자가 아닙니다."
+							+ " 제목과 개정 번호는 글자 (xsd:string)의 속성이어야 합니다."));
+				}
+				if (title) {
 					titleColumn = attribute.column();
 				}
-				if (attribute.attributeName().equals(binding.revisionProperty())) {
+				else {
 					revisionColumn = attribute.column();
 				}
+			}
+		}
+		if (mapping.relations().size() != binding.targets().size()) {
+			problems.add(new BindingInvalidException.Problem(item, source + "의 관계가 " + mapping.relations().size() + "개인데 선언의"
+					+ " 가리킬 유형은 " + binding.targets().size() + "개입니다. 이 입력 자료의 tabnit:relation 은 doc:target 마다 하나씩만"
+					+ " 적으세요."));
+		}
+		for (DocumentBinding.Target target : binding.targets()) {
+			if (target.entityType().equals(binding.documentType())) {
+				problems.add(new BindingInvalidException.Problem(item, "가리킬 유형이 문서 유형 " + binding.documentType()
+						+ " 자신입니다. 문서가 문서를 가리키는 연결은 받지 않습니다 (자기 자신을 가리키는 행은 들어가지 않습니다)."));
 			}
 		}
 		if (titleColumn == null) {
@@ -291,6 +327,12 @@ final class DocumentBindings {
 		if (used.size() != targetColumns.size() + 1 + (titleColumn == null ? 0 : 1) + (revisionColumn == null ? 0 : 1)) {
 			problems.add(new BindingInvalidException.Problem(item, source + "에서 문서 번호, 제목, 개정 번호, 가리키는 개체의 키가 같은 열을"
 					+ " 함께 씁니다. 열을 따로 적으세요."));
+		}
+		for (String column : mapping.requiredColumns()) {
+			if (!used.contains(column) && !column.equals(itemColumn)) {
+				problems.add(new BindingInvalidException.Problem(item, source + "이 있어야 한다고 적은 열 \"" + column + "\" 은(는) 문서 번호,"
+						+ " 제목, 개정 번호, 가리키는 개체의 키, 항목의 키 어느 것도 아닙니다. tabnit:requiredColumns 에서 빼세요."));
+			}
 		}
 		if (problems.size() > before) {
 			return null;

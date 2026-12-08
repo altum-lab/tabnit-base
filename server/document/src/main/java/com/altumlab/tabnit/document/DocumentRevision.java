@@ -15,11 +15,12 @@ import java.time.LocalDate;
  * @param editionNo 그 판의 번호. 확정 전에는 null
  * @param extraction 원문에서 글자를 뽑은 결과
  * @param extractionReason 뽑지 못한 까닭의 코드. 뽑았으면 null
+ * @param title 이 개정을 올릴 때 적은 제목. 확정하면 이 제목이 엔진에 들어간다
  */
 public record DocumentRevision(String documentId, String revisionNo, LocalDate validFrom, Status status, String storeKind,
         String storageKey, String sha256, long sizeBytes, String mediaType, String fileName, Instant registeredAt, String registeredBy,
         Instant confirmedAt, String confirmedBy, String inputSourceId, Integer editionNo, TextExtraction.Outcome extraction,
-        String extractionReason) {
+        String extractionReason, String title) {
 
     /** 개정의 상태: 초안 (올렸다), 확정 (판으로 넘겼다), 거둠 (초안을 버렸다). */
     public enum Status {

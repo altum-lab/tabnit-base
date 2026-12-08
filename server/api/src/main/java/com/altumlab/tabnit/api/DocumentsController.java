@@ -90,7 +90,7 @@ class DocumentsController {
 	/** 규격의 DocumentRevision. */
 	record Revision(String revisionNo, String validFrom, String status, String storeKind, String sha256, long sizeBytes, String mediaType,
 			String fileName, String registeredAt, String registeredBy, String confirmedAt, String confirmedBy, String editionId,
-			String extraction, String extractionReason, int fragmentCount) {
+			String extraction, String extractionReason, int fragmentCount, String title) {
 
 		static Revision of(DocumentView view, DocumentRevision revision) {
 			Document document = view.document();
@@ -101,7 +101,8 @@ class DocumentsController {
 					// 판의 식별자의 꼴은 다른 답과 같다: Pack|입력 자료|판 번호.
 					revision.editionNo() == null ? null
 							: document.packId() + "|" + revision.inputSourceId() + "|" + revision.editionNo(),
-					revision.extraction().name(), revision.extractionReason(), view.fragmentCount(revision.revisionNo()));
+					revision.extraction().name(), revision.extractionReason(), view.fragmentCount(revision.revisionNo()),
+					revision.title());
 		}
 	}
 
@@ -361,12 +362,14 @@ class DocumentsController {
 				}
 				requireTarget(documents, id, entityId);
 				AuditTrail.detail("entityId", entityId);
-				documents.addLink(id, no, entityId, comment, this.clock.instant(), authentication.getName());
+				// 확정이 판을 처리하는 사이에 연결이 바뀌지 않게, 확정과 같은 차례로 한다.
+				this.confirmations.exclusively(
+						() -> documents.addLink(id, no, entityId, comment, this.clock.instant(), authentication.getName()));
 			}
 			else {
 				AuditTrail.detail("proposalNo", proposal.toString());
-				documents.decide(id, no, (Integer) proposal, "CONFIRM".equals(decision), entityId, comment, this.clock.instant(),
-						authentication.getName());
+				this.confirmations.exclusively(() -> documents.decide(id, no, (Integer) proposal, "CONFIRM".equals(decision), entityId,
+						comment, this.clock.instant(), authentication.getName()));
 			}
 		}
 		catch (DocumentRejectedException e) {
@@ -401,7 +404,8 @@ class DocumentsController {
 	// ── 개정의 확정 (기능 6-5) ───────────────────────────────────────────────
 
 	/** 규격의 DocumentRevisionConfirmation. */
-	record Confirmation(String asOf, Item document, List<Revision> revisions, String editionId, boolean editionCreated, int changeCount) {
+	record Confirmation(String asOf, Item document, List<Revision> revisions, String editionId, boolean editionCreated, int changeCount,
+			int noticeCount) {
 	}
 
 	@PostMapping(CONFIRMATIONS_PATH)
@@ -423,7 +427,7 @@ class DocumentsController {
 		LocalDate asOf = outcome.revision().validFrom();
 		Detail detail = Detail.of(asOf, documents.find(id, asOf).orElseThrow(DocumentsController::notFound));
 		return new Confirmation(detail.asOf(), detail.document(), detail.revisions(), outcome.editionId(), outcome.editionCreated(),
-				outcome.changeCount());
+				outcome.changeCount(), outcome.skippedRows());
 	}
 
 	@PostMapping(WITHDRAWALS_PATH)
@@ -435,7 +439,8 @@ class DocumentsController {
 		AuditTrail.target("documentId", id);
 		AuditTrail.target("revisionNo", no);
 		try {
-			documents.withdraw(id, no, this.clock.instant(), authentication.getName());
+			// 확정하는 도중의 개정을 거두지 못하게, 확정과 같은 차례로 한다.
+			this.confirmations.exclusively(() -> documents.withdraw(id, no, this.clock.instant(), authentication.getName()));
 		}
 		catch (DocumentRejectedException e) {
 			throw rejected(e);
@@ -450,7 +455,9 @@ class DocumentsController {
 	private static ApiProblemException rejected(DocumentRejectedException e) {
 		HttpStatus status = switch (e.code()) {
 			case "DOCUMENT_REVISION_NOT_FOUND", "DOCUMENT_LINK_NOT_FOUND" -> HttpStatus.NOT_FOUND;
-			case "DOCUMENT_REVISION_EXISTS", "DOCUMENT_REVISION_NOT_DRAFT", "DOCUMENT_LINK_EXISTS" -> HttpStatus.CONFLICT;
+			case "DOCUMENT_REVISION_EXISTS", "DOCUMENT_REVISION_NOT_DRAFT", "DOCUMENT_LINK_EXISTS", "DOCUMENT_LINKS_PENDING",
+					"DOCUMENT_REVISION_OUT_OF_ORDER" ->
+				HttpStatus.CONFLICT;
 			default -> HttpStatus.BAD_REQUEST;
 		};
 		return new ApiProblemException(status, e.code(), e.field(), e.getMessage());

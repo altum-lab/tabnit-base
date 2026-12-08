@@ -581,6 +581,18 @@ class RuleDraftsApiTests {
 		assertThat(JsonPath.<List<Object>>read(body(get("/api/v1/unprocessed-changes").param("packId", packId), AUTHOR),
 				"$.changes")).isEmpty();
 
+		// 낡은 섀도를 거둔다: 거둬지고 기록이 지워진다. 답은 낡았다는 것이다 (카드 B-48, D2 AD-584).
+		send(call("/api/v1/rule-draft-shadow-stops", Map.of("packId", packId)), AUTHOR).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_PACK_CHANGED")));
+		org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(this.dataSource);
+		assertThat(jdbc.queryForObject("select status from rule_draft where pack_id = ?", String.class, packId)).isEqualTo("APPROVED");
+		assertThat(jdbc.queryForObject("select count(*) from shadow_evaluation where pack_id = ?", Integer.class, packId)).isZero();
+		// 낡은 작업 사본은 다시 걸지도 배포하지도 못한다.
+		send(call("/api/v1/rule-draft-shadows", Map.of("packId", packId)), REVIEWER).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_PACK_CHANGED")));
+		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_PACK_CHANGED")));
+
 		// 버리면 섀도의 기록이 없다.
 		send(call("/api/v1/rule-draft-discards", Map.of("packId", packId)), AUTHOR).andExpect(status().isOk());
 		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR),
@@ -611,7 +623,9 @@ class RuleDraftsApiTests {
 		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(pack, java.time.Instant.parse("2026-03-02T00:00:00Z"), null,
 				"rw-loader");
 
-		// 열 때, 고칠 때, 검토를 청할 때 모두 같은 까닭이다 (정의가 읽히지 않는다는 엉뚱한 오류가 아니다).
+		// 열 때, 고칠 때, 검토를 청할 때, 사전 점검을 볼 때 모두 같은 까닭이다.
+		send(call("/api/v1/rule-draft-checks", Map.of("packId", packId)), AUTHOR).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_PACK_CHANGED")));
 		send(get("/api/v1/rule-draft").param("packId", packId), AUTHOR).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.code", is("RULE_DRAFT_PACK_CHANGED")))
 			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("99.0.0")));
@@ -670,9 +684,11 @@ class RuleDraftsApiTests {
 		assertThat(failed).isNotEmpty().containsOnly("RULE_FAILED");
 		// 실패한 평가는 차이를 적지 않는다 (견줄 섀도의 조치가 없다). 실제의 조치의 수는 적힌다.
 		assertThat(JsonPath.<List<Object>>read(evaluations, "$.evaluations[?(@.outcome == 'FAILED')].differences[*]")).isEmpty();
-		assertThat(JsonPath.<List<Integer>>read(evaluations, "$.evaluations[?(@.outcome == 'FAILED')].actualCount")).allMatch(count -> count >= 0);
+		assertThat(JsonPath.<List<Integer>>read(evaluations, "$.evaluations[*].actualCount").stream().mapToInt(Integer::intValue).sum())
+			.isEqualTo(JsonPath.<Integer>read(body(get("/api/v1/actions").param("packId", packId), AUTHOR), "$.total"));
 		// 섀도에서 배포하려 하면 사전 점검이 막는다 (그 규칙으로는 저장된 변동이 실패한다): 적재된 규칙은 그대로다.
-		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isConflict());
+		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("RULE_DRAFT_CHECK_FAILED")));
 		assertThat(JsonPath.<List<Integer>>read(body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR), "$.rules[*].dueInDays"))
 			.doesNotContain(Integer.MAX_VALUE);
 	}
@@ -710,9 +726,10 @@ class RuleDraftsApiTests {
 			.queryForObject("select status from rule_draft where pack_id = ?", String.class, packId)).isEqualTo("APPROVED");
 		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR), "$.total"))
 			.isZero();
+		org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(this.dataSource);
+		assertThat(jdbc.queryForObject("select count(*) from shadow_evaluation where pack_id = ?", Integer.class, packId)).isZero();
 		upload(pack, packId, EDITIONS[5]);
-		assertThat(JsonPath.<Integer>read(body(get("/api/v1/rule-draft-shadow-evaluations").param("packId", packId), AUTHOR), "$.total"))
-			.isZero();
+		assertThat(jdbc.queryForObject("select count(*) from shadow_evaluation where pack_id = ?", Integer.class, packId)).isZero();
 		// 읽지 못하는 작업 사본은 버릴 수 있다.
 		send(call("/api/v1/rule-draft-discards", Map.of("packId", packId)), AUTHOR).andExpect(status().isOk());
 	}

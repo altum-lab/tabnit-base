@@ -1120,7 +1120,7 @@ export interface paths {
         put?: never;
         /**
          * 섀도를 거둔다
-         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 작업 사본은 승인된 상태로 돌아가고 섀도 평가의 기록은 지운다. 섀도가 아니면 409 (RULE_DRAFT_NOT_SHADOW)
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 작업 사본은 승인된 상태로 돌아가고 섀도 평가의 기록은 지운다. 섀도가 아니면 409 (RULE_DRAFT_NOT_SHADOW). 거둔 뒤에 답에 넣을 작업 사본이 낡았거나 (RULE_DRAFT_PACK_CHANGED) 읽히지 않으면 (RULE_DRAFT_UNREADABLE) 409 이고, 그때에도 섀도는 거둬져 있다
          */
         post: operations["stopRuleDraftShadow"];
         delete?: never;
@@ -6394,6 +6394,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -7083,6 +7084,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

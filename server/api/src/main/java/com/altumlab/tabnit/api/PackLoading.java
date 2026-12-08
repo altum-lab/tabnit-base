@@ -56,6 +56,45 @@ class PackLoading {
 	/** 승인을 요구하는 설치인가. 설치 설정 tabnit.pack-load.approval-required (D7 10절 "적재의 승인", D2 AD-498). */
 	private final boolean approvalRequired;
 
+	private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(PackLoading.class);
+
+	/** 문서 통합의 선언을 읽는 것 (D6 9-1절, 카드 M-05). 문서 통합이 꺼져 있으면 아무 일도 하지 않는다. 붙이지 않았으면 null. */
+	private DocumentBindings documentBindings;
+
+	/** 적재한 정의를 읽는다: 선언을 정의와 맞춰 보는 데 쓴다. */
+	private final com.altumlab.tabnit.pack.PackDefinitions definitions;
+
+	/** 적재한 뒤에 문서 통합의 선언을 읽게 한다. */
+	PackLoading withDocumentBindings(DocumentBindings bindings) {
+		this.documentBindings = bindings;
+		return this;
+	}
+
+	/**
+	 * 적재가 된 뒤에 그 폴더의 문서 통합의 선언 (documents.ttl)을 읽힌다. 엔진은 그 파일을 모른다 (D2 AD-599): 선언이 틀려도
+	 * 적재는 그대로 되고, 틀린 곳은 적재의 알림에 더해 돌려준다.
+	 */
+	private PackLoadResult withDeclaration(Path folder, PackLoadResult result) {
+		if (this.documentBindings == null || !this.documentBindings.enabled()) {
+			return result;
+		}
+		List<com.altumlab.tabnit.pack.PackWarning> more;
+		try {
+			more = this.documentBindings.refresh(this.definitions.find(result.packId()).orElseThrow(), folder, this.clock.instant());
+		}
+		catch (RuntimeException e) {
+			// Pack 은 이미 적재됐다: 선언을 읽다 난 오류로 적재의 답을 잃지 않는다. 오류는 기록에 남기고 알림으로 준다.
+			LOG.error("문서 통합의 선언을 읽지 못했습니다: Pack {}", result.packId(), e);
+			more = this.documentBindings.failed(result.packId());
+		}
+		if (more.isEmpty()) {
+			return result;
+		}
+		List<com.altumlab.tabnit.pack.PackWarning> warnings = new ArrayList<>(result.warnings());
+		warnings.addAll(more);
+		return new PackLoadResult(result.packId(), result.outcome(), warnings, result.signatureVerified());
+	}
+
 	PackLoading(DataSource dataSource, Clock clock, String packsDirectory, EditionProcessing processing) {
 		this(dataSource, clock, packsDirectory, processing, PackSignaturePolicy.none());
 	}
@@ -75,6 +114,7 @@ class PackLoading {
 			PackSignaturePolicy signaturePolicy, boolean approvalRequired) {
 		this.approvalRequired = approvalRequired;
 		this.loader = new PackLoader(dataSource, signaturePolicy);
+		this.definitions = new com.altumlab.tabnit.pack.PackDefinitions(dataSource);
 		this.editions = new EditionRecords(dataSource);
 		this.clock = clock;
 		this.packsDirectory = packsDirectory == null ? "" : packsDirectory;
@@ -110,8 +150,8 @@ class PackLoading {
 		requireUnmaskingAllowed(check(packId));
 		// 적재한 때는 차례를 잡은 뒤에 읽는다.
 		// 판이 들어온 입력 자료의 매핑만 막는다. 그 Pack 의 판 처리가 끝난 뒤에 묻는다 (D2 AD-142, AD-159).
-		return inTurn(packId, folder -> this.loader.load(folder, this.clock.instant(),
-				this.editions.inputSourcesWithEditions(packId), loadedBy));
+		return inTurn(packId, folder -> withDeclaration(folder, this.loader.load(folder, this.clock.instant(),
+				this.editions.inputSourcesWithEditions(packId), loadedBy)));
 	}
 
 	/**
@@ -151,8 +191,8 @@ class PackLoading {
 	 * @throws com.altumlab.tabnit.pack.PackLoadRequestRejectedException 그 요청을 승인할 수 없을 때
 	 */
 	PackLoadResult loadApproved(String packId, int requestSeq, String approvedBy) {
-		return inTurn(packId, folder -> this.loader.loadApproved(folder, this.clock.instant(),
-				this.editions.inputSourcesWithEditions(packId), requestSeq, approvedBy));
+		return inTurn(packId, folder -> withDeclaration(folder, this.loader.loadApproved(folder, this.clock.instant(),
+				this.editions.inputSourcesWithEditions(packId), requestSeq, approvedBy)));
 	}
 
 	// ── 앞의 버전으로 되돌리기 (카드 B-36, D7 "앞의 버전으로 되돌리기", D2 AD-540) ─────────────────

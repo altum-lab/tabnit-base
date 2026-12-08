@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.altumlab.tabnit.document.Document;
+import com.altumlab.tabnit.document.DocumentLinkProposal;
+import com.altumlab.tabnit.document.DocumentBinding;
 import com.altumlab.tabnit.document.DocumentPage;
 import com.altumlab.tabnit.document.DocumentRejectedException;
 import com.altumlab.tabnit.document.DocumentRevision;
@@ -51,6 +53,13 @@ class DocumentsController {
 
 	static final String FRAGMENTS_PATH = "/api/v1/document-fragments";
 
+	static final String LINKS_PATH = "/api/v1/document-links";
+
+	static final String LINK_DECISIONS_PATH = "/api/v1/document-link-decisions";
+
+	/** 설명의 길이의 한도 (글자). */
+	static final int MAX_COMMENT = 500;
+
 	private final DocumentIntegration integration;
 
 	private final PackDefinitions packs;
@@ -59,7 +68,14 @@ class DocumentsController {
 
 	private final ZoneId installationZone;
 
-	DocumentsController(DocumentIntegration integration, PackDefinitions packs, Clock clock, ZoneId installationZone) {
+	private final DocumentBindings bindings;
+
+	private final com.altumlab.tabnit.core.EntityQuery entities;
+
+	DocumentsController(DocumentIntegration integration, PackDefinitions packs, Clock clock, ZoneId installationZone,
+			DocumentBindings bindings, com.altumlab.tabnit.core.EntityQuery entities) {
+		this.bindings = bindings;
+		this.entities = entities;
 		this.integration = integration;
 		this.packs = packs;
 		this.clock = clock;
@@ -151,12 +167,16 @@ class DocumentsController {
 					"문서 유형 " + type + " 은(는) Pack " + pack + " 의 개체 유형이 아닙니다. Pack 정의 화면에서 개체 유형의 이름을 확인해 다시"
 							+ " 보내세요.");
 		}
+		// 그 Pack 이 문서 통합을 선언했고 이 유형이 선언한 문서 유형이어야 한다 (D6 9-1절).
+		DocumentBinding binding = this.bindings.required(definition, type);
 		LocalDate from = date(validFrom, "validFrom", "유효 시작일");
 		byte[] content = EditionsController.content(file);
 		AuditTrail.target("packId", pack);
 		AuditTrail.target("documentNo", documentNo);
 		AuditTrail.target("revisionNo", revisionNo);
 		String fileName = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank() ? "원문" : file.getOriginalFilename();
+		// 후보는 등록하기 전에 읽는다: 엔진에서 읽다 실패하면 아무것도 남기지 않는다 (연결 없는 초안이 남지 않게).
+		List<com.altumlab.tabnit.document.LinkMatcher.Candidate> candidates = this.bindings.candidates(definition, binding, from);
 		Documents.Registered registered;
 		try {
 			registered = documents.register(new Documents.NewRevision(pack, type, documentNo, title, revisionNo, from,
@@ -170,6 +190,12 @@ class DocumentsController {
 		// 감사 기록에는 지문만 남긴다: 원문의 내용은 남기지 않는다.
 		AuditTrail.detail("sha256", registered.revision().sha256());
 		AuditTrail.detail("documentCreated", Boolean.toString(registered.documentCreated()));
+		// 글에서 식별자와 이름의 일치로 개체를 찾아 연결을 제안한다 (기능 6-4). 후보는 유효 시작일의 것을 엔진에서 읽는다.
+		if (registered.revision().extraction() == com.altumlab.tabnit.document.TextExtraction.Outcome.DONE) {
+			int proposed = documents.proposeLinks(registered.document().id(), registered.revision().revisionNo(),
+					candidates, this.clock.instant());
+			AuditTrail.detail("links", Integer.toString(proposed));
+		}
 		LocalDate today = LocalDate.now(this.clock.withZone(this.installationZone));
 		return Detail.of(today, documents.find(registered.document().id(), today).orElseThrow());
 	}
@@ -246,6 +272,127 @@ class DocumentsController {
 		return packId.indexOf('\u0000') < 0 && Masking.hidesText(this.packs.find(packId));
 	}
 
+	// ── 연결의 확인 (기능 6-4) ───────────────────────────────────────────────
+
+	/** 규격의 DocumentLink. */
+	record Link(int proposalNo, String entityId, List<String> candidates, Integer fragmentSeq, Integer start, Integer end,
+			String matchedText, boolean masked, String method, String matchedAttribute, java.math.BigDecimal confidence, String modelName,
+			String status, String decidedAt, String decidedBy, String comment) {
+
+		static Link of(DocumentLinkProposal link, boolean hide) {
+			// 근거 위치의 글자는 조각의 글이다: 가릴 때는 함께 가린다 (D2 AD-601).
+			boolean masked = hide && link.matchedText() != null;
+			return new Link(link.proposalNo(), link.entityId(), link.candidates(), link.fragmentSeq(), link.charStart(), link.charEnd(),
+					masked ? null : link.matchedText(), masked, link.method().name(),
+					// 개체의 키로 찾은 것은 속성의 이름이 없다.
+					DocumentBinding.ENTITY_KEY.equals(link.matchedAttribute()) ? null : link.matchedAttribute(), link.confidence(),
+					link.modelName(), link.status().name(), link.decidedAt() == null ? null : link.decidedAt().toString(), link.decidedBy(),
+					link.comment());
+		}
+	}
+
+	/** 규격의 DocumentLinkList. 순서는 제안의 차례다. */
+	record LinkList(String documentId, String revisionNo, String revisionStatus, List<Link> links) {
+	}
+
+	@GetMapping(LINKS_PATH)
+	@Audited(action = "listDocumentLinks", params = { "documentId", "revisionNo" })
+	LinkList links(@RequestParam(required = false) String documentId, @RequestParam(required = false) String revisionNo,
+			@RequestParam(required = false) String status) {
+		Documents documents = this.integration.required();
+		String id = required(documentId, "documentId", "문서의 식별자");
+		String no = required(revisionNo, "revisionNo", "개정 번호");
+		DocumentLinkProposal.Status wanted = null;
+		if (status != null && !status.isEmpty()) {
+			wanted = java.util.Arrays.stream(DocumentLinkProposal.Status.values()).filter(one -> one.name().equals(status)).findFirst()
+				.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_STATUS", "status",
+						"status 는 PROPOSED, CONFIRMED, REJECTED 가운데 하나여야 합니다. 고쳐 다시 보내세요."));
+		}
+		return linkList(documents, id, no, wanted);
+	}
+
+	private LinkList linkList(Documents documents, String id, String no, DocumentLinkProposal.Status wanted) {
+		DocumentRevision revision = documents.revision(id, no).orElseThrow(DocumentsController::revisionNotFound);
+		boolean hide = hidesText(id);
+		List<Link> links = documents.links(id, no, wanted).stream().map(link -> Link.of(link, hide)).toList();
+		if (links.stream().anyMatch(Link::masked)) {
+			Masking.noteMasked();
+		}
+		return new LinkList(id, no, revision.status().name(), links);
+	}
+
+	@PostMapping(LINK_DECISIONS_PATH)
+	@Audited(action = "decideDocumentLink")
+	LinkList decide(@RequestBody Map<String, Object> request, Authentication authentication) {
+		Documents documents = this.integration.required();
+		String id = required(request.get("documentId") instanceof String text ? text : null, "documentId", "문서의 식별자");
+		String no = required(request.get("revisionNo") instanceof String text ? text : null, "revisionNo", "개정 번호");
+		AuditTrail.target("documentId", id);
+		AuditTrail.target("revisionNo", no);
+		String decision = request.get("decision") instanceof String text ? text : null;
+		if (!"CONFIRM".equals(decision) && !"REJECT".equals(decision)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT_LINK", "decision",
+					"decision 은 CONFIRM (확인)이나 REJECT (물리침)여야 합니다. 고쳐 다시 보내세요.");
+		}
+		String entityId = blankToNull(request.get("entityId") instanceof String text ? text : null);
+		String comment = blankToNull(request.get("comment") instanceof String text ? text : null);
+		if (comment != null && (comment.length() > MAX_COMMENT || comment.indexOf('\u0000') >= 0)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT_LINK", "comment",
+					"설명은 " + MAX_COMMENT + "자까지입니다. 줄여 다시 보내세요.");
+		}
+		Object proposal = request.get("proposalNo");
+		if (proposal != null && !(proposal instanceof Integer)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT_LINK", "proposalNo",
+					"proposalNo 는 연결의 목록에 있는 차례 (1 이상의 정수)여야 합니다. 고쳐 다시 보내세요.");
+		}
+		AuditTrail.detail("decision", decision);
+		try {
+			if (proposal == null) {
+				// 제안에 없는 연결을 손으로 더한다.
+				if (!"CONFIRM".equals(decision) || entityId == null) {
+					throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT_LINK", "proposalNo",
+							"proposalNo 가 없습니다. 제안을 확인하거나 물리치려면 그 차례를 넣고, 연결을 손으로 더하려면 decision 을 CONFIRM"
+									+ " 으로 하고 entityId 에 가리킬 개체의 식별자를 넣어 다시 보내세요.");
+				}
+				requireTarget(documents, id, entityId);
+				AuditTrail.detail("entityId", entityId);
+				documents.addLink(id, no, entityId, comment, this.clock.instant(), authentication.getName());
+			}
+			else {
+				AuditTrail.detail("proposalNo", proposal.toString());
+				documents.decide(id, no, (Integer) proposal, "CONFIRM".equals(decision), entityId, comment, this.clock.instant(),
+						authentication.getName());
+			}
+		}
+		catch (DocumentRejectedException e) {
+			throw rejected(e);
+		}
+		return linkList(documents, id, no, null);
+	}
+
+	/** 손으로 더할 개체가 그 Pack 에 있고, 그 문서 유형이 가리킬 수 있다고 선언한 유형 (이나 그 하위 유형)의 것인가. */
+	private void requireTarget(Documents documents, String documentId, String entityId) {
+		LocalDate today = LocalDate.now(this.clock.withZone(this.installationZone));
+		Document document = documents.find(documentId, today).orElseThrow(DocumentsController::revisionNotFound).document();
+		PackDefinition definition = this.packs.find(document.packId()).orElseThrow(() -> new ApiProblemException(HttpStatus.CONFLICT,
+				"DOCUMENT_BINDING_MISSING", "documentId", "이 문서의 Pack " + document.packId() + " 이 적재되어 있지 않습니다. Pack 을 적재하세요."));
+		DocumentBinding binding = this.bindings.required(definition, document.documentType());
+		java.util.Optional<com.altumlab.tabnit.core.EntityRef> entity = entityId.indexOf('\u0000') >= 0 ? java.util.Optional.empty()
+				: this.entities.find(entityId);
+		if (entity.isEmpty() || !entity.get().packId().equals(document.packId())) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT_LINK", "entityId",
+					"그런 개체가 이 Pack 에 없습니다. 개체의 식별자를 확인해 다시 보내세요.");
+		}
+		boolean allowed = binding.targets().stream()
+			.anyMatch(target -> DocumentBindings.withDescendants(definition, target.entityType()).contains(entity.get().entityType()));
+		if (!allowed) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT_LINK", "entityId",
+					"문서 유형 " + document.documentType() + " 은(는) 개체 유형 " + entity.get().entityType() + " 을(를) 가리킨다고 선언하지"
+							+ " 않았습니다. 가리킬 수 있는 유형: "
+							+ String.join(", ", binding.targets().stream().map(DocumentBinding.Target::entityType).toList()) + ".");
+		}
+	}
+
 	@PostMapping(WITHDRAWALS_PATH)
 	@Audited(action = "withdrawDocumentRevision")
 	Detail withdraw(@RequestBody Map<String, Object> request, Authentication authentication) {
@@ -269,8 +416,8 @@ class DocumentsController {
 	/** 문서 모듈의 거부를 응답으로 바꾼다. 없는 것은 404, 겹치거나 상태가 맞지 않는 것은 409, 틀린 항목은 400 이다. */
 	private static ApiProblemException rejected(DocumentRejectedException e) {
 		HttpStatus status = switch (e.code()) {
-			case "DOCUMENT_REVISION_NOT_FOUND" -> HttpStatus.NOT_FOUND;
-			case "DOCUMENT_REVISION_EXISTS", "DOCUMENT_REVISION_NOT_DRAFT" -> HttpStatus.CONFLICT;
+			case "DOCUMENT_REVISION_NOT_FOUND", "DOCUMENT_LINK_NOT_FOUND" -> HttpStatus.NOT_FOUND;
+			case "DOCUMENT_REVISION_EXISTS", "DOCUMENT_REVISION_NOT_DRAFT", "DOCUMENT_LINK_EXISTS" -> HttpStatus.CONFLICT;
 			default -> HttpStatus.BAD_REQUEST;
 		};
 		return new ApiProblemException(status, e.code(), e.field(), e.getMessage());

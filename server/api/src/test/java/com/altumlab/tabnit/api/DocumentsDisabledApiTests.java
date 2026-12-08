@@ -62,6 +62,13 @@ class DocumentsDisabledApiTests {
 		this.mvc.perform(post("/api/v1/document-revision-withdrawals").contentType(MediaType.APPLICATION_JSON)
 			.content("{\"documentId\":\"a|b|c\",\"revisionNo\":\"1\"}").with(ADMIN).with(csrf())).andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(get("/api/v1/document-fragments").param("documentId", "a|b|c").param("revisionNo", "1").with(ADMIN))
+			.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(get("/api/v1/document-links").param("documentId", "a|b|c").param("revisionNo", "1").with(ADMIN))
+			.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(post("/api/v1/document-link-decisions").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"documentId\":\"a|b|c\",\"revisionNo\":\"1\",\"proposalNo\":1,\"decision\":\"REJECT\"}").with(ADMIN).with(csrf()))
+			.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
 		// 꺼져 있어도 권한이 먼저다: 로그인하지 않으면 401 이다 (주소가 있는지를 알려 주지 않는다).
 		this.mvc.perform(get("/api/v1/documents").param("packId", "아무-Pack")).andExpect(status().isUnauthorized());
 	}

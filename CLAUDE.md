@@ -18,7 +18,7 @@ Tabnit Base v1.0. 문서나 규정이 바뀌면(변동) 그 영향이 닿는 대
 - 서버: Java 21, Spring Boot, Spring Security (AD-263). 저장소: PostgreSQL (관계에 유효기간 열, 재귀 질의).
 - 화면: React, TypeScript. 서버와는 API로만 통한다. API 계약은 OpenAPI 3.1.
 - 시험: JUnit, Testcontainers(실제 PostgreSQL), Playwright(화면).
-- 배포: 컨테이너 2개(앱, PostgreSQL). 온프레미스 설치.
+- 배포: 컨테이너 2개(앱, PostgreSQL). 온프레미스 설치. 문서 통합 (D2 AD-591 ~ AD-598)은 설정으로 켜는 여섯째 묶음이고 **기본은 꺼짐이다: 꺼져 있으면 화면, API, 컨테이너 구성이 지금과 같다.** 켜도 제품이 싣는 컨테이너는 이 둘이다: 문서의 원문 파일만 서버 볼륨이나 고객의 S3 규격 저장소에 두고, 그 밖의 것은 PostgreSQL 에 둔다 (AD-594).
 - 새 라이브러리나 새 저장소를 들이려면 설계 변경 절차(7절)를 거친다. 임의로 추가하지 않는다. 들이기로 정한 것은 `docs/D2` 에 적혀 있다 (화면의 호출 코드 도구 AD-82, RDF 를 읽는 Apache Jena AD-87, 엑셀을 읽는 Apache POI AD-93, 화면의 주소 이동의 React Router AD-257, 로그인과 세션의 Spring Security AD-263, 관계 지도의 그림 react-force-graph-2d AD-353, 관계 지도의 3D 그림 react-force-graph-3d 와 three AD-361, Oracle 의 표를 읽는 JDBC 드라이버 ojdbc11 AD-563).
 
 ## 3. 저장소 구조와 명령
@@ -75,6 +75,7 @@ tools/     점검 스크립트, 개발 보드
 | verify-core | 검증 질문 파일을 읽고 정답과 견준다 (AD-422) | J, I | 없음 |
 | verify | 일반 시험, 검증 질문 실행 | J | verify-core, api 또는 각 모듈의 공개 API |
 
+- **문서 통합의 모듈은 아직 없다** (D2 AD-593): 엔진 밖에 새 모듈 하나 (가칭 document)를 두기로 정했다. common 에만 기대고, 엔진 (pack, core, link, rules)을 모르고 엔진도 그 모듈을 모른다. 둘을 잇는 일은 api 가 한다 (connect 와 같은 규칙). 모듈을 만드는 카드에서 위의 표에 줄을 더한다. **그 전까지 모듈의 표는 지금 그대로다.**
 - 주인은 사람이 아니라 개발 보드의 **자리**(A~J)다. 지금 누가 그 자리인지는 보드의 "자리와 사람"에서 본다. 담당자가 바뀌어도 이 파일은 고치지 않는다.
 - **core는 link와 rules를 모른다.** 반대 방향 의존이 필요해 보이면 설계가 틀린 것이다. 멈추고 묻는다.
 - 다른 모듈은 그 모듈이 공개한 API로만 쓴다. 남의 모듈 내부 클래스나 테이블을 직접 건드리지 않는다.

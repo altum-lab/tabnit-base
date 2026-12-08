@@ -240,8 +240,15 @@ public final class RuleDsl {
                     once(Seen.PRIORITY, "우선순위");
                     priority = tokens.integer("우선순위");
                 }
-                case "꺼짐" -> enabled = false;
-                case "켜짐" -> enabled = true;
+                // 켜고 끈 것은 한 번만 적는다: 꺼짐 뒤에 켜짐을 적어 뒤의 것이 말없이 이기지 않게 한다 (D8 부록).
+                case "꺼짐" -> {
+                    once(Seen.ENABLED, "꺼짐·켜짐");
+                    enabled = false;
+                }
+                case "켜짐" -> {
+                    once(Seen.ENABLED, "꺼짐·켜짐");
+                    enabled = true;
+                }
                 case "변동" -> {
                     once(Seen.KINDS, "변동");
                     List<RuleChangeKind> read = new ArrayList<>();
@@ -385,7 +392,7 @@ public final class RuleDsl {
     }
 
     private enum Seen {
-        RULE, PRIORITY, KINDS, SOURCES, CHANGED_ATTRIBUTES, CHANGED_RELATIONS, REPEAT, TARGET, ACTION, DUE, ASSIGNEE
+        RULE, PRIORITY, ENABLED, KINDS, SOURCES, CHANGED_ATTRIBUTES, CHANGED_RELATIONS, REPEAT, TARGET, ACTION, DUE, ASSIGNEE
     }
 
     private static <K> K keyOf(Map<K, String> words, String word, String shown) {

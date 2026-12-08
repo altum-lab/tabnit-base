@@ -250,6 +250,11 @@ class SourceCollectionRuns {
 			});
 		}
 		catch (CollectionRejectedException e) {
+			// 다른 읽어 오기가 자리를 다 쥐고 있어 못 돈 것은 돈 것이 아니다: 건너뜀으로 남겨 다음 주기에 다시 돈다 (같은
+			// 소스가 겹친 때와 같다). 실패로 남기면 매일의 예약이 하루를 건너뛴다.
+			if ("BUSY".equals(e.code())) {
+				return new Result(CollectionRun.Outcome.SKIPPED, null, null, null, null, null, null, "COLLECTION_BUSY");
+			}
 			return Result.failed("COLLECTION_" + e.code());
 		}
 	}

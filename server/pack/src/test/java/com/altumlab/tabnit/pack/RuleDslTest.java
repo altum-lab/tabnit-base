@@ -89,6 +89,10 @@ class RuleDslTest {
                     assertThat(e.problems().get(4).message()).contains("대상");
                 });
         assertThatThrownBy(() -> RuleDsl.parse("")).isInstanceOf(RuleDslException.class);
+        // 켜고 끈 것도 한 번만 적는다: 꺼짐 뒤의 켜짐이 말없이 이기지 않는다.
+        assertThatThrownBy(() -> RuleDsl.parse("규칙 1 \"가\"\n꺼짐\n켜짐\n대상 영향대상 유형\n조치 \"x\""))
+            .isInstanceOf(RuleDslException.class);
+        assertThat(RuleDsl.parse("규칙 1 \"가\"\n꺼짐\n대상 영향대상 유형\n조치 \"x\"").enabled()).isFalse();
         assertThatThrownBy(() -> RuleDsl.parse("규칙 1 \"가\"\n규칙 2 \"나\"\n대상 영향대상 유형\n조치 \"x\""))
             .isInstanceOfSatisfying(RuleDslException.class, e -> assertThat(e.problems().get(0).line()).isEqualTo(2));
     }

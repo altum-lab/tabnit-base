@@ -138,7 +138,10 @@ class RuleDraftsController {
 		try {
 			return this.drafts.find(packId, this.clock.instant());
 		}
-		catch (com.altumlab.tabnit.pack.PackInvalidException e) {
+		catch (PackInvalidException e) {
+			// 까닭 (어느 파일의 무엇이 읽히지 않는가)은 답에 싣지 않고 기록 (로그)에 남긴다: 화면에서 고칠 수 있는 것이 아니다.
+			org.slf4j.LoggerFactory.getLogger(RuleDraftsController.class)
+				.warn("Pack {} 의 저장된 작업 사본을 읽지 못했습니다: {}", packId, e.problems(), e);
 			throw new ApiProblemException(HttpStatus.CONFLICT, "RULE_DRAFT_UNREADABLE", null, "Pack " + packId
 					+ " 의 작업 사본을 읽지 못합니다 (저장된 글이 Pack 으로 읽히지 않습니다). 이 작업 사본은 버리고 새로 만드세요."
 					+ " 까닭은 서버의 기록에 있습니다.");
@@ -447,7 +450,8 @@ class RuleDraftsController {
 			clearShadows(packId);
 			return null;
 		});
-		// 섀도는 거뒀다. 작업 사본을 읽지 못하면 그렇다고 알린다 (RULE_DRAFT_UNREADABLE): 거둔 것은 그대로다.
+		// 섀도는 거뒀다. 작업 사본을 읽지 못하거나 (RULE_DRAFT_UNREADABLE) 낡았으면 (RULE_DRAFT_PACK_CHANGED) 그렇다고
+		// 알린다: 거둔 것은 그대로다 (D2 AD-584).
 		return state(stored(packId), read(packId));
 	}
 

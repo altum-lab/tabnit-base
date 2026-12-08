@@ -207,6 +207,8 @@ test("Pack 관리 권한이 없는 사람에게는 규칙 워크벤치의 메뉴
 test("낡은 작업 사본은 서버가 준 까닭과 버리기 단추를 보이고, 버리면 다시 읽는다", async ({ page, context, baseURL }) => {
   const admin = await apiAs(baseURL, E2E_OTHER_USER);
   await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+  // 버릴 작업 사본은 실제로 있다 (버리기는 서버가 한다). 조회의 답만 낡은 것으로 꾸민다.
+  expect((await admin.post("/api/v1/rule-drafts", { data: { packId: PACK_ID } })).ok()).toBeTruthy();
   const detail = "작업 사본을 만든 뒤에 Pack 이 다시 적재됐습니다. 이 작업 사본은 배포하지 않습니다: 버리고 지금의 규칙에서 새로 만드세요.";
   let stale = true;
   let discarded = 0;

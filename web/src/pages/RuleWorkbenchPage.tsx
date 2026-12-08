@@ -105,6 +105,9 @@ function listOf(text: string): string[] {
     .filter((item) => item !== "");
 }
 
+// 작업 사본을 쓸 수 없다는 서버의 답: 만든 뒤에 Pack 이 다시 적재됐다, 저장된 글이 읽히지 않는다 (D2 AD-584).
+const UNUSABLE = ["RULE_DRAFT_PACK_CHANGED", "RULE_DRAFT_UNREADABLE"];
+
 export function RuleWorkbenchPage() {
   const session = useContext(SessionContext);
   const allowed = can(session, "PACK_MANAGE");
@@ -174,7 +177,7 @@ export function RuleWorkbenchPage() {
         setDefinition(pack.data);
       } else if (
         pack.data &&
-        ["RULE_DRAFT_PACK_CHANGED", "RULE_DRAFT_UNREADABLE"].includes((draft.error as { code?: string } | undefined)?.code ?? "")
+        UNUSABLE.includes((draft.error as { code?: string } | undefined)?.code ?? "")
       ) {
         // 작업 사본을 만든 뒤에 Pack 이 다시 적재됐거나, 저장된 작업 사본이 읽히지 않는다: 서버가 준 까닭을 보이고 버릴 수
         // 있게 한다 (카드 B-48).
@@ -194,6 +197,30 @@ export function RuleWorkbenchPage() {
   }, [packId, load]);
 
   // 작업 사본을 바꾸는 호출 하나를 보내고 서버가 준 작업 사본으로 바꾼다.
+  // 낡았거나 읽히지 않는 작업 사본을 버린다 (카드 B-48). 실패하면 알리고, 그 사이에 다른 Pack 을 골랐으면 다시 읽지 않는다.
+  async function discardUnusable() {
+    const turn = latest.current;
+    const id = packId;
+    setBusy(true);
+    try {
+      const { error, response } = await api.POST("/api/v1/rule-draft-discards", { body: { packId: id } as never });
+      if (turn !== latest.current) {
+        return;
+      }
+      if (error) {
+        setFailed(messageOf(error, response.status));
+        return;
+      }
+      await load(id);
+    } catch {
+      if (turn === latest.current) {
+        setFailed(CONNECTION_FAILED);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function send(
     path:
       | "/api/v1/rule-drafts"
@@ -221,6 +248,11 @@ export function RuleWorkbenchPage() {
         setChecks(null);
         setNotice({ ok: true, message: done });
         return true;
+      }
+      if (UNUSABLE.includes((error as { code?: string } | undefined)?.code ?? "")) {
+        // 그 사이에 작업 사본이 낡았거나 읽히지 않게 됐다: 다시 읽어 그 까닭과 버리기 단추를 보인다.
+        await load(packId);
+        return false;
       }
       const problems = (error as { problems?: Problem[] } | undefined)?.problems;
       setNotice({ ok: false, message: messageOf(error, response.status), problems });
@@ -370,11 +402,7 @@ export function RuleWorkbenchPage() {
             disabled={busy}
             onClick={() => {
               if (window.confirm("작업 사본의 모든 변경을 버립니다. 적재된 규칙은 그대로입니다.")) {
-                setBusy(true);
-                void api
-                  .POST("/api/v1/rule-draft-discards", { body: { packId } as never })
-                  .then(() => load(packId))
-                  .finally(() => setBusy(false));
+                void discardUnusable();
               }
             }}
           >
@@ -382,6 +410,7 @@ export function RuleWorkbenchPage() {
           </button>
         </p>
       )}
+      {stale && <ShadowEvaluations packId={packId} timeZone={timeZone} hideWhenEmpty />}
       {notice && (
         <div role={notice.ok ? "status" : "alert"} data-testid="workbench-notice">
           <p>{notice.message}</p>
@@ -407,8 +436,6 @@ export function RuleWorkbenchPage() {
                 {draft.createdBy}, {formatInstant(draft.createdAt, timeZone)}
                 {draft.decidedBy && `, 판정 ${draft.decidedBy}`}
                 {draft.decisionComment && `: ${draft.decisionComment}`})
-                {draft.baseVersion !== state.packVersion &&
-                  ` 이 작업 사본은 버전 ${draft.baseVersion} 에서 만든 것이라 배포할 수 없습니다: 버리고 새로 만드세요.${draft.status === "SHADOW" ? " 섀도 평가도 멈췄습니다 (그 뒤의 변동은 평가하지 않습니다)." : ""}`}
               </>
             ) : (
               <span data-testid="workbench-none">작업 사본이 없습니다.</span>
@@ -681,7 +708,16 @@ type ShadowList = components["schemas"]["ShadowEvaluationList"];
 
 // 섀도 평가 (카드 B-41, D2 AD-569): 섀도인 동안 처리한 변동마다, 적재된 규칙이 실제로 만든 조치와 작업 사본의 규칙이
 // 만들었을 조치의 수와 다른 것을 서버가 준 그대로 보인다. 화면은 견주지 않는다.
-function ShadowEvaluations({ packId, timeZone }: { packId: string; timeZone: string | undefined }) {
+function ShadowEvaluations({
+  packId,
+  timeZone,
+  hideWhenEmpty = false,
+}: {
+  packId: string;
+  timeZone: string | undefined;
+  // 낡은 작업 사본의 자리에서 쓴다: 섀도였는지 모르므로 기록이 있을 때만 보인다.
+  hideWhenEmpty?: boolean;
+}) {
   const [list, setList] = useState<ShadowList | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [turn, setTurn] = useState(0);
@@ -707,6 +743,9 @@ function ShadowEvaluations({ packId, timeZone }: { packId: string; timeZone: str
     };
   }, [packId, turn]);
 
+  if (hideWhenEmpty && !failed && (list?.total ?? 0) === 0) {
+    return null;
+  }
   return (
     <section aria-label="섀도 평가" data-testid="shadow-evaluations" data-total={list?.total ?? ""}>
       <h3>섀도 평가</h3>

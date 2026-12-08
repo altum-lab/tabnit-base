@@ -471,6 +471,10 @@ public class RuleDrafts {
         Objects.requireNonNull(startedAt, "섀도를 건 때는 반드시 있어야 합니다");
         PackLoadRequests.requireActor(startedBy);
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
+        guarded(packId, () -> {
+            requireBase(seen, packId);
+            return seen;
+        });
         PackDefinition drafted = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), null, startedAt, false).definition();
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);
@@ -579,6 +583,10 @@ public class RuleDrafts {
     public Preview preview(String packId, Instant checkedAt, Collection<String> inputSourcesWithEditions) {
         Objects.requireNonNull(checkedAt, "보는 때는 반드시 있어야 합니다");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
+        guarded(packId, () -> {
+            requireBase(seen, packId);
+            return seen;
+        });
         Workspace workspace = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), nextVersion(packId), checkedAt, true);
         PackLoader.Plan plan = guarded(packId, () -> transaction.execute(tx -> {
             requireBase(sameAs(seen, packId), packId);
@@ -601,6 +609,10 @@ public class RuleDrafts {
         Objects.requireNonNull(deployedAt, "배포한 때는 반드시 있어야 합니다");
         Row seen = guarded(packId, () -> row(packId)).orElseThrow(() -> notFound(packId));
         requireApproved(seen, packId);
+        guarded(packId, () -> {
+            requireBase(seen, packId);
+            return seen;
+        });
         Workspace workspace = workspace(packId, seen.rulesText(), seen.tablesText(), seen.ontologyText(), nextVersion(packId), deployedAt, true);
         return write(packId, () -> {
             PackLoadRequests.lock(jdbc, packId);

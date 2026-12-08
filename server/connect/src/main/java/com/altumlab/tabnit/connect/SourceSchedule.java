@@ -115,7 +115,13 @@ public record SourceSchedule(Kind kind, Integer minutes, Integer weekday, Intege
             case DAILY -> candidate.minusDays(1);
             case WEEKLY -> candidate.minusWeeks(1);
         };
-        return earlier.atZone(zone).toInstant();
+        Instant before = earlier.atZone(zone).toInstant();
+        // 물린 때가 시계를 앞으로 옮겨 없는 때이면 그 뒤의 있는 때로 밀려 지금보다 뒤가 될 수 있다 (매시의 예약, 02:30 이
+        // 없는 날의 03:10): 지금보다 뒤인 때를 돌려주면 그 소스가 주기마다 다시 돈다. 그때는 한 시간 앞의 때를 준다.
+        while (before.isAfter(now)) {
+            before = before.minus(1, ChronoUnit.HOURS);
+        }
+        return before;
     }
 
     private static SourceRejectedException invalid(String field, String message) {

@@ -208,8 +208,48 @@ public class Documents {
             this.jdbc.update("update document_revision set status = 'CONFIRMED', confirmed_at = ?, confirmed_by = ?, input_source_id = ?,"
                     + " edition_no = ? where document_id = ? and revision_no = ?", utc(confirmedAt.truncatedTo(ChronoUnit.MICROS)),
                     confirmedBy, inputSourceId, editionNo, documentId, revisionNo);
+            // 확정된 연결의 유효기간 (D3 8-1절): 이 개정이 가리키지 않는 개체의 연결은 이 개정의 유효 시작일로 끝내고 (지우지
+            // 않는다), 새로 가리키는 개체의 연결은 그 날부터 연다. 이어지는 연결은 마지막 개정만 고쳐 적는다.
+            java.util.TreeSet<String> now = new java.util.TreeSet<>();
+            for (DocumentLinkProposal link : links(documentId, revisionNo, DocumentLinkProposal.Status.CONFIRMED)) {
+                now.add(link.entityId());
+            }
+            java.util.TreeSet<String> open = new java.util.TreeSet<>(openLinks(documentId));
+            for (String entityId : open) {
+                if (now.contains(entityId)) {
+                    this.jdbc.update("update document_link set last_revision_no = ? where document_id = ? and entity_id = ? and valid_to"
+                            + " is null", revisionNo, documentId, entityId);
+                }
+                else {
+                    this.jdbc.update("update document_link set valid_to = ? where document_id = ? and entity_id = ? and valid_to is null",
+                            found.validFrom(), documentId, entityId);
+                }
+            }
+            for (String entityId : now) {
+                if (!open.contains(entityId)) {
+                    this.jdbc.update("insert into document_link (document_id, entity_id, valid_from, first_revision_no, last_revision_no)"
+                            + " values (?, ?, ?, ?, ?)", documentId, entityId, found.validFrom(), revisionNo, revisionNo);
+                }
+            }
             return revision(documentId, revisionNo).orElseThrow();
         });
+    }
+
+    /**
+     * 그 문서의 열린 연결 (종료일이 없는 것)이 가리키는 개체들: 마지막으로 확정한 개정이 가리키는 것이다. 식별자의 글자 코드 순.
+     */
+    public List<String> openLinks(String documentId) {
+        return this.jdbc.queryForList("select entity_id from document_link where document_id = ? and valid_to is null order by"
+                + " entity_id collate \"C\"", String.class, documentId);
+    }
+
+    /**
+     * 기준 날짜에 유효한 연결이 가리키는 개체들 (시작일 포함, 종료일 제외). 식별자의 글자 코드 순.
+     */
+    public List<String> linkedEntities(String documentId, LocalDate asOf) {
+        Objects.requireNonNull(asOf, "기준 날짜는 반드시 있어야 합니다");
+        return this.jdbc.queryForList("select entity_id from document_link where document_id = ? and valid_from <= ? and (valid_to is"
+                + " null or ? < valid_to) order by entity_id collate \"C\"", String.class, documentId, asOf, asOf);
     }
 
     private DocumentRevision locked(String documentId, String revisionNo) {

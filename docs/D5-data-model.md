@@ -1096,7 +1096,7 @@ connect 는 엔진 밖의 모듈이다 (밖의 시스템에 붙는 코드). [AD-
 
 ## 6-2. document 의 테이블 (문서 통합)
 
-여섯째 묶음의 것이다 [AD-591 ~ AD-600] (카드 M-01 의 설계). **`document`, `document_revision` (변경 파일 `V61__document.sql`, 카드 M-03), `document_fragment` (`V62__document_fragment.sql`, 카드 M-04), `document_binding` 과 `document_link_proposal` (`V63__document_binding_and_proposal.sql`, 카드 M-05)은 만들었다.** 그 밖의 표 (확정된 연결, 벡터)는 아직 없다: 걸음 1 의 뒤의 조각이 만든다. 문서 모듈 (가칭 document)의 테이블이다. 엔진의 테이블을 직접 읽거나 쓰지 않는다: 개체는 그 식별자의 글자 (`Pack|유형|키`)로만 적고 외래 키를 걸지 않는다 [AD-593]. **원문 파일의 내용은 여기에 두지 않는다** [AD-594]: 어디에 있는지와 지문만 둔다. 문서 통합이 꺼져 있어도 이 테이블들은 만들어진다 (비어 있다) [AD-599].
+여섯째 묶음의 것이다 [AD-591 ~ AD-600] (카드 M-01 의 설계). **`document`, `document_revision` (변경 파일 `V61__document.sql`, 카드 M-03), `document_fragment` (`V62__document_fragment.sql`, 카드 M-04), `document_binding` 과 `document_link_proposal` (`V63__document_binding_and_proposal.sql`, 카드 M-05), `document_link` (`V64__document_link.sql`, 카드 M-06)는 만들었다.** 벡터의 표는 아직 없다: 걸음 1 의 뒤의 조각이 만든다. 문서 모듈 (가칭 document)의 테이블이다. 엔진의 테이블을 직접 읽거나 쓰지 않는다: 개체는 그 식별자의 글자 (`Pack|유형|키`)로만 적고 외래 키를 걸지 않는다 [AD-593]. **원문 파일의 내용은 여기에 두지 않는다** [AD-594]: 어디에 있는지와 지문만 둔다. 문서 통합이 꺼져 있어도 이 테이블들은 만들어진다 (비어 있다) [AD-599].
 
 공통 규칙 (1절)이 그대로다: 식별자는 글자, 목록의 순서는 정해져 있다 (`collate "C"`), 지우지 않고 상태와 종료일로 끝낸다, 때는 밖에서 받는다.
 
@@ -1158,7 +1158,7 @@ connect 는 엔진 밖의 모듈이다 (밖의 시스템에 붙는 코드). [AD-
 | `valid_to` | **종료일** (제외). 그 개체를 가리키지 않는 개정이 확정되면 그 개정의 유효 시작일을 넣는다. 지우지 않는다. 없으면 계속 유효하다 |
 | `first_revision_no`, `last_revision_no` | 그 연결이 든 첫 개정과 마지막 개정 |
 
-엔진에 넘긴 관계 (판 올리기로 들어간 것)와 같은 기간이어야 한다: 걸음 1 의 카드가 둘을 견주는 시험을 둔다.
+엔진에 넘긴 관계 (판 올리기로 들어간 것)와 같은 기간이어야 한다: 둘을 견주는 시험이 있다 (`DocumentsApiTests`, 카드 M-06). 개정을 확정으로 적는 것과 같은 트랜잭션에서 고친다: 그 개정의 확정된 제안의 개체가 연결이 된다. 한 문서가 한 개체를 가리키는 열린 연결은 많아야 하나다 (조건이 붙은 유일 색인). 종료일은 시작일보다 뒤다 (제약). 다시 가리키면 새 기간의 줄이 생긴다.
 
 ### document_binding — Pack 의 선언
 

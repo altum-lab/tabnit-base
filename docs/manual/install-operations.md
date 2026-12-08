@@ -221,6 +221,7 @@ bash install.sh restore backups/tabnit-날짜-시각.dump
 | `tabnit.login.max-failures`, `tabnit.login.lock-duration` | 로그인을 몇 번 틀리면 얼마 동안 막는가 | 5번, 15분 |
 | `tabnit.sources.postgresql-sslmode`, `tabnit.sources.postgresql-sslrootcert` | PostgreSQL 의 소스에 붙을 때의 TLS. `verify-full` 이면 서버의 인증서와 이름을 확인한다 (믿는 인증 기관의 인증서 파일의 경로를 함께 적는다). 정하지 않으면 인증서를 확인하지 않고, 서버가 TLS 를 받지 않으면 평문으로 붙는다: 소스의 데이터베이스가 믿는 망 밖에 있으면 꼭 정한다 | 정하지 않음 |
 | `tabnit.sources.oracle-tcps` | Oracle 의 소스에 TLS (TCPS)로 붙는가 | false |
+| `tabnit.documents.enabled`, `tabnit.documents.volume-dir` | 문서 통합 (30 기능 밖의 여섯째 묶음)을 켜는가와, 켰을 때 문서의 원문 파일을 둘 폴더. **기본은 꺼짐이고 꺼져 있으면 제품은 지금과 같다.** 설치 구성 (`compose.yaml`)에는 아직 이 설정을 넘기는 줄이 없다: 설치한 제품에서 켜는 길은 뒤의 버전에서 더한다 | 꺼짐 |
 | `tabnit.login.max-failures-per-address`, `tabnit.login.address-window` | 같은 주소에서 로그인에 몇 번 실패하면 그 주소의 시도를 거부하는가 (0 이면 한도 없음). 앞단 (프록시)을 두어 모든 요청이 한 주소에서 오면 높이거나 0 으로 두고 앞단에서 건다 | 30번, 5분 |
 | `tabnit.exports.max-rows` | 한 번에 내보내는 행의 한도. 내보낼 줄을 모두 메모리에 올려 파일을 만든다: 개발용 PC 에서 감사 기록 100,000줄을 재니 1초쯤에 CSV 12MB, JSON 23MB 이고 그 동안 힙이 200 ~ 370MB 쯤 올랐다 (어림이다). 한도를 올리려면 앱의 메모리를 함께 본다 | 100,000 |
 | `tabnit.constraints.max-rows` | 제약의 위반을 검사하는 자료의 한도 | 200,000 |

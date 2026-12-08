@@ -26,7 +26,7 @@ Tabnit Base v1.0. 문서나 규정이 바뀌면(변동) 그 영향이 닿는 대
 ```
 docs/      설계 문서 D1~D9, API 규격 (docs/api/openapi.yaml)
 packs/     Pack (제조 안전, 퇴직연금, 시험용). 가상 데이터만
-server/    Gradle 다중 모듈: common, core, pack, link, rules, connect, api, verify-core
+server/    Gradle 다중 모듈: common, core, pack, link, rules, connect, document, api, verify-core
 web/       관리 화면 (Vite, React, TypeScript)
 verify/    검증 질문 실행기
 deploy/    컨테이너, 설치 스크립트
@@ -70,13 +70,14 @@ tools/     점검 스크립트, 개발 보드
 | link | 파일 커넥터, 매핑 실행, 판 비교, 변동 이벤트 | C, H | common, pack, core |
 | rules | 규칙 실행, 조치 생성, 확정 이력 | G | common, pack, core |
 | connect | 밖의 시스템에 붙는 코드: 소스의 등록, 연결 테스트, 커넥터, 예약 수집 (AD-489). 엔진 밖이다: 엔진을 모르고 엔진도 이 모듈을 모른다 | C, H | common |
+| document | 문서 통합 (30 기능 밖의 여섯째 묶음, 기본은 꺼짐): 문서와 개정, 원문 보관 (AD-593, AD-594). 엔진 밖이다: 엔진을 모르고 엔진도 이 모듈을 모른다 | K | common |
 | api | 화면과 외부가 부르는 API | I | 전부 (verify-core 포함) |
 | web | 관리 화면 | D, I | api (HTTP로만) |
 | verify-core | 검증 질문 파일을 읽고 정답과 견준다 (AD-422) | J, I | 없음 |
 | verify | 일반 시험, 검증 질문 실행 | J | verify-core, api 또는 각 모듈의 공개 API |
 
-- **문서 통합의 모듈은 아직 없다** (D2 AD-593): 엔진 밖에 새 모듈 하나 (가칭 document)를 두기로 정했다. common 에만 기대고, 엔진 (pack, core, link, rules)을 모르고 엔진도 그 모듈을 모른다. 둘을 잇는 일은 api 가 한다 (connect 와 같은 규칙). 모듈을 만드는 카드에서 위의 표에 줄을 더한다. **그 전까지 모듈의 표는 지금 그대로다.**
-- 주인은 사람이 아니라 개발 보드의 **자리**(A~J)다. 지금 누가 그 자리인지는 보드의 "자리와 사람"에서 본다. 담당자가 바뀌어도 이 파일은 고치지 않는다.
+- **문서 통합의 모듈 document** (D2 AD-593, AD-600): 엔진 밖의 모듈이다. common 에만 기대고, 엔진 (pack, core, link, rules)을 모르고 엔진도 그 모듈을 모른다. 둘을 잇는 일은 api 가 한다 (connect 와 같은 규칙). **문서 통합은 기본이 꺼짐이다: 꺼져 있으면 이 모듈의 코드는 돌지 않는다.** 주인 자리 K 는 이 묶음을 위해 새로 만든 자리다.
+- 주인은 사람이 아니라 개발 보드의 **자리**(A~K)다. 지금 누가 그 자리인지는 보드의 "자리와 사람"에서 본다. 담당자가 바뀌어도 이 파일은 고치지 않는다.
 - **core는 link와 rules를 모른다.** 반대 방향 의존이 필요해 보이면 설계가 틀린 것이다. 멈추고 묻는다.
 - 다른 모듈은 그 모듈이 공개한 API로만 쓴다. 남의 모듈 내부 클래스나 테이블을 직접 건드리지 않는다.
 - 자기 모듈 밖의 코드를 고쳐야 하면 고치지 말고, 무엇이 왜 필요한지 적어 사람에게 넘긴다.
@@ -95,6 +96,7 @@ tools/     점검 스크립트, 개발 보드
 | link | D6, D5 |
 | api, web | D7 |
 | connect | D2, D5, D7 |
+| document | D3 (8-1절), D5 (6-2절), D6 (9-1절), D7 (10-1절), D4 |
 | common | D2, D9 개발 규약 |
 | verify, verify-core | D4 검증 질문 세트 |
 

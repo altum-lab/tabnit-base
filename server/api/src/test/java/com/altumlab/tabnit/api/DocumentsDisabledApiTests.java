@@ -1,0 +1,68 @@
+package com.altumlab.tabnit.api;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+/**
+ * 카드 M-03 수용 기준 (D2 AD-592, AD-599): 문서 통합은 기본이 꺼짐이고, 꺼져 있으면 그 주소는 모두 404
+ * (DOCUMENTS_DISABLED)다. 기본 설정의 서버에서 본다: 다른 시험과 같은 설정이다.
+ */
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+class DocumentsDisabledApiTests {
+
+	private static final RequestPostProcessor ADMIN = user("doc-off-admin").roles(TestRoles.ADMIN_NAMES);
+
+	@Autowired
+	WebApplicationContext context;
+
+	@Autowired
+	DocumentIntegration integration;
+
+	MockMvc mvc;
+
+	@BeforeEach
+	void setUp() {
+		this.mvc = MockMvcBuilders.webAppContextSetup(this.context).apply(springSecurity()).build();
+	}
+
+	@Test
+	void 기본_설정에서는_꺼져_있고_문서의_주소는_모두_404_다() throws Exception {
+		org.assertj.core.api.Assertions.assertThat(this.integration.enabled()).isFalse();
+		org.assertj.core.api.Assertions.assertThat(this.integration.documents()).isNull();
+		this.mvc.perform(get("/api/v1/documents").param("packId", "아무-Pack").with(ADMIN)).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(get("/api/v1/document").param("documentId", "a|b|c").with(ADMIN)).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(get("/api/v1/document-file").param("documentId", "a|b|c").param("revisionNo", "1").with(ADMIN))
+			.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(multipart("/api/v1/documents").file(new MockMultipartFile("file", "a.txt", "text/plain", "글".getBytes(StandardCharsets.UTF_8)))
+			.param("packId", "아무-Pack").param("documentType", "유형").param("documentNo", "1").param("title", "제목").param("revisionNo", "1")
+			.param("validFrom", "2026-02-01").with(ADMIN).with(csrf())).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(post("/api/v1/document-revision-withdrawals").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"documentId\":\"a|b|c\",\"revisionNo\":\"1\"}").with(ADMIN).with(csrf())).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		// 꺼져 있어도 권한이 먼저다: 로그인하지 않으면 401 이다 (주소가 있는지를 알려 주지 않는다).
+		this.mvc.perform(get("/api/v1/documents").param("packId", "아무-Pack")).andExpect(status().isUnauthorized());
+	}
+}

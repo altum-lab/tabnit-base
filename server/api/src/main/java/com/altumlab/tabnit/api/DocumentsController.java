@@ -1,0 +1,295 @@
+package com.altumlab.tabnit.api;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Map;
+
+import com.altumlab.tabnit.document.Document;
+import com.altumlab.tabnit.document.DocumentPage;
+import com.altumlab.tabnit.document.DocumentRejectedException;
+import com.altumlab.tabnit.document.DocumentRevision;
+import com.altumlab.tabnit.document.DocumentView;
+import com.altumlab.tabnit.document.Documents;
+import com.altumlab.tabnit.pack.PackDefinition;
+import com.altumlab.tabnit.pack.PackDefinitions;
+
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+/**
+ * 문서 통합의 문서와 개정 (규격의 uploadDocument, listDocuments, getDocument, downloadDocumentFile,
+ * withdrawDocumentRevision. D7 10-1절, D2 AD-591 ~ AD-600, 카드 M-03. 기능 6-1, 6-2).
+ *
+ * <p>받고, 확인하고, 문서 모듈에 넘기고, 돌려준다. 문서 모듈은 엔진을 모른다 (AD-593): Pack 이 적재되어 있는지와 문서
+ * 유형이 그 Pack 의 개체 유형인지는 여기서 pack 의 공개 API 로 본다. 문서 통합이 꺼져 있으면 모든 주소가 404 다 (AD-592).
+ */
+@RestController
+class DocumentsController {
+
+	static final String PATH = "/api/v1/documents";
+
+	static final String DOCUMENT_PATH = "/api/v1/document";
+
+	static final String FILE_PATH = "/api/v1/document-file";
+
+	static final String WITHDRAWALS_PATH = "/api/v1/document-revision-withdrawals";
+
+	private final DocumentIntegration integration;
+
+	private final PackDefinitions packs;
+
+	private final Clock clock;
+
+	private final ZoneId installationZone;
+
+	DocumentsController(DocumentIntegration integration, PackDefinitions packs, Clock clock, ZoneId installationZone) {
+		this.integration = integration;
+		this.packs = packs;
+		this.clock = clock;
+		this.installationZone = installationZone;
+	}
+
+	/** 규격의 DocumentRevision. */
+	record Revision(String revisionNo, String validFrom, String status, String storeKind, String sha256, long sizeBytes, String mediaType,
+			String fileName, String registeredAt, String registeredBy, String confirmedAt, String confirmedBy, String editionId) {
+
+		static Revision of(Document document, DocumentRevision revision) {
+			return new Revision(revision.revisionNo(), revision.validFrom().toString(), revision.status().name(), revision.storeKind(),
+					revision.sha256(), revision.sizeBytes(), revision.mediaType(), revision.fileName(), revision.registeredAt().toString(),
+					revision.registeredBy(), revision.confirmedAt() == null ? null : revision.confirmedAt().toString(),
+					revision.confirmedBy(),
+					// 판의 식별자의 꼴은 다른 답과 같다: Pack|입력 자료|판 번호.
+					revision.editionNo() == null ? null
+							: document.packId() + "|" + revision.inputSourceId() + "|" + revision.editionNo());
+		}
+	}
+
+	/** 규격의 Document. */
+	record Item(String documentId, String packId, String documentType, String documentNo, String title, Revision effectiveRevision,
+			int revisionCount) {
+
+		static Item of(DocumentView view) {
+			Document document = view.document();
+			return new Item(document.id(), document.packId(), document.documentType(), document.documentNo(), document.title(),
+					view.effective() == null ? null : Revision.of(document, view.effective()), view.revisions().size());
+		}
+	}
+
+	/** 규격의 DocumentList. 순서는 문서 모듈이 준 그대로다. */
+	record ListResponse(String packId, String asOf, int total, int offset, int limit, List<Item> documents) {
+	}
+
+	/** 규격의 DocumentDetail. */
+	record Detail(String asOf, Item document, List<Revision> revisions) {
+
+		static Detail of(LocalDate asOf, DocumentView view) {
+			return new Detail(asOf.toString(), Item.of(view),
+					view.revisions().stream().map(revision -> Revision.of(view.document(), revision)).toList());
+		}
+	}
+
+	@GetMapping(PATH)
+	@Audited(action = "listDocuments", params = { "packId", "documentType" })
+	ListResponse list(@RequestParam(required = false) String packId, @RequestParam(required = false) String asOf,
+			@RequestParam(required = false) String documentType, @RequestParam(required = false) String q,
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
+		Documents documents = this.integration.required();
+		String pack = packId(packId);
+		LocalDate date = asOf(asOf);
+		if (q != null && q.codePointCount(0, q.length()) > 200) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_QUERY", "q", "찾을 글자 (q)가 너무 깁니다. 200자까지 넣어 다시 보내세요.");
+		}
+		PageRequest page = PageRequest.of(offset, limit);
+		DocumentPage found = documents.list(pack, date, blankToNull(documentType), blankToNull(q), page.offset(), page.limit());
+		return new ListResponse(pack, date.toString(), found.total(), page.offset(), page.limit(),
+				found.documents().stream().map(Item::of).toList());
+	}
+
+	@GetMapping(DOCUMENT_PATH)
+	@Audited(action = "getDocument", params = "documentId")
+	Detail get(@RequestParam(required = false) String documentId, @RequestParam(required = false) String asOf) {
+		Documents documents = this.integration.required();
+		String id = required(documentId, "documentId", "문서의 식별자");
+		LocalDate date = asOf(asOf);
+		return Detail.of(date, documents.find(id, date).orElseThrow(DocumentsController::notFound));
+	}
+
+	@PostMapping(PATH)
+	@ResponseStatus(HttpStatus.CREATED)
+	@Audited(action = "uploadDocument")
+	Detail upload(@RequestParam(required = false) String packId, @RequestParam(required = false) String documentType,
+			@RequestParam(required = false) String documentNo, @RequestParam(required = false) String title,
+			@RequestParam(required = false) String revisionNo, @RequestParam(required = false) String validFrom,
+			@RequestParam(required = false) MultipartFile file, Authentication authentication) {
+		Documents documents = this.integration.required();
+		String pack = packId(packId);
+		String type = required(documentType, "documentType", "문서 유형");
+		// 문서 유형은 그 Pack 의 개체 유형이어야 한다: 확정하면 그 유형의 개체가 된다 (D3 8-1절).
+		PackDefinition definition = this.packs.find(pack).orElseThrow();
+		if (definition.entityTypeLabelOf(type).isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT", "documentType",
+					"문서 유형 " + type + " 은(는) Pack " + pack + " 의 개체 유형이 아닙니다. Pack 정의 화면에서 개체 유형의 이름을 확인해 다시"
+							+ " 보내세요.");
+		}
+		LocalDate from = date(validFrom, "validFrom", "유효 시작일");
+		byte[] content = EditionsController.content(file);
+		AuditTrail.target("packId", pack);
+		AuditTrail.target("documentNo", documentNo);
+		AuditTrail.target("revisionNo", revisionNo);
+		String fileName = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank() ? "원문" : file.getOriginalFilename();
+		Documents.Registered registered;
+		try {
+			registered = documents.register(new Documents.NewRevision(pack, type, documentNo, title, revisionNo, from,
+					// 폴더의 이름이 붙어 오면 파일의 이름만 남긴다.
+					fileName.substring(Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\')) + 1), file.getContentType()), content,
+					this.clock.instant(), authentication.getName());
+		}
+		catch (DocumentRejectedException e) {
+			throw rejected(e);
+		}
+		// 감사 기록에는 지문만 남긴다: 원문의 내용은 남기지 않는다.
+		AuditTrail.detail("sha256", registered.revision().sha256());
+		AuditTrail.detail("documentCreated", Boolean.toString(registered.documentCreated()));
+		LocalDate today = LocalDate.now(this.clock.withZone(this.installationZone));
+		return Detail.of(today, documents.find(registered.document().id(), today).orElseThrow());
+	}
+
+	@GetMapping(FILE_PATH)
+	@Audited(action = "downloadDocumentFile", params = { "documentId", "revisionNo" })
+	ResponseEntity<byte[]> download(@RequestParam(required = false) String documentId, @RequestParam(required = false) String revisionNo) {
+		Documents documents = this.integration.required();
+		String id = required(documentId, "documentId", "문서의 식별자");
+		String no = required(revisionNo, "revisionNo", "개정 번호");
+		DocumentRevision revision = documents.revision(id, no).orElseThrow(DocumentsController::revisionNotFound);
+		byte[] content;
+		try {
+			content = documents.original(id, no)
+				.orElseThrow(() -> new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_FILE_MISSING", null,
+						"이 개정의 원문이 보관한 곳에 없거나 올린 때와 달라졌습니다. 내려 주지 않습니다. 서버를 운영하는 사람에게 원문 보관의"
+								+ " 상태를 확인해 달라고 하세요."));
+		}
+		catch (DocumentRejectedException e) {
+			throw rejected(e);
+		}
+		return ResponseEntity.ok()
+			.contentType(MediaType.APPLICATION_OCTET_STREAM)
+			.contentLength(content.length)
+			.header(HttpHeaders.CONTENT_DISPOSITION,
+					ContentDisposition.attachment().filename(revision.fileName(), java.nio.charset.StandardCharsets.UTF_8).build().toString())
+			.cacheControl(CacheControl.noStore())
+			.body(content);
+	}
+
+	@PostMapping(WITHDRAWALS_PATH)
+	@Audited(action = "withdrawDocumentRevision")
+	Detail withdraw(@RequestBody Map<String, Object> request, Authentication authentication) {
+		Documents documents = this.integration.required();
+		String id = required(request.get("documentId") instanceof String text ? text : null, "documentId", "문서의 식별자");
+		String no = required(request.get("revisionNo") instanceof String text ? text : null, "revisionNo", "개정 번호");
+		AuditTrail.target("documentId", id);
+		AuditTrail.target("revisionNo", no);
+		try {
+			documents.withdraw(id, no, this.clock.instant(), authentication.getName());
+		}
+		catch (DocumentRejectedException e) {
+			throw rejected(e);
+		}
+		LocalDate today = LocalDate.now(this.clock.withZone(this.installationZone));
+		return Detail.of(today, documents.find(id, today).orElseThrow(DocumentsController::notFound));
+	}
+
+	// ── 확인과 옮겨 담기 ────────────────────────────────────────────────────────
+
+	/** 문서 모듈의 거부를 응답으로 바꾼다. 없는 것은 404, 겹치거나 상태가 맞지 않는 것은 409, 틀린 항목은 400 이다. */
+	private static ApiProblemException rejected(DocumentRejectedException e) {
+		HttpStatus status = switch (e.code()) {
+			case "DOCUMENT_REVISION_NOT_FOUND" -> HttpStatus.NOT_FOUND;
+			case "DOCUMENT_REVISION_EXISTS", "DOCUMENT_REVISION_NOT_DRAFT" -> HttpStatus.CONFLICT;
+			default -> HttpStatus.BAD_REQUEST;
+		};
+		return new ApiProblemException(status, e.code(), e.field(), e.getMessage());
+	}
+
+	private static ApiProblemException notFound() {
+		return new ApiProblemException(HttpStatus.NOT_FOUND, "DOCUMENT_NOT_FOUND", "documentId",
+				"그런 문서가 없습니다. 문서의 목록에서 식별자를 확인하세요.");
+	}
+
+	private static ApiProblemException revisionNotFound() {
+		return new ApiProblemException(HttpStatus.NOT_FOUND, "DOCUMENT_REVISION_NOT_FOUND", "revisionNo",
+				"그런 개정이 없습니다. 문서의 식별자와 개정 번호를 확인하세요.");
+	}
+
+	/** Pack 의 식별자. 없으면 400, 적재되지 않은 Pack 이면 404 다. */
+	private String packId(String packId) {
+		if (packId == null || packId.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
+					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
+		}
+		// NUL 이 든 식별자의 Pack 은 있을 수 없다. 저장소에 묻지 않고 없는 것으로 답한다.
+		if (packId.indexOf('\u0000') >= 0 || this.packs.find(packId).isEmpty()) {
+			throw new ApiProblemException(HttpStatus.NOT_FOUND, "PACK_NOT_FOUND", "packId",
+					"Pack " + packId + " 이 적재되어 있지 않습니다. Pack 의 식별자를 확인하세요.");
+		}
+		return packId;
+	}
+
+	private static String required(String value, String field, String what) {
+		if (value == null || value.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT", field,
+					what + "이(가) 없습니다. " + field + " 에 넣어 다시 보내세요.");
+		}
+		return value;
+	}
+
+	private static String blankToNull(String value) {
+		return value == null || value.isEmpty() ? null : value;
+	}
+
+	/** 조회 시점. 없으면 설치 설정의 시간대에서의 오늘이다. */
+	private LocalDate asOf(String asOf) {
+		if (asOf == null) {
+			return LocalDate.now(this.clock.withZone(this.installationZone));
+		}
+		LocalDate date = parsed(asOf);
+		if (date == null) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_AS_OF", "asOf",
+					"조회 시점이 틀렸습니다. 0001-01-01 부터 9999-12-31 까지의 날짜를 2026-03-01 과 같이 적어 다시 보내세요.");
+		}
+		return date;
+	}
+
+	private static LocalDate date(String value, String field, String what) {
+		LocalDate date = value == null ? null : parsed(value);
+		if (date == null) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DOCUMENT", field,
+					what + "이(가) 없거나 틀렸습니다. " + field + " 에 0001-01-01 부터 9999-12-31 까지의 날짜를 2026-03-01 과 같이 적어 다시 보내세요.");
+		}
+		return date;
+	}
+
+	private static LocalDate parsed(String value) {
+		try {
+			LocalDate date = LocalDate.parse(value);
+			return date.getYear() < 1 || date.getYear() > 9999 ? null : date;
+		}
+		catch (DateTimeParseException e) {
+			return null;
+		}
+	}
+}

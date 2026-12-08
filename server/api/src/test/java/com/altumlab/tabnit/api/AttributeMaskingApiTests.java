@@ -4,13 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.altumlab.tabnit.common.AuditLog;
 import com.jayway.jsonpath.JsonPath;
+import org.springframework.http.MediaType;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -214,6 +217,40 @@ class AttributeMaskingApiTests {
 			.replace("tabnit:ruleNo \"0002\" ;",
 					"tabnit:ruleNo \"0002\" ;\n    tabnit:assigneeRole \"지어낸-역할\" ;\n    tabnit:assigneeScopeProperty ex:협약일 ;")))
 			.anySatisfy(message -> assertThat(message).contains("담당자 배정의 범위 속성").contains("0002"));
+		// 유효기간의 열로도 읽는다: 유효기간은 가리지 않아 값이 날짜로 드러난다 (카드 B-49, D2 AD-586).
+		String mapped = "tabnit:property ex:협약일 ; tabnit:column \"협약일\" ;";
+		assertThat(rejected("mk-bad-period", text -> text.replace(partner, partner + "\n    tabnit:sensitive true ;")
+			.replace(mapped, mapped + " tabnit:validFromColumn \"협약일\" ;")))
+			.anySatisfy(message -> assertThat(message).contains("유효기간의 열").contains("협약일"));
+	}
+
+	// ── 가릴 속성의 표시를 끄는 변경 (카드 B-49, D2 AD-586) ─────────────────────────
+
+	@Test
+	void 가릴_속성의_표시를_끄는_되돌리기는_가린_값_보기_권한이_없으면_거부하고_있으면_된다() throws Exception {
+		String packId = "mk-unmask";
+		String label = "    rdfs:label \"점검 주기 (일)\" ;";
+		// 첫 적재: 표시가 없다. 둘째 적재: 표시를 켠다. 첫 적재로 되돌리면 표시가 꺼진다.
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text.replace(label, label + "\n    tabnit:sensitive true ;"));
+		String rollback = "{ \"packId\": \"" + packId + "\", \"seq\": 1 }";
+
+		this.mvc.perform(post("/api/v1/pack-rollbacks").contentType(MediaType.APPLICATION_JSON).content(rollback).with(TOKEN).with(csrf()))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code", is("SENSITIVE_READ_REQUIRED")))
+			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString(SENSITIVE)));
+		// 바뀌지 않았다: 표시는 그대로다.
+		assertThat(JsonPath.<List<Boolean>>read(body(get("/api/v1/pack-definition").param("packId", packId), PERSON),
+				"$.attributes[?(@.name == '" + SENSITIVE + "')].sensitive")).containsExactly(true);
+
+		// 가린 값 보기가 있는 사람은 된다.
+		this.mvc.perform(post("/api/v1/pack-rollbacks").contentType(MediaType.APPLICATION_JSON).content(rollback).with(ADMIN).with(csrf()))
+			.andExpect(status().isOk());
+		assertThat(JsonPath.<List<Boolean>>read(body(get("/api/v1/pack-definition").param("packId", packId), PERSON),
+				"$.attributes[?(@.name == '" + SENSITIVE + "')].sensitive")).containsExactly(false);
+		// 표시를 켜는 쪽 (둘째 적재로 되돌리기)은 그 권한이 없어도 된다.
+		this.mvc.perform(post("/api/v1/pack-rollbacks").contentType(MediaType.APPLICATION_JSON)
+			.content("{ \"packId\": \"" + packId + "\", \"seq\": 2 }").with(TOKEN).with(csrf())).andExpect(status().isOk());
 	}
 
 	/** 그 사본을 적재하면 거부되는가. 거부의 문제의 문구들을 준다. */

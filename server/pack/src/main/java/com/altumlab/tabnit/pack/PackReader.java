@@ -347,6 +347,27 @@ final class PackReader {
                 keys.add(relation.source().keyColumn());
                 keys.add(relation.target().keyColumn());
             });
+            // 유효기간으로 읽는 열 (속성 값의 것, 관계의 것). 유효기간은 가리지 않고 준다: 가릴 속성이 그 열에서 읽으면 값이
+            // 날짜로 드러난다 (D2 AD-586).
+            TreeSet<String> periods = new TreeSet<>(PackOrder.STRINGS);
+            for (MappedEntity entity : mapping.entities()) {
+                for (MappedAttribute mapped : entity.attributes()) {
+                    if (mapped.validFromColumn() != null) {
+                        periods.add(mapped.validFromColumn());
+                    }
+                    if (mapped.validToColumn() != null) {
+                        periods.add(mapped.validToColumn());
+                    }
+                }
+            }
+            mapping.relations().forEach(relation -> {
+                if (relation.validFromColumn() != null) {
+                    periods.add(relation.validFromColumn());
+                }
+                if (relation.validToColumn() != null) {
+                    periods.add(relation.validToColumn());
+                }
+            });
             // 가리지 않는 속성이 읽는 열. 가릴 속성이 같은 열에서 읽으면 가리지 않는 쪽으로 값이 그대로 나간다.
             TreeMap<String, String> openColumns = new TreeMap<>(PackOrder.STRINGS);
             for (MappedEntity entity : mapping.entities()) {
@@ -365,6 +386,11 @@ final class PackReader {
                                 + " 없습니다 (입력 자료 " + mapping.inputSourceId() + " 의 열 " + mapped.column() + " 을(를) 속성 "
                                 + openColumns.get(mapped.column()) + " 도 읽습니다): 그 속성으로 값이 그대로 나갑니다. 표시를 빼거나"
                                 + " 매핑을 고치세요.");
+                    }
+                    if (attribute != null && attribute.sensitive() && periods.contains(mapped.column())) {
+                        problem(ONTOLOGY_FILE, attribute.name(), "가릴 속성 (tabnit:sensitive true)은 유효기간의 열에서 읽을 수 없습니다 (입력 자료 "
+                                + mapping.inputSourceId() + " 의 열 " + mapped.column() + " 을(를) 유효기간의 시작일이나 종료일로도"
+                                + " 읽습니다): 유효기간은 가리지 않아 값이 날짜로 드러납니다. 표시를 빼거나 다른 열에서 읽으세요.");
                     }
                     if (attribute != null && attribute.sensitive() && keys.contains(mapped.column())) {
                         problem(ONTOLOGY_FILE, attribute.name(), "가릴 속성 (tabnit:sensitive true)은 키의 열에서 읽을 수 없습니다 (입력 자료 "

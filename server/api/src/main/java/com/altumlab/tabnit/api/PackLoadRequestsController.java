@@ -122,6 +122,8 @@ class PackLoadRequestsController {
 		}
 		PackLoadCheck check = rollbackTo == null ? this.loading.check(packId)
 				: this.loading.checkRollback(packId, (Integer) rollbackTo);
+		// 가릴 속성의 표시를 끄는 변경은 요청하는 사람도 승인하는 사람도 가린 값 보기 권한이 있어야 한다 (D2 AD-586).
+		PackLoading.requireUnmaskingAllowed(check);
 		List<PackLoadResponse.Warning> warnings = warnings(check.warnings());
 		if (check.signatureVerified()) {
 			AuditTrail.detail("signature", "VERIFIED");
@@ -196,6 +198,8 @@ class PackLoadRequestsController {
 			return new Decision(packId, seq, rejected.status().name(), null, List.of());
 		}
 		requireNotOwnToken(found, actor);
+		PackLoading.requireUnmaskingAllowed(found.rollbackToSeq() != null ? this.loading.checkRollback(packId, found.rollbackToSeq())
+				: this.loading.check(packId));
 		// 되돌리기의 요청은 보관한 정의로 되돌린다. 폴더의 적재의 요청은 폴더를 적재한다.
 		PackLoadResult result = found.rollbackToSeq() != null ? this.loading.rollbackApproved(packId, seq, actor)
 				: this.loading.loadApproved(packId, seq, actor);

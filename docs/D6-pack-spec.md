@@ -212,6 +212,7 @@ ex:검진구분 a owl:DatatypeProperty ;
   - 표시 이름으로 쓰는 속성 (`tabnit:displayNameProperty`): 개체가 나오는 모든 답에 실린다.
   - 지도를 묶는 속성 (`tabnit:mapGroupLevel`): 묶음의 이름으로 드러난다.
   - 키의 열에서 읽는 속성 (매핑이 그 속성을 항목의 키나 개체의 키의 열에서 읽는다): 키는 식별자에 들어간다.
+  - 유효기간의 열에서 읽는 속성 (그 입력 자료의 매핑이 같은 열을 어느 속성이나 관계의 `tabnit:validFromColumn`, `tabnit:validToColumn` 으로도 읽는다): 유효기간은 가리지 않고 준다 [AD-586].
   - 가리지 않는 속성과 같은 열에서 읽는 속성 (한 입력 자료 안에서): 그 속성으로 값이 그대로 나간다.
   - 조치의 기한을 세는 속성 (규칙의 `tabnit:dueFromProperty`): 기한으로 드러난다.
   - 담당자 배정의 범위 속성 (규칙의 `tabnit:assigneeScopeProperty`): 배정 표의 범위 값과 조치의 담당자로 값이 정확히 드러난다.

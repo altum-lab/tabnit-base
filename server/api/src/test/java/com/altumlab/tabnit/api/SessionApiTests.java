@@ -282,6 +282,30 @@ class SessionApiTests {
 		return this.mvc.perform(post("/api/v1/session").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body));
 	}
 
+	// ── 보낸 주소마다의 한도 (카드 E-41, D2 AD-588) ─────────────────────────────
+
+	@Test
+	void 같은_주소에서_로그인에_여러_번_실패하면_비밀번호를_견주지_않고_거부하고_다른_주소는_그대로다() throws Exception {
+		// 다른 시험과 섞이지 않게 지어낸 주소에서 보낸다 (문서용 대역).
+		org.springframework.test.web.servlet.request.RequestPostProcessor from = request -> {
+			request.setRemoteAddr("203.0.113.41");
+			return request;
+		};
+		String wrong = "{\"loginId\":\"ses-rate-nobody\",\"password\":\"틀린-비밀번호-아무거나\"}";
+		// 한도 (기본 30)까지는 여느 실패와 같은 답이다. 아이디를 바꿔 가며 보내도 같이 센다.
+		for (int attempt = 0; attempt < 30; attempt++) {
+			String body = attempt % 2 == 0 ? wrong : wrong.replace("ses-rate-nobody", "ses-rate-other-" + attempt);
+			failed(this.mvc.perform(post("/api/v1/session").with(from).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body)));
+		}
+		// 넘으면 429 다. 아이디와 비밀번호를 가리지 않는다.
+		this.mvc.perform(post("/api/v1/session").with(from).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(wrong))
+			.andExpect(status().isTooManyRequests())
+			.andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+			.andExpect(jsonPath("$.code").value("LOGIN_RATE_LIMITED"));
+		// 다른 주소에서 온 시도는 그대로 받는다.
+		failed(loginBody(wrong));
+	}
+
 	/** 실패한 로그인의 응답을 확인하고 그 본문을 돌려준다. */
 	private static String failed(ResultActions result) throws Exception {
 		return result.andExpect(status().isUnauthorized())

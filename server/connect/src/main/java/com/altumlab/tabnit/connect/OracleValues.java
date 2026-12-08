@@ -42,9 +42,56 @@ final class OracleValues {
     private OracleValues() {
     }
 
+    /** 큰 값 (LOB)이 남은 한도를 넘는다는 표시. 값이 아니다: 같은 객체인지로 견준다. */
+    @SuppressWarnings("StringOperationCanBeSimplified")
+    static final String TOO_LARGE = new String("too-large");
+
     /** 그 칸의 값. 비어 있으면 null. */
     static String text(ResultSet result, int column, int type, String typeName) throws SQLException {
+        return text(result, column, type, typeName, Long.MAX_VALUE);
+    }
+
+    /**
+     * 위와 같고, 큰 값 (CLOB, NCLOB, BLOB)은 통째로 받기 전에 길이를 본다 (D2 AD-590): 남은 한도를 넘으면 받지 않고
+     * {@link #TOO_LARGE} 를 준다. 드라이버가 수백 MB 의 값을 메모리에 올리기 전에 끊는다.
+     *
+     * @param remaining 더 받아도 되는 크기 (글자 수의 어림). 넘는 값은 받지 않는다
+     */
+    static String text(ResultSet result, int column, int type, String typeName, long remaining) throws SQLException {
         switch (type) {
+            case Types.CLOB, Types.NCLOB -> {
+                java.sql.Clob value = result.getClob(column);
+                if (value == null) {
+                    return null;
+                }
+                try {
+                    long length = value.length();
+                    if (length > remaining) {
+                        return TOO_LARGE;
+                    }
+                    return length == 0 ? "" : value.getSubString(1, (int) length);
+                }
+                finally {
+                    value.free();
+                }
+            }
+            case Types.BLOB -> {
+                java.sql.Blob value = result.getBlob(column);
+                if (value == null) {
+                    return null;
+                }
+                try {
+                    long length = value.length();
+                    // 16진수 글자로 적으면 두 배다.
+                    if (length > remaining / 2) {
+                        return TOO_LARGE;
+                    }
+                    return "\\x" + HexFormat.of().formatHex(length == 0 ? new byte[0] : value.getBytes(1, (int) length));
+                }
+                finally {
+                    value.free();
+                }
+            }
             case Types.TIMESTAMP, Types.DATE -> {
                 LocalDateTime value = result.getObject(column, LocalDateTime.class);
                 if (value == null) {
@@ -61,7 +108,7 @@ final class OracleValues {
                 BigDecimal value = result.getBigDecimal(column);
                 return value == null ? null : value.toPlainString();
             }
-            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> {
+            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY -> {
                 byte[] value = result.getBytes(column);
                 return value == null ? null : "\\x" + HexFormat.of().formatHex(value);
             }

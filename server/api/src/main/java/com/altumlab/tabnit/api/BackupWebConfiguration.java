@@ -25,13 +25,26 @@ class BackupWebConfiguration implements WebMvcConfigurer {
 	public void addInterceptors(InterceptorRegistry registry) {
 		registry.addInterceptor(new HandlerInterceptor() {
 
+			private static final String ENTERED = "tabnit.activity.entered";
+
 			@Override
 			public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-				if (BackupWebConfiguration.this.backups.restoring()) {
+				// 돌고 있는 요청으로 센다: 복원은 끼우기 전에 이 수가 0 이 되기를 기다린다 (D2 AD-589). 복원하는 중이면
+				// 세지 않고 거부한다.
+				if (!BackupWebConfiguration.this.backups.activity().tryEnter()) {
 					throw new ApiProblemException(HttpStatus.SERVICE_UNAVAILABLE, "RESTORING", null,
 							"백업으로 복원하는 중입니다. 끝나면 서버가 다시 뜹니다: 1분쯤 뒤에 다시 로그인하세요.");
 				}
+				request.setAttribute(ENTERED, Boolean.TRUE);
 				return true;
+			}
+
+			@Override
+			public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+				if (request.getAttribute(ENTERED) != null) {
+					request.removeAttribute(ENTERED);
+					BackupWebConfiguration.this.backups.activity().leave();
+				}
 			}
 		}).addPathPatterns("/api/**");
 	}

@@ -71,6 +71,8 @@ bash install.sh
 
 **앞서 설치한 것이 남아 있는데 `.env` 가 없는 폴더에서 부르면** 스크립트가 새로 만들지 않고 멈춘다: 앞서 설치한 폴더의 `.env` 를 복사하라고 알린다. 데이터의 볼륨 (`tabnit_db-data`)이 남아 있을 때와, 데이터는 지웠는데 인증서 저장소의 볼륨 (`tabnit_tls`)만 남아 있을 때 모두 그렇다. 처음부터 다시 설치하려면 두 볼륨을 모두 지운다 (데이터가 사라진다).
 
+**`.env` 에 열쇠가 없는데 감사 기록에 서명한 줄이 있으면 설치 스크립트는 멈춘다** (새 열쇠를 만들지 않는다): 앞서 쓰던 `.env` 를 이 폴더로 복사한 뒤 다시 부른다. 그 열쇠를 정말 잃었다면 `.env` 에 `TABNIT_AUDIT_KEY=` 를 직접 새로 적는다 (48자 이상의 무작위 글자): 그 뒤의 줄부터 새 열쇠로 서명하고, 앞의 서명한 줄은 검증이 어긋났다고 알리며, 앞서 뜬 백업은 화면이 아니라 서버의 명령으로 복원한다.
+
 **`.env` 를 지키는 것이 중요하다.** 데이터베이스의 비밀번호와 **감사 기록의 열쇠** (`TABNIT_AUDIT_KEY`)가 여기에만 있다. 감사 기록의 열쇠는 설치 스크립트가 처음 한 번 만든다 (앞 버전에서 올린 설치는 `bash install.sh` 를 다시 부를 때 만들어지고, 그때부터 감사 기록의 새 줄을 이 열쇠로 서명한다). 이 열쇠를 잃거나 바꾸면 서명한 줄을 검증하지 못하고 (감사 기록 검증이 어긋났다고 알린다), 열쇠 없이는 감사 기록을 남기지 못해 요청이 실패한다. 백업 파일에는 들어 있지 않다. (소스의 비밀 값은 `source-secrets.env` 에 있다: 7절.) 이 파일을 지우면 데이터베이스에 붙을 수 없다. 이 사용자만 읽을 수 있게 만들어진다.
 
 ## 3. 사용자
@@ -217,6 +219,9 @@ bash install.sh restore backups/tabnit-날짜-시각.dump
 | `tabnit.mail.mock-delivery` | true 면 알림마다 메일을 모의로 보낸 것으로 적는다. 실제로 보내지 않는다. 설치한 서버에서는 `.env` 의 `TABNIT_MAIL_MOCK_DELIVERY` 로 준다 (2절) | false |
 | `tabnit.pack-load.approval-required` | Pack 을 적재할 때 승인을 요구하는가. 켜면 올린 사람이 적재를 요청하고, Pack 관리 권한이 있는 다른 사람이 승인해야 적재된다. Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다 | false (요구하지 않는다) |
 | `tabnit.login.max-failures`, `tabnit.login.lock-duration` | 로그인을 몇 번 틀리면 얼마 동안 막는가 | 5번, 15분 |
+| `tabnit.sources.postgresql-sslmode`, `tabnit.sources.postgresql-sslrootcert` | PostgreSQL 의 소스에 붙을 때의 TLS. `verify-full` 이면 서버의 인증서와 이름을 확인한다 (믿는 인증 기관의 인증서 파일의 경로를 함께 적는다). 정하지 않으면 인증서를 확인하지 않고, 서버가 TLS 를 받지 않으면 평문으로 붙는다: 소스의 데이터베이스가 믿는 망 밖에 있으면 꼭 정한다 | 정하지 않음 |
+| `tabnit.sources.oracle-tcps` | Oracle 의 소스에 TLS (TCPS)로 붙는가 | false |
+| `tabnit.login.max-failures-per-address`, `tabnit.login.address-window` | 같은 주소에서 로그인에 몇 번 실패하면 그 주소의 시도를 거부하는가 (0 이면 한도 없음). 앞단 (프록시)을 두어 모든 요청이 한 주소에서 오면 높이거나 0 으로 두고 앞단에서 건다 | 30번, 5분 |
 | `tabnit.exports.max-rows` | 한 번에 내보내는 행의 한도. 내보낼 줄을 모두 메모리에 올려 파일을 만든다: 개발용 PC 에서 감사 기록 100,000줄을 재니 1초쯤에 CSV 12MB, JSON 23MB 이고 그 동안 힙이 200 ~ 370MB 쯤 올랐다 (어림이다). 한도를 올리려면 앱의 메모리를 함께 본다 | 100,000 |
 | `tabnit.constraints.max-rows` | 제약의 위반을 검사하는 자료의 한도 | 200,000 |
 | `tabnit.relation-path.max-length`, `tabnit.relation-path.max-entities` | 경로 찾기의 한도 | 6, 10,000 |

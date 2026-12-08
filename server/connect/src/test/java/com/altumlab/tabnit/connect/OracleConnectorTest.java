@@ -192,6 +192,28 @@ class OracleConnectorTest {
     }
 
     @Test
+    void 큰_값은_길이를_먼저_보아_한도를_넘으면_받지_않고_한도_안의_값은_그대로_읽는다() throws Exception {
+        // 카드 C-39 (D2 AD-590): CLOB 과 BLOB 의 칸. 작은 값은 앞과 같은 글자로 읽힌다 (CLOB 은 글자 그대로, BLOB 은 \x 와 16진수).
+        try (Connection connection = DriverManager.getConnection(oracle.getJdbcUrl(), oracle.getUsername(), oracle.getPassword());
+                Statement statement = connection.createStatement()) {
+            statement.execute("create table \"lobs\" (\"code\" varchar2(10) primary key, \"body\" clob, \"raw\" blob)");
+            statement.execute("insert into \"lobs\" values ('A', to_clob('지어낸 글'), hextoraw('0A0B'))");
+            statement.execute("insert into \"lobs\" values ('B', null, null)");
+        }
+        CollectedTable read = this.collector.collect(source("lobs", oracle.getUsername(), "ORA_DB", "code"));
+        assertThat(read.rows()).containsExactly(List.of("A", "지어낸 글", "\\x0a0b"), List.of("B", "", ""));
+        // 한도를 넘는 CLOB 하나: 통째로 받기 전에 거부한다.
+        try (Connection connection = DriverManager.getConnection(oracle.getJdbcUrl(), oracle.getUsername(), oracle.getPassword());
+                Statement statement = connection.createStatement()) {
+            statement.execute("create table \"big_lobs\" (\"code\" varchar2(10) primary key, \"body\" clob)");
+            statement.execute("insert into \"big_lobs\" select 'A', to_clob(rpad('x', 4000, 'x')) || to_clob(rpad('x', 4000, 'x')) from dual");
+        }
+        TableCollector small = new TableCollector(secrets(), Duration.ofSeconds(5), 1000, 4096, Duration.ofSeconds(30), 2);
+        assertThat(catchThrowableOfType(CollectionRejectedException.class,
+                () -> small.collect(source("big_lobs", oracle.getUsername(), "ORA_DB", "code"))).code()).isEqualTo("TOO_LARGE");
+    }
+
+    @Test
     void 읽는_데_제한_시간을_넘기면_시간_초과로_그만둔다() throws Exception {
         // 행마다 1초씩 걸리는 뷰.
         try (Connection connection = DriverManager.getConnection(oracle.getJdbcUrl(), oracle.getUsername(), oracle.getPassword());

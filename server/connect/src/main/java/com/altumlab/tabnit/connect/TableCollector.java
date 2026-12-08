@@ -99,10 +99,18 @@ public class TableCollector {
      * @param maxConcurrent 동시에 도는 읽어 오기의 수의 한도
      */
     public TableCollector(SecretLookup secrets, Duration timeout, int maxRows, long maxBytes, Duration readTimeout, int maxConcurrent) {
+        this(secrets, timeout, maxRows, maxBytes, readTimeout, maxConcurrent, DatabaseTls.NONE);
+    }
+
+    /**
+     * @param tls 데이터베이스의 소스에 붙을 때의 TLS (D2 AD-590). 연결 테스트와 같은 것을 준다
+     */
+    public TableCollector(SecretLookup secrets, Duration timeout, int maxRows, long maxBytes, Duration readTimeout, int maxConcurrent,
+            DatabaseTls tls) {
         if (maxRows < 1 || maxBytes < 1 || maxConcurrent < 1 || readTimeout.isNegative() || readTimeout.isZero()) {
             throw new IllegalArgumentException("읽어 오기의 한도 (행, 크기, 제한 시간, 동시에 도는 수)는 모두 0 보다 커야 합니다");
         }
-        this.access = new ConnectionTester(secrets, timeout);
+        this.access = new ConnectionTester(secrets, timeout, tls);
         this.maxRows = maxRows;
         this.maxBytes = maxBytes;
         this.readTimeout = readTimeout;
@@ -347,7 +355,14 @@ public class TableCollector {
                         }
                         List<String> row = new ArrayList<>(columns.size());
                         for (int i = 1; i <= columns.size(); i++) {
-                            String value = oracle ? OracleValues.text(result, i, types[i], typeNames[i]) : result.getString(i);
+                            // Oracle 의 큰 값 (LOB)은 통째로 받기 전에 길이를 본다: 남은 한도를 넘으면 받지 않는다.
+                            String value = oracle ? OracleValues.text(result, i, types[i], typeNames[i], this.maxBytes - size)
+                                    : result.getString(i);
+                            if (oracle && value == OracleValues.TOO_LARGE) {
+                                throw new CollectionRejectedException("TOO_LARGE", "표 " + definition.table() + " 이(가) 한 번에 읽는 크기의"
+                                        + " 한도 (" + this.maxBytes / (1024 * 1024) + "MB)를 넘습니다 (큰 값 하나가 넘습니다). 일부만 읽지"
+                                        + " 않습니다: 그 열을 뺀 뷰를 소스로 등록하세요.");
+                            }
                             row.add(value == null ? "" : value);
                             // 메모리에 잡히는 크기를 어림해 센다: 글자의 수 (글자 하나에 두 바이트까지)와, 값이 짧아도 칸마다
                             // 드는 것 (객체와 참조). 글자의 수만 세면 짧은 값이 아주 많은 표가 한도를 한참 넘겨 잡힌다.
@@ -398,7 +413,7 @@ public class TableCollector {
                             + " 표가 한 번에 읽는 크기의 한도 (" + this.maxBytes / (1024 * 1024) + "MB)를 넘으면 이렇게 될 수 있습니다:"
                             + " 행이나 열을 줄인 뷰를 소스로 등록하세요. 표가 작다면 망과 그 데이터베이스의 상태를 확인하세요.");
                 }
-                ConnectionTestResult failure = ConnectionTester.databaseFailure(definition, e);
+                ConnectionTestResult failure = this.access.failure(definition, e);
                 throw new CollectionRejectedException(failure.code(), failure.message());
             }
         }

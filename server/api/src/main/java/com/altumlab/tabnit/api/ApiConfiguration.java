@@ -505,8 +505,19 @@ class ApiConfiguration implements WebMvcConfigurer {
 	 */
 	@Bean
 	com.altumlab.tabnit.connect.ConnectionTester connectionTester(
-			@Value("${tabnit.sources.connection-timeout:5s}") java.time.Duration timeout) {
-		return new com.altumlab.tabnit.connect.ConnectionTester(ApiConfiguration::sourceSecret, timeout);
+			@Value("${tabnit.sources.connection-timeout:5s}") java.time.Duration timeout, com.altumlab.tabnit.connect.DatabaseTls tls) {
+		return new com.altumlab.tabnit.connect.ConnectionTester(ApiConfiguration::sourceSecret, timeout, tls);
+	}
+
+	/**
+	 * 데이터베이스의 소스에 붙을 때의 TLS (D2 AD-590, 카드 C-39). 정하지 않으면 앞과 같다 (PostgreSQL 은 드라이버의 기본,
+	 * Oracle 은 평문). 틀린 값이면 뜨지 않는다.
+	 */
+	@Bean
+	com.altumlab.tabnit.connect.DatabaseTls sourceDatabaseTls(@Value("${tabnit.sources.postgresql-sslmode:}") String sslMode,
+			@Value("${tabnit.sources.postgresql-sslrootcert:}") String rootCert,
+			@Value("${tabnit.sources.oracle-tcps:false}") boolean oracleTcps) {
+		return new com.altumlab.tabnit.connect.DatabaseTls(sslMode, rootCert, oracleTcps);
 	}
 
 	/** 소스에서 표를 읽어 오는 것 (카드 C-24, D2 AD-492). 연결 테스트와 같은 비밀 값의 길과 제한 시간을 쓴다. */
@@ -516,10 +527,10 @@ class ApiConfiguration implements WebMvcConfigurer {
 			@Value("${tabnit.sources.max-rows:200000}") int maxRows,
 			@Value("${spring.servlet.multipart.max-file-size:20MB}") DataSize maxFileSize,
 			@Value("${tabnit.sources.collection-timeout:60s}") java.time.Duration collectionTimeout,
-			@Value("${tabnit.sources.max-concurrent-collections:2}") int maxConcurrent) {
+			@Value("${tabnit.sources.max-concurrent-collections:2}") int maxConcurrent, com.altumlab.tabnit.connect.DatabaseTls tls) {
 		// 읽는 크기의 한도는 판으로 받는 파일의 크기의 한도와 같다: 그보다 큰 것은 어차피 판이 되지 못한다.
 		return new com.altumlab.tabnit.connect.TableCollector(ApiConfiguration::sourceSecret, timeout, maxRows, maxFileSize.toBytes(),
-				collectionTimeout, maxConcurrent);
+				collectionTimeout, maxConcurrent, tls);
 	}
 
 	/** 수집의 이력과 소스마다 마지막으로 읽은 표 (카드 C-26, D2 AD-499). */
@@ -542,8 +553,11 @@ class ApiConfiguration implements WebMvcConfigurer {
 	 */
 	@Bean
 	SourceCollectionScheduler sourceCollectionScheduler(com.altumlab.tabnit.connect.Sources sources, SourceCollectionRuns runs,
-			Clock clock, @Value("${tabnit.sources.schedule-tick:30s}") java.time.Duration tick, ZoneId installationZone) {
-		return new SourceCollectionScheduler(sources, runs, clock, tick, installationZone);
+			Clock clock, @Value("${tabnit.sources.schedule-tick:30s}") java.time.Duration tick, ZoneId installationZone,
+			BackupService backups) {
+		SourceCollectionScheduler scheduler = new SourceCollectionScheduler(sources, runs, clock, tick, installationZone);
+		scheduler.pausedBy(backups.activity());
+		return scheduler;
 	}
 
 	/**

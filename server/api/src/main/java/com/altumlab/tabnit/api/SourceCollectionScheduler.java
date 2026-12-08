@@ -89,11 +89,29 @@ class SourceCollectionScheduler implements SmartLifecycle {
 		this.worker.scheduleWithFixedDelay(this::tick, this.tick.toMillis(), this.tick.toMillis(), TimeUnit.MILLISECONDS);
 	}
 
+	/** 복원이 멈추고 기다리는 것. 없으면 (시험) 멈추지 않는다. */
+	private volatile ApiActivity activity;
+
+	void pausedBy(ApiActivity activity) {
+		this.activity = activity;
+	}
+
 	private void tick() {
 		try {
 			// 예약이 하나도 없으면 시계를 읽지 않는다: 예약을 쓰지 않는 설치에서 이 일꾼은 아무것에도 닿지 않는다.
 			if (this.sources.anyScheduled()) {
-				runDue(this.clock.instant());
+				// 복원하는 중이면 이 주기를 건너뛴다. 도는 동안은 돌고 있는 일로 센다: 복원이 끝나기를 기다린다 (D2 AD-589).
+				if (this.activity != null && !this.activity.tryEnter()) {
+					return;
+				}
+				try {
+					runDue(this.clock.instant());
+				}
+				finally {
+					if (this.activity != null) {
+						this.activity.leave();
+					}
+				}
 			}
 		}
 		catch (Throwable e) {

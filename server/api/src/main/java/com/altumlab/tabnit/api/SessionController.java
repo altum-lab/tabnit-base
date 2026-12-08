@@ -41,8 +41,11 @@ class SessionController {
 
 	private final java.time.Clock clock;
 
+	private final LoginAttempts attempts;
+
 	SessionController(AuthenticationManager authentications, SecurityContextRepository contexts, UserAccounts accounts,
-			java.time.ZoneId installationZone, java.time.Clock clock) {
+			java.time.ZoneId installationZone, java.time.Clock clock, LoginAttempts attempts) {
+		this.attempts = attempts;
 		this.clock = clock;
 		this.installationZone = installationZone;
 		this.accounts = accounts;
@@ -69,6 +72,14 @@ class SessionController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PASSWORD", "password",
 					"비밀번호가 없습니다. 비밀번호를 넣어 다시 시도하세요.");
 		}
+		// 같은 주소에서 실패한 시도가 한도를 넘었으면 비밀번호를 견주지 않고 거부한다 (D2 AD-588). 아이디를 가리지 않는다:
+		// 아이디를 바꿔 가며 보내는 시도와 남의 계정을 계속 막아 두는 시도를 늦춘다.
+		String address = request.getRemoteAddr();
+		if (this.attempts.limited(address, this.clock.instant())) {
+			AuditTrail.detail("limited", "true");
+			throw new ApiProblemException(HttpStatus.TOO_MANY_REQUESTS, "LOGIN_RATE_LIMITED", null,
+					"이 주소에서 로그인에 너무 여러 번 실패했습니다. 몇 분 뒤에 다시 시도하세요.");
+		}
 		// 어느 아이디로 하려 했는지는 그 아이디가 있을 때만 감사 기록에 남긴다: 없는 아이디는 아이디 칸에 비밀번호를 잘못 넣은
 		// 것일 수 있다. 응답에는 드러나지 않는다.
 		if (this.accounts.find(loginId).isPresent()) {
@@ -80,6 +91,11 @@ class SessionController {
 				.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(loginId, password));
 		}
 		catch (AuthenticationException e) {
+			this.attempts.failed(address, this.clock.instant());
+			// 막힌 계정에 온 시도는 감사 기록에 그렇다고 남긴다 (답은 가리지 않는다): 누가 계정을 막아 두는지 되짚을 수 있다.
+			if (e instanceof org.springframework.security.authentication.LockedException) {
+				AuditTrail.detail("locked", "true");
+			}
 			// 없는 아이디, 틀린 비밀번호, 막힌 계정을 가리지 않는다. 계정이 있는지를 알려 주지 않는다.
 			throw new ApiProblemException(HttpStatus.UNAUTHORIZED, "LOGIN_FAILED", null,
 					"로그인하지 못했습니다. 아이디와 비밀번호를 확인하세요. 여러 번 틀렸다면 잠시 막혀 있을 수 있으니 조금 뒤에 다시 시도하세요.");

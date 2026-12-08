@@ -106,6 +106,10 @@ class SecurityConfiguration {
 		return authentication -> {
 			LoginAttempt attempt = accounts.authenticate(authentication.getName(), (String) authentication.getCredentials(),
 					clock.instant());
+			if (attempt.outcome() == LoginAttempt.Outcome.LOCKED) {
+				// 답은 틀린 비밀번호와 같다. 감사 기록에만 가려 남긴다 (SessionController).
+				throw new org.springframework.security.authentication.LockedException("로그인하지 못했습니다");
+			}
 			if (attempt.outcome() != LoginAttempt.Outcome.SUCCEEDED) {
 				throw new BadCredentialsException("로그인하지 못했습니다");
 			}

@@ -121,7 +121,9 @@ class ApiContractApiTests {
 		assertThat(compare(removed, null).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(answer);
 		// 판정이 감사 기록에 남는다.
 		assertThat(this.audit.page(new AuditFilter("ac-reader", "compareApiContract", null, null, null, null), 0, 3).records())
-			.anySatisfy(row -> assertThat(row.detail()).contains("verdict=WARNING").contains("comparedWith=PRODUCT").contains("breaking=1"));
+			.anySatisfy(row -> assertThat(row.detail()).contains("verdict=WARNING").contains("comparedWith=PRODUCT").contains("breaking=1")
+				// 무엇을 견줬는지: 올린 파일의 지문 (16진 64자)과 규격의 버전 (카드 T-13).
+				.containsPattern("afterSha256=[0-9a-f]{64}").contains("afterVersion="));
 	}
 
 	@Test

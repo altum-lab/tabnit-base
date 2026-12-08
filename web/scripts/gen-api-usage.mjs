@@ -40,6 +40,12 @@ function importsOf(file, text) {
 
 function callsOf(text) {
   const calls = [];
+  // 읽지 못하는 꼴은 조용히 놓치지 않고 멈춘다: 변수를 끼운 주소 (`/api/v1/x/${id}`), 이어 붙인 주소 ("/api/v1/" + name).
+  // 주소는 통째로 적은 글자여야 표에 실린다 (카드 T-13).
+  const unreadable = text.match(/["'`]\/api\/v1\/[^"'`?]*(?:\$\{|\/["'`])/);
+  if (unreadable) {
+    throw new Error(`화면이 부르는 주소를 읽지 못합니다: ${unreadable[0]} … 주소는 변수 없이 통째로 적으세요 (변수는 query 로 넘깁니다).`);
+  }
   for (const match of text.matchAll(/\.(GET|POST|PUT|DELETE|PATCH)\(\s*["'`](\/api\/v1\/[^"'`?]+)/g)) {
     calls.push({ method: match[1], path: match[2] });
   }

@@ -166,7 +166,17 @@ class AttributeMaskingApiTests {
 				get("/api/v1/constraint-violations").param("packId", packId).param("asOf", "2026-03-01"),
 				get("/api/v1/quarantined-rows").param("packId", packId),
 				get("/api/v1/unreadable-rows").param("packId", packId),
-				get("/api/v1/pack-definition").param("packId", packId));
+				get("/api/v1/pack-definition").param("packId", packId),
+				// 카드 T-13: 값의 곁을 지나는 나머지 조회와 내보내기. 뒤에 값이 더해지면 여기서 잡힌다.
+				get("/api/v1/editions").param("packId", packId),
+				get("/api/v1/action-groups").param("packId", packId),
+				get("/api/v1/action-exports").param("packId", packId).param("format", "csv"),
+				get("/api/v1/impact-target-exports").param("changeEventId", changeEventId).param("format", "csv"),
+				get("/api/v1/relation-exports").param("entityId", entity).param("asOf", "2026-03-01").param("format", "csv"),
+				get("/api/v1/relation-map-node-exports").param("entityId", entity).param("asOf", "2026-03-01").param("format", "csv"),
+				get("/api/v1/impact-scopes").param("changeEventId", changeEventId),
+				get("/api/v1/relation-path").param("fromEntityId", entity).param("toEntityId", entity).param("asOf", "2026-03-01"),
+				get("/api/v1/notifications"));
 		for (MockHttpServletRequestBuilder request : sweep) {
 			String answer = body(request, TOKEN);
 			assertThat(answer).as("토큰의 답에 가릴 속성의 값이 있다").doesNotContain(FIRST).doesNotContain(SECOND);

@@ -339,7 +339,7 @@ class RuleDraftsApiTests {
 		assertThat(JsonPath.<List<String>>read(off, "$.draft.changes[*].label")).last().isEqualTo("지어낸 수 (고침) (가릴 속성: 끔)");
 
 		// 받지 않는 이름: 주소에 쓸 수 없는 글자, 이미 유형의 이름인 것.
-		for (String bad : List.of("빈칸 든 이름", "꺾쇠<든>이름", " 앞에빈칸")) {
+		for (String bad : List.of("빈칸 든 이름", "꺾쇠<든>이름", " 앞에빈칸", "퍼센트%zz든이름")) {
 			send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "name", bad, "label", "이름표", "entityType", "운영지침",
 					"valueFormat", "STRING")), AUTHOR).andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code", is("INVALID_DEFINITION_EDIT")))

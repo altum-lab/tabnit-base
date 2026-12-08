@@ -158,6 +158,13 @@ class ApiContractController {
 		AuditTrail.detail("comparedWith", before == null ? "PRODUCT" : "UPLOADED");
 		AuditTrail.detail("changes", Integer.toString(changes.size()));
 		AuditTrail.detail("breaking", Integer.toString(breaking.size()));
+		// 무엇을 견줬는지: 규격의 버전 (올린 파일의 지문은 읽을 때 남긴다). 판정을 감사 기록만으로 되짚을 수 있게 한다.
+		if (compared.beforeVersion() != null) {
+			AuditTrail.detail("beforeVersion", compared.beforeVersion());
+		}
+		if (compared.afterVersion() != null) {
+			AuditTrail.detail("afterVersion", compared.afterVersion());
+		}
 		return new Comparison(verdict, before == null ? "PRODUCT" : "UPLOADED", compared.beforeVersion(), compared.afterVersion(),
 				changes.size(), breaking.size(), changes, screens, impacted);
 	}
@@ -169,6 +176,14 @@ class ApiContractController {
 					which + " 규격이 너무 큽니다 (글자 " + ApiContracts.MAX_CHARACTERS + "개까지 받습니다).");
 		}
 		byte[] content = EditionsController.content(file);
+		// 올린 파일의 지문 (SHA-256)을 감사 기록에 남긴다: 내용은 남기지 않는다.
+		try {
+			AuditTrail.detail(field + "Sha256",
+					java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(content)));
+		}
+		catch (java.security.NoSuchAlgorithmException e) {
+			throw new IllegalStateException("SHA-256 을 쓸 수 없습니다", e);
+		}
 		String text;
 		try {
 			text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)

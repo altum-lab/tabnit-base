@@ -214,9 +214,9 @@ class RuleDraftsController {
 					"가릴 속성의 표시 (sensitive)는 true 나 false 여야 합니다.");
 		}
 		// 이름은 온톨로지의 주소의 끝이 된다: 주소에 쓸 수 없는 글자를 먼저 걸러 까닭을 알린다.
-		if (!name.equals(name.strip()) || name.codePoints().anyMatch(c -> c <= 0x20 || "<>\"{}|^`\\".indexOf(c) >= 0)) {
+		if (!name.equals(name.strip()) || name.codePoints().anyMatch(c -> c <= 0x20 || c == 0x7F || "<>\"{}|^`\\%".indexOf(c) >= 0)) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "name",
-					"속성의 이름에 쓸 수 없는 글자가 있습니다 (빈칸, < > \" { } | ^ ` \\). 그런 글자 없이 다시 보내세요.");
+					"속성의 이름에 쓸 수 없는 글자가 있습니다 (빈칸, < > \" { } | ^ ` \\ %). 그런 글자 없이 다시 보내세요.");
 		}
 		// 뜻을 적으면 가른다: 더하기는 있는 이름을, 고치기는 없는 이름을 거부한다 (D2 AD-587).
 		Object given = request.get("intent");
@@ -276,8 +276,9 @@ class RuleDraftsController {
 
 	/** 요청의 글자 항목 하나. 없거나 비었거나 너무 길거나 저장할 수 없는 글자가 들었으면 거부한다. */
 	private static String text(Map<String, Object> request, String field, int max) {
+		// 짝 없는 서로게이트는 UTF-8 로 쓸 수 없다: 파일로 쓰다 실패하기 전에 여기서 거른다.
 		if (!(request.get(field) instanceof String value) || value.isBlank() || value.codePointCount(0, value.length()) > max
-				|| value.indexOf('\u0000') >= 0) {
+				|| value.indexOf('\u0000') >= 0 || value.codePoints().anyMatch(c -> c >= 0xD800 && c <= 0xDFFF)) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", field,
 					field + " 이(가) 없거나 틀렸습니다. 비어 있지 않은 " + max + "자까지의 글자를 넣어 다시 보내세요.");
 		}

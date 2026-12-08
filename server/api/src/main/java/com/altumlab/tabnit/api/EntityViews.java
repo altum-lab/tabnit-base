@@ -73,7 +73,11 @@ class EntityViews {
 			// 이름표를 알 수 없으면 유형의 이름을 그대로 준다.
 			String label = pack.flatMap(definition -> definition.entityTypeLabelOf(entity.entityType()))
 				.orElse(entity.entityType());
+			// 표시 이름의 속성은 가릴 속성으로 적을 수 없다 (적재할 때 거부한다). 그 금지가 뚫려도 값이 나가지 않게 한 번 더
+			// 묻는다 (카드 T-13).
+			java.util.SortedSet<String> hidden = Masking.hidden(pack);
 			String displayName = pack.flatMap(definition -> definition.displayNameAttributeOf(entity.entityType()))
+				.filter(attribute -> !hidden.contains(attribute))
 				.map(attribute -> valuesByEntity.getOrDefault(entity.id(), Map.of()).get(attribute))
 				.orElse(null);
 			items.put(entity.id(), new Item(entity.id(), entity.entityType(), label, entity.entityKey(), displayName));
@@ -122,7 +126,8 @@ class EntityViews {
 			List<String> attributes = definitions.get(entity.packId())
 				.map(definition -> definition.mapGroupAttributesOf(entity.entityType())).orElse(List.of());
 			for (int level = 0; level < attributes.size() && level < levels; level++) {
-				if (attributes.get(level) != null) {
+				// 지도를 묶는 속성도 가릴 속성으로 적을 수 없다. 뚫려도 묶음의 이름으로 값이 나가지 않게 한 번 더 묻는다.
+				if (attributes.get(level) != null && !Masking.hidden(definitions.get(entity.packId())).contains(attributes.get(level))) {
 					own[level] = valuesByEntity.getOrDefault(entity.id(), Map.of()).get(attributes.get(level));
 				}
 			}

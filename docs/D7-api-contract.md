@@ -1756,7 +1756,7 @@ GET  /api/v1/api-contract-file         (downloadApiContract)
 POST /api/v1/api-contract-comparisons  (compareApiContract)
 ```
 
-- **보기 권한 (`READ`)으로 부른다.** 토큰도 부른다. 바꾸는 것이 없는 조회와 계산이다. **저장하지 않는다**: 올린 규격도 판정도 남기지 않고, 판정 (`verdict`, `comparedWith`, 바뀐 것과 깨질 수 있는 것의 수)이 감사 기록의 세부에 남는다.
+- **보기 권한 (`READ`)으로 부른다.** 토큰도 부른다. 바꾸는 것이 없는 조회와 계산이다. **저장하지 않는다**: 올린 규격도 판정도 남기지 않고, 판정 (`verdict`, `comparedWith`, 바뀐 것과 깨질 수 있는 것의 수)과 무엇을 견줬는지 (규격의 버전 `beforeVersion`, `afterVersion`, 올린 파일의 SHA-256 `afterSha256`, `beforeSha256`)가 감사 기록의 세부에 남는다.
 - **제품의 규격**은 `docs/api/openapi.yaml` 을 빌드할 때 앱에 실은 것이다 (베껴 둔 것이 없다). `getApiContract` 는 그 버전 (`info.version`)과 주소의 목록 (경로, 메서드의 글자 코드 순)을, `downloadApiContract` 는 그 파일 그대로를 준다.
 - **견주기**: 여러 부분의 폼으로 `after` (뒤의 판, 필수)와 `before` (앞의 판, 선택)를 올린다. `before` 가 없으면 제품의 규격과 견준다 (`comparedWith` 가 `PRODUCT`). 둘 다 올리면 올린 두 규격을 견준다 (`UPLOADED`: 밖의 시스템의 규격). OpenAPI 3 의 YAML 이나 JSON (UTF-8, 글자 500만 개까지)이다. 읽지 못하면 400 `INVALID_API_CONTRACT` (어느 것이 왜 틀렸는지), 파일이 없으면 400 `MISSING_FILE`.
 - **판정**: 깨질 수 있는 것이 하나도 없으면 `PASS`, 하나라도 있으면 `WARNING`.

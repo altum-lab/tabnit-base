@@ -74,6 +74,38 @@ class DocumentsTest {
     }
 
     @Test
+    void 올리면_원문의_글자가_조각으로_들어가고_뽑지_못한_원문도_받되_그렇다고_적는다() {
+        String id = "doc-frag|절차서|PR-01";
+        Documents.Registered text = this.documents.register(revision("doc-frag", "PR-01", "1", "2026-02-01"),
+                bytes("첫 문단: 사업 P-01\n\n둘째 문단\n\n셋째 문단"), AT, "doc-writer");
+
+        assertThat(text.revision().extraction()).isEqualTo(TextExtraction.Outcome.DONE);
+        assertThat(text.revision().extractionReason()).isNull();
+        Documents.FragmentPage all = this.documents.fragments(id, "1", 0, 50);
+        assertThat(all.total()).isEqualTo(3);
+        assertThat(all.fragments()).extracting(DocumentFragment::seq, DocumentFragment::text).containsExactly(
+                org.assertj.core.api.Assertions.tuple(1, "첫 문단: 사업 P-01"), org.assertj.core.api.Assertions.tuple(2, "둘째 문단"),
+                org.assertj.core.api.Assertions.tuple(3, "셋째 문단"));
+        // 나눠 받아도 조각의 차례다.
+        assertThat(this.documents.fragments(id, "1", 1, 1).fragments()).extracting(DocumentFragment::seq).containsExactly(2);
+        assertThat(this.documents.fragments(id, "1", 3, 10).fragments()).isEmpty();
+
+        // 글자를 뽑지 않는 종류와 깨진 파일: 원문은 보관하고 조각이 없다.
+        Documents.NewRevision image = new Documents.NewRevision("doc-frag", "절차서", "PR-02", "그림", "1", LocalDate.parse("2026-02-01"),
+                "도면.png", "image/png");
+        Documents.Registered unsupported = this.documents.register(image, bytes("그림의 바이트"), AT, "doc-writer");
+        assertThat(unsupported.revision().extraction()).isEqualTo(TextExtraction.Outcome.UNSUPPORTED);
+        assertThat(this.documents.fragments(unsupported.document().id(), "1", 0, 50).total()).isZero();
+        assertThat(this.documents.original(unsupported.document().id(), "1")).hasValue(bytes("그림의 바이트"));
+        Documents.NewRevision broken = new Documents.NewRevision("doc-frag", "절차서", "PR-03", "깨진 것", "1", LocalDate.parse("2026-02-01"),
+                "깨진.pdf", "application/pdf");
+        Documents.Registered failed = this.documents.register(broken, bytes("PDF 가 아니다"), AT, "doc-writer");
+        assertThat(failed.revision().extraction()).isEqualTo(TextExtraction.Outcome.FAILED);
+        assertThat(failed.revision().extractionReason()).isEqualTo("UNREADABLE_FILE");
+        assertThatThrownBy(() -> this.documents.fragments(id, "없는-개정", 0, 50)).isInstanceOf(DocumentRejectedException.class);
+    }
+
+    @Test
     void 조회_시점에_유효한_개정은_유효_시작일이_그_날이거나_앞인_확정된_개정_가운데_가장_뒤의_것이다() {
         String id = "doc-asof|절차서|PR-01";
         this.documents.register(revision("doc-asof", "PR-01", "1", "2026-02-01"), bytes("하나"), AT, "doc-writer");

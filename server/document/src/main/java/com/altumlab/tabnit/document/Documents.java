@@ -36,7 +36,8 @@ public class Documents {
     static final int MAX_TITLE_LENGTH = 300;
 
     private static final String REVISION_COLUMNS = "document_id, revision_no, valid_from, status, store_kind, storage_key, sha256,"
-            + " size_bytes, media_type, file_name, registered_at, registered_by, confirmed_at, confirmed_by, input_source_id, edition_no";
+            + " size_bytes, media_type, file_name, registered_at, registered_by, confirmed_at, confirmed_by, input_source_id, edition_no,"
+            + " extraction, extraction_reason";
 
     private final JdbcTemplate jdbc;
 
@@ -100,6 +101,8 @@ public class Documents {
         // 열쇠는 제품이 짓는다: 문서와 개정에서 나온 글자와 원문의 지문. 올린 파일의 이름을 쓰지 않는다.
         String key = sha256((id + "\n" + request.revisionNo()).getBytes(StandardCharsets.UTF_8)).substring(0, 32) + "/" + sha256;
         Instant at = registeredAt.truncatedTo(ChronoUnit.MICROS);
+        // 원문에서 글자를 뽑아 조각으로 나눈다 (기능 6-3). 뽑지 못해도 원문은 받는다: 그렇다고 적는다.
+        TextExtraction extraction = TextExtractor.extract(content, request.fileName());
         // 받을 수 있는지를 먼저 본다 (원문을 두기 전에). 그 뒤의 넣기에서 다시 본다: 그 사이에 다른 요청이 넣었을 수 있다.
         this.transaction.executeWithoutResult(status -> check(id, request));
         this.store.put(key, content);
@@ -116,9 +119,17 @@ public class Documents {
                     this.jdbc.update("update document set title = ? where id = ?", request.title(), id);
                 }
                 this.jdbc.update("insert into document_revision (document_id, revision_no, valid_from, status, store_kind, storage_key,"
-                        + " sha256, size_bytes, media_type, file_name, registered_at, registered_by) values (?, ?, ?, 'DRAFT', ?, ?, ?,"
-                        + " ?, ?, ?, ?, ?)", id, request.revisionNo(), request.validFrom(), this.store.kind(), key, sha256,
-                        (long) content.length, request.mediaType(), request.fileName(), utc(at), registeredBy);
+                        + " sha256, size_bytes, media_type, file_name, registered_at, registered_by, extraction, extraction_reason)"
+                        + " values (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, request.revisionNo(), request.validFrom(),
+                        this.store.kind(), key, sha256, (long) content.length, request.mediaType(), request.fileName(), utc(at),
+                        registeredBy, extraction.outcome().name(), extraction.reason());
+                List<Object[]> rows = new ArrayList<>();
+                for (DocumentFragment fragment : extraction.fragments()) {
+                    rows.add(new Object[] { id, request.revisionNo(), fragment.seq(), fragment.kind().name(), fragment.pageNo(),
+                            fragment.locator(), fragment.text() });
+                }
+                this.jdbc.batchUpdate("insert into document_fragment (document_id, revision_no, seq, kind, page_no, locator, text)"
+                        + " values (?, ?, ?, ?, ?, ?, ?)", rows);
                 return new Registered(document(id).orElseThrow(), revision(id, request.revisionNo()).orElseThrow(), created);
             });
         }
@@ -264,7 +275,12 @@ public class Documents {
                 effective = one;
             }
         }
-        return new DocumentView(document, effective, revisions);
+        java.util.Map<String, Integer> counts = new java.util.TreeMap<>();
+        this.jdbc.query("select revision_no, count(*) as fragments from document_fragment where document_id = ? group by revision_no",
+                row -> {
+                    counts.put(row.getString("revision_no"), row.getInt("fragments"));
+                }, document.id());
+        return new DocumentView(document, effective, revisions, counts);
     }
 
     /**
@@ -278,6 +294,36 @@ public class Documents {
             .orElseThrow(() -> new DocumentRejectedException("DOCUMENT_REVISION_NOT_FOUND", "revisionNo", "그런 개정이 없습니다. 문서의"
                     + " 식별자와 개정 번호를 확인하세요."));
         return this.store.get(found.storageKey()).filter(content -> sha256(content).equals(found.sha256()));
+    }
+
+    /** 조각의 목록의 한 쪽. 순서는 조각의 차례다. */
+    public record FragmentPage(int total, List<DocumentFragment> fragments) {
+
+        public FragmentPage {
+            fragments = List.copyOf(fragments);
+        }
+    }
+
+    /**
+     * 그 개정의 조각. 순서는 조각의 차례 (원문에 나온 차례)다.
+     *
+     * @throws DocumentRejectedException 그런 개정이 없을 때
+     */
+    public FragmentPage fragments(String documentId, String revisionNo, int offset, int limit) {
+        if (revision(documentId, revisionNo).isEmpty()) {
+            throw new DocumentRejectedException("DOCUMENT_REVISION_NOT_FOUND", "revisionNo", "그런 개정이 없습니다. 문서의 식별자와 개정"
+                    + " 번호를 확인하세요.");
+        }
+        Integer total = this.jdbc.queryForObject("select count(*) from document_fragment where document_id = ? and revision_no = ?",
+                Integer.class, documentId, revisionNo);
+        List<DocumentFragment> fragments = this.jdbc.query("select seq, kind, page_no, locator, text from document_fragment where"
+                + " document_id = ? and revision_no = ? order by seq limit ? offset ?", (row, index) -> {
+                    int page = row.getInt("page_no");
+                    Integer pageNo = row.wasNull() ? null : page;
+                    return new DocumentFragment(row.getInt("seq"), DocumentFragment.Kind.valueOf(row.getString("kind")), pageNo,
+                            row.getString("locator"), row.getString("text"));
+                }, documentId, revisionNo, limit, offset);
+        return new FragmentPage(total == null ? 0 : total, fragments);
     }
 
     /** 그 개정. 없으면 비어 있다. */
@@ -313,7 +359,7 @@ public class Documents {
                 row.getString("sha256"), row.getLong("size_bytes"), row.getString("media_type"), row.getString("file_name"),
                 row.getObject("registered_at", OffsetDateTime.class).toInstant(), row.getString("registered_by"),
                 confirmedAt == null ? null : confirmedAt.toInstant(), row.getString("confirmed_by"), row.getString("input_source_id"),
-                edition);
+                edition, TextExtraction.Outcome.valueOf(row.getString("extraction")), row.getString("extraction_reason"));
     }
 
     private static OffsetDateTime utc(Instant instant) {

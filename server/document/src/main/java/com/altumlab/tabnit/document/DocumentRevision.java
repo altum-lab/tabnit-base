@@ -13,10 +13,13 @@ import java.time.LocalDate;
  * @param fileName 올린 때의 파일의 이름 (보이기만 한다)
  * @param inputSourceId 확정하며 넘긴 판의 입력 자료. 확정 전에는 null
  * @param editionNo 그 판의 번호. 확정 전에는 null
+ * @param extraction 원문에서 글자를 뽑은 결과
+ * @param extractionReason 뽑지 못한 까닭의 코드. 뽑았으면 null
  */
 public record DocumentRevision(String documentId, String revisionNo, LocalDate validFrom, Status status, String storeKind,
         String storageKey, String sha256, long sizeBytes, String mediaType, String fileName, Instant registeredAt, String registeredBy,
-        Instant confirmedAt, String confirmedBy, String inputSourceId, Integer editionNo) {
+        Instant confirmedAt, String confirmedBy, String inputSourceId, Integer editionNo, TextExtraction.Outcome extraction,
+        String extractionReason) {
 
     /** 개정의 상태: 초안 (올렸다), 확정 (판으로 넘겼다), 거둠 (초안을 버렸다). */
     public enum Status {

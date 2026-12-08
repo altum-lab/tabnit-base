@@ -235,6 +235,76 @@ class DocumentsApiTests {
 			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MISSING_FILE"));
 	}
 
+	// ── 글자 추출과 조각 (기능 6-3, 카드 M-04, D2 AD-601) ─────────────────────────
+
+	@Test
+	void 올린_원문의_글자가_조각으로_나뉘어_차례대로_보이고_뽑지_못한_원문도_받는다() throws Exception {
+		String packId = "doc-api-frag";
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		String id = packId + "|운영지침|PR-01";
+		byte[] content = "첫 문단: 사업 P-01 을 점검한다\n\n둘째 문단\n\n셋째 문단".getBytes(StandardCharsets.UTF_8);
+
+		upload(packId, "운영지침", "PR-01", "절차서", "1", "2026-02-01", content, WRITER).andExpect(status().isCreated())
+			.andExpect(jsonPath("$.revisions[0].extraction").value("DONE"))
+			.andExpect(jsonPath("$.revisions[0].extractionReason").doesNotExist())
+			.andExpect(jsonPath("$.revisions[0].fragmentCount").value(3));
+
+		String listed = body(this.mvc.perform(get("/api/v1/document-fragments").param("documentId", id).param("revisionNo", "1").with(READER))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total").value(3)));
+		assertThat(JsonPath.<List<Integer>>read(listed, "$.fragments[*].seq")).containsExactly(1, 2, 3);
+		assertThat(JsonPath.<List<String>>read(listed, "$.fragments[*].text")).containsExactly("첫 문단: 사업 P-01 을 점검한다", "둘째 문단", "셋째 문단");
+		assertThat(JsonPath.<List<Boolean>>read(listed, "$.fragments[*].masked")).containsOnly(false);
+		assertThat(JsonPath.<List<String>>read(listed, "$.fragments[*].locator")).containsExactly("줄 1", "줄 3", "줄 5");
+		// 나눠 받고, 두 번 물어도 같다.
+		this.mvc.perform(get("/api/v1/document-fragments").param("documentId", id).param("revisionNo", "1").param("offset", "2").param("limit", "5")
+			.with(READER)).andExpect(jsonPath("$.total").value(3)).andExpect(jsonPath("$.fragments[0].seq").value(3));
+		assertThat(body(this.mvc.perform(get("/api/v1/document-fragments").param("documentId", id).param("revisionNo", "1").with(READER))))
+			.isEqualTo(listed);
+		// 글자를 뽑지 않는 종류: 받되 그렇다고 적고 조각이 없다. 올린 파일의 이름의 끝으로 가린다.
+		this.mvc.perform(multipart("/api/v1/documents").file(new MockMultipartFile("file", "도면.png", "image/png", new byte[] { 1, 2, 3 }))
+			.param("packId", packId).param("documentType", "운영지침").param("documentNo", "PR-02").param("title", "그림").param("revisionNo", "1")
+			.param("validFrom", "2026-02-01").with(WRITER).with(csrf())).andExpect(status().isCreated())
+			.andExpect(jsonPath("$.revisions[0].extraction").value("UNSUPPORTED"))
+			.andExpect(jsonPath("$.revisions[0].extractionReason").value("UNSUPPORTED_FILE_KIND"))
+			.andExpect(jsonPath("$.revisions[0].fragmentCount").value(0));
+		this.mvc.perform(get("/api/v1/document-fragments").param("documentId", id).param("revisionNo", "없는-개정").with(READER))
+			.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENT_REVISION_NOT_FOUND"));
+	}
+
+	@Test
+	void 가릴_속성이_있는_Pack_의_원문과_조각의_글은_가린_값_보기_권한이_없는_토큰에_주지_않는다() throws Exception {
+		String packId = "doc-api-masked";
+		String label = "    rdfs:label \"점검 주기 (일)\" ;";
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text.replace(label, label + "\n    tabnit:sensitive true ;"));
+		String id = packId + "|운영지침|PR-01";
+		// 원문에 가릴 속성의 값이 그대로 적혀 있다.
+		byte[] content = "지침 G-01 의 점검 주기는 7741001 일이다".getBytes(StandardCharsets.UTF_8);
+		upload(packId, "운영지침", "PR-01", "절차서", "1", "2026-02-01", content, WRITER).andExpect(status().isCreated());
+		RequestPostProcessor token = user("token:doc-plain").authorities(
+				new org.springframework.security.core.authority.SimpleGrantedAuthority("PERMISSION_READ"));
+
+		// 가린 값 보기가 없는 토큰: 원문은 403, 조각은 글 없이.
+		this.mvc.perform(get("/api/v1/document-file").param("documentId", id).param("revisionNo", "1").with(token))
+			.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SENSITIVE_READ_REQUIRED"));
+		String masked = body(this.mvc.perform(get("/api/v1/document-fragments").param("documentId", id).param("revisionNo", "1").with(token))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+			.andExpect(jsonPath("$.fragments[0].masked").value(true))
+			.andExpect(jsonPath("$.fragments[0].text").doesNotExist())
+			.andExpect(jsonPath("$.fragments[0].locator").value("줄 1")));
+		assertThat(masked).doesNotContain("7741001");
+		// 문서의 번호와 제목은 준다. 목록과 상세에는 원문의 글이 없다.
+		assertThat(body(this.mvc.perform(get("/api/v1/document").param("documentId", id).with(token)).andExpect(status().isOk())))
+			.contains("PR-01").doesNotContain("7741001");
+		// 사람 (역할은 모두 가린 값 보기를 갖는다)은 그대로 본다.
+		this.mvc.perform(get("/api/v1/document-fragments").param("documentId", id).param("revisionNo", "1").with(READER))
+			.andExpect(jsonPath("$.fragments[0].masked").value(false))
+			.andExpect(jsonPath("$.fragments[0].text").value("지침 G-01 의 점검 주기는 7741001 일이다"));
+		this.mvc.perform(get("/api/v1/document-file").param("documentId", id).param("revisionNo", "1").with(READER)).andExpect(status().isOk());
+		// 가려서 준 것이 감사 기록에 남는다 (값은 남지 않는다).
+		assertThat(this.audit.page(new AuditFilter("token:doc-plain", "listDocumentFragments", null, null, null, null), 0, 5).records())
+			.anySatisfy(row -> assertThat(row.detail()).contains("masked=true").doesNotContain("7741001"));
+	}
+
 	@Test
 	void 보관한_원문이_달라지면_내려_주지_않고_그렇다고_알린다() throws Exception {
 		String packId = "doc-api-missing";

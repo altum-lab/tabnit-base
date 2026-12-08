@@ -506,9 +506,29 @@ export interface paths {
         };
         /**
          * 개정의 원문을 보관한 그대로 내려받는다 (문서 통합)
-         * @description 보기 권한 (READ)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 보관한 원문이 없거나 지문이 적어 둔 것과 다르면 409 (DOCUMENT_FILE_MISSING)이고 내용을 주지 않는다
+         * @description 보기 권한 (READ)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 보관한 원문이 없거나 지문이 적어 둔 것과 다르면 409 (DOCUMENT_FILE_MISSING)이고 내용을 주지 않는다. **원문은 값이다**: 그 Pack 에 가릴 속성이 하나라도 있으면 가린 값 보기 권한이 없는 요청은 403 (SENSITIVE_READ_REQUIRED)이다 (D2 AD-601)
          */
         get: operations["downloadDocumentFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/document-fragments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 개정의 조각 (원문에서 뽑은 글자)을 차례대로 돌려준다 (문서 통합)
+         * @description 보기 권한 (READ)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 조각은 원문에서 뽑은 글자의 한 덩이다 (문단, 표의 줄, PDF 는 쪽 안의 줄). 순서는 조각의 차례 (원문에 나온 차례)다. **조각의 글은 값이다**: 그 Pack 에 가릴 속성이 하나라도 있으면 가린 값 보기 권한이 없는 요청에는 글을 주지 않는다 (text 는 null, masked 는 true. D7 2절 "속성의 가림", D2 AD-601)
+         */
+        get: operations["listDocumentFragments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2440,6 +2460,15 @@ export interface components {
             storeKind?: "VOLUME" | "S3";
             /** @description 원문의 지문. 소문자 16진 64자 */
             sha256: string;
+            /**
+             * @description 원문에서 글자를 뽑은 결과. DONE 뽑았다. EMPTY 읽었는데 글자가 없다 (그림만 든 원문일 수 있다). UNSUPPORTED 글자를 뽑지 않는 종류의 파일이다 (받는 종류: txt, md, pdf, docx, hwp, hwpx). FAILED 읽지 못했다. 어느 것이든 원문은 보관한다
+             * @enum {string}
+             */
+            extraction: "DONE" | "EMPTY" | "UNSUPPORTED" | "FAILED";
+            /** @description 뽑지 못한 까닭의 코드 (UNSUPPORTED_FILE_KIND, UNREADABLE_FILE, NOT_UTF8_TEXT, TOO_MANY_FRAGMENTS). 뽑았으면 null */
+            extractionReason?: string | null;
+            /** @description 그 개정의 조각의 수 */
+            fragmentCount: number;
             /** Format: int64 */
             sizeBytes: number;
             mediaType?: string | null;
@@ -2465,6 +2494,28 @@ export interface components {
             effectiveRevision?: components["schemas"]["DocumentRevision"] | null;
             /** @description 그 문서의 개정의 수 (거둔 것도 센다) */
             revisionCount: number;
+        };
+        DocumentFragment: {
+            /** @description 그 개정 안의 차례. 1 부터 */
+            seq: number;
+            /** @enum {string} */
+            kind: "TEXT" | "TABLE_ROW";
+            /** @description 쪽. 쪽이 없는 원문이면 null */
+            pageNo?: number | null;
+            /** @description 그 쪽 (또는 문서) 안의 자리의 글 (예. 줄 3, 문단 5, 표 2 의 줄 1) */
+            locator: string;
+            /** @description 그 조각의 글자. 가렸으면 null */
+            text?: string | null;
+            /** @description 글을 가렸는가 (D7 2절 "속성의 가림") */
+            masked: boolean;
+        };
+        DocumentFragmentList: {
+            documentId: string;
+            revisionNo: string;
+            total: number;
+            offset: number;
+            limit: number;
+            fragments: components["schemas"]["DocumentFragment"][];
         };
         DocumentList: {
             packId: string;
@@ -5989,6 +6040,38 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listDocumentFragments: {
+        parameters: {
+            query: {
+                documentId: string;
+                revisionNo: string;
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 조각을 나눠 준다. total 은 그 개정의 조각의 수다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentFragmentList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

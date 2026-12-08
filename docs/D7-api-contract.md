@@ -2189,7 +2189,7 @@ GET /api/v1/verification-results?packId={Pack 의 id}
 
 ## 10-1. 문서 통합
 
-여섯째 묶음의 것이다 [AD-591 ~ AD-600] (카드 M-01 의 설계). **규격 파일에 있고 구현한 것은 다섯이다** (카드 M-03): `uploadDocument`, `listDocuments`, `getDocument`, `downloadDocumentFile`, `withdrawDocumentRevision`. 아래 표의 나머지 (조각, 검색, 연결의 확인, 개정의 확정)와 `listDocuments` 의 `stale`, 상세의 연결과 낡았는가는 걸음 1 의 뒤의 조각이 규격을 먼저 고치고 구현한다. 규칙은 D3 8-1절, 테이블은 D5 6-2절, Pack 의 선언은 D6 9-1절이다.
+여섯째 묶음의 것이다 [AD-591 ~ AD-600] (카드 M-01 의 설계). **규격 파일에 있고 구현한 것은 여섯이다** (카드 M-03, M-04): `uploadDocument`, `listDocuments`, `getDocument`, `downloadDocumentFile`, `withdrawDocumentRevision`, `listDocumentFragments`. 아래 표의 나머지 (검색, 연결의 확인, 개정의 확정)와 `listDocuments` 의 `stale`, 상세의 연결과 낡았는가는 걸음 1 의 뒤의 조각이 규격을 먼저 고치고 구현한다. 규칙은 D3 8-1절, 테이블은 D5 6-2절, Pack 의 선언은 D6 9-1절이다.
 
 - **켜고 끔** [AD-592] [AD-600]: 설치 설정 `tabnit.documents.enabled` (환경 변수 `TABNIT_DOCUMENTS_ENABLED`. 기본은 꺼짐). 켜면 원문을 둘 폴더 `tabnit.documents.volume-dir` 를 적어야 앱이 뜬다. 권한의 확인이 먼저다: 꺼져 있어도 로그인하지 않은 요청은 401, 권한이 없는 요청은 403 이다. **꺼져 있으면 아래의 주소는 모두 404 `DOCUMENTS_DISABLED` 로 답하고, 화면의 메뉴에 "문서"가 없다** (대표가 정했다 [AD-599]). 주소는 규격 파일에 늘 있다 (규격은 하나다). 켜져 있는지는 내 정보의 답 (`getSession`)에 싣는다 (제안): 화면이 메뉴를 가리는 데 쓴다.
 - **권한** (새 권한을 더하지 않았다 [AD-600]): 보는 것 (목록, 상세, 검색, 조각, 연결의 목록, 원문 내려받기)은 보기 (`READ`), 올리기와 연결의 확인과 개정의 확정은 판 올리기 (`EDITION_WRITE`: 확정이 판을 만든다). 토큰도 그 권한으로 부른다.
@@ -2212,7 +2212,8 @@ GET /api/v1/verification-results?packId={Pack 의 id}
 | `POST /api/v1/document-revision-withdrawals` (`withdrawDocumentRevision`) | 초안인 개정을 거둔다. 원문과 조각은 남는다 (지우지 않는다) | 판 올리기 |
 
 - 올리기의 거부: 문서 통합의 선언이 없는 Pack (409 `DOCUMENT_BINDING_MISSING`), 선언에 없는 문서 유형 (400), 같은 문서의 같은 개정 번호나 같은 유효 시작일 (409 `DOCUMENT_REVISION_EXISTS`), 앞 개정보다 앞선 유효 시작일 (400), 읽지 못하는 파일의 종류 (415 `UNSUPPORTED_DOCUMENT_TYPE`), 크기의 한도 (413). 글자를 뽑지 못한 파일은 받는다 (`extraction` 이 `EMPTY` 나 `FAILED`): 원문은 보관하고 연결은 손으로 더한다.
-- **원문과 조각은 값이다** (제안): Pack 에 가릴 속성이 하나라도 있으면 [AD-577], 가린 값 보기 권한이 없는 요청에는 조각의 글, 검색의 앞뒤 글, 근거 위치의 글자, 원문을 주지 않는다 (판의 알림을 통째로 가리는 것과 같은 규칙). 문서의 번호와 제목, 연결된 개체는 준다.
+- **원문과 조각은 값이다** (대표가 정했다 [AD-601]): Pack 에 가릴 속성이 하나라도 있으면 [AD-577], 가린 값 보기 권한이 없는 요청에는 원문을 주지 않고 (403 `SENSITIVE_READ_REQUIRED`) 조각의 글을 가린다 (`text` 는 null, `masked` 는 true. 가려서 준 것이 감사 기록에 남는다). 검색의 앞뒤 글과 근거 위치의 글자도 그렇게 한다 (그 주소를 만들 때). 문서의 번호와 제목, 연결된 개체는 준다. 판의 알림을 통째로 가리는 것과 같은 규칙이다.
+- **글자 추출** [AD-601]: 올릴 때 원문에서 글자를 뽑아 조각으로 나눈다. 받는 종류는 글자 파일 (txt, md), PDF, 워드 (docx), 한글 (hwp, hwpx)이고 파일의 이름의 끝으로 가린다. 개정의 `extraction` 이 결과다: `DONE`, `EMPTY`, `UNSUPPORTED`, `FAILED` (까닭은 `extractionReason`). 어느 것이든 올리기는 되고 원문은 보관한다. 같은 원문이면 같은 조각이 같은 차례로 나온다.
 - **백업** [AD-599]: 원문 보관이 서버 볼륨이면 화면의 백업과 `install.sh backup` 이 원문을 함께 뜨고 복원이 되돌린다 (9절 "화면의 백업과 복원"에 더한다: 걸음 1 의 카드). S3 규격 저장소면 원문은 담지 않는다: 그 저장소를 운영하는 쪽이 백업한다. 문서 통합이 꺼져 있으면 백업은 지금과 같다.
 - **MCP 서버** (6-7)와 **모델** (6-8, 6-9, 6-11)의 주소는 걸음 2 의 설계에서 적는다.
 

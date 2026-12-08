@@ -166,6 +166,26 @@ class BackupServiceTest {
 		assertThatThrownBy(() -> service.restore(made.name(), "다른-이름.dump", "bk-operator"))
 			.isInstanceOfSatisfying(BackupService.Refused.class, e -> assertThat(e.code()).isEqualTo("RESTORE_NOT_CONFIRMED"));
 		assertThat(users()).isEqualTo(before + 2);
+		// 거부한 복원도 감사 기록에 남는다 (카드 E-42, D2 AD-589).
+		assertThat(new AuditLog(pool).after(0)).anySatisfy(row -> {
+			assertThat(row.action()).isEqualTo("restore");
+			assertThat(row.outcome()).isEqualTo(AuditOutcome.FAILED);
+			assertThat(row.detail()).contains("RESTORE_NOT_CONFIRMED");
+		});
+
+		// 돌고 있는 다른 일이 한도 안에 끝나지 않으면 복원하지 않는다. 그 뒤에 새 일을 다시 받는다.
+		service.drainLimit(java.time.Duration.ofMillis(200));
+		service.activity().enter();
+		service.activity().enter();
+		assertThatThrownBy(() -> service.restore(made.name(), made.name(), "bk-operator"))
+			.isInstanceOfSatisfying(BackupService.Refused.class, e -> assertThat(e.code()).isEqualTo("RESTORE_BUSY"));
+		assertThat(service.restoring()).isFalse();
+		assertThat(users()).isEqualTo(before + 2);
+		service.activity().leave();
+		service.activity().leave();
+		assertThat(service.activity().tryEnter()).as("거부한 뒤에는 새 일을 받는다").isTrue();
+		service.activity().leave();
+		service.drainLimit(java.time.Duration.ofSeconds(60));
 
 		BackupService.Restored restored = service.restore(made.name(), made.name(), "bk-operator");
 
@@ -286,6 +306,12 @@ class BackupServiceTest {
 		assertThatThrownBy(() -> service.acceptDump("moved.dump", new ByteArrayInputStream(other), "bk-operator"))
 			.isInstanceOfSatisfying(BackupService.Refused.class, e -> assertThat(e.code()).isEqualTo("BACKUP_FILE_MISMATCH"));
 		assertThat(target.toFile().list()).isEmpty();
+		// 받지 않은 올리기도 감사 기록에 남는다 (카드 E-42).
+		assertThat(new AuditLog(pool).after(0)).anySatisfy(row -> {
+			assertThat(row.action()).isEqualTo("uploadBackup");
+			assertThat(row.outcome()).isEqualTo(AuditOutcome.FAILED);
+			assertThat(row.detail()).contains("BACKUP_FILE_MISMATCH");
+		});
 		// 한도를 넘는 파일.
 		service.acceptSummary("moved.dump", summary);
 		byte[] large = new byte[dump.length + 11];

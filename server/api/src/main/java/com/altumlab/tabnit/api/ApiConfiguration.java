@@ -542,8 +542,11 @@ class ApiConfiguration implements WebMvcConfigurer {
 	 */
 	@Bean
 	SourceCollectionScheduler sourceCollectionScheduler(com.altumlab.tabnit.connect.Sources sources, SourceCollectionRuns runs,
-			Clock clock, @Value("${tabnit.sources.schedule-tick:30s}") java.time.Duration tick, ZoneId installationZone) {
-		return new SourceCollectionScheduler(sources, runs, clock, tick, installationZone);
+			Clock clock, @Value("${tabnit.sources.schedule-tick:30s}") java.time.Duration tick, ZoneId installationZone,
+			BackupService backups) {
+		SourceCollectionScheduler scheduler = new SourceCollectionScheduler(sources, runs, clock, tick, installationZone);
+		scheduler.pausedBy(backups.activity());
+		return scheduler;
 	}
 
 	/**

@@ -21,6 +21,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -153,7 +154,25 @@ class BackupService {
 
 	private final ReentrantLock busy = new ReentrantLock();
 
+	/** 넣어 본 데이터베이스에 임시 계정으로 붙은 연결의 문장 하나의 시간의 한도. 넣는 도구의 한도와 같다. */
+	private static final Duration STAGED_STATEMENT_LIMIT = Duration.ofMinutes(30);
+
 	private final AtomicBoolean restoring = new AtomicBoolean();
+
+	/** 돌고 있는 요청과 예약 수집. 복원은 끼우기 전에 이것들이 끝나기를 기다린다 (D2 AD-589). */
+	private final ApiActivity activity = new ApiActivity();
+
+	/** 복원이 돌고 있는 일을 기다리는 한도. 넘으면 복원하지 않는다. */
+	private Duration drainLimit = Duration.ofSeconds(60);
+
+	ApiActivity activity() {
+		return this.activity;
+	}
+
+	/** 기다리는 한도를 바꾼다 (설치 설정 tabnit.backups.restore-drain-limit, 시험). */
+	void drainLimit(Duration limit) {
+		this.drainLimit = Objects.requireNonNull(limit);
+	}
 
 	BackupService(DataSource dataSource, Address address, BackupFiles files, PgTools tools, AuditLog audit, Clock clock, ZoneId zone,
 			String version, long maxUploadBytes, Runnable afterRestore) {
@@ -237,8 +256,15 @@ class BackupService {
 				// 둘이 다 된 뒤에 이름을 준다: 곁의 파일이 없는 백업이 남지 않게 곁의 파일을 먼저 옮긴다.
 				Files.move(partialSummary, summaryFile, StandardCopyOption.ATOMIC_MOVE);
 				Files.move(partial, file, StandardCopyOption.ATOMIC_MOVE);
-				record(this.audit, actor, "backup", target, AuditOutcome.SUCCESS,
-						"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256(), started);
+				try {
+					record(this.audit, actor, "backup", target, AuditOutcome.SUCCESS,
+							"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256(), started);
+				}
+				catch (RuntimeException e) {
+					// 성공의 줄을 남기지 못했다: 뜬 파일을 남기지 않는다 (아래의 답 "아무것도 남기지 않았습니다"와 맞춘다).
+					remove(file, summaryFile);
+					throw e;
+				}
 				return this.files.find(name).orElseThrow(() -> new IllegalStateException("방금 뜬 백업을 읽지 못했습니다"));
 			}
 			catch (PgTools.Failure | SQLException | IOException | RuntimeException e) {
@@ -351,8 +377,15 @@ class BackupService {
 					protect(partial);
 					Files.move(pending, summaryFile, StandardCopyOption.ATOMIC_MOVE);
 					Files.move(partial, file, StandardCopyOption.ATOMIC_MOVE);
-					record(this.audit, actor, "uploadBackup", "file=" + name, AuditOutcome.SUCCESS,
-							"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256(), null);
+					try {
+						record(this.audit, actor, "uploadBackup", "file=" + name, AuditOutcome.SUCCESS,
+								"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256(), null);
+					}
+					catch (RuntimeException e) {
+						// 감사 기록에 남기지 못한 올리기는 받지 않는다: 기록 없는 백업 파일이 목록에 남지 않는다.
+						remove(file, summaryFile);
+						throw e;
+					}
 					return this.files.find(name).orElseThrow(() -> new IllegalStateException("방금 올린 백업을 읽지 못했습니다"));
 				}
 			}
@@ -364,6 +397,8 @@ class BackupService {
 				refused = new Refused("BACKUP_FAILED", null, "올린 것을 받지 못했습니다. 서버의 디스크의 빈 곳을 확인한 뒤 다시 올리세요.");
 			}
 			remove(partial, pending);
+			// 받지 않은 올리기도 감사 기록에 남긴다 (D2 AD-589): 지문이 다른 것, 읽지 못하는 것, 한도를 넘은 것.
+			recordFailure(this.audit, actor, "uploadBackup", "file=" + name, refused.code(), null);
 			throw refused;
 		});
 	}
@@ -380,14 +415,20 @@ class BackupService {
 	Restored restore(String name, String confirmName, String actor) {
 		requireEnabled();
 		requireName(name);
+		// 거부한 복원도 감사 기록에 남긴다 (D2 AD-589): 누가 무엇을 복원하려 했는지 되짚을 수 있다.
 		if (!name.equals(confirmName)) {
+			recordFailure(this.audit, actor, "restore", "file=" + name, "RESTORE_NOT_CONFIRMED", null);
 			throw new Refused("RESTORE_NOT_CONFIRMED", "confirmName", "확인으로 입력한 이름이 복원할 백업 파일의 이름과 다릅니다. 복원하지"
 					+ " 않았습니다. 파일의 이름을 그대로 입력하세요.");
 		}
 		return oneAtATime(() -> {
-			BackupFiles.Entry entry = this.files.find(name)
-				.orElseThrow(() -> new Refused("BACKUP_NOT_FOUND", "name", "그런 백업 파일이 없습니다. 목록을 새로 고쳐 확인하세요."));
+			BackupFiles.Entry entry = this.files.find(name).orElse(null);
+			if (entry == null) {
+				recordFailure(this.audit, actor, "restore", "file=" + name, "BACKUP_NOT_FOUND", null);
+				throw new Refused("BACKUP_NOT_FOUND", "name", "그런 백업 파일이 없습니다. 목록을 새로 고쳐 확인하세요.");
+			}
 			if (entry.summary() == null) {
+				recordFailure(this.audit, actor, "restore", "file=" + name, "BACKUP_NOT_RESTORABLE", null);
 				throw new Refused("BACKUP_NOT_RESTORABLE", "name", "이 백업은 복원할 수 없습니다: 곁의 .summary 파일이 없거나 꼴이 틀렸습니다."
 						+ " 백업할 때 함께 만든 파일을 같은 폴더에 두세요.");
 			}
@@ -395,6 +436,16 @@ class BackupService {
 			Path file = this.files.path(name);
 			String target = "file=" + name;
 			this.restoring.set(true);
+			// 새 요청과 예약 수집을 받지 않고, 이미 돌고 있는 것이 끝나기를 기다린다: 끼우는 사이에 쓴 것은 말없이 사라진다.
+			// 남아도 되는 하나는 이 복원의 요청 자신이다. 한도 안에 끝나지 않으면 복원하지 않는다.
+			this.activity.pause();
+			if (!this.activity.awaitAtMost(1, this.drainLimit)) {
+				this.activity.resume();
+				this.restoring.set(false);
+				recordFailure(this.audit, actor, "restore", target, "RESTORE_BUSY", null);
+				throw new Refused("RESTORE_BUSY", null, "돌고 있는 다른 일 (판 올리기, Pack 의 적재, 예약한 수집)이 " + this.drainLimit.toSeconds()
+						+ "초 안에 끝나지 않아 복원하지 않았습니다. 지금의 데이터는 그대로입니다. 그 일이 끝난 뒤에 다시 시도하세요.");
+			}
 			// 끼운 뒤 앱이 다시 뜨는 설치에서는 뜰 때까지 다른 요청을 받지 않는다: 그때는 풀지 않는다.
 			boolean keepRefusing = false;
 			String current = this.address.database();
@@ -440,7 +491,11 @@ class BackupService {
 					}
 					// 이 버전의 앱이 넣은 것으로 뜨는지 본다 (스키마 변경 파일을 적용한다). 이것도 그 계정으로 한다.
 					reason = "startFailed";
-					Flyway.configure().dataSource(this.address.url(staged), loader, loaderPassword).load().migrate();
+					Flyway.configure()
+						.dataSource(this.address.url(staged) + "?options=-c%20statement_timeout%3D" + STAGED_STATEMENT_LIMIT.toMillis(),
+								loader, loaderPassword)
+						.load()
+						.migrate();
 					// 넣은 것의 구조가 이 버전의 스키마 변경 파일만으로 만든 데이터베이스의 구조와 같은지 본다. 제품의 것이 아닌
 					// 것 (함수, 트리거, 규칙, 뷰, 확장, 다른 스키마, 달라진 기본값이나 제약)이 하나라도 있으면 복원하지 않는다:
 					// 그런 것은 끼운 뒤에 앱의 권한 (최고 권한)으로 돌게 된다.
@@ -542,6 +597,7 @@ class BackupService {
 			}
 			finally {
 				if (!keepRefusing) {
+					this.activity.resume();
 					this.restoring.set(false);
 				}
 			}
@@ -924,8 +980,12 @@ class BackupService {
 		// 넣어 본 데이터베이스에 임시 계정으로 붙은 연결이다. 이름을 찾는 길을 고정한다: 데이터베이스나 계정에 걸어 둔 설정
 		// (넣어 본 것에 심을 수 있다)을 따르지 않는다. 목록의 표와 내장 함수를 같은 이름의 다른 것으로 가리지 못한다. 표는 늘
 		// 스키마의 이름을 붙여 부른다.
+		// 문장마다 시간의 한도를 건다 (D2 AD-589): 넣어 본 것에 심어 둔 것 (끝나지 않는 함수를 부르는 정책 따위)이 행의 수를
+		// 세는 문장을 붙들어 복원이 끝나지 않게 (그 동안 모든 요청이 거부된다) 하지 못한다.
 		try (Statement sql = connection.createStatement()) {
 			sql.execute("set search_path = pg_catalog, pg_temp");
+			sql.execute("set statement_timeout = " + STAGED_STATEMENT_LIMIT.toMillis());
+			sql.execute("set lock_timeout = " + STAGED_STATEMENT_LIMIT.toMillis());
 		}
 		catch (SQLException e) {
 			connection.close();

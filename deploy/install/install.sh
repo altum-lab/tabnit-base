@@ -229,13 +229,19 @@ ensure_env() {
     fail "tls/cert.pem 과 tls/key.pem 가운데 하나만 있습니다. 둘 다 두거나 둘 다 빼고 다시 실행하세요."
   fi
   if [ -f "$env_file" ]; then
+    # .env 는 이 사용자만 읽어야 한다: 넓으면 좁힌다 (데이터베이스의 비밀번호와 감사 기록의 열쇠가 있다).
+    chmod 600 "$env_file" 2>/dev/null || true
     grep -Eq '^TABNIT_DB_PASSWORD=.{32,}$' "$env_file" \
       || fail ".env 에 데이터베이스의 비밀번호가 없거나 잘못 적혀 있습니다. 데이터베이스는 처음 만든 비밀번호만 압니다. .env 를 되돌려 놓으세요."
     # 버전은 이 배포 폴더의 것으로 맞춘다 (새 배포 폴더로 다시 설치하는 경우).
     if [ "$(env_value TABNIT_VERSION)" != "$version" ]; then
       local kept
       kept="$(grep -v '^TABNIT_VERSION=' "$env_file")"
-      (umask 077 && printf '%s\nTABNIT_VERSION=%s\n' "$kept" "$version" > "$env_file")
+      # 제자리에서 자르고 쓰지 않는다: 쓰다 끊기면 (디스크가 찼다) 데이터베이스의 비밀번호와 열쇠를 함께 잃는다. 곁에 다 쓴
+      # 뒤에 이름을 바꾼다.
+      (umask 077 && printf '%s\nTABNIT_VERSION=%s\n' "$kept" "$version" > "$env_file.new") \
+        || { rm -f "$env_file.new"; fail ".env 를 고쳐 쓰지 못했습니다. 디스크의 빈 곳과 이 폴더의 권한을 확인하세요. .env 는 그대로입니다."; }
+      mv "$env_file.new" "$env_file"
     fi
     # 백업 폴더를 앱과 함께 쓸 묶음 (group)의 번호 (카드 E-36). 앞 버전에서 만든 .env 에는 없다: 더한다.
     if [ -z "$(env_value TABNIT_BACKUPS_GID)" ]; then
@@ -243,6 +249,15 @@ ensure_env() {
     fi
     # 감사 기록의 열쇠 (카드 E-39, D2 AD-575). 앞 버전에서 만든 .env 에는 없다: 만들어 더한다. 그때부터 새 줄을 서명한다.
     if [ -z "$(env_value TABNIT_AUDIT_KEY)" ]; then
+      # 서명한 줄이 이미 있는 저장소면 새 열쇠를 만들지 않는다 (카드 E-42): 이 .env 가 열쇠를 넣기 전의 것이거나 그 줄이
+      # 지워진 것이다. 새 열쇠로 띄우면 서명한 줄이 모두 어긋난 것으로 보이고, 앞서 뜬 백업을 화면에서 복원하지 못한다.
+      if docker volume inspect tabnit_db-data >/dev/null 2>&1; then
+        wait_for_db
+        if [ "$(db_sql_in tabnit -At -c "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'audit_log' and column_name = 'hash_version'" 2>/dev/null)" = "1" ] \
+          && [ "$(db_sql_in tabnit -At -c "select exists (select 1 from audit_log where hash_version = 2)" 2>/dev/null)" = "t" ]; then
+          fail "이 서버의 감사 기록에는 열쇠로 서명한 줄이 있는데 이 폴더의 .env 에 그 열쇠 (TABNIT_AUDIT_KEY)가 없습니다. 앞서 쓰던 .env 를 이 폴더로 복사한 뒤 다시 실행하세요. 새 열쇠를 만들면 서명한 줄이 모두 어긋난 것으로 보이고 앞서 뜬 백업을 화면에서 복원하지 못합니다. 그 열쇠를 잃었다면 .env 에 TABNIT_AUDIT_KEY 를 직접 새로 적고 (48자 이상의 무작위 글자) 다시 실행하세요: 그 뒤의 줄부터 새 열쇠로 서명합니다."
+        fi
+      fi
       (umask 077 && printf 'TABNIT_AUDIT_KEY=%s\n' "$(random_secret)" >> "$env_file")
       echo "   감사 기록의 열쇠를 만들어 .env 에 두었습니다. 지금부터 감사 기록의 새 줄을 이 열쇠로 서명합니다."
     fi

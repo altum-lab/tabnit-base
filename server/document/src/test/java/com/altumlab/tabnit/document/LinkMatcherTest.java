@@ -82,6 +82,38 @@ class LinkMatcherTest {
     }
 
     @Test
+    void 한_자리에서는_가장_긴_값만_일치이고_따로_나온_짧은_값은_거기서_찾는다() {
+        List<LinkMatcher.Candidate> candidates = List.of(key("e|P-01", "P-01"), key("e|P-01-A", "P-01-A"), name("e|N", "01-A"));
+
+        // 긴 키만 적힌 글: 짧은 키와, 그 안에 든 값은 찾지 않는다.
+        List<LinkMatcher.Match> onlyLong = LinkMatcher.match(List.of(fragment(1, "사업 P-01-A 를 본다")), candidates);
+        assertThat(onlyLong).extracting(LinkMatcher.Match::entityId).containsExactly("e|P-01-A");
+
+        // 짧은 키가 다른 자리에 따로 나오면 거기서 찾는다.
+        List<LinkMatcher.Match> both = LinkMatcher.match(List.of(fragment(1, "사업 P-01-A 와 P-01 을 본다")), candidates);
+        assertThat(both).extracting(LinkMatcher.Match::entityId).containsExactly("e|P-01-A", "e|P-01");
+        assertThat(both.get(1).start()).isEqualTo(12);
+    }
+
+    @Test
+    void 한_개체의_식별자가_다른_개체의_이름과_같으면_정하지_않는다() {
+        List<DocumentFragment> fragments = List.of(fragment(1, "ABC-1 을 점검한다"));
+
+        List<LinkMatcher.Match> found = LinkMatcher.match(fragments, List.of(name("e|다른것", "ABC-1"), key("e|ABC-1", "ABC-1")));
+
+        assertThat(found).hasSize(1);
+        assertThat(found.get(0).entityId()).isNull();
+        assertThat(found.get(0).candidates()).containsExactly("e|ABC-1", "e|다른것");
+        assertThat(found.get(0).method()).isEqualTo(LinkMatcher.Method.IDENTIFIER);
+        // 한 개체의 키와 이름이 같은 것은 그 개체 하나다.
+        assertThat(LinkMatcher.match(fragments, List.of(name("e|ABC-1", "ABC-1"), key("e|ABC-1", "ABC-1"))))
+            .extracting(LinkMatcher.Match::entityId).containsExactly("e|ABC-1");
+        // 식별자로 정한 개체는 겹치는 이름의 후보에 남아도 다시 정하지 않는다. 앞뒤 빈칸만 다른 값은 같은 값이다.
+        assertThat(LinkMatcher.match(List.of(fragment(1, "P-01 건강 교육")), List.of(key("e|P-01", "P-01"), name("e|P-01", " 건강 교육 "),
+                name("e|P-02", "건강 교육")))).extracting(LinkMatcher.Match::entityId).containsExactly("e|P-01", null);
+    }
+
+    @Test
     void 빈_것과_짧은_값과_없는_값은_찾지_않는다() {
         assertThat(LinkMatcher.match(List.of(), List.of(key("e|사업|P-01", "P-01")))).isEmpty();
         assertThat(LinkMatcher.match(List.of(fragment(1, "P-01")), List.of())).isEmpty();

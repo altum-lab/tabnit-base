@@ -71,6 +71,10 @@ class BindingReaderTest {
                 """, "made-up")).isInstanceOfSatisfying(BindingInvalidException.class,
                         e -> assertThat(e.problems()).extracting(BindingInvalidException.Problem::message)
                             .anyMatch(message -> message.contains("doc:identifier")).anyMatch(message -> message.contains("두 번")));
+        // 모르는 속성 (오타)은 조용히 지나가지 않는다.
+        assertThatThrownBy(() -> BindingReader.read(GOOD.replace("doc:name ex:사업명", "doc:nmae ex:사업명"), "made-up"))
+            .isInstanceOfSatisfying(BindingInvalidException.class, e -> assertThat(e.problems()).extracting(BindingInvalidException.Problem::message)
+                .anyMatch(message -> message.contains("doc:nmae")));
         // 같은 문서 유형의 선언 둘.
         assertThatThrownBy(() -> BindingReader.read(GOOD + """
                 ex:또묶음 a doc:Binding ; doc:documentType ex:절차서 ; doc:inputSource "y" ; doc:titleProperty ex:제목 ;

@@ -31,6 +31,10 @@ public final class BindingReader {
     /** Pack 의 정의의 주소의 앞머리. 뒤에 Pack 의 식별자와 쌍점이 온다 (D6 3절). */
     private static final String PACK_ADDRESS = "urn:tabnit:pack:";
 
+    /** 선언에 쓸 수 있는 속성. 글자 코드 순. */
+    private static final TreeSet<String> KNOWN = new TreeSet<>(List.of("documentType", "entityType", "identifier", "inputSource", "name",
+            "relationType", "revisionProperty", "target", "titleProperty"));
+
     private BindingReader() {
     }
 
@@ -44,6 +48,10 @@ public final class BindingReader {
         Model model = ModelFactory.createDefaultModel();
         try {
             RDFParser.fromString(turtle, Lang.TURTLE).errorHandler(ErrorHandlerFactory.errorHandlerStrictNoLogging).parse(model);
+        }
+        catch (StackOverflowError e) {
+            throw new BindingInvalidException(List.of(new BindingInvalidException.Problem("documents.ttl",
+                    "묶음이 너무 깊게 겹쳐 있어 읽지 못했습니다. [ … ] 안에 [ … ] 를 겹쳐 적지 마세요.")));
         }
         catch (RiotException e) {
             // 문구에는 줄과 칸이 있다 (올린 글의 조각은 싣지 않는다: 그 글은 Pack 을 쓰는 사람의 것이다).
@@ -120,8 +128,22 @@ public final class BindingReader {
                         + " 의 선언이 둘입니다. 문서 유형마다 doc:Binding 을 하나만 적으세요."));
             }
         }
+        // 모르는 doc: 의 속성은 오타다: 조용히 지나가면 적은 것이 쓰이지 않는다.
+        TreeSet<String> unknown = new TreeSet<>();
+        for (Statement statement : model.listStatements().toList()) {
+            String uri = statement.getPredicate().getURI();
+            if (uri.startsWith(VOCAB) && !KNOWN.contains(uri.substring(VOCAB.length()))) {
+                unknown.add(uri.substring(VOCAB.length()));
+            }
+        }
+        for (String name : unknown) {
+            problems.add(new BindingInvalidException.Problem("documents.ttl", "doc:" + name + " 은(는) 없는 속성입니다. 쓸 수 있는 것: "
+                    + String.join(", ", KNOWN.stream().map(one -> "doc:" + one).toList()) + "."));
+        }
         if (!problems.isEmpty()) {
-            throw new BindingInvalidException(problems);
+            // 이름 없는 묶음의 차례는 읽을 때마다 다를 수 있다: 문제의 차례를 글자로 정한다.
+            problems.sort(Comparator.comparing(BindingInvalidException.Problem::item).thenComparing(BindingInvalidException.Problem::message));
+            throw new BindingInvalidException(problems.stream().distinct().toList());
         }
         return List.copyOf(bindings);
     }

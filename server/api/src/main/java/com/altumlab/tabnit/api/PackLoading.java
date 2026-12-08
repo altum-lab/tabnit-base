@@ -56,6 +56,8 @@ class PackLoading {
 	/** 승인을 요구하는 설치인가. 설치 설정 tabnit.pack-load.approval-required (D7 10절 "적재의 승인", D2 AD-498). */
 	private final boolean approvalRequired;
 
+	private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(PackLoading.class);
+
 	/** 문서 통합의 선언을 읽는 것 (D6 9-1절, 카드 M-05). 문서 통합이 꺼져 있으면 아무 일도 하지 않는다. 붙이지 않았으면 null. */
 	private DocumentBindings documentBindings;
 
@@ -73,11 +75,18 @@ class PackLoading {
 	 * 적재는 그대로 되고, 틀린 곳은 적재의 알림에 더해 돌려준다.
 	 */
 	private PackLoadResult withDeclaration(Path folder, PackLoadResult result) {
-		if (this.documentBindings == null) {
+		if (this.documentBindings == null || !this.documentBindings.enabled()) {
 			return result;
 		}
-		List<com.altumlab.tabnit.pack.PackWarning> more = this.documentBindings.refresh(
-				this.definitions.find(result.packId()).orElseThrow(), folder, this.clock.instant());
+		List<com.altumlab.tabnit.pack.PackWarning> more;
+		try {
+			more = this.documentBindings.refresh(this.definitions.find(result.packId()).orElseThrow(), folder, this.clock.instant());
+		}
+		catch (RuntimeException e) {
+			// Pack 은 이미 적재됐다: 선언을 읽다 난 오류로 적재의 답을 잃지 않는다. 오류는 기록에 남기고 알림으로 준다.
+			LOG.error("문서 통합의 선언을 읽지 못했습니다: Pack {}", result.packId(), e);
+			more = this.documentBindings.failed(result.packId());
+		}
 		if (more.isEmpty()) {
 			return result;
 		}

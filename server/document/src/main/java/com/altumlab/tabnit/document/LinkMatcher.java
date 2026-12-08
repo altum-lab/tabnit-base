@@ -18,8 +18,10 @@ import java.util.TreeSet;
  * <li>값의 앞뒤가 영문자나 숫자와 붙어 있으면 일치가 아니다 ("P-01" 은 "P-010" 이나 "XP-01" 안에서 찾지 않는다). 한글과
  * 붙는 것은 일치다 ("P-01을").
  * <li>두 글자가 안 되는 값은 찾지 않는다 (너무 흔하다).
+ * <li>한 자리에서는 가장 긴 값만 일치다 ("P-01-A" 가 적힌 자리에서 "P-01" 을 찾지 않는다).
  * <li>한 개체를 여러 곳에서 찾으면 처음 찾은 곳 하나만 제안으로 둔다. 식별자의 일치가 이름의 일치보다 먼저다.
- * <li><b>같은 값을 가진 개체가 둘 이상이면 정하지 않는다</b>: 후보를 모두 든 제안 하나로 두고 사람이 고른다.
+ * <li><b>같은 값을 가진 개체가 둘 이상이면 정하지 않는다</b>: 후보를 모두 든 제안 하나로 두고 사람이 고른다. 한 개체의
+ * 식별자와 다른 개체의 이름이 같을 때도 그렇다.
  * </ul>
  */
 public final class LinkMatcher {
@@ -65,7 +67,8 @@ public final class LinkMatcher {
      * @return 찾은 것들. 조각의 차례, 그 안의 자리, 개체의 식별자의 순이다
      */
     public static List<Match> match(List<DocumentFragment> fragments, List<Candidate> candidates) {
-        // 값마다 그 값을 가진 개체들을 모은다 (방법과 속성마다 따로). 차례를 정해 둔다.
+        // 값마다 그 값을 가진 개체들을 모은다. 식별자의 값과 이름의 값을 함께 센다: 한 개체의 식별자가 다른 개체의 이름과
+        // 같으면 그 글자가 어느 쪽을 말하는지 정할 수 없다.
         Map<String, TreeSet<String>> byValue = new TreeMap<>();
         Map<String, Candidate> sample = new TreeMap<>();
         for (Candidate candidate : candidates) {
@@ -73,23 +76,20 @@ public final class LinkMatcher {
                 continue;
             }
             String value = candidate.value().strip();
-            // 식별자가 이름보다 먼저 오게 열쇠를 짓는다.
-            String key = (candidate.method() == Method.IDENTIFIER ? "0" : "1") + "\u0000" + value;
-            byValue.computeIfAbsent(key, ignored -> new TreeSet<>()).add(candidate.entityId());
-            sample.putIfAbsent(key, new Candidate(candidate.entityId(), candidate.method(), candidate.attribute(), value));
+            byValue.computeIfAbsent(value, ignored -> new TreeSet<>()).add(candidate.entityId());
+            // 그 값을 대표하는 것: 식별자가 이름보다 먼저, 그다음은 속성의 이름, 개체의 식별자의 순 (넘긴 차례에 닿지 않게).
+            Candidate one = new Candidate(candidate.entityId(), candidate.method(), candidate.attribute(), value);
+            sample.merge(value, one, (kept, next) -> ORDER.compare(next, kept) < 0 ? next : kept);
         }
-        TreeSet<String> values = new TreeSet<>();
-        for (Candidate candidate : sample.values()) {
-            values.add(candidate.value());
-        }
-        Map<String, Match> firsts = firsts(fragments, values);
+        Map<String, Match> firsts = firsts(fragments, new TreeSet<>(byValue.keySet()));
+        // 식별자를 모두 본 뒤에 이름을 본다.
+        List<Candidate> order = new ArrayList<>(sample.values());
+        order.sort(Comparator.comparing((Candidate one) -> one.method() == Method.IDENTIFIER ? 0 : 1).thenComparing(Candidate::value));
         List<Match> found = new ArrayList<>();
         TreeSet<String> settled = new TreeSet<>();
         TreeSet<String> unsettled = new TreeSet<>();
-        // 식별자를 모두 본 뒤에 이름을 본다: 열쇠의 차례가 그렇다.
-        for (Map.Entry<String, TreeSet<String>> entry : byValue.entrySet()) {
-            Candidate candidate = sample.get(entry.getKey());
-            TreeSet<String> entities = entry.getValue();
+        for (Candidate candidate : order) {
+            TreeSet<String> entities = byValue.get(candidate.value());
             // 이미 정한 개체만 가진 값은 다시 찾지 않는다.
             if (settled.containsAll(entities)) {
                 continue;
@@ -109,24 +109,36 @@ public final class LinkMatcher {
                         first.fragmentSeq(), first.start(), first.end()));
             }
         }
-        // 후보 가운데 이미 다른 길로 정한 개체만 남은 "정하지 못한 것"은 그대로 둔다: 사람이 본다.
+        // 후보 가운데 이미 다른 길로 정한 개체가 든 "정하지 못한 것"은 그대로 둔다: 사람이 본다.
         found.sort(Comparator.comparingInt(Match::fragmentSeq).thenComparingInt(Match::start)
             .thenComparing(match -> match.entityId() == null ? String.join("\n", match.candidates()) : match.entityId()));
         return List.copyOf(found);
     }
 
+    private static final Comparator<Candidate> ORDER = Comparator.comparing((Candidate one) -> one.method() == Method.IDENTIFIER ? 0 : 1)
+        .thenComparing(one -> one.attribute() == null ? "" : one.attribute()).thenComparing(Candidate::entityId);
+
     /**
      * 값마다 처음 나오는 곳. 글을 한 번만 훑는다: 값을 앞의 두 글자로 묶어 두고, 글의 자리마다 그 묶음의 값만 견준다 (값이
      * 많은 Pack 에서 값마다 글을 다시 훑지 않는다). 나오지 않는 값은 없다.
+     *
+     * <p><b>한 자리에서는 가장 긴 값만 일치다</b>: "P-01-A" 가 적힌 자리에서 "P-01" 을 찾지 않는다. 그 긴 값의 자리 안에
+     * 든 더 짧은 값도 찾지 않는다 (그 글자는 긴 값의 것이다). 다른 자리에 따로 나오면 거기서 찾는다.
      */
     private static Map<String, Match> firsts(List<DocumentFragment> fragments, TreeSet<String> values) {
         Map<String, List<String>> byHead = new TreeMap<>();
         for (String value : values) {
             byHead.computeIfAbsent(value.substring(0, 2), ignored -> new ArrayList<>()).add(value);
         }
+        // 묶음 안은 긴 값이 먼저다: 처음 맞는 것이 그 자리의 가장 긴 값이다.
+        for (List<String> bucket : byHead.values()) {
+            bucket.sort(Comparator.comparingInt(String::length).reversed().thenComparing(Comparator.naturalOrder()));
+        }
         Map<String, Match> firsts = new TreeMap<>();
         for (DocumentFragment fragment : fragments) {
             String text = fragment.text();
+            // 앞에서 맞은 값이 덮는 자리의 끝. 그 안에서 끝나는 값은 그 값의 글자다.
+            int covered = 0;
             for (int at = 0; at + 2 <= text.length() && firsts.size() < values.size(); at++) {
                 List<String> bucket = byHead.get(text.substring(at, at + 2));
                 if (bucket == null || joined(text, at - 1)) {
@@ -134,8 +146,12 @@ public final class LinkMatcher {
                 }
                 for (String value : bucket) {
                     int end = at + value.length();
-                    if (!firsts.containsKey(value) && text.startsWith(value, at) && !joined(text, end)) {
-                        firsts.put(value, new Match(null, List.of(), Method.IDENTIFIER, null, value, fragment.seq(), at, end));
+                    if (text.startsWith(value, at) && !joined(text, end)) {
+                        if (end > covered) {
+                            firsts.putIfAbsent(value, new Match(null, List.of(), Method.IDENTIFIER, null, value, fragment.seq(), at, end));
+                            covered = end;
+                        }
+                        break;
                     }
                 }
             }

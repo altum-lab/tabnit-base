@@ -59,6 +59,28 @@ final class DocumentBindings {
 		this.values = values;
 	}
 
+	/** 문서 통합이 켜져 있는가. */
+	boolean enabled() {
+		return this.integration.enabled();
+	}
+
+	/**
+	 * 선언을 읽다가 오류가 났을 때: 적어 둔 선언을 지우고 (지우지 못하면 그 오류도 기록에 남긴다) 알림을 돌려준다. 앞의 선언이
+	 * 남아 쓰이지 않게 한다.
+	 */
+	List<PackWarning> failed(String packId) {
+		try {
+			this.integration.documents().removeBinding(packId);
+		}
+		catch (RuntimeException e) {
+			LOG.error("적어 둔 문서 통합의 선언을 지우지 못했습니다: Pack {}", packId, e);
+		}
+		return List.of(new PackWarning(FILE, FILE, "문서 통합의 선언을 읽다가 오류가 났습니다 (Pack 의 적재는 되었습니다). 서버의 기록을"
+				+ " 확인하고, 파일을 읽을 수 있게 한 뒤 다시 적재하세요. 그때까지 이 Pack 에 문서를 올리지 못합니다."));
+	}
+
+	private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(DocumentBindings.class);
+
 	/**
 	 * Pack 을 적재한 뒤에 부른다: 그 폴더의 선언 파일을 읽어 적어 둔다. 문서 통합이 꺼져 있으면 아무 일도 하지 않는다.
 	 * 파일이 없으면 적어 둔 것을 지운다. 틀린 선언은 받지 않고 (적어 둔 것도 지운다) 어느 항목이 왜 틀렸는지를 돌려준다:
@@ -72,9 +94,15 @@ final class DocumentBindings {
 		}
 		String packId = definition.packId();
 		Path file = folder.resolve(FILE);
-		if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+		if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
 			this.integration.documents().removeBinding(packId);
 			return List.of();
+		}
+		if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+			// 링크나 폴더는 읽지 않는다. 조용히 지나가지 않는다.
+			this.integration.documents().removeBinding(packId);
+			return List.of(new PackWarning(FILE, FILE, "보통의 파일이 아닙니다 (링크나 폴더). 문서 통합의 선언을 받지 않았습니다."
+					+ " Pack 폴더에 파일로 두고 다시 적재하세요."));
 		}
 		List<PackWarning> warnings = new ArrayList<>();
 		String text = null;
@@ -174,6 +202,21 @@ final class DocumentBindings {
 		if (mapping.isEmpty()) {
 			problems.add(new BindingInvalidException.Problem(item, "doc:inputSource \"" + binding.inputSource()
 					+ "\" 은(는) 이 Pack 의 매핑에 없는 입력 자료입니다. 매핑의 tabnit:inputSourceId 를 적으세요."));
+		}
+		else if ((mapping.get().primaryEntity() == null || !binding.documentType().equals(mapping.get().primaryEntity().entityType()))
+				&& mapping.get().entities().stream().noneMatch(one -> one.entityType().equals(binding.documentType()))) {
+			problems.add(new BindingInvalidException.Problem(item, "입력 자료 \"" + binding.inputSource() + "\" 의 매핑이 문서 유형 "
+					+ binding.documentType() + " 의 개체를 만들지 않습니다. 그 매핑의 주 개체나 개체에 그 유형을 적으세요."));
+		}
+		// 가리킬 유형에 어떤 유형과 그 하위 유형을 함께 적으면 하위 유형의 개체가 어느 관계 유형으로 이어지는지 정할 수 없다.
+		for (DocumentBinding.Target one : binding.targets()) {
+			for (DocumentBinding.Target other : binding.targets()) {
+				if (!one.entityType().equals(other.entityType()) && definition.entityTypeLabelOf(one.entityType()).isPresent()
+						&& withAncestors(definition, one.entityType()).contains(other.entityType())) {
+					problems.add(new BindingInvalidException.Problem(item, "가리킬 유형에 " + other.entityType() + " 과(와) 그 하위 유형 "
+							+ one.entityType() + " 을(를) 함께 적었습니다. 하위 유형의 개체도 찾으므로 상위 유형 하나만 적으세요."));
+				}
+			}
 		}
 		for (DocumentBinding.Target target : binding.targets()) {
 			if (definition.entityTypeLabelOf(target.entityType()).isEmpty()) {

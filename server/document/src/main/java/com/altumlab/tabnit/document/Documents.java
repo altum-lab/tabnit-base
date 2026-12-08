@@ -390,20 +390,26 @@ public class Documents {
             DocumentLinkProposal found = links(documentId, revisionNo, null).stream().filter(one -> one.proposalNo() == proposalNo).findFirst()
                 .orElseThrow(() -> new DocumentRejectedException("DOCUMENT_LINK_NOT_FOUND", "proposalNo", "그런 제안이 없습니다. 연결의"
                         + " 목록에서 차례를 확인하세요."));
-            String entityId = found.entityId();
-            if (confirm && entityId == null) {
+            // 후보가 여럿이던 제안은 확인할 때마다 고른 개체를 받는다 (앞에 고른 것을 다시 쓰지 않는다). 물리치면 고른 것을 비운다.
+            boolean ambiguous = !found.candidates().isEmpty();
+            String entityId = ambiguous ? null : found.entityId();
+            if (confirm && ambiguous) {
                 if (chosenEntityId == null || !found.candidates().contains(chosenEntityId)) {
                     throw new DocumentRejectedException("INVALID_DOCUMENT_LINK", "entityId", "이 제안은 같은 값을 가진 개체가 여럿입니다."
                             + " entityId 에 후보 가운데 하나를 골라 넣어 다시 보내세요.");
                 }
                 entityId = chosenEntityId;
             }
+            else if (confirm && chosenEntityId != null && !chosenEntityId.equals(entityId)) {
+                throw new DocumentRejectedException("INVALID_DOCUMENT_LINK", "entityId", "이 제안의 개체는 정해져 있습니다. entityId 를"
+                        + " 빼고 다시 보내세요. 다른 개체를 이으려면 이 제안을 물리치고 그 개체를 손으로 더하세요.");
+            }
             if (confirm) {
                 requireNotConfirmed(documentId, revisionNo, entityId, proposalNo);
             }
             this.jdbc.update("update document_link_proposal set status = ?, entity_id = ?, decided_at = ?, decided_by = ?, comment = ?"
                     + " where document_id = ? and revision_no = ? and proposal_no = ?", confirm ? "CONFIRMED" : "REJECTED",
-                    confirm ? entityId : found.entityId(), utc(decidedAt.truncatedTo(ChronoUnit.MICROS)), decidedBy, comment, documentId,
+                    entityId, utc(decidedAt.truncatedTo(ChronoUnit.MICROS)), decidedBy, comment, documentId,
                     revisionNo, proposalNo);
             return links(documentId, revisionNo, null).stream().filter(one -> one.proposalNo() == proposalNo).findFirst().orElseThrow();
         });

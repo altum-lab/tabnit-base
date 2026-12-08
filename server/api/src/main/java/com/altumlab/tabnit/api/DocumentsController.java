@@ -175,6 +175,8 @@ class DocumentsController {
 		AuditTrail.target("documentNo", documentNo);
 		AuditTrail.target("revisionNo", revisionNo);
 		String fileName = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank() ? "원문" : file.getOriginalFilename();
+		// 후보는 등록하기 전에 읽는다: 엔진에서 읽다 실패하면 아무것도 남기지 않는다 (연결 없는 초안이 남지 않게).
+		List<com.altumlab.tabnit.document.LinkMatcher.Candidate> candidates = this.bindings.candidates(definition, binding, from);
 		Documents.Registered registered;
 		try {
 			registered = documents.register(new Documents.NewRevision(pack, type, documentNo, title, revisionNo, from,
@@ -191,7 +193,7 @@ class DocumentsController {
 		// 글에서 식별자와 이름의 일치로 개체를 찾아 연결을 제안한다 (기능 6-4). 후보는 유효 시작일의 것을 엔진에서 읽는다.
 		if (registered.revision().extraction() == com.altumlab.tabnit.document.TextExtraction.Outcome.DONE) {
 			int proposed = documents.proposeLinks(registered.document().id(), registered.revision().revisionNo(),
-					this.bindings.candidates(definition, binding, from), this.clock.instant());
+					candidates, this.clock.instant());
 			AuditTrail.detail("links", Integer.toString(proposed));
 		}
 		LocalDate today = LocalDate.now(this.clock.withZone(this.installationZone));

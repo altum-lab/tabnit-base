@@ -308,6 +308,19 @@ class DocumentsTest {
         assertThat(decided.decidedBy()).isEqualTo("doc-checker");
         assertThat(decided.decidedAt()).isEqualTo(AT.plusSeconds(3));
         assertThat(decided.comment()).isEqualTo("앞의 것이다");
+        // 물리쳤다가 다른 후보를 골라 다시 확인할 수 있다: 앞에 고른 것을 다시 쓰지 않는다.
+        DocumentLinkProposal undone = this.documents.decide(id, "1", 2, false, null, null, AT, "doc-checker");
+        assertThat(undone.entityId()).isNull();
+        assertThat(undone.candidates()).containsExactly("e|P-03", "e|P-08");
+        assertThatThrownBy(() -> this.documents.decide(id, "1", 2, true, null, null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("INVALID_DOCUMENT_LINK"));
+        this.documents.decide(id, "1", 3, false, null, null, AT, "doc-checker");
+        assertThat(this.documents.decide(id, "1", 2, true, "e|P-08", null, AT, "doc-checker").entityId()).isEqualTo("e|P-08");
+        assertThat(this.documents.decide(id, "1", 2, true, "e|P-03", null, AT, "doc-checker").entityId()).isEqualTo("e|P-03");
+        this.documents.decide(id, "1", 3, true, null, null, AT, "doc-checker");
+        // 개체가 정해진 제안에 다른 개체를 주면 조용히 지나가지 않는다.
+        assertThatThrownBy(() -> this.documents.decide(id, "1", 1, true, "e|P-02", null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("INVALID_DOCUMENT_LINK"));
         // 자동으로 확정한 것을 물리칠 수 있다.
         assertThat(this.documents.decide(id, "1", 1, false, null, "다른 것을 말한다", AT, "doc-checker").status())
             .isEqualTo(DocumentLinkProposal.Status.REJECTED);

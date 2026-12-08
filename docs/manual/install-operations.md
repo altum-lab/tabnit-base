@@ -219,6 +219,8 @@ bash install.sh restore backups/tabnit-날짜-시각.dump
 | `tabnit.mail.mock-delivery` | true 면 알림마다 메일을 모의로 보낸 것으로 적는다. 실제로 보내지 않는다. 설치한 서버에서는 `.env` 의 `TABNIT_MAIL_MOCK_DELIVERY` 로 준다 (2절) | false |
 | `tabnit.pack-load.approval-required` | Pack 을 적재할 때 승인을 요구하는가. 켜면 올린 사람이 적재를 요청하고, Pack 관리 권한이 있는 다른 사람이 승인해야 적재된다. Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다 | false (요구하지 않는다) |
 | `tabnit.login.max-failures`, `tabnit.login.lock-duration` | 로그인을 몇 번 틀리면 얼마 동안 막는가 | 5번, 15분 |
+| `tabnit.sources.postgresql-sslmode`, `tabnit.sources.postgresql-sslrootcert` | PostgreSQL 의 소스에 붙을 때의 TLS. `verify-full` 이면 서버의 인증서와 이름을 확인한다 (믿는 인증 기관의 인증서 파일의 경로를 함께 적는다). 정하지 않으면 인증서를 확인하지 않고, 서버가 TLS 를 받지 않으면 평문으로 붙는다: 소스의 데이터베이스가 믿는 망 밖에 있으면 꼭 정한다 | 정하지 않음 |
+| `tabnit.sources.oracle-tcps` | Oracle 의 소스에 TLS (TCPS)로 붙는가 | false |
 | `tabnit.login.max-failures-per-address`, `tabnit.login.address-window` | 같은 주소에서 로그인에 몇 번 실패하면 그 주소의 시도를 거부하는가 (0 이면 한도 없음). 앞단 (프록시)을 두어 모든 요청이 한 주소에서 오면 높이거나 0 으로 두고 앞단에서 건다 | 30번, 5분 |
 | `tabnit.exports.max-rows` | 한 번에 내보내는 행의 한도. 내보낼 줄을 모두 메모리에 올려 파일을 만든다: 개발용 PC 에서 감사 기록 100,000줄을 재니 1초쯤에 CSV 12MB, JSON 23MB 이고 그 동안 힙이 200 ~ 370MB 쯤 올랐다 (어림이다). 한도를 올리려면 앱의 메모리를 함께 본다 | 100,000 |
 | `tabnit.constraints.max-rows` | 제약의 위반을 검사하는 자료의 한도 | 200,000 |

@@ -148,6 +148,29 @@ class ConnectionTesterTest {
     }
 
     @Test
+    void 설치_설정이_TLS_를_요구하면_TLS_를_받지_않는_데이터베이스에는_붙지_않고_비밀번호를_보내지_않는다() {
+        // 시험의 데이터베이스는 TLS 를 받지 않는다. 요구하지 않으면 (앞과 같다) 붙고, 요구하면 붙지 않는다 (D2 AD-590).
+        java.util.function.Function<DatabaseTls, ConnectionTester> with = tls -> new ConnectionTester(
+                name -> Optional.ofNullable(this.secrets.get(name)), Duration.ofSeconds(3), tls);
+        SourceDefinition source = database("connect_source", ConnectTestDatabase.username(), "EXT_DB");
+        assertThat(with.apply(new DatabaseTls("disable", null, false)).test(source).ok()).isTrue();
+        assertThat(with.apply(DatabaseTls.NONE).test(source).ok()).isTrue();
+        for (String mode : new String[] { "require", "verify-full" }) {
+            ConnectionTestResult refused = with.apply(new DatabaseTls(mode, null, false)).test(source);
+            assertThat(refused.ok()).as(mode).isFalse();
+            // 로그인의 실패와 가려 알린다: 고칠 곳은 비밀 값이 아니라 TLS 다.
+            assertThat(refused.code()).as(mode).isEqualTo("FAILED");
+            assertThat(refused.message()).as(mode).contains("TLS");
+            assertThat(refused.message()).doesNotContain(ConnectTestDatabase.password());
+        }
+        // 틀린 설정은 무엇이 틀렸는지 알린다. 빈 글자는 정하지 않은 것이다.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new DatabaseTls("강제", null, false))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("verify-full");
+        assertThat(new DatabaseTls(" ", " ", false)).isEqualTo(DatabaseTls.NONE);
+    }
+
+    @Test
     void 비밀번호가_틀리면_인증_실패이고_문구에_비밀_값이_없다() {
         ConnectionTestResult result = this.tester.test(database("connect_source", ConnectTestDatabase.username(), "EXT_DB_WRONG"));
 

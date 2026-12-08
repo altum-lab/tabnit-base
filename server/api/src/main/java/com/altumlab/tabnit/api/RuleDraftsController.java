@@ -685,12 +685,17 @@ class RuleDraftsController {
 			}
 		}
 		// 검증 질문의 시나리오와 같은 저장소에서 조치가 달라지면 검증 질문의 정답이 달라진다: 막는다 (D2 AD-566 의 (3)).
-		boolean replayOk = preview != null && unevaluated == 0 && (differences.isEmpty() || !matched);
+		// 한도에 잘려 다 보지 못했으면 "달라지는 것이 없다"고 말할 수 없다: 시나리오와 같은 저장소에서는 그때도 막는다.
+		boolean unseen = matched && truncated;
+		boolean replayOk = preview != null && unevaluated == 0 && (differences.isEmpty() || !matched) && !unseen;
 		String replayed = preview == null ? "적재할 수 없어 다시 평가하지 않았습니다."
 				: "저장된 변동 " + evaluated + "건을 다시 평가했습니다" + (truncated ? " (가장 최근의 " + MAX_REPLAYED + "건만)" : "") + ". 조치가 달라지는 변동 "
 						+ differences.size() + "건."
 						+ (unevaluated > 0 ? " 지금의 규칙으로는 평가되는데 작업 사본의 규칙으로는 실패하는 변동 " + unevaluated + "건: 배포를 막습니다." : "")
 						+ (alreadyFailing > 0 ? " 지금의 규칙으로도 다시 평가하지 못해 견주지 않은 변동 " + alreadyFailing + "건 (막지 않습니다)." : "")
+						+ (unseen && differences.isEmpty() ? " 이 저장소는 검증 질문의 시나리오와 같은데 저장된 변동이 " + MAX_REPLAYED
+								+ "건을 넘어 다 보지 못했습니다: 조치가 달라지지 않는다고 확인할 수 없어 배포를 막습니다. Pack 을 파일로 고쳐 다시"
+								+ " 적재하세요." : "")
 						+ (differences.isEmpty() ? ""
 								: matched ? " 이 저장소는 검증 질문의 시나리오와 같아, 조치가 달라지면 확정된 정답과 달라집니다: 배포를 막습니다."
 										+ " 정답이 바뀌어야 하는 변경이면 Pack 을 파일로 고쳐 다시 적재하세요."

@@ -194,6 +194,9 @@ public class ApiTokens {
                 permissions.add(Permission.valueOf(name));
             }
         }
+        // 토큰에 줄 수 없는 권한 (사용자 관리, 시스템)은 저장소에 적혀 있어도 주지 않는다: 손댄 백업을 복원해 토큰의 줄에
+        // 그 권한을 적은 것이 통하지 않게 한다.
+        permissions.retainAll(GRANTABLE);
         return new ApiToken(row.getString("name"), Collections.unmodifiableSet(permissions),
                 row.getObject("created_at", OffsetDateTime.class).toInstant(), row.getString("created_by"),
                 instant(row.getObject("expires_at", OffsetDateTime.class)),

@@ -38,7 +38,7 @@ import org.springframework.web.context.WebApplicationContext;
  * 어느 답에도 나오지 않는다. 권한이 있는 요청에는 그대로 나온다. 가릴 속성이 없는 Pack 의 답은 앞과 같다.
  *
  * <p>시험용 Pack 의 사본에서 속성 하나 (점검 주기)를 가릴 속성으로 적는다. 그 값은 다른 곳에 나오지 않는 수로 넣는다
- * (7741, 7742): 어느 답에든 그 글자가 있으면 샌 것이다. 가린 값 보기가 없는 요청은 그 권한을 주지 않은 밖의 시스템의 토큰의
+ * (7741001, 7742001. 일곱 자리다: 답에 실리는 때의 마이크로초 여섯 자리에 우연히 들어 있을 수 없다): 어느 답에든 그 글자가 있으면 샌 것이다. 가린 값 보기가 없는 요청은 그 권한을 주지 않은 밖의 시스템의 토큰의
  * 것이다 (역할 넷은 모두 그 권한을 갖는다). 모든 이름과 값은 지어낸 것이다.
  */
 @Import(TestcontainersConfiguration.class)
@@ -47,9 +47,9 @@ class AttributeMaskingApiTests {
 
 	private static final String SENSITIVE = "점검주기일";
 
-	private static final String FIRST = "7741";
+	private static final String FIRST = "7741001";
 
-	private static final String SECOND = "7742";
+	private static final String SECOND = "7742001";
 
 	/** 가린 값 보기를 주지 않은 토큰: 보기, 판 올리기, Pack 관리. */
 	private static final RequestPostProcessor TOKEN = user("token:mk-plain").authorities(new SimpleGrantedAuthority("PERMISSION_READ"),

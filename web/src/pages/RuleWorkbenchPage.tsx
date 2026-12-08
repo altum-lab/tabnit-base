@@ -39,6 +39,7 @@ const KIND: Record<string, string> = {
   TABLE_SAVED: "결정표를 넣음",
   ATTRIBUTE_SAVED: "속성을 넣음",
   LABEL_CHANGED: "이름표를 고침",
+  ATTRIBUTE_REMOVED: "속성을 지움",
   TABLE_REMOVED: "결정표를 지움",
 };
 const SUBJECT: Record<string, string> = { CHANGE_TARGET: "변동 대상", IMPACT_TARGET: "영향 대상", LINKED_TARGET: "이어진 대상" };
@@ -234,7 +235,8 @@ export function RuleWorkbenchPage() {
       | "/api/v1/rule-draft-decisions"
       | "/api/v1/rule-draft-discards"
       | "/api/v1/rule-draft-attributes"
-      | "/api/v1/rule-draft-labels",
+      | "/api/v1/rule-draft-labels"
+      | "/api/v1/rule-draft-attribute-removals",
     body: Record<string, unknown>,
     done: string,
   ): Promise<boolean> {
@@ -285,11 +287,18 @@ export function RuleWorkbenchPage() {
   async function deploy() {
     setBusy(true);
     setNotice(null);
+    // 속성을 더한 배포는 앞의 적재로 되돌리지 못한다 (속성이 없어지는 되돌리기는 받지 않는다): 서버가 준 상태로 가른다.
+    const addsAttribute = state?.draft?.ontology.attributes.some((attribute) => attribute.state === "ADDED") ?? false;
     try {
       const { data, error, response } = await api.POST("/api/v1/rule-draft-deployments", { body: { packId } });
       if (data) {
         await load(packId);
-        setNotice({ ok: true, message: "배포했습니다. Pack 의 새 버전으로 적재됐고, 다음 변동부터 새 규칙이 걸립니다. 적재 이력에서 되돌릴 수 있습니다." });
+        setNotice({
+          ok: true,
+          message: addsAttribute
+            ? "배포했습니다. Pack 의 새 버전으로 적재됐고, 다음 변동부터 새 규칙이 걸립니다. 속성을 더한 배포라 앞의 적재로 되돌릴 수 없습니다 (더한 속성은 지우지 못합니다)."
+            : "배포했습니다. Pack 의 새 버전으로 적재됐고, 다음 변동부터 새 규칙이 걸립니다. 적재 이력에서 되돌릴 수 있습니다.",
+        });
       } else {
         setNotice({ ok: false, message: messageOf(error, response.status) });
       }
@@ -678,6 +687,9 @@ export function RuleWorkbenchPage() {
                 onSaveAttribute={(attribute) =>
                   send("/api/v1/rule-draft-attributes", attribute, `속성 ${attribute.name} 을(를) 작업 사본의 정의에 넣었습니다.`)
                 }
+                onRemoveAttribute={(name) =>
+                  send("/api/v1/rule-draft-attribute-removals", { name }, `속성 ${name} 을(를) 작업 사본의 정의에서 지웠습니다.`)
+                }
                 onSaveLabel={(kind, name, label) =>
                   send("/api/v1/rule-draft-labels", { kind, name, label }, `${name} 의 이름표를 작업 사본에서 고쳤습니다.`)
                 }
@@ -689,7 +701,13 @@ export function RuleWorkbenchPage() {
                 <ol aria-label="바꾼 것의 기록">
                   {draft.changes.map((change) => (
                     <li key={change.position} data-change-kind={change.kind}>
-                      {formatInstant(change.changedAt, timeZone)} {change.changedBy}: {change.kind.startsWith("TABLE_") ? "결정표" : "규칙"}{" "}
+                      {formatInstant(change.changedAt, timeZone)} {change.changedBy}: {change.kind.startsWith("TABLE_")
+                        ? "결정표"
+                        : change.kind.startsWith("ATTRIBUTE_")
+                          ? "속성"
+                          : change.kind === "LABEL_CHANGED"
+                            ? "유형·관계 유형"
+                            : "규칙"}{" "}
                       {change.ruleNo} ({change.label}){" "}
                       {KIND[change.kind] ?? change.kind}
                     </li>

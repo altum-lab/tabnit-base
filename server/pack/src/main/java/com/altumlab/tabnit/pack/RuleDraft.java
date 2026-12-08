@@ -65,7 +65,14 @@ public record RuleDraft(String packId, String baseVersion, Status status, String
         /** 속성을 넣었다 (더했거나, 이름표나 가릴 속성의 표시를 바꿨다). 그때 ruleNo 는 속성의 이름이다 (D2 AD-582). */
         ATTRIBUTE_SAVED,
         /** 개체 유형이나 관계 유형의 이름표를 고쳤다. 그때 ruleNo 는 그 이름이다. */
-        LABEL_CHANGED
+        LABEL_CHANGED,
+        /** 이 작업 사본에서 더한 속성을 지웠다. 그때 ruleNo 는 속성의 이름이다 (D2 AD-587). */
+        ATTRIBUTE_REMOVED
+    }
+
+    /** 속성을 넣는 요청의 뜻 (D2 AD-587): 새로 더하는가, 있는 것을 고치는가. */
+    public enum AttributeIntent {
+        ADD, UPDATE
     }
 
     /** 바꾼 것 하나. 켜고 끈 것만 바뀌었으면 ENABLED, DISABLED 다. */

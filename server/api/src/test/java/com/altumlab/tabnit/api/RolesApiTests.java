@@ -156,6 +156,7 @@ class RolesApiTests {
 				new Guarded("규칙의 작업 사본에서 규칙 지우기", json("/api/v1/rule-draft-rule-removals"), rule),
 				new Guarded("작업 사본의 정의에 속성 넣기", json("/api/v1/rule-draft-attributes"), rule),
 				new Guarded("작업 사본의 정의의 이름표 고치기", json("/api/v1/rule-draft-labels"), rule),
+				new Guarded("작업 사본에서 더한 속성 지우기", json("/api/v1/rule-draft-attribute-removals"), rule),
 				new Guarded("규칙의 작업 사본의 검토 요청", json("/api/v1/rule-draft-submissions"), rule),
 				new Guarded("규칙의 작업 사본의 판정", json("/api/v1/rule-draft-decisions"), rule),
 				new Guarded("규칙의 작업 사본 버리기", json("/api/v1/rule-draft-discards"), rule),

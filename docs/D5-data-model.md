@@ -378,6 +378,8 @@ Pack 적재는 정의(온톨로지, 제약, 매핑, 규칙, 검증 질문)만 �
 
 `rule_draft_change`: 작업 사본에서 바꾼 것의 기록. `pack_id`, `position` (기본 키. 바꾼 차례), `changed_at`, `changed_by`, `kind` (`ADDED`, `CHANGED`, `REMOVED`, `ENABLED`, `DISABLED`), `rule_no`, `label`. 작업 사본과 함께 지워진다.
 
+**더한 속성을 지운 것** [AD-587] [카드 B-50] (변경 파일 `V60__rule_draft_attribute_removed.sql`): `rule_draft_change.kind` 에 `ATTRIBUTE_REMOVED` 가 더해진다 (이 작업 사본에서 더한 속성을 지웠다. 그때 `rule_no` 는 그 속성의 이름이다).
+
 **정의의 변경** [AD-582] [카드 B-47] (변경 파일 `V59__rule_draft_ontology.sql`): `rule_draft.ontology_text` (text, 없을 수 있다)는 작업 사본에서 정의를 고쳤을 때 온톨로지 파일을 정의에서 다시 쓴 글이다. 고치지 않았으면 (또는 고쳤다가 되돌려 적재된 정의와 같아졌으면) 비어 있고, 그때는 보관한 온톨로지 파일 그대로 읽는다. 작업 사본의 지문은 규칙의 글, 결정표의 글, (있으면) 이 글을 함께 뜬 것이다. `rule_draft_change.kind` 에 `TABLE_SAVED`, `TABLE_REMOVED` (V52), `ATTRIBUTE_SAVED` (속성을 넣었다. `rule_no` 는 속성의 이름, `label` 은 이름표이고 가릴 속성의 표시를 켜거나 껐으면 그 뒤에 "(가릴 속성: 켬)" 이나 "(가릴 속성: 끔)"이 붙는다), `LABEL_CHANGED` (개체 유형이나 관계 유형의 이름표를 고쳤다. `rule_no` 는 그 이름)가 더해졌다.
 
 ### 적재 요청의 테이블

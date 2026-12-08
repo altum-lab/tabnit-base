@@ -1,0 +1,218 @@
+package com.altumlab.tabnit.document;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * 문서와 개정의 등록과 조회 (기능 6-1, 6-2. D3 8-1절). Pack 과 무관한 일반 시험이다: 이름과 값은 모두 지어낸 것이고, 시험마다
+ * Pack 의 식별자를 달리해 서로 닿지 않는다.
+ */
+class DocumentsTest {
+
+    private static final Instant AT = Instant.parse("2026-12-08T01:02:03.456789Z");
+
+    @TempDir
+    Path dir;
+
+    private VolumeOriginalStore store;
+
+    private Documents documents;
+
+    @BeforeEach
+    void setUp() {
+        this.store = new VolumeOriginalStore(this.dir);
+        this.documents = new Documents(DocumentTestDatabase.dataSource(), this.store);
+    }
+
+    private static Documents.NewRevision revision(String packId, String documentNo, String revisionNo, String validFrom) {
+        return new Documents.NewRevision(packId, "절차서", documentNo, "지어낸 절차서 " + documentNo, revisionNo, LocalDate.parse(validFrom),
+                documentNo + "-" + revisionNo + ".txt", "text/plain");
+    }
+
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void 개정을_올리면_문서가_생기고_원문이_지문과_함께_보관되며_초안이다() {
+        Documents.Registered first = this.documents.register(revision("doc-reg", "PR-01", "1", "2026-02-01"), bytes("첫 개정의 글"), AT,
+                "doc-writer");
+
+        assertThat(first.documentCreated()).isTrue();
+        assertThat(first.document().id()).isEqualTo("doc-reg|절차서|PR-01");
+        assertThat(first.document().createdBy()).isEqualTo("doc-writer");
+        DocumentRevision revision = first.revision();
+        assertThat(revision.status()).isEqualTo(DocumentRevision.Status.DRAFT);
+        assertThat(revision.storeKind()).isEqualTo("VOLUME");
+        assertThat(revision.sha256()).isEqualTo(Documents.sha256(bytes("첫 개정의 글"))).hasSize(64);
+        assertThat(revision.sizeBytes()).isEqualTo(bytes("첫 개정의 글").length);
+        assertThat(revision.registeredAt()).isEqualTo(AT);
+        assertThat(revision.inputSourceId()).isNull();
+        assertThat(revision.editionNo()).isNull();
+        // 열쇠는 제품이 지은 것이다: 올린 파일의 이름이 들어 있지 않다.
+        assertThat(revision.storageKey()).doesNotContain("PR-01").matches("[0-9a-f]{32}/[0-9a-f]{64}");
+        assertThat(this.documents.original(first.document().id(), "1")).hasValue(bytes("첫 개정의 글"));
+
+        // 둘째 개정: 문서는 새로 만들지 않고 제목은 뒤의 것이 된다.
+        Documents.NewRevision second = new Documents.NewRevision("doc-reg", "절차서", "PR-01", "고친 제목", "2", LocalDate.parse("2026-04-01"),
+                "b.txt", null);
+        Documents.Registered again = this.documents.register(second, bytes("둘째 개정의 글"), AT.plusSeconds(60), "doc-writer");
+        assertThat(again.documentCreated()).isFalse();
+        assertThat(again.document().title()).isEqualTo("고친 제목");
+        assertThat(again.document().createdAt()).isEqualTo(AT);
+        assertThat(again.revision().mediaType()).isNull();
+    }
+
+    @Test
+    void 조회_시점에_유효한_개정은_유효_시작일이_그_날이거나_앞인_확정된_개정_가운데_가장_뒤의_것이다() {
+        String id = "doc-asof|절차서|PR-01";
+        this.documents.register(revision("doc-asof", "PR-01", "1", "2026-02-01"), bytes("하나"), AT, "doc-writer");
+        this.documents.register(revision("doc-asof", "PR-01", "2", "2026-04-01"), bytes("둘"), AT, "doc-writer");
+        // 초안은 유효한 개정이 아니다.
+        assertThat(this.documents.find(id, LocalDate.parse("2026-12-31")).orElseThrow().effective()).isNull();
+
+        this.documents.confirmed(id, "1", "지어낸-입력자료", 3, AT.plusSeconds(1), "doc-checker");
+        this.documents.confirmed(id, "2", "지어낸-입력자료", 4, AT.plusSeconds(2), "doc-checker");
+
+        // 경계: 시작일은 포함한다. 다음 개정의 시작일부터는 다음 개정이다.
+        assertThat(this.documents.find(id, LocalDate.parse("2026-01-31")).orElseThrow().effective()).isNull();
+        assertThat(this.documents.find(id, LocalDate.parse("2026-02-01")).orElseThrow().effective().revisionNo()).isEqualTo("1");
+        assertThat(this.documents.find(id, LocalDate.parse("2026-03-31")).orElseThrow().effective().revisionNo()).isEqualTo("1");
+        assertThat(this.documents.find(id, LocalDate.parse("2026-04-01")).orElseThrow().effective().revisionNo()).isEqualTo("2");
+        DocumentView view = this.documents.find(id, LocalDate.parse("9999-12-31")).orElseThrow();
+        assertThat(view.effective().revisionNo()).isEqualTo("2");
+        assertThat(view.effective().inputSourceId()).isEqualTo("지어낸-입력자료");
+        assertThat(view.effective().editionNo()).isEqualTo(4);
+        assertThat(view.effective().confirmedBy()).isEqualTo("doc-checker");
+        // 개정의 차례는 유효 시작일의 순이다.
+        assertThat(view.revisions()).extracting(DocumentRevision::revisionNo).containsExactly("1", "2");
+        // 두 번 물어도 같다.
+        assertThat(this.documents.find(id, LocalDate.parse("9999-12-31"))).hasValue(view);
+        assertThat(this.documents.find("doc-asof|절차서|없는-문서", LocalDate.parse("2026-04-01"))).isEmpty();
+    }
+
+    @Test
+    void 겹치는_개정과_앞선_날짜의_개정과_틀린_항목은_까닭과_함께_거부하고_아무것도_남기지_않는다() {
+        this.documents.register(revision("doc-bad", "PR-01", "1", "2026-02-01"), bytes("하나"), AT, "doc-writer");
+        // 같은 개정 번호, 같은 유효 시작일, 앞 개정보다 앞선 날짜.
+        assertThatThrownBy(() -> this.documents.register(revision("doc-bad", "PR-01", "1", "2026-03-01"), bytes("x"), AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> {
+                assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_EXISTS");
+                assertThat(e.field()).isEqualTo("revisionNo");
+            });
+        assertThatThrownBy(() -> this.documents.register(revision("doc-bad", "PR-01", "2", "2026-02-01"), bytes("x"), AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> {
+                assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_EXISTS");
+                assertThat(e.field()).isEqualTo("validFrom");
+            });
+        assertThatThrownBy(() -> this.documents.register(revision("doc-bad", "PR-01", "2", "2026-01-31"), bytes("x"), AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> {
+                assertThat(e.code()).isEqualTo("INVALID_DOCUMENT");
+                assertThat(e.field()).isEqualTo("validFrom");
+                assertThat(e.getMessage()).contains("2026-02-01");
+            });
+        // 틀린 항목: 빈 파일, 세로줄이 든 번호, 빈 제목, 날짜 없음, 줄바꿈이 든 번호.
+        assertThatThrownBy(() -> this.documents.register(revision("doc-bad", "PR-02", "1", "2026-02-01"), new byte[0], AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.field()).isEqualTo("file"));
+        assertThatThrownBy(() -> this.documents.register(revision("doc-bad", "PR|02", "1", "2026-02-01"), bytes("x"), AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.field()).isEqualTo("documentNo"));
+        assertThatThrownBy(() -> this.documents.register(revision("doc-bad", "PR-02", "1\n2", "2026-02-01"), bytes("x"), AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.field()).isEqualTo("revisionNo"));
+        assertThatThrownBy(() -> this.documents.register(new Documents.NewRevision("doc-bad", "절차서", "PR-02", " ", "1",
+                LocalDate.parse("2026-02-01"), "a.txt", null), bytes("x"), AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.field()).isEqualTo("title"));
+        assertThatThrownBy(() -> this.documents.register(new Documents.NewRevision("doc-bad", "절차서", "PR-02", "제목", "1", null, "a.txt",
+                null), bytes("x"), AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.field()).isEqualTo("validFrom"));
+
+        // 거부한 것은 문서도 개정도 원문도 남기지 않았다.
+        DocumentPage page = this.documents.list("doc-bad", LocalDate.parse("2026-12-31"), null, null, 0, 50);
+        assertThat(page.total()).isEqualTo(1);
+        assertThat(page.documents().get(0).revisions()).hasSize(1);
+        try (java.util.stream.Stream<Path> files = java.nio.file.Files.walk(this.dir)) {
+            assertThat(files.filter(java.nio.file.Files::isRegularFile)).hasSize(1);
+        }
+        catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    @Test
+    void 초안은_거둘_수_있고_거둔_날짜는_다시_쓰며_확정한_개정은_거두지_못한다() {
+        String id = "doc-withdraw|절차서|PR-01";
+        this.documents.register(revision("doc-withdraw", "PR-01", "1", "2026-02-01"), bytes("하나"), AT, "doc-writer");
+
+        DocumentRevision withdrawn = this.documents.withdraw(id, "1", AT.plusSeconds(5), "doc-writer");
+
+        assertThat(withdrawn.status()).isEqualTo(DocumentRevision.Status.WITHDRAWN);
+        // 원문은 남는다 (지우지 않는다).
+        assertThat(this.documents.original(id, "1")).hasValue(bytes("하나"));
+        // 거둔 개정의 날짜는 다시 쓸 수 있다. 번호는 다시 쓰지 않는다.
+        assertThatThrownBy(() -> this.documents.register(revision("doc-withdraw", "PR-01", "1", "2026-02-01"), bytes("x"), AT, "doc-writer"))
+            .isInstanceOf(DocumentRejectedException.class);
+        this.documents.register(revision("doc-withdraw", "PR-01", "1a", "2026-02-01"), bytes("다시"), AT, "doc-writer");
+        this.documents.confirmed(id, "1a", "지어낸-입력자료", 1, AT, "doc-checker");
+        // 거둔 것과 확정한 것은 거두지도 확정하지도 못한다. 없는 개정은 없다고 알린다.
+        for (String revisionNo : List.of("1", "1a")) {
+            assertThatThrownBy(() -> this.documents.withdraw(id, revisionNo, AT, "doc-writer"))
+                .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_NOT_DRAFT"));
+            assertThatThrownBy(() -> this.documents.confirmed(id, revisionNo, "x", 2, AT, "doc-checker"))
+                .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_NOT_DRAFT"));
+        }
+        assertThatThrownBy(() -> this.documents.withdraw(id, "없는-개정", AT, "doc-writer"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_NOT_FOUND"));
+        // 거둔 개정은 유효한 개정으로 치지 않는다.
+        assertThat(this.documents.find(id, LocalDate.parse("2026-12-31")).orElseThrow().effective().revisionNo()).isEqualTo("1a");
+    }
+
+    @Test
+    void 목록은_문서_번호의_글자_코드_순이고_유형과_글자로_거르며_나눠_준다() {
+        for (String no : List.of("PR-10", "PR-02", "pr-01", "가-01")) {
+            this.documents.register(revision("doc-list", no, "1", "2026-02-01"), bytes("글 " + no), AT, "doc-writer");
+        }
+        this.documents.register(new Documents.NewRevision("doc-list", "지침서", "GD-01", "100%_확인 지침", "1", LocalDate.parse("2026-02-01"),
+                "g.txt", null), bytes("지침"), AT, "doc-writer");
+        LocalDate asOf = LocalDate.parse("2026-03-01");
+
+        DocumentPage all = this.documents.list("doc-list", asOf, null, null, 0, 50);
+
+        assertThat(all.total()).isEqualTo(5);
+        assertThat(all.documents()).extracting(view -> view.document().documentNo()).containsExactly("GD-01", "PR-02", "PR-10", "pr-01", "가-01");
+        // 나눠 받아 이으면 같다.
+        assertThat(this.documents.list("doc-list", asOf, null, null, 1, 2).documents()).extracting(view -> view.document().documentNo())
+            .containsExactly("PR-02", "PR-10");
+        assertThat(this.documents.list("doc-list", asOf, null, null, 5, 2).documents()).isEmpty();
+        // 유형으로, 글자로 (큰 글자와 작은 글자를 가리지 않는다. % 와 _ 는 글자 그대로다).
+        assertThat(this.documents.list("doc-list", asOf, "지침서", null, 0, 50).total()).isEqualTo(1);
+        assertThat(this.documents.list("doc-list", asOf, null, "pr-", 0, 50).total()).isEqualTo(3);
+        assertThat(this.documents.list("doc-list", asOf, null, "%_", 0, 50).documents()).extracting(view -> view.document().documentNo())
+            .containsExactly("GD-01");
+        assertThat(this.documents.list("doc-list", asOf, null, "_", 0, 50).total()).isEqualTo(1);
+        // 다른 Pack 의 것은 섞이지 않고, 빈 Pack 은 비어 있다.
+        assertThat(this.documents.list("doc-list-empty", asOf, null, null, 0, 50).total()).isZero();
+    }
+
+    @Test
+    void 보관한_원문이_없어지거나_달라지면_내용을_주지_않는다() throws Exception {
+        String id = "doc-missing|절차서|PR-01";
+        Documents.Registered made = this.documents.register(revision("doc-missing", "PR-01", "1", "2026-02-01"), bytes("원래의 글"), AT,
+                "doc-writer");
+        Path file = this.dir.resolve(made.revision().storageKey());
+
+        java.nio.file.Files.writeString(file, "손댄 글");
+        assertThat(this.documents.original(id, "1")).isEmpty();
+        java.nio.file.Files.delete(file);
+        assertThat(this.documents.original(id, "1")).isEmpty();
+        assertThatThrownBy(() -> this.documents.original(id, "없는-개정")).isInstanceOf(DocumentRejectedException.class);
+    }
+}

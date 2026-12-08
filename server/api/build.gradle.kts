@@ -28,6 +28,8 @@ dependencies {
 	implementation(project(":verify-core"))
 	// 밖의 시스템에 붙는 코드: 소스의 등록과 연결 테스트 (카드 C-23, D2 AD-485, AD-489). 엔진에 기대지 않는 모듈이다.
 	implementation(project(":connect"))
+	// 문서 통합 (카드 M-03, D2 AD-593): 엔진 밖의 모듈이다. 엔진과 잇는 일을 여기서 한다.
+	implementation(project(":document"))
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")
 	implementation("org.springframework.boot:spring-boot-starter-jdbc")

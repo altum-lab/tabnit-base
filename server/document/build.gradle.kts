@@ -27,6 +27,17 @@ dependencyManagement {
 // 엔진도 이 모듈을 모른다. 기대도 되는 모듈은 common 뿐이다 (AD-593). 확정된 연결을 엔진에 넘기는 일은 api 가 잇는다.
 dependencies {
     implementation("org.springframework:spring-jdbc")
+    // 기록 (로그). 버전은 Spring Boot 가 관리한다.
+    implementation("org.slf4j:slf4j-api")
+    // 문서 파일에서 글자를 뽑는 라이브러리 (카드 M-04, D2 AD-601: 새 라이브러리다. 대표가 들이기로 정했다. 모두 Apache-2.0).
+    // 이 모듈에서만 쓴다. Spring Boot 가 버전을 관리하지 않아 직접 적는다.
+    // PDF.
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    // 워드 (docx). 제품이 엑셀을 읽으려고 이미 쓰는 것이다 (link, D2 AD-93): 같은 버전으로 맞춘다.
+    implementation("org.apache.poi:poi-ooxml:6.0.0")
+    // 한글 (hwp, hwpx).
+    implementation("kr.dogfoot:hwplib:1.1.11")
+    implementation("kr.dogfoot:hwpxlib:1.0.9")
     testImplementation("org.junit.jupiter:junit-jupiter")
     // 시험은 실제 PostgreSQL 에 api 모듈의 스키마 변경 파일을 적용해 돌린다 (D2 AD-10, AD-46).
     testImplementation("org.testcontainers:testcontainers-postgresql")

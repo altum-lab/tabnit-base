@@ -49,6 +49,8 @@ class DocumentsController {
 
 	static final String WITHDRAWALS_PATH = "/api/v1/document-revision-withdrawals";
 
+	static final String FRAGMENTS_PATH = "/api/v1/document-fragments";
+
 	private final DocumentIntegration integration;
 
 	private final PackDefinitions packs;
@@ -66,16 +68,19 @@ class DocumentsController {
 
 	/** 규격의 DocumentRevision. */
 	record Revision(String revisionNo, String validFrom, String status, String storeKind, String sha256, long sizeBytes, String mediaType,
-			String fileName, String registeredAt, String registeredBy, String confirmedAt, String confirmedBy, String editionId) {
+			String fileName, String registeredAt, String registeredBy, String confirmedAt, String confirmedBy, String editionId,
+			String extraction, String extractionReason, int fragmentCount) {
 
-		static Revision of(Document document, DocumentRevision revision) {
+		static Revision of(DocumentView view, DocumentRevision revision) {
+			Document document = view.document();
 			return new Revision(revision.revisionNo(), revision.validFrom().toString(), revision.status().name(), revision.storeKind(),
 					revision.sha256(), revision.sizeBytes(), revision.mediaType(), revision.fileName(), revision.registeredAt().toString(),
 					revision.registeredBy(), revision.confirmedAt() == null ? null : revision.confirmedAt().toString(),
 					revision.confirmedBy(),
 					// 판의 식별자의 꼴은 다른 답과 같다: Pack|입력 자료|판 번호.
 					revision.editionNo() == null ? null
-							: document.packId() + "|" + revision.inputSourceId() + "|" + revision.editionNo());
+							: document.packId() + "|" + revision.inputSourceId() + "|" + revision.editionNo(),
+					revision.extraction().name(), revision.extractionReason(), view.fragmentCount(revision.revisionNo()));
 		}
 	}
 
@@ -86,7 +91,7 @@ class DocumentsController {
 		static Item of(DocumentView view) {
 			Document document = view.document();
 			return new Item(document.id(), document.packId(), document.documentType(), document.documentNo(), document.title(),
-					view.effective() == null ? null : Revision.of(document, view.effective()), view.revisions().size());
+					view.effective() == null ? null : Revision.of(view, view.effective()), view.revisions().size());
 		}
 	}
 
@@ -99,7 +104,7 @@ class DocumentsController {
 
 		static Detail of(LocalDate asOf, DocumentView view) {
 			return new Detail(asOf.toString(), Item.of(view),
-					view.revisions().stream().map(revision -> Revision.of(view.document(), revision)).toList());
+					view.revisions().stream().map(revision -> Revision.of(view, revision)).toList());
 		}
 	}
 
@@ -176,6 +181,11 @@ class DocumentsController {
 		String id = required(documentId, "documentId", "문서의 식별자");
 		String no = required(revisionNo, "revisionNo", "개정 번호");
 		DocumentRevision revision = documents.revision(id, no).orElseThrow(DocumentsController::revisionNotFound);
+		// 원문은 값이다: 그 Pack 에 가릴 속성이 있으면 가린 값 보기 권한이 있어야 내려받는다 (D7 10-1절, D2 AD-601).
+		if (hidesText(id)) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", "documentId",
+					"이 Pack 에는 가릴 속성이 있습니다. 문서의 원문에는 그 값이 적혀 있을 수 있어, 가린 값 보기 권한이 있어야 내려받습니다.");
+		}
 		byte[] content;
 		try {
 			content = documents.original(id, no)
@@ -193,6 +203,47 @@ class DocumentsController {
 					ContentDisposition.attachment().filename(revision.fileName(), java.nio.charset.StandardCharsets.UTF_8).build().toString())
 			.cacheControl(CacheControl.noStore())
 			.body(content);
+	}
+
+	/** 규격의 DocumentFragment. */
+	record Fragment(int seq, String kind, Integer pageNo, String locator, String text, boolean masked) {
+	}
+
+	/** 규격의 DocumentFragmentList. 순서는 문서 모듈이 준 그대로다 (조각의 차례). */
+	record FragmentList(String documentId, String revisionNo, int total, int offset, int limit, List<Fragment> fragments) {
+	}
+
+	@GetMapping(FRAGMENTS_PATH)
+	@Audited(action = "listDocumentFragments", params = { "documentId", "revisionNo" })
+	FragmentList fragments(@RequestParam(required = false) String documentId, @RequestParam(required = false) String revisionNo,
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
+		Documents documents = this.integration.required();
+		String id = required(documentId, "documentId", "문서의 식별자");
+		String no = required(revisionNo, "revisionNo", "개정 번호");
+		PageRequest page = PageRequest.of(offset, limit);
+		Documents.FragmentPage found;
+		try {
+			found = documents.fragments(id, no, page.offset(), page.limit());
+		}
+		catch (DocumentRejectedException e) {
+			throw rejected(e);
+		}
+		// 조각의 글은 값이다: 가릴 속성이 있는 Pack 의 것은 가린 값 보기 권한이 없으면 글을 주지 않는다 (D2 AD-601).
+		boolean hide = hidesText(id);
+		if (hide && !found.fragments().isEmpty()) {
+			Masking.noteMasked();
+		}
+		return new FragmentList(id, no, found.total(), page.offset(), page.limit(), found.fragments().stream()
+			.map(fragment -> new Fragment(fragment.seq(), fragment.kind().name(), fragment.pageNo(), fragment.locator(),
+					hide ? null : fragment.text(), hide))
+			.toList());
+	}
+
+	/** 그 문서의 Pack 에 가릴 속성이 있고, 이 요청에 가린 값 보기 권한이 없는가. 문서의 식별자의 앞머리가 Pack 이다. */
+	private boolean hidesText(String documentId) {
+		int cut = documentId.indexOf('|');
+		String packId = cut < 0 ? documentId : documentId.substring(0, cut);
+		return packId.indexOf('\u0000') < 0 && Masking.hidesText(this.packs.find(packId));
 	}
 
 	@PostMapping(WITHDRAWALS_PATH)

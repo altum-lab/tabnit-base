@@ -281,7 +281,8 @@ class ApiContractController {
 			return null;
 		}
 		String last = field.substring(field.lastIndexOf('.') + 1);
-		while (last.endsWith("[]")) {
+		// 목록의 원소 ([])와 지도의 값 ({})의 표시를 뗀다: 열의 이름은 그 필드의 이름이다.
+		while (last.endsWith("[]") || last.endsWith("{}")) {
 			last = last.substring(0, last.length() - 2);
 		}
 		return last.isEmpty() ? null : last;
@@ -295,7 +296,8 @@ class ApiContractController {
 	private static String message(ApiContracts.Change change) {
 		String at = change.method() + " " + change.path();
 		// 자리가 빈 글자면 응답이나 본문의 맨 위다 (응답이 통째로 생기거나 없어진 것, 맨 위의 형식이 바뀐 것).
-		String field = change.field() != null && change.field().isEmpty() ? "맨 위의 모양" : change.field();
+		String field = change.field() != null && change.field().isEmpty() ? "맨 위의 모양"
+				: "body".equals(change.field()) ? "본문" : change.field();
 		return switch (change.kind()) {
 			case OPERATION_ADDED -> "주소 " + at + " 를 더했습니다. 부르던 쪽에 닿지 않습니다.";
 			case OPERATION_REMOVED -> "주소 " + at + " 를 뺐습니다. 이 주소를 부르던 쪽이 깨집니다.";
@@ -310,6 +312,8 @@ class ApiContractController {
 			case REQUEST_FIELD_NOW_OPTIONAL -> at + " 의 요청의 " + field + " 이(가) 필수에서 선택으로 바뀌었습니다. 부르던 쪽에 닿지 않습니다.";
 			case REQUEST_FIELD_TYPE_CHANGED -> at + " 의 요청의 " + field + " 의 형식이 " + change.before() + " 에서 " + change.after()
 					+ " (으)로 바뀌었습니다. 앞의 형식으로 보내던 쪽이 거부될 수 있습니다.";
+			case REQUEST_BODY_TYPE_REMOVED -> at + " 의 요청의 본문이 " + change.before()
+					+ " 을(를) 더는 받지 않습니다. 그 종류로 보내던 쪽이 거부됩니다.";
 		};
 	}
 }

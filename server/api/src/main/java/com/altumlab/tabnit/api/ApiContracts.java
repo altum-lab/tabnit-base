@@ -35,7 +35,7 @@ final class ApiContracts {
 	static final int MAX_CHARACTERS = 5_000_000;
 
 	/** 가리키는 곳 ($ref)과 겹친 모양을 따라 들어가는 깊이의 한도. 돌아오는 모양을 끝없이 펴지 않는다. */
-	private static final int MAX_DEPTH = 12;
+	static final int MAX_DEPTH = 12;
 
 	/**
 	 * 규격 하나를 펴는 데 드는 걸음의 한도. 모양이 서로를 여러 갈래로 가리키면 작은 규격도 편 자리가 곱으로 는다:
@@ -62,7 +62,7 @@ final class ApiContracts {
 		OPERATION_ADDED(false), OPERATION_REMOVED(true), RESPONSE_FIELD_ADDED(false), RESPONSE_FIELD_REMOVED(true),
 		RESPONSE_FIELD_TYPE_CHANGED(true), REQUEST_FIELD_ADDED_OPTIONAL(false), REQUEST_FIELD_ADDED_REQUIRED(true),
 		REQUEST_FIELD_REMOVED(true), REQUEST_FIELD_NOW_REQUIRED(true), REQUEST_FIELD_NOW_OPTIONAL(false),
-		REQUEST_FIELD_TYPE_CHANGED(true);
+		REQUEST_FIELD_TYPE_CHANGED(true), REQUEST_BODY_TYPE_REMOVED(true);
 
 		private final boolean breaking;
 
@@ -109,6 +109,20 @@ final class ApiContracts {
 		private static final long serialVersionUID = 1L;
 	}
 
+	/** 모양이 한도보다 깊이 겹쳤다: 끝까지 보지 못한 규격을 통과로 답하지 않는다 (카드 I-13). */
+	private static final class TooDeep extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+	}
+
+	/**
+	 * 글자 하나로 쓸 값 (글, 수, 참거짓)만 글자로 바꾼다. 그 밖의 것 (모음)은 null: 올린 규격이 이름이나 형식의 자리에 모음을
+	 * 적었으면 읽지 않는다 (자기를 가리키는 별칭의 모음을 글자로 바꾸면 끝나지 않는다. 카드 I-13).
+	 */
+	private static String scalar(Object value) {
+		return value instanceof String || value instanceof Number || value instanceof Boolean ? String.valueOf(value) : null;
+	}
+
 	/** 읽지 못한 규격. 문구는 사용자에게 보일 수 있는 한국어다. */
 	static final class Unreadable extends RuntimeException {
 
@@ -134,12 +148,18 @@ final class ApiContracts {
 			loading.setAllowDuplicateKeys(false);
 			loaded = new Yaml(new SafeConstructor(loading)).load(text);
 		}
+		catch (org.yaml.snakeyaml.error.MarkedYAMLException e) {
+			// 어느 줄인지만 알린다: 문제의 글 (올린 내용의 조각이 든다)은 싣지 않는다.
+			String where = e.getProblemMark() == null ? ""
+					: " (" + (e.getProblemMark().getLine() + 1) + "행 " + (e.getProblemMark().getColumn() + 1) + "열)";
+			throw new Unreadable(which + " 규격을 읽지 못했습니다: YAML 이나 JSON 의 모양이 틀렸습니다" + where + ". 그 줄을 확인하세요.");
+		}
 		catch (YAMLException e) {
 			throw new Unreadable(which + " 규격을 읽지 못했습니다: YAML 이나 JSON 의 모양이 틀렸습니다. 파일을 확인하세요.");
 		}
 		// 버전은 따옴표 없이 적으면 수로 읽힌다 (3.1): 글자로 바꿔 본다.
 		if (!(loaded instanceof Map<?, ?> document) || document.get("openapi") == null
-				|| !String.valueOf(document.get("openapi")).startsWith("3")) {
+				|| scalar(document.get("openapi")) == null || !scalar(document.get("openapi")).startsWith("3")) {
 			throw new Unreadable(which + " 규격이 OpenAPI 3 가 아닙니다 (맨 위에 openapi: 3.x 가 있어야 합니다).");
 		}
 		if (!(document.get("paths") instanceof Map<?, ?> paths) || paths.isEmpty()) {
@@ -153,15 +173,22 @@ final class ApiContracts {
 			}
 		}
 		catch (TooLarge e) {
-			throw new Unreadable(which + " 규격을 펴지 못했습니다: 모양이 서로를 너무 여러 갈래로 가리킵니다. 규격을 나눠 올리세요.");
+			throw new Unreadable(which + " 규격을 펴지 못했습니다: 필드의 자리가 너무 많거나 (" + MAX_STEPS
+					+ " 걸음까지 폅니다) 모양이 서로를 여러 갈래로 가리킵니다. 규격을 나눠 올리세요.");
+		}
+		catch (TooDeep e) {
+			throw new Unreadable(which + " 규격을 끝까지 보지 못했습니다: 모양이 " + MAX_DEPTH
+					+ "겹보다 깊이 겹쳐 있습니다. 끝까지 보지 못한 규격은 판정하지 않습니다.");
+		}
+		catch (StackOverflowError e) {
+			throw new Unreadable(which + " 규격을 읽지 못했습니다: 모음이 자기를 가리킵니다. 파일을 확인하세요.");
 		}
 		return typed;
 	}
 
 	/** 규격의 info.version. 없으면 null. */
 	static String version(Map<String, Object> document) {
-		return document.get("info") instanceof Map<?, ?> info && info.get("version") != null ? String.valueOf(info.get("version"))
-				: null;
+		return document.get("info") instanceof Map<?, ?> info ? scalar(info.get("version")) : null;
 	}
 
 	/** 규격의 주소들. 경로, 메서드의 글자 코드 순이다. */
@@ -209,6 +236,12 @@ final class ApiContracts {
 					changes.add(new Change(Kind.RESPONSE_FIELD_TYPE_CHANGED, at.method(), at.path(), at.operationId(), field, was, is));
 				}
 			}
+			// 요청의 본문의 종류가 없어졌다 (application/json 으로 보내던 쪽이 415 를 받는다). 더해진 종류는 알리지 않는다.
+			for (String type : a.bodyTypes()) {
+				if (!b.bodyTypes().contains(type)) {
+					changes.add(new Change(Kind.REQUEST_BODY_TYPE_REMOVED, at.method(), at.path(), at.operationId(), "body", type, null));
+				}
+			}
 			TreeSet<String> inputs = new TreeSet<>(a.request().keySet());
 			inputs.addAll(b.request().keySet());
 			for (String field : inputs) {
@@ -245,7 +278,32 @@ final class ApiContracts {
 	private record Input(String type, boolean required) {
 	}
 
-	private record Flat(Operation operation, TreeMap<String, String> response, TreeMap<String, Input> request) {
+	/**
+	 * @param bodyTypes 요청의 본문이 받는 종류 (매개변수를 떼고 소문자로). 본문이 없으면 비어 있다
+	 */
+	private record Flat(Operation operation, TreeMap<String, String> response, TreeMap<String, Input> request, TreeSet<String> bodyTypes) {
+	}
+
+	/** 내용의 종류의 이름에서 매개변수 (; charset=…)를 떼고 소문자로. */
+	private static String mediaType(Object key) {
+		String name = String.valueOf(key);
+		int cut = name.indexOf(';');
+		return (cut < 0 ? name : name.substring(0, cut)).trim().toLowerCase(java.util.Locale.ROOT);
+	}
+
+	/** JSON 인 종류인가: application/json 과 +json 으로 끝나는 것 (application/problem+json 따위). */
+	private static boolean json(String mediaType) {
+		return mediaType.equals("application/json") || mediaType.endsWith("+json");
+	}
+
+	/** 경로 안의 변수의 이름들. 적힌 차례다. */
+	private static List<String> pathVariables(String path) {
+		List<String> names = new ArrayList<>();
+		java.util.regex.Matcher variable = java.util.regex.Pattern.compile("\\{([^}/]*)}").matcher(path);
+		while (variable.find()) {
+			names.add(variable.group(1));
+		}
+		return names;
 	}
 
 	/**
@@ -301,8 +359,7 @@ final class ApiContracts {
 				if (operation.get("responses") instanceof Map<?, ?> responses) {
 					for (Map.Entry<?, ?> one : responses.entrySet()) {
 						if (String.valueOf(one.getKey()).startsWith("2")) {
-							Object schema = jsonSchema(resolve(document, one.getValue(), new LinkedHashSet<>()));
-							if (schema != null) {
+							for (Object schema : jsonSchemas(resolve(document, one.getValue(), new LinkedHashSet<>()))) {
 								fields(document, schema, "", response, null, new LinkedHashSet<>(), 0, counter);
 							}
 						}
@@ -317,49 +374,68 @@ final class ApiContracts {
 					parameters.addAll(own);
 				}
 				for (Object raw : parameters) {
-					if (resolve(document, raw, new LinkedHashSet<>()) instanceof Map<?, ?> parameter && parameter.get("name") != null) {
+					if (resolve(document, raw, new LinkedHashSet<>()) instanceof Map<?, ?> parameter && scalar(parameter.get("name")) != null) {
 						TreeMap<String, String> type = new TreeMap<>();
 						fields(document, parameter.get("schema"), "", type, null, new LinkedHashSet<>(), 0, counter);
-						request.put((parameter.get("in") == null ? "query" : parameter.get("in")) + ":" + parameter.get("name"),
+						String in = scalar(parameter.get("in")) == null ? "query" : scalar(parameter.get("in"));
+						String name = scalar(parameter.get("name"));
+						// 경로의 변수는 이름을 가리지 않는다: 경로 안의 몇째 변수인지로 가린다 (/a/{id} 의 id 와 /a/{key} 의 key 는 같다).
+						int position = "path".equals(in) ? pathVariables(path).indexOf(name) : -1;
+						request.put(position < 0 ? in + ":" + name : "path:#" + (position + 1),
 								new Input(type.getOrDefault("", "any"), Boolean.TRUE.equals(parameter.get("required"))));
 					}
 				}
 				Object body = resolve(document, operation.get("requestBody"), new LinkedHashSet<>());
+				TreeSet<String> bodyTypes = new TreeSet<>();
 				if (body instanceof Map<?, ?> given) {
-					Object schema = jsonSchema(given);
-					if (schema == null && given.get("content") instanceof Map<?, ?> content && !content.isEmpty()) {
-						// JSON 이 아닌 본문 (파일을 올리는 것 따위): 첫 종류의 모양을 본다.
-						Object first = content.values().iterator().next();
-						schema = first instanceof Map<?, ?> media ? media.get("schema") : null;
+					TreeMap<String, Object> byType = new TreeMap<>();
+					if (given.get("content") instanceof Map<?, ?> content) {
+						content.forEach((key, media) -> byType.putIfAbsent(mediaType(key), media));
 					}
+					bodyTypes.addAll(byType.keySet());
+					// JSON 의 본문을 본다 (application/json 이 먼저, 그다음은 +json 의 이름 순). JSON 이 없으면 (파일을 올리는 것
+					// 따위) 이름 순으로 첫 종류의 모양을 본다.
+					Object chosen = byType.get("application/json");
+					if (chosen == null) {
+						chosen = byType.entrySet().stream().filter(one -> json(one.getKey())).map(Map.Entry::getValue).findFirst()
+							.orElse(byType.isEmpty() ? null : byType.firstEntry().getValue());
+					}
+					Object schema = chosen instanceof Map<?, ?> media ? media.get("schema") : null;
 					if (schema != null) {
 						TreeMap<String, String> types = new TreeMap<>();
 						Set<String> required = new TreeSet<>();
 						fields(document, schema, "", types, required, new LinkedHashSet<>(), 0, counter);
 						types.forEach((field, type) -> {
-							if (!field.isEmpty()) {
-								request.put("body:" + field, new Input(type, requiredAllTheWay(field, required)));
-							}
+							// 맨 위의 자리 (본문 자체의 형식)도 견준다: 글자이던 본문이 수가 된 것 따위.
+							request.put(field.isEmpty() ? "body" : "body:" + field,
+									new Input(type, field.isEmpty() ? Boolean.TRUE.equals(given.get("required")) : requiredAllTheWay(field, required)));
 						});
 					}
 				}
-				Object id = operation.get("operationId");
-				Object summary = operation.get("summary");
+				String id = scalar(operation.get("operationId"));
+				String summary = scalar(operation.get("summary"));
 				// 경로의 변수는 이름을 가리지 않는다: /a/{id} 와 /a/{key} 는 같은 주소다.
 				flats.put(path.replaceAll("\\{[^}/]*}", "{}") + " " + method, new Flat(new Operation(method.toUpperCase(java.util.Locale.ROOT), path,
-						id == null ? null : String.valueOf(id), summary == null ? null : String.valueOf(summary)), response, request));
+						id, summary), response, request, bodyTypes));
 			}
 		}
 		return flats;
 	}
 
-	/** 응답이나 본문의 application/json 의 모양. 없으면 null. */
-	private static Object jsonSchema(Object holder) {
-		if (holder instanceof Map<?, ?> map && map.get("content") instanceof Map<?, ?> content
-				&& content.get("application/json") instanceof Map<?, ?> media) {
-			return media.get("schema");
+	/**
+	 * 응답의 JSON 인 종류들의 모양 (application/json, 매개변수가 붙은 것, +json 으로 끝나는 것). 종류의 이름 순이다.
+	 * 여럿이면 그 모양들의 필드를 합쳐 본다 (2xx 가 여럿일 때와 같다).
+	 */
+	private static List<Object> jsonSchemas(Object holder) {
+		TreeMap<String, Object> found = new TreeMap<>();
+		if (holder instanceof Map<?, ?> map && map.get("content") instanceof Map<?, ?> content) {
+			content.forEach((key, media) -> {
+				if (json(mediaType(key)) && media instanceof Map<?, ?> given && given.get("schema") != null) {
+					found.putIfAbsent(mediaType(key), given.get("schema"));
+				}
+			});
 		}
-		return null;
+		return new ArrayList<>(found.values());
 	}
 
 	/** 가리키는 곳 ($ref)을 따라가 실제의 것을 준다. 돌아오면 멈추고 null. */
@@ -392,7 +468,10 @@ final class ApiContracts {
 		}
 		Set<String> path = new LinkedHashSet<>(seen);
 		Object resolved = resolve(document, raw, path);
-		if (!(resolved instanceof Map<?, ?> schema) || depth > MAX_DEPTH) {
+		if (resolved instanceof Map<?, ?> && depth > MAX_DEPTH) {
+			throw new TooDeep();
+		}
+		if (!(resolved instanceof Map<?, ?> schema)) {
 			if (raw != null) {
 				types.merge(at, "any", ApiContracts::union);
 			}
@@ -442,11 +521,11 @@ final class ApiContracts {
 		String name;
 		if (type instanceof List<?> many) {
 			TreeSet<String> names = new TreeSet<>();
-			many.forEach(one -> names.add(String.valueOf(one)));
+			many.forEach(one -> names.add(scalar(one) == null ? "any" : scalar(one)));
 			name = String.join("|", names);
 		}
-		else if (type != null) {
-			name = String.valueOf(type);
+		else if (scalar(type) != null) {
+			name = scalar(type);
 		}
 		else if (schema.get("properties") != null) {
 			name = "object";
@@ -457,7 +536,7 @@ final class ApiContracts {
 		else {
 			name = "any";
 		}
-		return schema.get("format") == null ? name : name + "(" + schema.get("format") + ")";
+		return scalar(schema.get("format")) == null ? name : name + "(" + scalar(schema.get("format")) + ")";
 	}
 
 	/** 한 자리에 모양이 여럿 닿을 때 (oneOf 따위) 형식을 합친다. */

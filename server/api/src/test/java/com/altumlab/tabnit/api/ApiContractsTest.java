@@ -8,6 +8,7 @@ import com.altumlab.tabnit.api.ApiContracts.Change;
 import com.altumlab.tabnit.api.ApiContracts.Compared;
 import com.altumlab.tabnit.api.ApiContracts.Kind;
 import java.io.IOException;
+import java.util.List;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -257,11 +258,13 @@ class ApiContractsTest {
 
 	@Test
 	void 서로를_여러_갈래로_가리키는_규격은_펴지_않고_거부한다() {
-		// 모양 스무 개가 저마다 다른 모양 모두를 속성으로 가리킨다: 펴면 자리가 곱으로 는다.
+		// 모양 열한 개가 저마다 다른 모양 모두를 속성으로 가리킨다: 펴면 자리가 곱으로 는다. (스무 개이던 것을 카드 I-13 에서
+		// 열하나로 줄였다: 깊이의 한도를 넘는 규격을 거부하게 되면서 스무 겹은 걸음보다 깊이에 먼저 걸린다. 열한 겹은 깊이의
+		// 한도 안이고 걸음은 한도를 넘는다.)
 		StringBuilder schemas = new StringBuilder();
-		for (int i = 0; i < 20; i++) {
+		for (int i = 0; i < 11; i++) {
 			schemas.append("    S").append(i).append(":\n      type: object\n      properties:\n");
-			for (int j = 0; j < 20; j++) {
+			for (int j = 0; j < 11; j++) {
 				if (j != i) {
 					schemas.append("        p").append(j).append(": { $ref: '#/components/schemas/S").append(j).append("' }\n");
 				}
@@ -306,5 +309,96 @@ class ApiContractsTest {
 		assertThat(ApiContracts.operations(ApiContracts.read(
 				"{\"openapi\":\"3.0.3\",\"paths\":{\"/a\":{\"get\":{\"operationId\":\"a\",\"responses\":{\"200\":{\"description\":\"ok\"}}}}}}",
 				"앞의"))).hasSize(1);
+	}
+
+	// ── 두 번째 검토에서 짚인 것 (카드 I-13, D2 AD-585) ─────────────────────────────
+
+	/** 주소 하나의 규격. 응답과 요청의 내용의 종류와 모양, 파라미터를 받는다. */
+	private static String one(String path, String parameters, String requestType, String requestSchema, String responseType,
+			String responseSchema) {
+		return "openapi: 3.0.3\ninfo: { title: 지어낸 규격, version: 1.0.0 }\npaths:\n  " + path + ":\n    post:\n      operationId: op\n"
+				+ (parameters == null ? "" : "      parameters: " + parameters + "\n")
+				+ (requestType == null ? ""
+						: "      requestBody:\n        content:\n          '" + requestType + "':\n            schema: " + requestSchema + "\n")
+				+ "      responses:\n        '200':\n          description: 됨\n          content:\n            '" + responseType
+				+ "':\n              schema: " + responseSchema + "\n";
+	}
+
+	@Test
+	void 경로의_변수의_이름만_바꾼_것은_파라미터를_적은_규격에서도_바뀐_것이_아니다() {
+		Compared renamed = compare(
+				one("/a/{id}/b/{sub}", "[ { name: id, in: path, required: true, schema: { type: string } }, { name: sub, in: path, required: true, schema: { type: string } } ]",
+						null, null, "application/json", "{ type: object }"),
+				one("/a/{key}/b/{part}", "[ { name: key, in: path, required: true, schema: { type: string } }, { name: part, in: path, required: true, schema: { type: string } } ]",
+						null, null, "application/json", "{ type: object }"));
+		assertThat(renamed.changes()).isEmpty();
+		// 그 변수의 형식이 바뀐 것은 알린다: 몇째 변수인지로 가린다.
+		Compared retyped = compare(
+				one("/a/{id}", "[ { name: id, in: path, required: true, schema: { type: string } } ]", null, null, "application/json",
+						"{ type: object }"),
+				one("/a/{key}", "[ { name: key, in: path, required: true, schema: { type: integer } } ]", null, null, "application/json",
+						"{ type: object }"));
+		assertThat(retyped.changes()).extracting(Change::kind, Change::field)
+			.containsExactly(tuple(Kind.REQUEST_FIELD_TYPE_CHANGED, "path:#1"));
+	}
+
+	@Test
+	void 이름이_다른_JSON_의_응답도_견준다() {
+		for (String type : List.of("application/json; charset=utf-8", "application/problem+json", "application/vnd.made-up+json")) {
+			Compared removed = compare(
+					one("/a", null, null, null, type, "{ type: object, properties: { x: { type: string }, y: { type: string } } }"),
+					one("/a", null, null, null, type, "{ type: object, properties: { x: { type: string } } }"));
+			assertThat(removed.changes()).as(type).extracting(Change::kind, Change::field)
+				.containsExactly(tuple(Kind.RESPONSE_FIELD_REMOVED, "y"));
+			assertThat(removed.warning()).isTrue();
+		}
+		// JSON 이 아닌 응답은 보지 않는다.
+		assertThat(compare(one("/a", null, null, null, "text/csv", "{ type: string }"),
+				one("/a", null, null, null, "text/csv", "{ type: integer }")).changes()).isEmpty();
+	}
+
+	@Test
+	void 요청의_본문의_종류가_없어진_것은_경고이고_맨_위의_형식이_바뀐_것도_알린다() {
+		String body = "{ type: object, properties: { x: { type: string } } }";
+		Compared retyped = compare(one("/a", null, "application/json", body, "application/json", "{ type: object }"),
+				one("/a", null, "application/xml", body, "application/json", "{ type: object }"));
+		assertThat(retyped.changes()).extracting(Change::kind, Change::field, Change::before)
+			.containsExactly(tuple(Kind.REQUEST_BODY_TYPE_REMOVED, "body", "application/json"));
+		assertThat(retyped.warning()).isTrue();
+		// 매개변수만 다른 이름은 같은 종류다.
+		assertThat(compare(one("/a", null, "application/json", body, "application/json", "{ type: object }"),
+				one("/a", null, "application/json; charset=utf-8", body, "application/json", "{ type: object }")).changes()).isEmpty();
+		// 맨 위가 객체가 아닌 본문의 형식.
+		Compared scalar = compare(one("/a", null, "application/json", "{ type: string }", "application/json", "{ type: object }"),
+				one("/a", null, "application/json", "{ type: integer }", "application/json", "{ type: object }"));
+		assertThat(scalar.changes()).extracting(Change::kind, Change::field, Change::before, Change::after)
+			.containsExactly(tuple(Kind.REQUEST_FIELD_TYPE_CHANGED, "body", "string", "integer"));
+	}
+
+	@Test
+	void 한도보다_깊이_겹친_규격은_통과로_답하지_않고_거부한다() {
+		StringBuilder deep = new StringBuilder("{ type: string }");
+		for (int level = 0; level < ApiContracts.MAX_DEPTH + 2; level++) {
+			deep = new StringBuilder("{ type: object, properties: { p: ").append(deep).append(" } }");
+		}
+		String text = one("/a", null, null, null, "application/json", deep.toString());
+		assertThatThrownBy(() -> ApiContracts.read(text, "뒤의")).isInstanceOf(ApiContracts.Unreadable.class)
+			.hasMessageContaining("뒤의")
+			.hasMessageContaining("깊이");
+	}
+
+	@Test
+	void 이름이나_형식의_자리에_자기를_가리키는_모음을_적은_규격도_끝난다() {
+		// 형식의 자리의 모음: 읽지 않는 형식 (any)으로 본다. 끝없이 돌지 않는다.
+		String looped = one("/a", null, null, null, "application/json", "{ type: &t [ [ *t ] ] }");
+		assertThat(ApiContracts.operations(ApiContracts.read(looped, "뒤의"))).hasSize(1);
+		assertThat(compare(looped, looped).changes()).isEmpty();
+		String named = one("/a", null, null, null, "application/json", "{ type: object }").replace("operationId: op",
+				"operationId: &t { k: { j: *t } }");
+		assertThat(ApiContracts.operations(ApiContracts.read(named, "뒤의"))).extracting(ApiContracts.Operation::operationId)
+			.containsExactly((String) null);
+		// 틀린 YAML 은 어느 줄인지 알린다.
+		assertThatThrownBy(() -> ApiContracts.read("openapi: 3.0.3\npaths:\n  /a: [1, 2\n", "뒤의")).isInstanceOf(ApiContracts.Unreadable.class)
+			.hasMessageContaining("행");
 	}
 }

@@ -533,6 +533,25 @@ class ApiConfiguration implements WebMvcConfigurer {
 				collectionTimeout, maxConcurrent, tls);
 	}
 
+	/**
+	 * 문서 통합 (30 기능 밖의 여섯째 묶음. 카드 M-03, D2 AD-592, AD-594). **기본은 꺼짐이다**: 꺼져 있으면 문서의 저장소도
+	 * 원문을 둘 폴더도 만들지 않고, 문서의 주소는 404 로 답한다. 켜면 원문 보관을 정해야 뜬다 (지금은 서버 볼륨 하나다:
+	 * 원문을 둘 폴더).
+	 */
+	@Bean
+	DocumentIntegration documentIntegration(DataSource dataSource, @Value("${tabnit.documents.enabled:false}") boolean enabled,
+			@Value("${tabnit.documents.volume-dir:}") String volumeDir) {
+		if (!enabled) {
+			return DocumentIntegration.off();
+		}
+		if (volumeDir == null || volumeDir.isBlank()) {
+			throw new IllegalStateException("문서 통합을 켰는데 (tabnit.documents.enabled) 원문을 둘 폴더가 없습니다."
+					+ " 설치 설정 tabnit.documents.volume-dir (환경 변수 TABNIT_DOCUMENTS_VOLUME_DIR)에 폴더의 경로를 적으세요.");
+		}
+		return new DocumentIntegration(true, new com.altumlab.tabnit.document.Documents(dataSource,
+				new com.altumlab.tabnit.document.VolumeOriginalStore(java.nio.file.Path.of(volumeDir.strip()))));
+	}
+
 	/** 수집의 이력과 소스마다 마지막으로 읽은 표 (카드 C-26, D2 AD-499). */
 	@Bean
 	com.altumlab.tabnit.connect.CollectionRuns collectionRuns(DataSource dataSource) {

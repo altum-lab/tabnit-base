@@ -468,7 +468,7 @@ export interface paths {
         put?: never;
         /**
          * 문서의 개정을 원문과 함께 올린다 (문서 통합)
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 그 번호의 문서가 없으면 만들고 새 개정을 초안 (DRAFT)으로 넣는다. 원문을 원문 보관에 두고 지문 (SHA-256)을 적는다. 문서 유형은 그 Pack 의 개체 유형이어야 한다. 같은 개정 번호나 같은 유효 시작일의 개정이 있으면 409 (DOCUMENT_REVISION_EXISTS), 유효 시작일이 그 문서의 앞 개정보다 앞이면 400 (INVALID_DOCUMENT)이다. 엔진에는 아직 넘기지 않는다: 개정을 확정할 때 넘긴다 (D3 8-1절)
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 그 번호의 문서가 없으면 만들고 새 개정을 초안 (DRAFT)으로 넣는다. 원문을 원문 보관에 두고 지문 (SHA-256)을 적는다. 문서 유형은 그 Pack 의 개체 유형이고 그 Pack 의 문서 통합의 선언 (D6 9-1절 documents.ttl)이 문서 유형으로 적은 것이어야 한다: 선언이 없거나 지금의 정의와 맞지 않는 Pack 이면 409 (DOCUMENT_BINDING_MISSING), 선언에 없는 유형이면 400 (INVALID_DOCUMENT)이다. 같은 개정 번호나 같은 유효 시작일의 개정이 있으면 409 (DOCUMENT_REVISION_EXISTS), 유효 시작일이 그 문서의 앞 개정보다 앞이면 400 (INVALID_DOCUMENT)이다. 글자를 뽑았으면 조각의 글에서 선언한 식별자와 이름의 일치로 개체를 찾아 연결로 둔다 (listDocumentLinks. 후보는 유효 시작일에 유효한 값이다). 엔진에는 아직 넘기지 않는다: 개정을 확정할 때 넘긴다 (D3 8-1절)
          */
         post: operations["uploadDocument"];
         delete?: never;
@@ -531,6 +531,46 @@ export interface paths {
         get: operations["listDocumentFragments"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/document-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 개정의 연결 (문서가 가리키는 개체)의 제안과 확정을 돌려준다 (문서 통합)
+         * @description 보기 권한 (READ)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 올릴 때 조각의 글에서 그 Pack 이 선언한 식별자와 이름 (D6 9-1절 documents.ttl)의 일치로 개체를 찾아 둔 것과, 사람이 손으로 더한 것이다. 일치로 개체 하나가 정해진 것은 확정 (CONFIRMED)으로 들어 있고 (D2 AD-596), 같은 값의 개체가 여럿인 것은 후보를 모두 든 제안 (PROPOSED)이다. 순서는 제안의 차례다 (조각의 차례, 그 안의 자리, 개체의 식별자의 순으로 매겼다). **근거 위치의 글자는 조각의 글이다**: 그 Pack 에 가릴 속성이 있으면 가린 값 보기 권한이 없는 요청에는 주지 않는다 (matchedText 는 null, masked 는 true. D2 AD-601)
+         */
+        get: operations["listDocumentLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/document-link-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 연결의 제안을 확인하거나 물리치고, 제안에 없는 연결을 손으로 더한다 (문서 통합)
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 초안인 개정에서만 한다: 확정했거나 거둔 개정이면 409 (DOCUMENT_REVISION_NOT_DRAFT). proposalNo 를 주면 그 제안을 확인 (CONFIRM)하거나 물리친다 (REJECT): 후보가 여럿이던 제안을 확인할 때는 entityId 에 후보 가운데 하나를 고른다. proposalNo 없이 decision 을 CONFIRM 으로 하고 entityId 를 주면 그 연결을 손으로 더한다 (그 Pack 의 개체이고, 그 문서 유형이 가리킨다고 선언한 유형이나 그 하위 유형의 것이어야 한다). 한 개정이 같은 개체를 두 번 가리키지 않는다 (409 DOCUMENT_LINK_EXISTS). 답은 그 개정의 연결 모두다
+         */
+        post: operations["decideDocumentLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2516,6 +2556,51 @@ export interface components {
             offset: number;
             limit: number;
             fragments: components["schemas"]["DocumentFragment"][];
+        };
+        DocumentLink: {
+            /** @description 그 개정 안의 차례. 1 부터 */
+            proposalNo: number;
+            /** @description 가리킨다고 본 개체의 식별자. 같은 값의 개체가 여럿이라 정하지 못했으면 null */
+            entityId?: string | null;
+            /** @description 정하지 못했을 때의 후보의 개체들. 식별자의 글자 코드 순. 정했으면 비어 있다 */
+            candidates: string[];
+            /** @description 근거 위치. 조각의 차례. 손으로 더한 것은 null */
+            fragmentSeq?: number | null;
+            /** @description 그 조각의 글에서 찾은 글자가 시작하는 자리 (0 부터) */
+            start?: number | null;
+            /** @description 끝나는 자리 (제외) */
+            end?: number | null;
+            /** @description 그 자리의 글자. 가렸거나 손으로 더한 것은 null */
+            matchedText?: string | null;
+            /** @description 근거 위치의 글자를 가렸는가 (D7 2절 "속성의 가림") */
+            masked: boolean;
+            /**
+             * @description 식별자의 일치, 이름의 일치, 모델의 제안 (걸음 2), 사람이 더했다
+             * @enum {string}
+             */
+            method: "IDENTIFIER" | "NAME" | "MODEL" | "MANUAL";
+            /** @description 일치를 본 속성의 이름. 개체의 키로 찾았거나 일치가 아니면 null */
+            matchedAttribute?: string | null;
+            /** @description 신뢰도 (0 ~ 1). 일치와 손으로 더한 것은 1 이다 */
+            confidence: number;
+            modelName?: string | null;
+            /** @enum {string} */
+            status: "PROPOSED" | "CONFIRMED" | "REJECTED";
+            /** Format: date-time */
+            decidedAt?: string | null;
+            /** @description 확인하거나 물리친 사람. 일치로 자동으로 확정한 것은 null */
+            decidedBy?: string | null;
+            comment?: string | null;
+        };
+        DocumentLinkList: {
+            documentId: string;
+            revisionNo: string;
+            /**
+             * @description 그 개정의 상태. 초안일 때만 연결을 고친다
+             * @enum {string}
+             */
+            revisionStatus: "DRAFT" | "CONFIRMED" | "WITHDRAWN";
+            links: components["schemas"]["DocumentLink"][];
         };
         DocumentList: {
             packId: string;
@@ -4918,7 +5003,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "DOCUMENTS_DISABLED" | "INVALID_DOCUMENT" | "DOCUMENT_NOT_FOUND" | "DOCUMENT_REVISION_EXISTS" | "DOCUMENT_REVISION_NOT_FOUND" | "DOCUMENT_REVISION_NOT_DRAFT" | "DOCUMENT_FILE_MISSING" | "RESTORE_BUSY" | "LOGIN_RATE_LIMITED" | "RULE_DRAFT_UNREADABLE" | "INVALID_DEFINITION_EDIT" | "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
+            code: "DOCUMENTS_DISABLED" | "DOCUMENT_BINDING_MISSING" | "INVALID_DOCUMENT_LINK" | "DOCUMENT_LINK_NOT_FOUND" | "DOCUMENT_LINK_EXISTS" | "INVALID_DOCUMENT" | "DOCUMENT_NOT_FOUND" | "DOCUMENT_REVISION_EXISTS" | "DOCUMENT_REVISION_NOT_FOUND" | "DOCUMENT_REVISION_NOT_DRAFT" | "DOCUMENT_FILE_MISSING" | "RESTORE_BUSY" | "LOGIN_RATE_LIMITED" | "RULE_DRAFT_UNREADABLE" | "INVALID_DEFINITION_EDIT" | "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -6072,6 +6157,76 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listDocumentLinks: {
+        parameters: {
+            query: {
+                documentId: string;
+                revisionNo: string;
+                /** @description 그 상태의 것만. 빠지면 모두 */
+                status?: "PROPOSED" | "CONFIRMED" | "REJECTED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 개정의 연결 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentLinkList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    decideDocumentLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    documentId: string;
+                    revisionNo: string;
+                    /** @description 연결의 목록의 차례. 손으로 더할 때는 넣지 않는다 */
+                    proposalNo?: number;
+                    /** @enum {string} */
+                    decision: "CONFIRM" | "REJECT";
+                    /** @description 후보가 여럿이던 제안에서 고른 개체, 또는 손으로 더할 개체의 식별자 */
+                    entityId?: string;
+                    comment?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 판정했다. 그 개정의 연결 모두를 돌려준다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentLinkList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

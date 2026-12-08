@@ -141,6 +141,7 @@ class RolesApiTests {
 				// 문서 통합 (꺼져 있어도 권한이 먼저다: 권한이 없으면 403, 있으면 그 뒤의 확인으로 간다).
 				new Guarded("문서의 개정 올리기", multipart("/api/v1/documents"), data),
 				new Guarded("문서의 개정 거두기", json("/api/v1/document-revision-withdrawals"), data),
+				new Guarded("문서의 연결 확인", json("/api/v1/document-link-decisions"), data),
 				new Guarded("관계를 파일에 맡기기", json("/api/v1/relation-releases"), data),
 				new Guarded("변동 피드", multipart("/api/v1/change-feeds"), data),
 				new Guarded("소스에서 읽어 오기", json("/api/v1/source-collections"), data),

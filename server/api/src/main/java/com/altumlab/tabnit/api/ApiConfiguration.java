@@ -140,7 +140,7 @@ class ApiConfiguration implements WebMvcConfigurer {
 	PackLoading packLoading(DataSource dataSource, Clock clock, @Value("${tabnit.packs-dir:}") String packsDirectory,
 			EditionProcessing processing, @Value("${tabnit.pack-signature.public-keys:}") String signatureKeys,
 			@Value("${tabnit.pack-signature.required:false}") boolean signatureRequired,
-			@Value("${tabnit.pack-load.approval-required:false}") boolean approvalRequired) {
+			@Value("${tabnit.pack-load.approval-required:false}") boolean approvalRequired, DocumentBindings documentBindings) {
 		// Pack 의 서명을 검증할 공개 열쇠와, 서명이 없는 Pack 을 거부할지는 설치 설정에서 받는다 (D2 AD-472, AD-490).
 		// 열쇠를 읽지 못하면 서버가 뜨지 않는다: 틀린 설정으로 서명을 보지 않은 채 돌지 않는다.
 		PackSignaturePolicy signaturePolicy;
@@ -151,7 +151,8 @@ class ApiConfiguration implements WebMvcConfigurer {
 			throw new IllegalStateException("설치 설정 tabnit.pack-signature.public-keys 와 tabnit.pack-signature.required 를"
 					+ " 확인하세요. " + e.getMessage(), e);
 		}
-		return new PackLoading(dataSource, clock, packsDirectory, processing, signaturePolicy, approvalRequired);
+		return new PackLoading(dataSource, clock, packsDirectory, processing, signaturePolicy, approvalRequired)
+			.withDocumentBindings(documentBindings);
 	}
 
 	/** 감사 기록의 저장 (common). */
@@ -550,6 +551,13 @@ class ApiConfiguration implements WebMvcConfigurer {
 		}
 		return new DocumentIntegration(true, new com.altumlab.tabnit.document.Documents(dataSource,
 				new com.altumlab.tabnit.document.VolumeOriginalStore(java.nio.file.Path.of(volumeDir.strip()))));
+	}
+
+	/** 문서 통합의 Pack 의 선언을 문서 모듈과 Pack 의 정의 사이에서 잇는다 (카드 M-05, D6 9-1절). */
+	@Bean
+	DocumentBindings documentBindings(DocumentIntegration integration, com.altumlab.tabnit.core.EntitySearchQuery entitySearchQuery,
+			com.altumlab.tabnit.core.AttributeValueQuery attributeValueQuery) {
+		return new DocumentBindings(integration, entitySearchQuery, attributeValueQuery);
 	}
 
 	/** 수집의 이력과 소스마다 마지막으로 읽은 표 (카드 C-26, D2 AD-499). */

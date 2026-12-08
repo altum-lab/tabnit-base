@@ -1096,7 +1096,7 @@ connect 는 엔진 밖의 모듈이다 (밖의 시스템에 붙는 코드). [AD-
 
 ## 6-2. document 의 테이블 (문서 통합)
 
-여섯째 묶음의 것이다 [AD-591 ~ AD-600] (카드 M-01 의 설계). **`document`, `document_revision` (변경 파일 `V61__document.sql`, 카드 M-03)과 `document_fragment` (`V62__document_fragment.sql`, 카드 M-04)는 만들었다.** 그 밖의 표 (연결의 제안, 확정된 연결, Pack 의 선언, 벡터)는 아직 없다: 걸음 1 의 뒤의 조각이 만든다. 문서 모듈 (가칭 document)의 테이블이다. 엔진의 테이블을 직접 읽거나 쓰지 않는다: 개체는 그 식별자의 글자 (`Pack|유형|키`)로만 적고 외래 키를 걸지 않는다 [AD-593]. **원문 파일의 내용은 여기에 두지 않는다** [AD-594]: 어디에 있는지와 지문만 둔다. 문서 통합이 꺼져 있어도 이 테이블들은 만들어진다 (비어 있다) [AD-599].
+여섯째 묶음의 것이다 [AD-591 ~ AD-600] (카드 M-01 의 설계). **`document`, `document_revision` (변경 파일 `V61__document.sql`, 카드 M-03), `document_fragment` (`V62__document_fragment.sql`, 카드 M-04), `document_binding` 과 `document_link_proposal` (`V63__document_binding_and_proposal.sql`, 카드 M-05)은 만들었다.** 그 밖의 표 (확정된 연결, 벡터)는 아직 없다: 걸음 1 의 뒤의 조각이 만든다. 문서 모듈 (가칭 document)의 테이블이다. 엔진의 테이블을 직접 읽거나 쓰지 않는다: 개체는 그 식별자의 글자 (`Pack|유형|키`)로만 적고 외래 키를 걸지 않는다 [AD-593]. **원문 파일의 내용은 여기에 두지 않는다** [AD-594]: 어디에 있는지와 지문만 둔다. 문서 통합이 꺼져 있어도 이 테이블들은 만들어진다 (비어 있다) [AD-599].
 
 공통 규칙 (1절)이 그대로다: 식별자는 글자, 목록의 순서는 정해져 있다 (`collate "C"`), 지우지 않고 상태와 종료일로 끝낸다, 때는 밖에서 받는다.
 
@@ -1138,15 +1138,17 @@ connect 는 엔진 밖의 모듈이다 (밖의 시스템에 붙는 코드). [AD-
 | 열 | 뜻 |
 |---|---|
 | `document_id`, `revision_no`, `proposal_no` | 개정과 그 안의 제안의 차례. 기본 키 |
-| `entity_id` | 가리킨다고 본 개체의 식별자. 후보가 여럿이라 정하지 못했으면 비어 있고 `candidates` 에 후보의 식별자들이 있다 |
+| `entity_id` | 가리킨다고 본 개체의 식별자. 후보가 여럿이라 정하지 못했으면 비어 있고 `candidates` 에 후보의 식별자들이 있다 (줄바꿈으로 이은 글. 식별자의 글자 코드 순). 사람이 후보 가운데 하나를 골라 확인하면 그 식별자가 들어간다. 엔진의 표에 외래 키를 걸지 않는다 |
 | `fragment_seq`, `char_start`, `char_end` | **근거 위치**: 어느 조각의 몇째 글자부터 몇째 글자까지 |
 | `matched_text` | 그 자리의 글자 |
 | `method` | `IDENTIFIER` (식별자의 일치), `NAME` (이름의 일치), `MODEL` (모델의 제안), `MANUAL` (사람이 더했다) |
-| `matched_attribute` | 일치를 본 속성의 이름 (`IDENTIFIER`, `NAME` 일 때) |
+| `matched_attribute` | 일치를 본 속성의 이름 (`IDENTIFIER`, `NAME` 일 때). 개체의 키로 찾은 것은 `#key` 다 (속성의 이름과 겹치지 않는 글자) |
 | `confidence` | 신뢰도 (0 ~ 1). 일치는 1 이다 |
 | `model_name` | 모델의 이름 (`MODEL` 일 때만) |
 | `status` | `PROPOSED` (확인을 기다린다), `CONFIRMED`, `REJECTED` |
 | `decided_at`, `decided_by`, `comment` | 확인하거나 물리친 때와 사람과 사유. 자동으로 확정한 것은 사람이 비어 있다 |
+
+한 개정에서 확정된 제안은 개체마다 많아야 하나다 (조건이 붙은 유일 색인). 확정한 제안에는 개체가 있고, 개체가 없는 제안에는 후보가 있고, 모델의 이름은 `MODEL` 일 때만 있다 (제약). 제안은 초안인 개정에서만 고친다.
 
 ### document_link — 확정된 연결
 
@@ -1160,7 +1162,7 @@ connect 는 엔진 밖의 모듈이다 (밖의 시스템에 붙는 코드). [AD-
 
 ### document_binding — Pack 의 선언
 
-Pack 의 문서 통합의 선언 (D6 9-1절)을 Pack 을 적재할 때 읽어 둔 것: `pack_id`, `pack_version`, 선언의 글, 읽은 때. 화면에서 규칙을 배포해 Pack 의 버전이 올라도 (서버의 폴더를 다시 읽지 않는다) 앞의 선언이 그대로 쓰인다.
+Pack 의 문서 통합의 선언 (D6 9-1절)을 Pack 을 적재할 때 읽어 둔 것: `pack_id`, `pack_version`, 선언의 글 (읽히는 것만 적어 둔다. 쓸 때마다 다시 읽는다), 읽은 때. Pack 마다 한 줄이다. 틀린 선언이나 선언 파일이 없는 폴더를 적재하면 그 줄을 지운다 [AD-602]. 화면에서 규칙을 배포해 Pack 의 버전이 올라도 (서버의 폴더를 다시 읽지 않는다) 앞의 선언이 그대로 쓰인다.
 
 ### document_embedding — 조각의 벡터 (걸음 2)
 

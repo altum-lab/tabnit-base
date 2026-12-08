@@ -296,6 +296,183 @@ public class Documents {
         return this.store.get(found.storageKey()).filter(content -> sha256(content).equals(found.sha256()));
     }
 
+    // ── Pack 의 선언 (D6 9-1절) ──────────────────────────────────────────────
+
+    /**
+     * 그 Pack 의 문서 통합의 선언의 글을 적어 둔다. 앞의 것을 바꾼다. 글은 읽히는 것이어야 한다 (부르는 쪽이 읽어 보고 준다).
+     */
+    public void saveBinding(String packId, String packVersion, String declaration, Instant readAt) {
+        Objects.requireNonNull(declaration, "선언의 글은 반드시 있어야 합니다");
+        this.jdbc.update("insert into document_binding (pack_id, pack_version, declaration, read_at) values (?, ?, ?, ?)"
+                + " on conflict (pack_id) do update set pack_version = excluded.pack_version, declaration = excluded.declaration,"
+                + " read_at = excluded.read_at", packId, packVersion, declaration, utc(readAt.truncatedTo(ChronoUnit.MICROS)));
+    }
+
+    /** 그 Pack 의 선언을 지운다 (Pack 에 선언 파일이 없어졌다). 없으면 아무 일도 없다. */
+    public void removeBinding(String packId) {
+        this.jdbc.update("delete from document_binding where pack_id = ?", packId);
+    }
+
+    /** 그 Pack 의 선언들. 선언이 없으면 비어 있다. 문서 유형의 글자 코드 순이다. */
+    public List<DocumentBinding> bindings(String packId) {
+        List<String> stored = this.jdbc.queryForList("select declaration from document_binding where pack_id = ?", String.class, packId);
+        return stored.isEmpty() ? List.of() : BindingReader.read(stored.get(0), packId);
+    }
+
+    // ── 연결의 제안 (기능 6-4) ───────────────────────────────────────────────
+
+    /**
+     * 그 개정의 조각에서 후보를 찾아 제안으로 적는다. 식별자와 이름의 일치로 개체 하나가 정해진 것은 자동으로 확정한다
+     * (D2 AD-596). 같은 값의 개체가 여럿이면 제안으로 두고 사람이 고른다. 이미 제안이 있는 개정에는 하지 않는다.
+     *
+     * @param candidates 찾을 값들: 그 개정의 유효 시작일에 유효한 개체의 키와 속성 값. 부르는 쪽이 엔진에서 읽어 준다
+     * @return 적은 제안의 수
+     * @throws DocumentRejectedException 그런 개정이 없거나 초안이 아닐 때
+     */
+    public int proposeLinks(String documentId, String revisionNo, List<LinkMatcher.Candidate> candidates, Instant proposedAt) {
+        Objects.requireNonNull(proposedAt, "제안한 때는 반드시 있어야 합니다");
+        return this.transaction.execute(status -> {
+            DocumentRevision revision = locked(documentId, revisionNo);
+            requireDraft(revision);
+            Integer existing = this.jdbc.queryForObject("select count(*) from document_link_proposal where document_id = ? and"
+                    + " revision_no = ?", Integer.class, documentId, revisionNo);
+            if (existing != null && existing > 0) {
+                return 0;
+            }
+            List<DocumentFragment> all = this.jdbc.query("select seq, kind, page_no, locator, text from document_fragment where"
+                    + " document_id = ? and revision_no = ? order by seq", Documents::fragmentRow, documentId, revisionNo);
+            List<LinkMatcher.Match> matches = LinkMatcher.match(all, candidates);
+            int no = 0;
+            for (LinkMatcher.Match match : matches) {
+                no++;
+                boolean settled = match.entityId() != null;
+                this.jdbc.update("insert into document_link_proposal (document_id, revision_no, proposal_no, entity_id, candidates,"
+                        + " fragment_seq, char_start, char_end, matched_text, method, matched_attribute, confidence, status, decided_at)"
+                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)", documentId, revisionNo, no, match.entityId(),
+                        settled ? null : String.join("\n", match.candidates()), match.fragmentSeq(), match.start(), match.end(),
+                        match.matchedText(), match.method().name(), match.attribute(), settled ? "CONFIRMED" : "PROPOSED",
+                        settled ? utc(proposedAt.truncatedTo(ChronoUnit.MICROS)) : null);
+            }
+            return no;
+        });
+    }
+
+    /**
+     * 그 개정의 연결의 제안. 순서는 제안의 차례다.
+     *
+     * @param status 그 상태의 것만. 모두면 null
+     * @throws DocumentRejectedException 그런 개정이 없을 때
+     */
+    public List<DocumentLinkProposal> links(String documentId, String revisionNo, DocumentLinkProposal.Status status) {
+        if (revision(documentId, revisionNo).isEmpty()) {
+            throw new DocumentRejectedException("DOCUMENT_REVISION_NOT_FOUND", "revisionNo", "그런 개정이 없습니다. 문서의 식별자와 개정"
+                    + " 번호를 확인하세요.");
+        }
+        return this.jdbc.query("select proposal_no, entity_id, candidates, fragment_seq, char_start, char_end, matched_text, method,"
+                + " matched_attribute, confidence, model_name, status, decided_at, decided_by, comment from document_link_proposal"
+                + " where document_id = ? and revision_no = ? and (?::text is null or status = ?) order by proposal_no",
+                Documents::proposalRow, documentId, revisionNo, status == null ? null : status.name(), status == null ? null : status.name());
+    }
+
+    /**
+     * 제안 하나를 확인하거나 물리친다. 초안인 개정에서만 한다.
+     *
+     * @param confirm 확인하는가 (아니면 물리친다)
+     * @param chosenEntityId 후보가 여럿이던 제안을 확인할 때 고른 개체. 후보 가운데 하나여야 한다. 그 밖에는 null
+     * @throws DocumentRejectedException 그런 제안이 없거나, 개정이 초안이 아니거나, 고른 개체가 후보가 아니거나, 그 개체를 이
+     *         개정에서 이미 확정했을 때
+     */
+    public DocumentLinkProposal decide(String documentId, String revisionNo, int proposalNo, boolean confirm, String chosenEntityId,
+            String comment, Instant decidedAt, String decidedBy) {
+        Objects.requireNonNull(decidedAt, "판정한 때는 반드시 있어야 합니다");
+        return this.transaction.execute(status -> {
+            requireDraft(locked(documentId, revisionNo));
+            DocumentLinkProposal found = links(documentId, revisionNo, null).stream().filter(one -> one.proposalNo() == proposalNo).findFirst()
+                .orElseThrow(() -> new DocumentRejectedException("DOCUMENT_LINK_NOT_FOUND", "proposalNo", "그런 제안이 없습니다. 연결의"
+                        + " 목록에서 차례를 확인하세요."));
+            String entityId = found.entityId();
+            if (confirm && entityId == null) {
+                if (chosenEntityId == null || !found.candidates().contains(chosenEntityId)) {
+                    throw new DocumentRejectedException("INVALID_DOCUMENT_LINK", "entityId", "이 제안은 같은 값을 가진 개체가 여럿입니다."
+                            + " entityId 에 후보 가운데 하나를 골라 넣어 다시 보내세요.");
+                }
+                entityId = chosenEntityId;
+            }
+            if (confirm) {
+                requireNotConfirmed(documentId, revisionNo, entityId, proposalNo);
+            }
+            this.jdbc.update("update document_link_proposal set status = ?, entity_id = ?, decided_at = ?, decided_by = ?, comment = ?"
+                    + " where document_id = ? and revision_no = ? and proposal_no = ?", confirm ? "CONFIRMED" : "REJECTED",
+                    confirm ? entityId : found.entityId(), utc(decidedAt.truncatedTo(ChronoUnit.MICROS)), decidedBy, comment, documentId,
+                    revisionNo, proposalNo);
+            return links(documentId, revisionNo, null).stream().filter(one -> one.proposalNo() == proposalNo).findFirst().orElseThrow();
+        });
+    }
+
+    /**
+     * 제안에 없는 연결을 손으로 더한다 (확정으로 들어간다). 초안인 개정에서만 한다. 그 개체가 있는지와 가리킬 수 있는 유형인지는
+     * 부르는 쪽이 본다.
+     *
+     * @throws DocumentRejectedException 개정이 초안이 아니거나 그 개체를 이 개정에서 이미 확정했을 때
+     */
+    public DocumentLinkProposal addLink(String documentId, String revisionNo, String entityId, String comment, Instant addedAt,
+            String addedBy) {
+        Objects.requireNonNull(entityId, "개체의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(addedAt, "더한 때는 반드시 있어야 합니다");
+        return this.transaction.execute(status -> {
+            requireDraft(locked(documentId, revisionNo));
+            requireNotConfirmed(documentId, revisionNo, entityId, 0);
+            Integer next = this.jdbc.queryForObject("select coalesce(max(proposal_no), 0) + 1 from document_link_proposal where"
+                    + " document_id = ? and revision_no = ?", Integer.class, documentId, revisionNo);
+            this.jdbc.update("insert into document_link_proposal (document_id, revision_no, proposal_no, entity_id, method, confidence,"
+                    + " status, decided_at, decided_by, comment) values (?, ?, ?, ?, 'MANUAL', 1, 'CONFIRMED', ?, ?, ?)", documentId,
+                    revisionNo, next, entityId, utc(addedAt.truncatedTo(ChronoUnit.MICROS)), addedBy, comment);
+            int proposalNo = next == null ? 1 : next;
+            return links(documentId, revisionNo, null).stream().filter(one -> one.proposalNo() == proposalNo).findFirst().orElseThrow();
+        });
+    }
+
+    private void requireNotConfirmed(String documentId, String revisionNo, String entityId, int exceptProposalNo) {
+        Integer same = this.jdbc.queryForObject("select count(*) from document_link_proposal where document_id = ? and revision_no = ?"
+                + " and entity_id = ? and status = 'CONFIRMED' and proposal_no <> ?", Integer.class, documentId, revisionNo, entityId,
+                exceptProposalNo);
+        if (same != null && same > 0) {
+            throw new DocumentRejectedException("DOCUMENT_LINK_EXISTS", "entityId", "이 개정은 그 개체를 이미 가리키고 있습니다 (확정된"
+                    + " 연결이 있습니다). 두 번 잇지 않습니다.");
+        }
+    }
+
+    private static void requireDraft(DocumentRevision revision) {
+        if (revision.status() != DocumentRevision.Status.DRAFT) {
+            throw new DocumentRejectedException("DOCUMENT_REVISION_NOT_DRAFT", "revisionNo", "개정 " + revision.revisionNo()
+                    + " 은(는) 초안이 아닙니다 (지금: " + revision.status() + "). 연결은 초안인 개정에서만 고칩니다. 확정한 개정은"
+                    + " 고치지 않습니다: 새 개정을 올리세요.");
+        }
+    }
+
+    private static DocumentFragment fragmentRow(ResultSet row, int index) throws SQLException {
+        int page = row.getInt("page_no");
+        Integer pageNo = row.wasNull() ? null : page;
+        return new DocumentFragment(row.getInt("seq"), DocumentFragment.Kind.valueOf(row.getString("kind")), pageNo, row.getString("locator"),
+                row.getString("text"));
+    }
+
+    private static DocumentLinkProposal proposalRow(ResultSet row, int index) throws SQLException {
+        String candidates = row.getString("candidates");
+        OffsetDateTime decidedAt = row.getObject("decided_at", OffsetDateTime.class);
+        return new DocumentLinkProposal(row.getInt("proposal_no"), row.getString("entity_id"),
+                candidates == null || candidates.isEmpty() ? List.of() : List.of(candidates.split("\n")), nullable(row, "fragment_seq"),
+                nullable(row, "char_start"), nullable(row, "char_end"), row.getString("matched_text"),
+                DocumentLinkProposal.Method.valueOf(row.getString("method")), row.getString("matched_attribute"),
+                row.getBigDecimal("confidence"), row.getString("model_name"), DocumentLinkProposal.Status.valueOf(row.getString("status")),
+                decidedAt == null ? null : decidedAt.toInstant(), row.getString("decided_by"), row.getString("comment"));
+    }
+
+    private static Integer nullable(ResultSet row, String column) throws SQLException {
+        int value = row.getInt(column);
+        return row.wasNull() ? null : value;
+    }
+
     /** 조각의 목록의 한 쪽. 순서는 조각의 차례다. */
     public record FragmentPage(int total, List<DocumentFragment> fragments) {
 

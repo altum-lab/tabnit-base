@@ -19,7 +19,7 @@ Tabnit Base v1.0. 문서나 규정이 바뀌면(변동) 그 영향이 닿는 대
 - 화면: React, TypeScript. 서버와는 API로만 통한다. API 계약은 OpenAPI 3.1.
 - 시험: JUnit, Testcontainers(실제 PostgreSQL), Playwright(화면).
 - 배포: 컨테이너 2개(앱, PostgreSQL). 온프레미스 설치. 문서 통합 (D2 AD-591 ~ AD-598)은 설정으로 켜는 여섯째 묶음이고 **기본은 꺼짐이다: 꺼져 있으면 화면, API, 컨테이너 구성이 지금과 같다.** 켜도 제품이 싣는 컨테이너는 이 둘이다: 문서의 원문 파일만 서버 볼륨이나 고객의 S3 규격 저장소에 두고, 그 밖의 것은 PostgreSQL 에 둔다 (AD-594).
-- 새 라이브러리나 새 저장소를 들이려면 설계 변경 절차(7절)를 거친다. 임의로 추가하지 않는다. 들이기로 정한 것은 `docs/D2` 에 적혀 있다 (화면의 호출 코드 도구 AD-82, RDF 를 읽는 Apache Jena AD-87, 엑셀을 읽는 Apache POI AD-93, 화면의 주소 이동의 React Router AD-257, 로그인과 세션의 Spring Security AD-263, 관계 지도의 그림 react-force-graph-2d AD-353, 관계 지도의 3D 그림 react-force-graph-3d 와 three AD-361, Oracle 의 표를 읽는 JDBC 드라이버 ojdbc11 AD-563).
+- 새 라이브러리나 새 저장소를 들이려면 설계 변경 절차(7절)를 거친다. 임의로 추가하지 않는다. 들이기로 정한 것은 `docs/D2` 에 적혀 있다 (화면의 호출 코드 도구 AD-82, RDF 를 읽는 Apache Jena AD-87 (문서 통합의 선언을 읽는 document 모듈도 쓴다 AD-602), 엑셀을 읽는 Apache POI AD-93, 화면의 주소 이동의 React Router AD-257, 로그인과 세션의 Spring Security AD-263, 관계 지도의 그림 react-force-graph-2d AD-353, 관계 지도의 3D 그림 react-force-graph-3d 와 three AD-361, Oracle 의 표를 읽는 JDBC 드라이버 ojdbc11 AD-563).
 
 ## 3. 저장소 구조와 명령
 

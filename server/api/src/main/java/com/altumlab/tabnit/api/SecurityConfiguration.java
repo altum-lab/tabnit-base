@@ -192,7 +192,7 @@ class SecurityConfiguration {
 					QuarantineRulesController.UPDATES_PATH, ChangeFeedsController.PATH,
 					RelationRegistrationController.PATH, RelationEndsController.PATH, RelationEndsController.RELEASES_PATH,
 					// 문서 통합: 문서의 개정을 올리고 거둔다 (확정하면 판이 된다. D7 10-1절, D2 AD-599).
-					DocumentsController.PATH, DocumentsController.WITHDRAWALS_PATH)
+					DocumentsController.PATH, DocumentsController.WITHDRAWALS_PATH, DocumentsController.LINK_DECISIONS_PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.
 			.requestMatchers(HttpMethod.POST, ACTION_DECISIONS_PATH, ACTION_BULK_DECISIONS_PATH, ACTION_ASSIGNMENTS_PATH)

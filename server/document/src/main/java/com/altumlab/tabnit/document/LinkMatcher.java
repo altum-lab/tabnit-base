@@ -78,6 +78,11 @@ public final class LinkMatcher {
             byValue.computeIfAbsent(key, ignored -> new TreeSet<>()).add(candidate.entityId());
             sample.putIfAbsent(key, new Candidate(candidate.entityId(), candidate.method(), candidate.attribute(), value));
         }
+        TreeSet<String> values = new TreeSet<>();
+        for (Candidate candidate : sample.values()) {
+            values.add(candidate.value());
+        }
+        Map<String, Match> firsts = firsts(fragments, values);
         List<Match> found = new ArrayList<>();
         TreeSet<String> settled = new TreeSet<>();
         TreeSet<String> unsettled = new TreeSet<>();
@@ -89,7 +94,7 @@ public final class LinkMatcher {
             if (settled.containsAll(entities)) {
                 continue;
             }
-            Match first = first(fragments, candidate.value());
+            Match first = firsts.get(candidate.value());
             if (first == null) {
                 continue;
             }
@@ -110,18 +115,32 @@ public final class LinkMatcher {
         return List.copyOf(found);
     }
 
-    /** 그 값이 처음 나오는 곳. 없으면 null. */
-    private static Match first(List<DocumentFragment> fragments, String value) {
+    /**
+     * 값마다 처음 나오는 곳. 글을 한 번만 훑는다: 값을 앞의 두 글자로 묶어 두고, 글의 자리마다 그 묶음의 값만 견준다 (값이
+     * 많은 Pack 에서 값마다 글을 다시 훑지 않는다). 나오지 않는 값은 없다.
+     */
+    private static Map<String, Match> firsts(List<DocumentFragment> fragments, TreeSet<String> values) {
+        Map<String, List<String>> byHead = new TreeMap<>();
+        for (String value : values) {
+            byHead.computeIfAbsent(value.substring(0, 2), ignored -> new ArrayList<>()).add(value);
+        }
+        Map<String, Match> firsts = new TreeMap<>();
         for (DocumentFragment fragment : fragments) {
             String text = fragment.text();
-            for (int at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + 1)) {
-                int end = at + value.length();
-                if (!joined(text, at - 1) && !joined(text, end)) {
-                    return new Match(null, List.of(), Method.IDENTIFIER, null, value, fragment.seq(), at, end);
+            for (int at = 0; at + 2 <= text.length() && firsts.size() < values.size(); at++) {
+                List<String> bucket = byHead.get(text.substring(at, at + 2));
+                if (bucket == null || joined(text, at - 1)) {
+                    continue;
+                }
+                for (String value : bucket) {
+                    int end = at + value.length();
+                    if (!firsts.containsKey(value) && text.startsWith(value, at) && !joined(text, end)) {
+                        firsts.put(value, new Match(null, List.of(), Method.IDENTIFIER, null, value, fragment.seq(), at, end));
+                    }
                 }
             }
         }
-        return null;
+        return firsts;
     }
 
     /** 그 자리의 글자가 영문자나 숫자인가: 값과 붙어 다른 낱말을 이룬다. */

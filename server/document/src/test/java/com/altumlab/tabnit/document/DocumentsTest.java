@@ -235,6 +235,118 @@ class DocumentsTest {
     }
 
     @Test
+    void Pack_의_선언을_적어_두면_읽어_주고_바꾸고_지울_수_있다() {
+        String declaration = """
+                @prefix doc: <urn:tabnit:documents#> .
+                @prefix ex:  <urn:tabnit:pack:doc-bind:> .
+                ex:묶음 a doc:Binding ; doc:documentType ex:절차서 ; doc:inputSource "procedure-links" ; doc:titleProperty ex:제목 ;
+                    doc:target [ doc:entityType ex:사업 ; doc:relationType ex:다룸 ; doc:identifier doc:entityKey ] .
+                """;
+        assertThat(this.documents.bindings("doc-bind")).isEmpty();
+
+        this.documents.saveBinding("doc-bind", "1.0.0", declaration, AT);
+
+        assertThat(this.documents.bindings("doc-bind")).extracting(DocumentBinding::documentType).containsExactly("절차서");
+        this.documents.saveBinding("doc-bind", "1.1.0", declaration.replace("ex:절차서 ;", "ex:지침서 ;"), AT.plusSeconds(1));
+        assertThat(this.documents.bindings("doc-bind")).extracting(DocumentBinding::documentType).containsExactly("지침서");
+        // 다른 Pack 의 것은 닿지 않는다.
+        assertThat(this.documents.bindings("doc-bind-other")).isEmpty();
+        this.documents.removeBinding("doc-bind");
+        this.documents.removeBinding("doc-bind");
+        assertThat(this.documents.bindings("doc-bind")).isEmpty();
+    }
+
+    private static LinkMatcher.Candidate key(String entityId, String value) {
+        return new LinkMatcher.Candidate(entityId, LinkMatcher.Method.IDENTIFIER, DocumentBinding.ENTITY_KEY, value);
+    }
+
+    private static LinkMatcher.Candidate name(String entityId, String value) {
+        return new LinkMatcher.Candidate(entityId, LinkMatcher.Method.NAME, "이름", value);
+    }
+
+    @Test
+    void 일치로_하나가_정해진_연결은_확정으로_들어가고_여럿인_것은_사람이_골라_확인한다() {
+        String id = "doc-link|절차서|PR-01";
+        this.documents.register(revision("doc-link", "PR-01", "1", "2026-02-01"), bytes("사업 P-01 을 본다.\n\n건강 교육 사업도 본다."), AT,
+                "doc-writer");
+        List<LinkMatcher.Candidate> candidates = List.of(key("e|P-01", "P-01"), key("e|P-02", "P-02"), name("e|P-03", "건강 교육"),
+                name("e|P-08", "건강 교육"));
+
+        assertThat(this.documents.proposeLinks(id, "1", candidates, AT)).isEqualTo(2);
+
+        List<DocumentLinkProposal> links = this.documents.links(id, "1", null);
+        assertThat(links).extracting(DocumentLinkProposal::proposalNo).containsExactly(1, 2);
+        DocumentLinkProposal settled = links.get(0);
+        assertThat(settled.entityId()).isEqualTo("e|P-01");
+        assertThat(settled.status()).isEqualTo(DocumentLinkProposal.Status.CONFIRMED);
+        assertThat(settled.method()).isEqualTo(DocumentLinkProposal.Method.IDENTIFIER);
+        assertThat(settled.matchedText()).isEqualTo("P-01");
+        assertThat(settled.fragmentSeq()).isEqualTo(1);
+        assertThat(settled.decidedBy()).isNull();
+        assertThat(settled.confidence()).isEqualByComparingTo("1");
+        DocumentLinkProposal open = links.get(1);
+        assertThat(open.entityId()).isNull();
+        assertThat(open.candidates()).containsExactly("e|P-03", "e|P-08");
+        assertThat(open.status()).isEqualTo(DocumentLinkProposal.Status.PROPOSED);
+        assertThat(this.documents.links(id, "1", DocumentLinkProposal.Status.PROPOSED)).containsExactly(open);
+        // 다시 찾아도 더 적지 않는다.
+        assertThat(this.documents.proposeLinks(id, "1", candidates, AT)).isZero();
+        assertThat(this.documents.links(id, "1", null)).isEqualTo(links);
+
+        // 여럿인 것은 후보 가운데 하나를 골라야 확인된다.
+        assertThatThrownBy(() -> this.documents.decide(id, "1", 2, true, null, null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("INVALID_DOCUMENT_LINK"));
+        assertThatThrownBy(() -> this.documents.decide(id, "1", 2, true, "e|P-99", null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("INVALID_DOCUMENT_LINK"));
+        // 이미 확정한 개체를 고르면 두 번 잇지 않는다.
+        this.documents.addLink(id, "1", "e|P-08", "손으로 더했다", AT, "doc-checker");
+        assertThatThrownBy(() -> this.documents.decide(id, "1", 2, true, "e|P-08", null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_LINK_EXISTS"));
+        DocumentLinkProposal decided = this.documents.decide(id, "1", 2, true, "e|P-03", "앞의 것이다", AT.plusSeconds(3), "doc-checker");
+        assertThat(decided.entityId()).isEqualTo("e|P-03");
+        assertThat(decided.status()).isEqualTo(DocumentLinkProposal.Status.CONFIRMED);
+        assertThat(decided.decidedBy()).isEqualTo("doc-checker");
+        assertThat(decided.decidedAt()).isEqualTo(AT.plusSeconds(3));
+        assertThat(decided.comment()).isEqualTo("앞의 것이다");
+        // 자동으로 확정한 것을 물리칠 수 있다.
+        assertThat(this.documents.decide(id, "1", 1, false, null, "다른 것을 말한다", AT, "doc-checker").status())
+            .isEqualTo(DocumentLinkProposal.Status.REJECTED);
+        assertThat(this.documents.links(id, "1", DocumentLinkProposal.Status.CONFIRMED)).extracting(DocumentLinkProposal::entityId)
+            .containsExactly("e|P-03", "e|P-08");
+        assertThatThrownBy(() -> this.documents.decide(id, "1", 99, true, null, null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_LINK_NOT_FOUND"));
+    }
+
+    @Test
+    void 손으로_더한_연결은_확정으로_들어가고_초안이_아닌_개정의_연결은_고치지_못한다() {
+        String id = "doc-manual|절차서|PR-01";
+        this.documents.register(revision("doc-manual", "PR-01", "1", "2026-02-01"), bytes("찾을 것이 없는 글"), AT, "doc-writer");
+        assertThat(this.documents.proposeLinks(id, "1", List.of(key("e|P-01", "P-01")), AT)).isZero();
+        assertThat(this.documents.links(id, "1", null)).isEmpty();
+
+        DocumentLinkProposal added = this.documents.addLink(id, "1", "e|P-01", null, AT, "doc-checker");
+
+        assertThat(added.proposalNo()).isEqualTo(1);
+        assertThat(added.method()).isEqualTo(DocumentLinkProposal.Method.MANUAL);
+        assertThat(added.status()).isEqualTo(DocumentLinkProposal.Status.CONFIRMED);
+        assertThat(added.fragmentSeq()).isNull();
+        assertThat(added.candidates()).isEmpty();
+        assertThatThrownBy(() -> this.documents.addLink(id, "1", "e|P-01", null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_LINK_EXISTS"));
+        // 확정한 개정은 고치지 않는다. 없는 개정은 없다고 알린다.
+        this.documents.confirmed(id, "1", "지어낸-입력자료", 1, AT, "doc-checker");
+        assertThatThrownBy(() -> this.documents.addLink(id, "1", "e|P-02", null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_NOT_DRAFT"));
+        assertThatThrownBy(() -> this.documents.decide(id, "1", 1, false, null, null, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_NOT_DRAFT"));
+        assertThatThrownBy(() -> this.documents.proposeLinks(id, "1", List.of(), AT))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_NOT_DRAFT"));
+        assertThat(this.documents.links(id, "1", null)).hasSize(1);
+        assertThatThrownBy(() -> this.documents.links(id, "없는-개정", null))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_NOT_FOUND"));
+    }
+
+    @Test
     void 보관한_원문이_없어지거나_달라지면_내용을_주지_않는다() throws Exception {
         String id = "doc-missing|절차서|PR-01";
         Documents.Registered made = this.documents.register(revision("doc-missing", "PR-01", "1", "2026-02-01"), bytes("원래의 글"), AT,

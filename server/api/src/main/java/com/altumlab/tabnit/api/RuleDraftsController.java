@@ -49,7 +49,8 @@ class RuleDraftsController {
 			"/api/v1/rule-draft-checks", "/api/v1/rule-draft-deployments", "/api/v1/rule-draft-tables",
 			"/api/v1/rule-draft-table-removals", "/api/v1/rule-draft-shadows", "/api/v1/rule-draft-shadow-stops",
 			"/api/v1/rule-draft-shadow-evaluations", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
-			"/api/v1/rule-drl-exports", "/api/v1/rule-draft-attributes", "/api/v1/rule-draft-labels" };
+			"/api/v1/rule-drl-exports", "/api/v1/rule-draft-attributes", "/api/v1/rule-draft-labels",
+			"/api/v1/rule-draft-attribute-removals" };
 
 	/** 사전 점검에서 다시 평가하는 저장된 변동의 한도. 가장 최근의 것부터 이만큼이다. */
 	static final int MAX_REPLAYED = 500;
@@ -101,7 +102,8 @@ class RuleDraftsController {
 	record Labeled(String name, String label, String state) {
 	}
 
-	record DraftAttribute(String name, String label, String entityType, String valueFormat, boolean sensitive, String state) {
+	record DraftAttribute(String name, String label, String entityType, String valueFormat, boolean sensitive, String state,
+			String sensitiveChange) {
 	}
 
 	record DraftRule(String state, PackDefinitionResponse.Rule rule) {
@@ -216,13 +218,38 @@ class RuleDraftsController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "name",
 					"속성의 이름에 쓸 수 없는 글자가 있습니다 (빈칸, < > \" { } | ^ ` \\). 그런 글자 없이 다시 보내세요.");
 		}
+		// 뜻을 적으면 가른다: 더하기는 있는 이름을, 고치기는 없는 이름을 거부한다 (D2 AD-587).
+		Object given = request.get("intent");
+		RuleDraft.AttributeIntent intent = given == null ? null
+				: java.util.Arrays.stream(RuleDraft.AttributeIntent.values())
+					.filter(one -> one.name().equals(given))
+					.findFirst()
+					.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "intent",
+							"뜻 (intent)이 틀렸습니다. ADD (새로 더한다)나 UPDATE (있는 것을 고친다)를 넣거나 빼고 다시 보내세요."));
 		AuditTrail.target("attribute", name);
+		if (intent != null) {
+			AuditTrail.detail("intent", intent.name());
+		}
 		if (sensitive != null) {
 			AuditTrail.detail("sensitive", String.valueOf(sensitive));
 		}
 		// 가릴 속성의 표시를 주지 않으면 있는 속성은 지금의 표시 그대로 둔다 (이름표만 고치려다 가림이 풀리지 않는다).
-		RuleDraft draft = guarded(() -> this.drafts.saveAttribute(packId, name, label, entityType, format, (Boolean) sensitive, actor,
-				this.clock.instant()));
+		RuleDraft draft = guarded(() -> this.drafts.saveAttribute(packId, intent, name, label, entityType, format, (Boolean) sensitive,
+				actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/**
+	 * 이 작업 사본에서 더한 속성을 지운다 (규격의 removeRuleDraftAttribute, D2 AD-587, 카드 B-50). 적재된 속성은 지우지 못한다.
+	 */
+	@PostMapping("/api/v1/rule-draft-attribute-removals")
+	@Audited(action = "removeRuleDraftAttribute")
+	State removeAttribute(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		String name = text(request, "name", 200);
+		AuditTrail.target("attribute", name);
+		RuleDraft draft = guarded(() -> this.drafts.removeAttribute(packId, name, actor, this.clock.instant()));
 		return state(stored(packId), Optional.of(draft));
 	}
 
@@ -316,6 +343,21 @@ class RuleDraftsController {
 		if (!(request.get("contentHash") instanceof String contentHash) || !contentHash.matches("[0-9a-f]{64}")) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "contentHash",
 					"본 작업 사본의 지문 (contentHash)이 없거나 틀렸습니다. 작업 사본의 답이 준 contentHash 를 그대로 넣어 다시 보내세요.");
+		}
+		if ("APPROVE".equals(decision)) {
+			// 가릴 속성의 표시를 끄는 작업 사본의 승인은 가린 값 보기 권한이 있어야 한다 (D2 AD-586).
+			PackDefinition stored = stored(packId);
+			List<String> unmasked = read(packId).filter(found -> found.ontology() != null)
+				.map(found -> found.ontology().attributes().stream()
+					.filter(attribute -> !attribute.sensitive() && stored.sensitiveAttributes().contains(attribute.name()))
+					.map(com.altumlab.tabnit.pack.AttributeDefinition::name)
+					.toList())
+				.orElse(List.of());
+			if (!unmasked.isEmpty() && !Masking.sees()) {
+				throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", "packId",
+						"이 작업 사본은 가릴 속성의 표시를 끕니다 (" + String.join(", ", unmasked)
+								+ "): 그 값이 가린 값 보기 권한이 없는 요청에도 보이게 됩니다. 가린 값 보기 권한이 있는 사람이 승인하세요.");
+			}
 		}
 		RuleDraft draft = guarded(
 				() -> this.drafts.decide(packId, "APPROVE".equals(decision), comment, contentHash, actor, this.clock.instant()));
@@ -725,7 +767,9 @@ class RuleDraftsController {
 				draft.attributes().stream().map(attribute -> {
 					com.altumlab.tabnit.pack.AttributeDefinition before = attributes.get(attribute.name());
 					return new DraftAttribute(attribute.name(), attribute.label(), attribute.entityType(), attribute.valueFormat().name(),
-							attribute.sensitive(), before == null ? "ADDED" : before.equals(attribute) ? "SAME" : "CHANGED");
+							attribute.sensitive(), before == null ? "ADDED" : before.equals(attribute) ? "SAME" : "CHANGED",
+							// 적재된 것과 견준 가림의 변화: 승인하는 사람이 가림이 풀리는 것을 알아보게 한다 (D2 AD-587).
+							before == null || before.sensitive() == attribute.sensitive() ? null : attribute.sensitive() ? "ON" : "OFF");
 				}).toList());
 	}
 

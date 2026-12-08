@@ -25,17 +25,29 @@ type Props = {
   ontology: Ontology;
   editable: boolean;
   busy: boolean;
-  onSaveAttribute: (attribute: { name: string; label: string; entityType: string; valueFormat: string; sensitive: boolean }) => Promise<boolean>;
+  // intent: 새로 더하는가 (있는 이름이면 서버가 거부한다), 있는 것을 고치는가 (D2 AD-587).
+  onSaveAttribute: (attribute: {
+    intent: "ADD" | "UPDATE";
+    name: string;
+    label: string;
+    entityType: string;
+    valueFormat: string;
+    sensitive: boolean;
+  }) => Promise<boolean>;
+  // 이 작업 사본에서 더한 속성을 지운다.
+  onRemoveAttribute: (name: string) => Promise<boolean>;
   onSaveLabel: (kind: "ENTITY_TYPE" | "RELATION_TYPE", name: string, label: string) => Promise<boolean>;
 };
 
-export function DraftOntology({ ontology, editable, busy, onSaveAttribute, onSaveLabel }: Props) {
+export function DraftOntology({ ontology, editable, busy, onSaveAttribute, onRemoveAttribute, onSaveLabel }: Props) {
   const [name, setName] = useState("");
   const [label, setLabel] = useState("");
   const [entityType, setEntityType] = useState("");
   const [valueFormat, setValueFormat] = useState<Attribute["valueFormat"]>("STRING");
   const [sensitive, setSensitive] = useState(false);
   const type = entityType || (ontology.entityTypes[0]?.name ?? "");
+  // 서버가 준 것: 배포하면 가림이 풀리는 속성. 검토하는 사람이 놓치지 않게 맨 위에 적는다.
+  const unmasked = ontology.attributes.filter((attribute) => attribute.sensitiveChange === "OFF");
 
   return (
     <section aria-label="작업 사본의 정의" data-changed={ontology.changed}>
@@ -43,10 +55,17 @@ export function DraftOntology({ ontology, editable, busy, onSaveAttribute, onSav
       <p>
         <small>
           화면에서 고치는 것은 셋입니다: 속성을 더한다, 이름표를 고친다, 가릴 속성의 표시를 켜고 끈다. 규칙과 함께 검토와 승인을
-          거쳐 한 번에 배포됩니다. 유형과 관계 유형을 더하거나, 있는 속성의 형식을 바꾸거나, 지우는 것은 파일로 합니다. 더한
+          거쳐 한 번에 배포됩니다. 유형과 관계 유형을 더하거나, 있는 속성의 형식을 바꾸거나, 지우는 것은 파일로 합니다 (이 작업
+          사본에서 더한 속성은 배포하기 전까지 지울 수 있습니다: 배포한 뒤에는 지우지 못하고, 그 배포는 되돌릴 수 없습니다). 더한
           속성은 입력 자료의 매핑이 읽지 않습니다: 값은 하나씩 등록하거나 매핑을 파일로 고쳐 넣습니다.
         </small>
       </p>
+      {unmasked.length > 0 && (
+        <p role="alert" data-testid="ontology-unmasked">
+          <strong>가림이 풀리는 속성이 있습니다:</strong> {unmasked.map((attribute) => `${attribute.label} (${attribute.name})`).join(", ")}.
+          배포하면 그 값이 가린 값 보기 권한이 없는 요청에도 보입니다. 승인과 배포는 가린 값 보기 권한이 있는 사람이 합니다.
+        </p>
+      )}
       <table aria-label="작업 사본의 속성">
         <thead>
           <tr>
@@ -63,7 +82,7 @@ export function DraftOntology({ ontology, editable, busy, onSaveAttribute, onSav
             <AttributeRow
               // 서버가 준 값이 바뀌면 그 줄의 칸을 새 값으로 다시 채운다 (펼쳐 둔 칸은 그대로 둔다).
               key={`${attribute.name}|${attribute.label}|${attribute.sensitive}`}
-              attribute={attribute} editable={editable} busy={busy} onSave={onSaveAttribute} />
+              attribute={attribute} editable={editable} busy={busy} onSave={onSaveAttribute} onRemove={onRemoveAttribute} />
           ))}
         </tbody>
       </table>
@@ -72,7 +91,7 @@ export function DraftOntology({ ontology, editable, busy, onSaveAttribute, onSav
           aria-label="속성 더하기"
           onSubmit={(event) => {
             event.preventDefault();
-            void onSaveAttribute({ name, label, entityType: type, valueFormat, sensitive }).then((ok) => {
+            void onSaveAttribute({ intent: "ADD", name, label, entityType: type, valueFormat, sensitive }).then((ok) => {
               if (ok) {
                 setName("");
                 setLabel("");
@@ -126,11 +145,13 @@ function AttributeRow({
   editable,
   busy,
   onSave,
+  onRemove,
 }: {
   attribute: Attribute;
   editable: boolean;
   busy: boolean;
   onSave: Props["onSaveAttribute"];
+  onRemove: Props["onRemoveAttribute"];
 }) {
   const [label, setLabel] = useState(attribute.label);
   const [sensitive, setSensitive] = useState(attribute.sensitive);
@@ -167,14 +188,39 @@ function AttributeRow({
             type="button"
             disabled={busy}
             onClick={() =>
-              void onSave({ name: attribute.name, label, entityType: attribute.entityType, valueFormat: attribute.valueFormat, sensitive })
+              void onSave({
+                intent: "UPDATE",
+                name: attribute.name,
+                label,
+                entityType: attribute.entityType,
+                valueFormat: attribute.valueFormat,
+                sensitive,
+              })
             }
           >
             넣기
           </button>
         )}
       </td>
-      <td>{attribute.state !== "SAME" && <Badge tone={attribute.state === "ADDED" ? "ok" : "warn"}>{STATES[attribute.state]}</Badge>}</td>
+      <td>
+        {attribute.state !== "SAME" && <Badge tone={attribute.state === "ADDED" ? "ok" : "warn"}>{STATES[attribute.state]}</Badge>}{" "}
+        {attribute.sensitiveChange === "OFF" && (
+          <span data-testid="unmasked">
+            <Badge tone="hot">가림 풀림</Badge>
+          </span>
+        )}
+        {attribute.sensitiveChange === "ON" && <Badge tone="ok">가림 켬</Badge>}{" "}
+        {editable && attribute.state === "ADDED" && (
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={`${attribute.name} 지우기`}
+            onClick={() => window.confirm(`이 작업 사본에서 더한 속성 ${attribute.name} 을(를) 지웁니다.`) && void onRemove(attribute.name)}
+          >
+            지우기
+          </button>
+        )}
+      </td>
     </tr>
   );
 }

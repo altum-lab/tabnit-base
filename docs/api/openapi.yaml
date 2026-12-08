@@ -2296,7 +2296,9 @@ paths:
       description: >-
         Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다.
         작업 사본은 규칙의 변경과 정의의 변경을 함께 담는다 (D7 10절 "규칙 워크벤치", D2 AD-582). 없는 이름이면 그 개체 유형에 속성을
-        더한다. 있는 속성이면 이름표와 가릴 속성의 표시를 바꾼다: 형식과 개체 유형은 바꾸지 못한다 (400, INVALID_DEFINITION_EDIT).
+        더한다. 있는 속성이면 이름표와 가릴 속성의 표시를 바꾼다: 적재된 속성의 형식과 개체 유형은 바꾸지 못한다 (400,
+        INVALID_DEFINITION_EDIT. 이 작업 사본에서 더한 속성은 바꾼다). 뜻 (intent)을 적으면 가른다: ADD 는 있는 이름을, UPDATE 는
+        없는 이름을 거부한다 (D2 AD-587).
         그 정의로 Pack 이 읽히지 않으면 (없는 유형, 표시 이름으로 쓰는 속성을 가릴 속성으로 켠 것 따위) 422 PACK_INVALID 에 문제를
         모두 담는다. 지도를 묶는 단계는 고치지 않는다 (있던 것 그대로다)
       requestBody:
@@ -2329,6 +2331,12 @@ paths:
                 valueFormat:
                   type: string
                   enum: [STRING, INTEGER, DECIMAL, DATE, BOOLEAN]
+                intent:
+                  type: string
+                  enum: [ADD, UPDATE]
+                  description: >-
+                    요청의 뜻 (D2 AD-587). ADD 는 새로 더한다 (그 이름의 속성이 이미 있으면 400: 있는 속성의 이름표와 가림이
+                    말없이 바뀌지 않게 한다). UPDATE 는 있는 것을 고친다 (없으면 400). 주지 않으면 가리지 않는다
                 sensitive:
                   type: boolean
                   description: >-
@@ -2337,6 +2345,52 @@ paths:
       responses:
         '200':
           description: 넣었다. 바뀐 것이 없으면 작업 사본은 그대로다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleDraftState'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/rule-draft-attribute-removals:
+    post:
+      operationId: removeRuleDraftAttribute
+      summary: 이 작업 사본에서 더한 속성을 지운다
+      description: >-
+        Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다.
+        지우는 것은 이 작업 사본에서 더한 속성뿐이다: 적재된 속성 (들어온 값이 있을 수 있다)이나 없는 이름이면 400
+        (INVALID_DEFINITION_EDIT). 그 속성을 작업 사본의 규칙이 쓰고 있으면 422 PACK_INVALID 다 (D7 10절, D2 AD-587)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId, name]
+              properties:
+                packId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  pattern: '^[a-z0-9-]+$'
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+      responses:
+        '200':
+          description: 지웠다
           content:
             application/json:
               schema:
@@ -5645,7 +5699,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [OPERATION_ADDED, OPERATION_REMOVED, RESPONSE_FIELD_ADDED, RESPONSE_FIELD_REMOVED, RESPONSE_FIELD_TYPE_CHANGED, REQUEST_FIELD_ADDED_OPTIONAL, REQUEST_FIELD_ADDED_REQUIRED, REQUEST_FIELD_REMOVED, REQUEST_FIELD_NOW_REQUIRED, REQUEST_FIELD_NOW_OPTIONAL, REQUEST_FIELD_TYPE_CHANGED]
+          enum: [OPERATION_ADDED, OPERATION_REMOVED, RESPONSE_FIELD_ADDED, RESPONSE_FIELD_REMOVED, RESPONSE_FIELD_TYPE_CHANGED, REQUEST_FIELD_ADDED_OPTIONAL, REQUEST_FIELD_ADDED_REQUIRED, REQUEST_FIELD_REMOVED, REQUEST_FIELD_NOW_REQUIRED, REQUEST_FIELD_NOW_OPTIONAL, REQUEST_FIELD_TYPE_CHANGED, REQUEST_BODY_TYPE_REMOVED]
         breaking:
           type: boolean
           description: 부르던 쪽이 깨질 수 있는가
@@ -6512,6 +6566,12 @@ components:
               state:
                 type: string
                 enum: [SAME, CHANGED, ADDED]
+              sensitiveChange:
+                type: [string, 'null']
+                enum: [ON, OFF, null]
+                description: >-
+                  적재된 정의와 견준 가릴 속성의 표시의 변화 (D2 AD-587). OFF 는 배포하면 그 값이 가린 값 보기 권한이 없는
+                  요청에도 보이게 된다는 뜻이다. 바뀌지 않았거나 새로 더한 속성이면 null
     RuleDraftLabeled:
       type: object
       required: [name, label, state]
@@ -6602,7 +6662,7 @@ components:
                 type: string
               kind:
                 type: string
-                enum: [ADDED, CHANGED, REMOVED, ENABLED, DISABLED, TABLE_SAVED, TABLE_REMOVED, ATTRIBUTE_SAVED, LABEL_CHANGED]
+                enum: [ADDED, CHANGED, REMOVED, ENABLED, DISABLED, TABLE_SAVED, TABLE_REMOVED, ATTRIBUTE_SAVED, LABEL_CHANGED, ATTRIBUTE_REMOVED]
               ruleNo:
                 type: string
                 description: 규칙 번호. 결정표를 넣거나 지운 것이면 표의 번호다

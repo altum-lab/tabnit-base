@@ -373,6 +373,79 @@ class RuleDraftsApiTests {
 			.andExpect(jsonPath("$.code", is("RULE_DRAFT_NOTHING_CHANGED")));
 	}
 
+	// ── 정의 고치기의 두 번째 검토 (카드 B-50, D2 AD-587. 승인의 문은 B-49, AD-586) ──────────
+
+	@Test
+	void 더하기는_있는_이름을_거부하고_더한_속성은_고치고_지우며_가림을_끄는_작업_사본은_가린_값_보기가_있어야_승인한다() throws Exception {
+		String packId = "rw-ontology-intent";
+		String flag = "    rdfs:label \"점검 주기 (일)\" ;";
+		// 적재된 Pack 에 가릴 속성이 하나 있다.
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text.replace(flag, flag + "\n    tabnit:sensitive true ;"));
+		String created = body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+		String untouched = JsonPath.read(created, "$.draft.contentHash");
+
+		// 더하기에 있는 속성의 이름을 적으면 거부한다: 이름표도 가림도 바뀌지 않는다.
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "intent", "ADD", "name", "점검주기일", "label", "덮어쓴 이름표",
+				"entityType", "운영지침", "valueFormat", "INTEGER", "sensitive", false)), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_DEFINITION_EDIT")))
+			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("이미 있습니다")));
+		String same = body(get("/api/v1/rule-draft").param("packId", packId), AUTHOR);
+		assertThat(JsonPath.<String>read(same, "$.draft.contentHash")).isEqualTo(untouched);
+		assertThat(JsonPath.<List<Boolean>>read(same, "$.draft.ontology.attributes[?(@.name == '점검주기일')].sensitive")).containsExactly(true);
+		// 고치기에 없는 이름, 틀린 뜻.
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "intent", "UPDATE", "name", "없는속성", "label", "이름표",
+				"entityType", "운영지침", "valueFormat", "STRING")), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code", is("INVALID_DEFINITION_EDIT")));
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "intent", "REPLACE", "name", "새속성", "label", "이름표",
+				"entityType", "운영지침", "valueFormat", "STRING")), AUTHOR).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.field", is("intent")));
+
+		// 이 작업 사본에서 더한 속성은 형식을 바꾸고 지운다. 지우면 고치지 않은 작업 사본이다.
+		body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "intent", "ADD", "name", "지어낸글", "label", "지어낸 글",
+				"entityType", "운영지침", "valueFormat", "STRING")), AUTHOR);
+		String retyped = body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "intent", "UPDATE", "name", "지어낸글", "label",
+				"지어낸 글", "entityType", "운영지침", "valueFormat", "INTEGER")), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(retyped, "$.draft.ontology.attributes[?(@.name == '지어낸글')].valueFormat"))
+			.containsExactly("INTEGER");
+		assertThat(JsonPath.<List<String>>read(retyped, "$.draft.ontology.attributes[?(@.name == '지어낸글')].state")).containsExactly("ADDED");
+		String removed = body(call("/api/v1/rule-draft-attribute-removals", Map.of("packId", packId, "name", "지어낸글")), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(removed, "$.draft.ontology.attributes[*].name")).doesNotContain("지어낸글");
+		assertThat(JsonPath.<List<String>>read(removed, "$.draft.changes[*].kind")).last().isEqualTo("ATTRIBUTE_REMOVED");
+		assertThat(JsonPath.<Boolean>read(removed, "$.draft.ontology.changed")).isFalse();
+		assertThat(JsonPath.<String>read(removed, "$.draft.contentHash")).isEqualTo(untouched);
+		// 적재된 속성은 형식을 바꾸지도 지우지도 못한다. 없는 속성도 지우지 못한다.
+		send(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "intent", "UPDATE", "name", "점검주기일", "label", "점검 주기 (일)",
+				"entityType", "운영지침", "valueFormat", "STRING")), AUTHOR).andExpect(status().isBadRequest());
+		send(call("/api/v1/rule-draft-attribute-removals", Map.of("packId", packId, "name", "점검주기일")), AUTHOR)
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("적재된 속성")));
+		send(call("/api/v1/rule-draft-attribute-removals", Map.of("packId", packId, "name", "없는속성")), AUTHOR)
+			.andExpect(status().isBadRequest());
+
+		// 적재된 가릴 속성의 가림을 끈다: 답이 그 변화를 따로 준다.
+		String off = body(call("/api/v1/rule-draft-attributes", Map.of("packId", packId, "intent", "UPDATE", "name", "점검주기일", "label",
+				"점검 주기 (일)", "entityType", "운영지침", "valueFormat", "INTEGER", "sensitive", false)), AUTHOR);
+		assertThat(JsonPath.<List<String>>read(off, "$.draft.ontology.attributes[?(@.name == '점검주기일')].sensitiveChange"))
+			.containsExactly("OFF");
+		assertThat(JsonPath.<List<String>>read(off, "$.draft.ontology.attributes[?(@.sensitiveChange == 'OFF')].name")).containsExactly("점검주기일");
+		String hash = JsonPath.read(body(call("/api/v1/rule-draft-submissions", Map.of("packId", packId)), AUTHOR), "$.draft.contentHash");
+		// 가린 값 보기가 없는 사람은 승인하지 못한다. 반려는 한다 (값이 드러나지 않는다).
+		RequestPostProcessor narrow = user("rw-narrow").authorities(
+				new org.springframework.security.core.authority.SimpleGrantedAuthority("PERMISSION_READ"),
+				new org.springframework.security.core.authority.SimpleGrantedAuthority("PERMISSION_PACK_MANAGE"));
+		send(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)), narrow)
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code", is("SENSITIVE_READ_REQUIRED")))
+			.andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("점검주기일")));
+		// 가린 값 보기가 있는 다른 사람이 승인해 배포하면 가림이 풀린다.
+		send(call("/api/v1/rule-draft-decisions", Map.of("packId", packId, "decision", "APPROVE", "contentHash", hash)), REVIEWER)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.draft.status", is("APPROVED")));
+		send(call("/api/v1/rule-draft-deployments", Map.of("packId", packId)), REVIEWER).andExpect(status().isOk());
+		assertThat(JsonPath.<List<Boolean>>read(body(get("/api/v1/pack-definition").param("packId", packId), AUTHOR),
+				"$.attributes[?(@.name == '점검주기일')].sensitive")).containsExactly(false);
+	}
+
 	@Test
 	void 결정표를_격자로_넣으면_행이_규칙으로_풀리고_배포하면_Pack_의_정의에_표가_있다() throws Exception {
 		String packId = "rw-tables";

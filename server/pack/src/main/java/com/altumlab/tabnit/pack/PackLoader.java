@@ -134,7 +134,7 @@ public class PackLoader {
             Plan plan = transaction.execute(status -> plan(pack, inputSourcesWithEditions));
             return new PackLoadCheck(pack.packId(), plan.outcome(), pack.packVersion(),
                     plan.stored() == null ? null : plan.stored().packVersion(), plan.changes().size(), read.fingerprint(),
-                    read.result().warnings(), read.signatureVerified());
+                    read.result().warnings(), read.signatureVerified()).unmasking(plan.stored(), pack);
         }
         catch (DataAccessException | TransactionException e) {
             throw new PackStorageException("Pack " + pack.packId() + " 의 적재된 정의를 읽지 못했습니다. 저장소의 상태를 확인한 뒤"
@@ -260,7 +260,7 @@ public class PackLoader {
                 PackDefinition stored = planRollback(archived, toSeq, inputSourcesWithEditions);
                 return new PackLoadCheck(packId, PackLoadResult.Outcome.ROLLED_BACK, archived.definition().packVersion(),
                         stored.packVersion(), PackItems.diff(stored, archived.definition()).size(), archived.archive().hash(),
-                        archived.warnings(), false, toSeq);
+                        archived.warnings(), false, toSeq).unmasking(stored, archived.definition());
             });
         }
         catch (DataAccessException | TransactionException e) {

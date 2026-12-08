@@ -323,6 +323,10 @@
         },
         {
           "method": null,
+          "path": "/api/v1/rule-draft-attribute-removals"
+        },
+        {
+          "method": null,
           "path": "/api/v1/rule-draft-attributes"
         },
         {

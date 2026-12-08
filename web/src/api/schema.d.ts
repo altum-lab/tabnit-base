@@ -900,9 +900,29 @@ export interface paths {
         put?: never;
         /**
          * 작업 사본의 정의에 속성 하나를 넣는다
-         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 작업 사본은 규칙의 변경과 정의의 변경을 함께 담는다 (D7 10절 "규칙 워크벤치", D2 AD-582). 없는 이름이면 그 개체 유형에 속성을 더한다. 있는 속성이면 이름표와 가릴 속성의 표시를 바꾼다: 형식과 개체 유형은 바꾸지 못한다 (400, INVALID_DEFINITION_EDIT). 그 정의로 Pack 이 읽히지 않으면 (없는 유형, 표시 이름으로 쓰는 속성을 가릴 속성으로 켠 것 따위) 422 PACK_INVALID 에 문제를 모두 담는다. 지도를 묶는 단계는 고치지 않는다 (있던 것 그대로다)
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 작업 사본은 규칙의 변경과 정의의 변경을 함께 담는다 (D7 10절 "규칙 워크벤치", D2 AD-582). 없는 이름이면 그 개체 유형에 속성을 더한다. 있는 속성이면 이름표와 가릴 속성의 표시를 바꾼다: 적재된 속성의 형식과 개체 유형은 바꾸지 못한다 (400, INVALID_DEFINITION_EDIT. 이 작업 사본에서 더한 속성은 바꾼다). 뜻 (intent)을 적으면 가른다: ADD 는 있는 이름을, UPDATE 는 없는 이름을 거부한다 (D2 AD-587). 그 정의로 Pack 이 읽히지 않으면 (없는 유형, 표시 이름으로 쓰는 속성을 가릴 속성으로 켠 것 따위) 422 PACK_INVALID 에 문제를 모두 담는다. 지도를 묶는 단계는 고치지 않는다 (있던 것 그대로다)
          */
         post: operations["saveRuleDraftAttribute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-attribute-removals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 이 작업 사본에서 더한 속성을 지운다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 지우는 것은 이 작업 사본에서 더한 속성뿐이다: 적재된 속성 (들어온 값이 있을 수 있다)이나 없는 이름이면 400 (INVALID_DEFINITION_EDIT). 그 속성을 작업 사본의 규칙이 쓰고 있으면 422 PACK_INVALID 다 (D7 10절, D2 AD-587)
+         */
+        post: operations["removeRuleDraftAttribute"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2497,7 +2517,7 @@ export interface components {
         };
         ApiContractChange: {
             /** @enum {string} */
-            kind: "OPERATION_ADDED" | "OPERATION_REMOVED" | "RESPONSE_FIELD_ADDED" | "RESPONSE_FIELD_REMOVED" | "RESPONSE_FIELD_TYPE_CHANGED" | "REQUEST_FIELD_ADDED_OPTIONAL" | "REQUEST_FIELD_ADDED_REQUIRED" | "REQUEST_FIELD_REMOVED" | "REQUEST_FIELD_NOW_REQUIRED" | "REQUEST_FIELD_NOW_OPTIONAL" | "REQUEST_FIELD_TYPE_CHANGED";
+            kind: "OPERATION_ADDED" | "OPERATION_REMOVED" | "RESPONSE_FIELD_ADDED" | "RESPONSE_FIELD_REMOVED" | "RESPONSE_FIELD_TYPE_CHANGED" | "REQUEST_FIELD_ADDED_OPTIONAL" | "REQUEST_FIELD_ADDED_REQUIRED" | "REQUEST_FIELD_REMOVED" | "REQUEST_FIELD_NOW_REQUIRED" | "REQUEST_FIELD_NOW_OPTIONAL" | "REQUEST_FIELD_TYPE_CHANGED" | "REQUEST_BODY_TYPE_REMOVED";
             /** @description 부르던 쪽이 깨질 수 있는가 */
             breaking: boolean;
             method: string;
@@ -2965,6 +2985,11 @@ export interface components {
                 sensitive: boolean;
                 /** @enum {string} */
                 state: "SAME" | "CHANGED" | "ADDED";
+                /**
+                 * @description 적재된 정의와 견준 가릴 속성의 표시의 변화 (D2 AD-587). OFF 는 배포하면 그 값이 가린 값 보기 권한이 없는 요청에도 보이게 된다는 뜻이다. 바뀌지 않았거나 새로 더한 속성이면 null
+                 * @enum {string|null}
+                 */
+                sensitiveChange?: "ON" | "OFF" | null;
             }[];
         };
         RuleDraftLabeled: {
@@ -3017,7 +3042,7 @@ export interface components {
                 changedAt: string;
                 changedBy: string;
                 /** @enum {string} */
-                kind: "ADDED" | "CHANGED" | "REMOVED" | "ENABLED" | "DISABLED" | "TABLE_SAVED" | "TABLE_REMOVED" | "ATTRIBUTE_SAVED" | "LABEL_CHANGED";
+                kind: "ADDED" | "CHANGED" | "REMOVED" | "ENABLED" | "DISABLED" | "TABLE_SAVED" | "TABLE_REMOVED" | "ATTRIBUTE_SAVED" | "LABEL_CHANGED" | "ATTRIBUTE_REMOVED";
                 /** @description 규칙 번호. 결정표를 넣거나 지운 것이면 표의 번호다 */
                 ruleNo: string;
                 label: string;
@@ -6484,6 +6509,11 @@ export interface operations {
                     entityType: string;
                     /** @enum {string} */
                     valueFormat: "STRING" | "INTEGER" | "DECIMAL" | "DATE" | "BOOLEAN";
+                    /**
+                     * @description 요청의 뜻 (D2 AD-587). ADD 는 새로 더한다 (그 이름의 속성이 이미 있으면 400: 있는 속성의 이름표와 가림이 말없이 바뀌지 않게 한다). UPDATE 는 있는 것을 고친다 (없으면 400). 주지 않으면 가리지 않는다
+                     * @enum {string}
+                     */
+                    intent?: "ADD" | "UPDATE";
                     /** @description 가릴 속성인가 (D2 AD-577). 주지 않으면 있는 속성은 지금의 표시 그대로 두고 새 속성은 가리지 않는다. 지도를 묶는 속성은 켤 수 없다 (400). 켜고 끈 것은 바꾼 것의 기록의 이름표에 함께 적힌다 */
                     sensitive?: boolean;
                 };
@@ -6491,6 +6521,40 @@ export interface operations {
         };
         responses: {
             /** @description 넣었다. 바뀐 것이 없으면 작업 사본은 그대로다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeRuleDraftAttribute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 지웠다 */
             200: {
                 headers: {
                     [name: string]: unknown;

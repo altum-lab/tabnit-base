@@ -106,10 +106,26 @@ class PackLoading {
 					"이 설치는 Pack 을 적재할 때 승인을 요구합니다. 적재를 요청하고 (pack-load-requests), Pack 관리 권한이 있는 다른"
 							+ " 사람이 승인하면 적재됩니다.");
 		}
+		// 가릴 속성의 표시를 끄는 적재는 가린 값 보기 권한이 있어야 한다 (D2 AD-586).
+		requireUnmaskingAllowed(check(packId));
 		// 적재한 때는 차례를 잡은 뒤에 읽는다.
 		// 판이 들어온 입력 자료의 매핑만 막는다. 그 Pack 의 판 처리가 끝난 뒤에 묻는다 (D2 AD-142, AD-159).
 		return inTurn(packId, folder -> this.loader.load(folder, this.clock.instant(),
 				this.editions.inputSourcesWithEditions(packId), loadedBy));
+	}
+
+	/**
+	 * 가릴 속성의 표시를 끄는 변경 (값이 드러난다)은 가린 값 보기 권한이 있는 요청만 한다 (D2 AD-586, 카드 B-49): 적재,
+	 * 되돌리기, 그 요청과 승인이 모두 이 문을 지난다. 규칙 워크벤치의 배포와 같은 뜻이다.
+	 *
+	 * @throws ApiProblemException 표시가 꺼지는 속성이 있는데 그 권한이 없을 때 (403 SENSITIVE_READ_REQUIRED)
+	 */
+	static void requireUnmaskingAllowed(com.altumlab.tabnit.pack.PackLoadCheck check) {
+		if (!check.unmaskedAttributes().isEmpty() && !Masking.sees()) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", "packId",
+					"이 변경은 가릴 속성의 표시를 끕니다 (" + String.join(", ", check.unmaskedAttributes())
+							+ "): 그 값이 가린 값 보기 권한이 없는 요청에도 보이게 됩니다. 가린 값 보기 권한이 있는 사람이 하세요.");
+		}
 	}
 
 	/** 승인을 요구하는 설치인가. */
@@ -155,6 +171,7 @@ class PackLoading {
 					"이 설치는 Pack 의 정의를 바꿀 때 승인을 요구합니다. 되돌리기를 요청하고 (pack-load-requests 에 rollbackToSeq),"
 							+ " Pack 관리 권한이 있는 다른 사람이 승인하면 되돌려집니다.");
 		}
+		requireUnmaskingAllowed(checkRollback(packId, seq));
 		return storedInTurn(packId, () -> this.loader.rollback(packId, seq, this.clock.instant(),
 				this.editions.inputSourcesWithEditions(packId), rolledBackBy));
 	}

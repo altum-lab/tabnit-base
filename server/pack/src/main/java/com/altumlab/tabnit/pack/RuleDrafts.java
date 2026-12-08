@@ -166,6 +166,17 @@ public class RuleDrafts {
      */
     public RuleDraft saveAttribute(String packId, String name, String label, String entityType, ValueFormat valueFormat,
             Boolean sensitive, String changedBy, Instant changedAt) {
+        return saveAttribute(packId, null, name, label, entityType, valueFormat, sensitive, changedBy, changedAt);
+    }
+
+    /**
+     * 위와 같고, 요청의 뜻을 받는다 (카드 B-50, D2 AD-587).
+     *
+     * @param intent 새로 더하는가 (그 이름의 속성이 이미 있으면 거부한다: 있는 속성의 이름표와 가림이 말없이 바뀌지 않게
+     *        한다), 있는 것을 고치는가 (없으면 거부한다). null 이면 가리지 않는다 (있으면 고치고 없으면 더한다)
+     */
+    public RuleDraft saveAttribute(String packId, RuleDraft.AttributeIntent intent, String name, String label, String entityType,
+            ValueFormat valueFormat, Boolean sensitive, String changedBy, Instant changedAt) {
         Objects.requireNonNull(name, "속성의 이름은 반드시 있어야 합니다");
         Objects.requireNonNull(label, "이름표는 반드시 있어야 합니다");
         Objects.requireNonNull(entityType, "개체 유형은 반드시 있어야 합니다");
@@ -174,6 +185,14 @@ public class RuleDrafts {
             AttributeDefinition before = current.attributes().stream().filter(one -> one.name().equals(name)).findFirst().orElse(null);
             List<AttributeDefinition> next = new ArrayList<>(current.attributes());
             String noted = label;
+            if (intent == RuleDraft.AttributeIntent.ADD && before != null) {
+                throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "속성 " + name
+                        + " 은(는) 이미 있습니다. 다른 이름으로 더하거나, 그 속성의 이름표나 가릴 속성의 표시를 고치세요.");
+            }
+            if (intent == RuleDraft.AttributeIntent.UPDATE && before == null) {
+                throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "속성 " + name
+                        + " 이(가) 작업 사본의 정의에 없습니다. 이름을 확인하거나 새로 더하세요.");
+            }
             if (before == null) {
                 // 온톨로지의 이름은 한 공간이다: 유형이나 관계 유형의 이름과 겹치면 받지 않는다.
                 if (current.entityTypes().stream().anyMatch(type -> type.name().equals(name))
@@ -186,7 +205,9 @@ public class RuleDrafts {
                 noted = label + (hide ? " (가릴 속성: 켬)" : "");
             }
             else {
-                if (before.valueFormat() != valueFormat || !before.entityType().equals(entityType)) {
+                // 이 작업 사본에서 더한 속성 (적재된 적이 없다)은 형식과 개체 유형도 바꾼다: 들어온 값이 없다.
+                boolean loaded = loadedAttribute(packId, name);
+                if (loaded && (before.valueFormat() != valueFormat || !before.entityType().equals(entityType))) {
                     throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "속성 "
                             + name + " 의 형식이나 개체 유형은 바꿀 수 없습니다 (이미 들어온 값이 어긋납니다). 이름표와 가릴"
                             + " 속성의 표시만 고치거나, 새 이름의 속성을 더하세요.");
@@ -197,7 +218,7 @@ public class RuleDrafts {
                             + name + " 은(는) 지도를 묶는 속성이라 가릴 속성으로 켤 수 없습니다 (묶음의 이름으로 값이 드러납니다).");
                 }
                 // 지도를 묶는 단계는 화면에서 고치지 않는다: 있던 것을 그대로 둔다.
-                AttributeDefinition kept = new AttributeDefinition(before.name(), label, before.entityType(), before.valueFormat(),
+                AttributeDefinition kept = new AttributeDefinition(before.name(), label, entityType, valueFormat,
                         before.mapGroupLevel(), hide);
                 if (kept.equals(before)) {
                     return null;
@@ -207,6 +228,35 @@ public class RuleDrafts {
                 noted = label + (hide == before.sensitive() ? "" : hide ? " (가릴 속성: 켬)" : " (가릴 속성: 끔)");
             }
             return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.ATTRIBUTE_SAVED, name, noted,
+                    OntologyWriter.write(packId, current.entityTypes(), current.relationTypes(), next, current.localizedLabels()));
+        });
+    }
+
+    /** 그 이름의 속성이 지금 적재된 정의에 있는가. */
+    private boolean loadedAttribute(String packId, String name) {
+        return tables.read(packId).orElseThrow(() -> noPack(packId)).attributes().stream().anyMatch(one -> one.name().equals(name));
+    }
+
+    /**
+     * 이 작업 사본에서 더한 속성을 지운다 (카드 B-50, D2 AD-587). 적재된 속성은 지우지 못한다 (들어온 값이 있다).
+     *
+     * @throws RuleDraftRejectedException 그런 속성이 없거나, 적재된 속성이거나, 작업 사본이 없거나 고칠 수 없는 상태일 때
+     * @throws PackInvalidException 그 속성을 작업 사본의 규칙이 쓰고 있을 때 (지우면 Pack 이 읽히지 않는다)
+     */
+    public RuleDraft removeAttribute(String packId, String name, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(name, "속성의 이름은 반드시 있어야 합니다");
+        return change(packId, changedBy, changedAt, current -> {
+            AttributeDefinition before = current.attributes().stream().filter(one -> one.name().equals(name)).findFirst()
+                .orElseThrow(() -> new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE,
+                        "속성 " + name + " 이(가) 작업 사본의 정의에 없습니다. 이름을 확인하세요."));
+            if (loadedAttribute(packId, name)) {
+                throw new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, "속성 " + name
+                        + " 은(는) 적재된 속성이라 지울 수 없습니다 (이미 들어온 값이 있을 수 있습니다). 지우는 것은 이 작업 사본에서"
+                        + " 더한 속성뿐입니다.");
+            }
+            List<AttributeDefinition> next = new ArrayList<>(current.attributes());
+            next.remove(before);
+            return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.ATTRIBUTE_REMOVED, name, before.label(),
                     OntologyWriter.write(packId, current.entityTypes(), current.relationTypes(), next, current.localizedLabels()));
         });
     }

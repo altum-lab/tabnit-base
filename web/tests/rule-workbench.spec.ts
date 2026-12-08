@@ -239,3 +239,62 @@ test("낡은 작업 사본은 서버가 준 까닭과 버리기 단추를 보이
   await expect(screen.getByTestId("workbench-none")).toBeVisible();
   expect(discarded).toBe(1);
 });
+
+// 카드 B-50 (D2 AD-587): 더하기는 있는 이름을 거부하고, 이 작업 사본에서 더한 속성은 지울 수 있다. 가림이 풀리는 속성은
+// 서버가 준 표시 (sensitiveChange)대로 눈에 띄게 보인다. 가림이 풀리는 작업 사본을 실제로 만들어 승인하는 길은 서버의 시험
+// (RuleDraftsApiTests)이 본다: 이 Pack 에는 가릴 속성이 없어, 그 표시는 서버의 답에 얹어 화면만 본다.
+test("속성 더하기는 있는 이름을 거부하고, 더한 속성은 지우며, 가림이 풀리는 속성은 눈에 띄게 보인다", async ({ page, context, baseURL }) => {
+  const admin = await apiAs(baseURL, E2E_OTHER_USER);
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+  const definition = (await (await admin.get("/api/v1/pack-definition", { params: { packId: PACK_ID } })).json()) as {
+    attributes: { name: string; label: string; entityType: string }[];
+    entityTypes: { name: string }[];
+  };
+  const existing = definition.attributes[0]!;
+
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/rule-workbench");
+  const screen = page.getByRole("region", { name: "규칙 워크벤치" });
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(PACK_ID);
+  await screen.getByRole("button", { name: "작업 사본 만들기" }).click();
+  const ontology = screen.getByRole("region", { name: "작업 사본의 정의" });
+  const attributes = ontology.getByRole("table", { name: "작업 사본의 속성" });
+  const add = ontology.getByRole("form", { name: "속성 더하기" });
+
+  // 있는 속성의 이름으로 더하려 하면 서버가 거부한다: 그 속성은 그대로다.
+  await add.getByLabel("새 속성의 이름").fill(existing.name);
+  await add.getByLabel("이름표").fill("덮어쓰려는 이름표");
+  await add.getByLabel("개체 유형").selectOption(existing.entityType);
+  await add.getByRole("button", { name: "속성 더하기" }).click();
+  await expect(screen.getByRole("alert")).toContainText("이미 있습니다");
+  await expect(attributes.locator(`tr[data-name="${existing.name}"]`)).toHaveAttribute("data-state", "SAME");
+  await expect(ontology).toHaveAttribute("data-changed", "false");
+
+  // 더한 속성은 지울 수 있다. 지우면 고치지 않은 정의다. 적재된 속성에는 지우기 단추가 없다.
+  await add.getByLabel("새 속성의 이름").fill("지울속성");
+  await add.getByLabel("이름표").fill("지울 속성");
+  await add.getByRole("button", { name: "속성 더하기" }).click();
+  const added = attributes.locator('tr[data-name="지울속성"]');
+  await expect(added).toHaveAttribute("data-state", "ADDED");
+  await expect(attributes.locator(`tr[data-name="${existing.name}"]`).getByRole("button", { name: /지우기/ })).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await added.getByRole("button", { name: "지울속성 지우기" }).click();
+  await expect(added).toHaveCount(0);
+  await expect(ontology).toHaveAttribute("data-changed", "false");
+  await expect(screen.getByRole("list", { name: "바꾼 것의 기록" }).locator("li").last()).toContainText("속성 지울속성");
+
+  // 서버가 가림이 풀린다고 준 속성: 줄의 표시와 맨 위의 알림.
+  await page.route("**/api/v1/rule-draft?*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.draft.ontology.attributes[0].sensitiveChange = "OFF";
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(PACK_ID);
+  await expect(ontology.getByTestId("ontology-unmasked")).toContainText("가림이 풀리는 속성");
+  await expect(attributes.locator("tbody tr").first().getByTestId("unmasked")).toHaveText("가림 풀림");
+
+  await page.unroute("**/api/v1/rule-draft?*");
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+});

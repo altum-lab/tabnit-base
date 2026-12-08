@@ -123,9 +123,14 @@ final class DocumentBindings {
 		}
 		if (text != null) {
 			try {
+				TreeSet<String> sources = new TreeSet<>();
 				for (DocumentBinding binding : BindingReader.read(text, packId)) {
 					for (BindingInvalidException.Problem problem : check(binding, definition)) {
 						warnings.add(new PackWarning(FILE, problem.item(), problem.message()));
+					}
+					if (!sources.add(binding.inputSource())) {
+						warnings.add(new PackWarning(FILE, binding.documentType(), "입력 자료 \"" + binding.inputSource() + "\" 을(를) 두 선언이"
+								+ " 함께 씁니다. 문서 유형마다 입력 자료를 따로 두세요."));
 					}
 				}
 			}
@@ -180,6 +185,168 @@ final class DocumentBindings {
 		return found.get();
 	}
 
+	/**
+	 * 확정된 연결의 표의 열 (D6 9-1절 "확정된 연결의 표"): 선언이 적은 입력 자료의 매핑에서 읽는다.
+	 *
+	 * @param headers 표의 열 이름. 매핑이 있어야 한다고 적은 열을 모두 담는다 (차례는 매핑에 적힌 차례, 그 뒤에 나머지)
+	 * @param itemColumn 항목의 키의 열: 문서의 행은 문서 번호, 연결의 행은 문서 번호와 개체의 식별자
+	 * @param keyColumn 문서의 키 (문서 번호)의 열
+	 * @param titleColumn 제목의 열
+	 * @param revisionColumn 개정 번호의 열. 선언에 없으면 null
+	 * @param targetColumns 가리킬 유형마다 그 개체의 키의 열
+	 */
+	record Layout(List<String> headers, String itemColumn, String keyColumn, String titleColumn, String revisionColumn,
+			java.util.SortedMap<String, String> targetColumns) {
+	}
+
+	/** 그 선언의 표의 열. 선언이 정의와 맞을 때만 부른다 ({@link #required}). */
+	static Layout layout(DocumentBinding binding, PackDefinition definition) {
+		List<BindingInvalidException.Problem> problems = new ArrayList<>();
+		Layout layout = layout(binding, definition, problems);
+		if (layout == null || !problems.isEmpty()) {
+			throw new IllegalStateException("문서 통합의 선언이 정의와 맞지 않습니다: " + binding.documentType());
+		}
+		return layout;
+	}
+
+	/** 표의 열을 매핑에서 읽는다. 맞지 않는 곳은 문제로 적는다. 읽지 못했으면 null. */
+	private static Layout layout(DocumentBinding binding, PackDefinition definition, List<BindingInvalidException.Problem> problems) {
+		String item = binding.documentType();
+		String source = "입력 자료 \"" + binding.inputSource() + "\" 의 매핑";
+		Optional<MappingDefinition> found = definition.mappings().stream()
+			.filter(one -> one.inputSourceId().equals(binding.inputSource())).findFirst();
+		if (found.isEmpty()) {
+			problems.add(new BindingInvalidException.Problem(item, "doc:inputSource \"" + binding.inputSource()
+					+ "\" 은(는) 이 Pack 의 매핑에 없는 입력 자료입니다. 매핑의 tabnit:inputSourceId 를 적으세요."));
+			return null;
+		}
+		MappingDefinition mapping = found.get();
+		int before = problems.size();
+		if (mapping.fileFormat() != com.altumlab.tabnit.pack.MappingFileFormat.CSV) {
+			problems.add(new BindingInvalidException.Problem(item, source + "의 파일 형식이 CSV 가 아닙니다. 확정된 연결의 표는 CSV 로"
+					+ " 만듭니다: tabnit:fileFormat tabnit:Csv 로 적으세요."));
+		}
+		if (mapping.primaryEntity() == null || !mapping.primaryEntity().entityType().equals(binding.documentType())) {
+			problems.add(new BindingInvalidException.Problem(item, source + "의 주 개체가 문서 유형 " + binding.documentType()
+					+ " 이(가) 아닙니다. tabnit:primaryEntity 에 그 유형과 문서 번호의 열을 적으세요."));
+			return null;
+		}
+		String keyColumn = mapping.primaryEntity().keyColumn();
+		String titleColumn = null;
+		String revisionColumn = null;
+		// 표는 문서의 제목 (과 개정 번호)과 선언한 연결만 담는다. 매핑이 그 밖의 것을 읽으면 그 열이 표에 없어 판 올리기가
+		// 거부하거나 행을 건너뛴다: 선언을 읽을 때 막는다.
+		if (mapping.qualityThreshold() != null) {
+			problems.add(new BindingInvalidException.Problem(item, source + "에 품질의 기준 (tabnit:qualityThreshold)이 있습니다. 기준에 못"
+					+ " 미친 행은 들어가지 않아 문서의 연결과 어긋납니다: 이 입력 자료에서는 빼세요."));
+		}
+		for (com.altumlab.tabnit.pack.MappedEntity entity : mapping.entities()) {
+			if (!entity.entityType().equals(binding.documentType()) || !entity.keyColumn().equals(keyColumn)) {
+				problems.add(new BindingInvalidException.Problem(item, source + "이 문서 유형이 아닌 개체 (" + entity.entityType()
+						+ ")의 속성을 읽습니다. 이 입력 자료의 tabnit:entity 는 문서 유형 하나만 적으세요."));
+				continue;
+			}
+			for (com.altumlab.tabnit.pack.MappedAttribute attribute : entity.attributes()) {
+				boolean title = attribute.attributeName().equals(binding.titleProperty());
+				boolean revision = attribute.attributeName().equals(binding.revisionProperty());
+				if (!title && !revision) {
+					problems.add(new BindingInvalidException.Problem(item, source + "이 선언에 없는 속성 " + attribute.attributeName()
+							+ " 을(를) 읽습니다. 이 입력 자료는 제목 (doc:titleProperty)과 개정 번호 (doc:revisionProperty)의 속성만 읽게"
+							+ " 하세요."));
+					continue;
+				}
+				if (attribute.validFromColumn() != null || attribute.validToColumn() != null) {
+					problems.add(new BindingInvalidException.Problem(item, source + "의 속성 " + attribute.attributeName() + " 에 유효기간의"
+							+ " 열이 있습니다. 그 기간은 개정의 유효 시작일이 정합니다: 그 열을 빼세요."));
+				}
+				if (definition.attributes().stream().anyMatch(one -> one.name().equals(attribute.attributeName())
+						&& one.valueFormat() != com.altumlab.tabnit.pack.ValueFormat.STRING)) {
+					problems.add(new BindingInvalidException.Problem(item, "속성 " + attribute.attributeName() + " 의 형식이 글자가 아닙니다."
+							+ " 제목과 개정 번호는 글자 (xsd:string)의 속성이어야 합니다."));
+				}
+				if (title) {
+					titleColumn = attribute.column();
+				}
+				else {
+					revisionColumn = attribute.column();
+				}
+			}
+		}
+		if (mapping.relations().size() != binding.targets().size()) {
+			problems.add(new BindingInvalidException.Problem(item, source + "의 관계가 " + mapping.relations().size() + "개인데 선언의"
+					+ " 가리킬 유형은 " + binding.targets().size() + "개입니다. 이 입력 자료의 tabnit:relation 은 doc:target 마다 하나씩만"
+					+ " 적으세요."));
+		}
+		for (DocumentBinding.Target target : binding.targets()) {
+			if (target.entityType().equals(binding.documentType())) {
+				problems.add(new BindingInvalidException.Problem(item, "가리킬 유형이 문서 유형 " + binding.documentType()
+						+ " 자신입니다. 문서가 문서를 가리키는 연결은 받지 않습니다 (자기 자신을 가리키는 행은 들어가지 않습니다)."));
+			}
+		}
+		if (titleColumn == null) {
+			problems.add(new BindingInvalidException.Problem(item, source + "이 문서 유형 " + binding.documentType() + " 의 속성 "
+					+ binding.titleProperty() + " (제목)을 읽지 않습니다. 그 매핑의 tabnit:entity 에 그 속성과 열을 적으세요."));
+		}
+		if (binding.revisionProperty() != null && revisionColumn == null) {
+			problems.add(new BindingInvalidException.Problem(item, source + "이 문서 유형 " + binding.documentType() + " 의 속성 "
+					+ binding.revisionProperty() + " (개정 번호)을 읽지 않습니다. 그 매핑의 tabnit:entity 에 그 속성과 열을 적으세요."));
+		}
+		// 항목의 키는 열 하나이고 다른 데 쓰지 않는 열이어야 한다: 문서의 행과 연결의 행을 항목 하나씩으로 가른다.
+		String itemColumn = mapping.itemKeyColumns().size() == 1 ? mapping.itemKeyColumns().get(0) : null;
+		java.util.TreeMap<String, String> targetColumns = new java.util.TreeMap<>();
+		for (DocumentBinding.Target target : binding.targets()) {
+			Optional<com.altumlab.tabnit.pack.MappedRelation> relation = mapping.relations().stream()
+				.filter(one -> one.relationType().equals(target.relationType()) && one.source().entityType().equals(binding.documentType())
+						&& one.source().keyColumn().equals(keyColumn) && one.target().entityType().equals(target.entityType()))
+				.findFirst();
+			if (relation.isEmpty()) {
+				problems.add(new BindingInvalidException.Problem(item, source + "에 관계 유형 " + target.relationType() + " 의 관계 (출발: "
+						+ binding.documentType() + " 과(와) 열 \"" + keyColumn + "\", 도착: " + target.entityType() + ")가 없습니다. 그 매핑에"
+						+ " tabnit:relation 으로 적으세요."));
+			}
+			else if (relation.get().validFromColumn() != null || relation.get().validToColumn() != null) {
+				problems.add(new BindingInvalidException.Problem(item, source + "의 관계 " + target.relationType() + " 에 유효기간의 열이"
+						+ " 있습니다. 연결의 유효기간은 개정의 유효 시작일이 정합니다: 그 열을 빼세요."));
+			}
+			else {
+				targetColumns.put(target.entityType(), relation.get().target().keyColumn());
+			}
+		}
+		java.util.TreeSet<String> used = new java.util.TreeSet<>(targetColumns.values());
+		used.add(keyColumn);
+		if (titleColumn != null) {
+			used.add(titleColumn);
+		}
+		if (revisionColumn != null) {
+			used.add(revisionColumn);
+		}
+		if (itemColumn == null || used.contains(itemColumn)) {
+			problems.add(new BindingInvalidException.Problem(item, source + "의 항목의 키 (tabnit:itemKeyColumns)는 열 하나이고, 문서 번호나"
+					+ " 제목이나 가리키는 개체의 키의 열이 아닌 열이어야 합니다 (문서의 행과 연결의 행을 가르는 열). 그런 열 하나를 적으세요."));
+		}
+		if (used.size() != targetColumns.size() + 1 + (titleColumn == null ? 0 : 1) + (revisionColumn == null ? 0 : 1)) {
+			problems.add(new BindingInvalidException.Problem(item, source + "에서 문서 번호, 제목, 개정 번호, 가리키는 개체의 키가 같은 열을"
+					+ " 함께 씁니다. 열을 따로 적으세요."));
+		}
+		for (String column : mapping.requiredColumns()) {
+			if (!used.contains(column) && !column.equals(itemColumn)) {
+				problems.add(new BindingInvalidException.Problem(item, source + "이 있어야 한다고 적은 열 \"" + column + "\" 은(는) 문서 번호,"
+						+ " 제목, 개정 번호, 가리키는 개체의 키, 항목의 키 어느 것도 아닙니다. tabnit:requiredColumns 에서 빼세요."));
+			}
+		}
+		if (problems.size() > before) {
+			return null;
+		}
+		List<String> headers = new ArrayList<>(mapping.requiredColumns());
+		used.add(itemColumn);
+		for (String column : used) {
+			if (!headers.contains(column)) {
+				headers.add(column);
+			}
+		}
+		return new Layout(List.copyOf(headers), itemColumn, keyColumn, titleColumn, revisionColumn, targetColumns);
+	}
+
 	/** 선언이 적재된 정의와 맞는가 (D6 9-1절의 표). 문제를 모두 모아 준다. 차례는 정해져 있다. */
 	static List<BindingInvalidException.Problem> check(DocumentBinding binding, PackDefinition definition) {
 		List<BindingInvalidException.Problem> problems = new ArrayList<>();
@@ -197,31 +364,12 @@ final class DocumentBindings {
 						+ " 의 속성이 아닙니다. 그 유형의 속성을 적으세요."));
 			}
 		}
-		Optional<MappingDefinition> mapping = definition.mappings().stream()
-			.filter(one -> one.inputSourceId().equals(binding.inputSource())).findFirst();
-		if (mapping.isEmpty()) {
-			problems.add(new BindingInvalidException.Problem(item, "doc:inputSource \"" + binding.inputSource()
-					+ "\" 은(는) 이 Pack 의 매핑에 없는 입력 자료입니다. 매핑의 tabnit:inputSourceId 를 적으세요."));
-		}
-		else if ((mapping.get().primaryEntity() == null || !binding.documentType().equals(mapping.get().primaryEntity().entityType()))
-				&& mapping.get().entities().stream().noneMatch(one -> one.entityType().equals(binding.documentType()))) {
-			problems.add(new BindingInvalidException.Problem(item, "입력 자료 \"" + binding.inputSource() + "\" 의 매핑이 문서 유형 "
-					+ binding.documentType() + " 의 개체를 만들지 않습니다. 그 매핑의 주 개체나 개체에 그 유형을 적으세요."));
-		}
-		// 가리킬 유형에 어떤 유형과 그 하위 유형을 함께 적으면 하위 유형의 개체가 어느 관계 유형으로 이어지는지 정할 수 없다.
-		for (DocumentBinding.Target one : binding.targets()) {
-			for (DocumentBinding.Target other : binding.targets()) {
-				if (!one.entityType().equals(other.entityType()) && definition.entityTypeLabelOf(one.entityType()).isPresent()
-						&& withAncestors(definition, one.entityType()).contains(other.entityType())) {
-					problems.add(new BindingInvalidException.Problem(item, "가리킬 유형에 " + other.entityType() + " 과(와) 그 하위 유형 "
-							+ one.entityType() + " 을(를) 함께 적었습니다. 하위 유형의 개체도 찾으므로 상위 유형 하나만 적으세요."));
-				}
-			}
-		}
+		boolean sound = true;
 		for (DocumentBinding.Target target : binding.targets()) {
 			if (definition.entityTypeLabelOf(target.entityType()).isEmpty()) {
 				problems.add(new BindingInvalidException.Problem(item, "doc:entityType " + target.entityType()
 						+ " 은(는) 온톨로지의 개체 유형이 아닙니다. 온톨로지에 적은 이름을 적으세요."));
+				sound = false;
 				continue;
 			}
 			Optional<RelationTypeDefinition> relation = definition.relationTypes().stream()
@@ -229,6 +377,7 @@ final class DocumentBindings {
 			if (relation.isEmpty()) {
 				problems.add(new BindingInvalidException.Problem(item, "doc:relationType " + target.relationType()
 						+ " 은(는) 온톨로지의 관계 유형이 아닙니다. 온톨로지에 적은 이름을 적으세요."));
+				sound = false;
 			}
 			else if (!withAncestors(definition, binding.documentType()).contains(relation.get().sourceType())
 					|| !withAncestors(definition, target.entityType()).contains(relation.get().targetType())) {
@@ -236,11 +385,7 @@ final class DocumentBindings {
 						+ relation.get().sourceType() + " 에서 " + relation.get().targetType() + " (으)로 가는 것입니다. 출발이 문서 유형 "
 						+ binding.documentType() + " (이거나 그 상위 유형)이고 도착이 " + target.entityType()
 						+ " (이거나 그 상위 유형)인 관계 유형을 적으세요."));
-			}
-			else if (mapping.isPresent() && mapping.get().relations().stream()
-				.noneMatch(one -> one.relationType().equals(target.relationType()))) {
-				problems.add(new BindingInvalidException.Problem(item, "입력 자료 \"" + binding.inputSource() + "\" 의 매핑이 관계 유형 "
-						+ target.relationType() + " 의 관계를 만들지 않습니다. 그 매핑에 그 관계를 적으세요."));
+				sound = false;
 			}
 			List<String> attributes = new ArrayList<>(target.identifiers());
 			attributes.remove(DocumentBinding.ENTITY_KEY);
@@ -256,6 +401,14 @@ final class DocumentBindings {
 							+ " 식별자 (doc:identifier)나 이름 (doc:name)으로 쓸 수 없습니다. 다른 속성을 적으세요."));
 				}
 			}
+		}
+		// 확정된 연결의 표를 그 입력 자료의 매핑으로 읽을 수 있어야 한다 (D6 9-1절).
+		if (sound) {
+			layout(binding, definition, problems);
+		}
+		else if (definition.mappings().stream().noneMatch(one -> one.inputSourceId().equals(binding.inputSource()))) {
+			problems.add(new BindingInvalidException.Problem(item, "doc:inputSource \"" + binding.inputSource()
+					+ "\" 은(는) 이 Pack 의 매핑에 없는 입력 자료입니다. 매핑의 tabnit:inputSourceId 를 적으세요."));
 		}
 		return problems;
 	}
@@ -289,27 +442,16 @@ final class DocumentBindings {
 		return found;
 	}
 
-	/** 그 유형과 그 하위 유형 모두. 이름의 글자 코드 순. */
-	static TreeSet<String> withDescendants(PackDefinition definition, String entityType) {
-		TreeSet<String> found = new TreeSet<>();
-		for (EntityTypeDefinition one : definition.entityTypes()) {
-			if (withAncestors(definition, one.name()).contains(entityType)) {
-				found.add(one.name());
-			}
-		}
-		found.add(entityType);
-		return found;
-	}
-
 	/**
-	 * 글에서 찾을 후보: 가리킬 유형 (과 그 하위 유형)의 개체의 키와, 그 날에 유효한 식별자와 이름의 속성 값. 엔진에서 읽는다.
+	 * 글에서 찾을 후보: 가리킬 유형의 개체의 키와 (하위 유형의 개체는 찾지 않는다: 매핑의 관계의 끝은 적은 유형 그대로의
+	 * 개체다. 하위 유형은 doc:target 을 따로 적는다), 그 날에 유효한 식별자와 이름의 속성 값. 엔진에서 읽는다.
 	 *
 	 * @param asOf 그 개정의 유효 시작일
 	 */
 	List<LinkMatcher.Candidate> candidates(PackDefinition definition, DocumentBinding binding, LocalDate asOf) {
 		List<LinkMatcher.Candidate> candidates = new ArrayList<>();
 		for (DocumentBinding.Target target : binding.targets()) {
-			TreeSet<String> types = withDescendants(definition, target.entityType());
+			List<String> types = List.of(target.entityType());
 			for (int offset = 0;; offset += PAGE) {
 				EntityPage page = this.entities.search(definition.packId(), "", types, asOf, offset, PAGE);
 				List<String> ids = new ArrayList<>();

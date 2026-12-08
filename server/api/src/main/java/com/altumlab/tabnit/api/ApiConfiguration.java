@@ -560,6 +560,14 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new DocumentBindings(integration, entitySearchQuery, attributeValueQuery);
 	}
 
+	/** 문서의 개정을 확정해 판으로 넘긴다 (카드 M-06, D3 8-1절). */
+	@Bean
+	DocumentConfirmations documentConfirmations(DocumentIntegration integration, com.altumlab.tabnit.pack.PackDefinitions packDefinitions,
+			DocumentBindings documentBindings, EditionProcessing processing, EditionRecords editionRecords,
+			com.altumlab.tabnit.core.EntityQuery entityQuery, Clock clock) {
+		return new DocumentConfirmations(integration, packDefinitions, documentBindings, processing, editionRecords, entityQuery, clock);
+	}
+
 	/** 수집의 이력과 소스마다 마지막으로 읽은 표 (카드 C-26, D2 AD-499). */
 	@Bean
 	com.altumlab.tabnit.connect.CollectionRuns collectionRuns(DataSource dataSource) {

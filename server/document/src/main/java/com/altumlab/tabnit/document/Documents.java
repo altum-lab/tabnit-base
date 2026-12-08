@@ -37,7 +37,7 @@ public class Documents {
 
     private static final String REVISION_COLUMNS = "document_id, revision_no, valid_from, status, store_kind, storage_key, sha256,"
             + " size_bytes, media_type, file_name, registered_at, registered_by, confirmed_at, confirmed_by, input_source_id, edition_no,"
-            + " extraction, extraction_reason";
+            + " extraction, extraction_reason, title";
 
     private final JdbcTemplate jdbc;
 
@@ -119,10 +119,10 @@ public class Documents {
                     this.jdbc.update("update document set title = ? where id = ?", request.title(), id);
                 }
                 this.jdbc.update("insert into document_revision (document_id, revision_no, valid_from, status, store_kind, storage_key,"
-                        + " sha256, size_bytes, media_type, file_name, registered_at, registered_by, extraction, extraction_reason)"
-                        + " values (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, request.revisionNo(), request.validFrom(),
+                        + " sha256, size_bytes, media_type, file_name, registered_at, registered_by, extraction, extraction_reason, title)"
+                        + " values (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, request.revisionNo(), request.validFrom(),
                         this.store.kind(), key, sha256, (long) content.length, request.mediaType(), request.fileName(), utc(at),
-                        registeredBy, extraction.outcome().name(), extraction.reason());
+                        registeredBy, extraction.outcome().name(), extraction.reason(), request.title());
                 List<Object[]> rows = new ArrayList<>();
                 for (DocumentFragment fragment : extraction.fragments()) {
                     rows.add(new Object[] { id, request.revisionNo(), fragment.seq(), fragment.kind().name(), fragment.pageNo(),
@@ -205,11 +205,84 @@ public class Documents {
                 throw new DocumentRejectedException("DOCUMENT_REVISION_NOT_DRAFT", "revisionNo", "개정 " + revisionNo
                         + " 은(는) 초안이 아닙니다 (지금: " + found.status() + "). 초안인 개정만 확정합니다.");
             }
+            requireInOrder(found);
+            Integer pending = this.jdbc.queryForObject("select count(*) from document_link_proposal where document_id = ? and"
+                    + " revision_no = ? and status = 'PROPOSED'", Integer.class, documentId, revisionNo);
+            if (pending != null && pending > 0) {
+                throw new DocumentRejectedException("DOCUMENT_LINKS_PENDING", "revisionNo", "확인을 기다리는 연결의 제안이 " + pending
+                        + "건 남아 있습니다. 연결의 목록에서 확인하거나 물리친 뒤에 확정하세요.");
+            }
             this.jdbc.update("update document_revision set status = 'CONFIRMED', confirmed_at = ?, confirmed_by = ?, input_source_id = ?,"
                     + " edition_no = ? where document_id = ? and revision_no = ?", utc(confirmedAt.truncatedTo(ChronoUnit.MICROS)),
                     confirmedBy, inputSourceId, editionNo, documentId, revisionNo);
+            // 확정된 연결의 유효기간 (D3 8-1절): 이 개정이 가리키지 않는 개체의 연결은 이 개정의 유효 시작일로 끝내고 (지우지
+            // 않는다), 새로 가리키는 개체의 연결은 그 날부터 연다. 이어지는 연결은 마지막 개정만 고쳐 적는다.
+            java.util.TreeSet<String> now = new java.util.TreeSet<>();
+            for (DocumentLinkProposal link : links(documentId, revisionNo, DocumentLinkProposal.Status.CONFIRMED)) {
+                now.add(link.entityId());
+            }
+            java.util.TreeSet<String> open = new java.util.TreeSet<>(openLinks(documentId));
+            for (String entityId : open) {
+                if (now.contains(entityId)) {
+                    this.jdbc.update("update document_link set last_revision_no = ? where document_id = ? and entity_id = ? and valid_to"
+                            + " is null", revisionNo, documentId, entityId);
+                }
+                else {
+                    this.jdbc.update("update document_link set valid_to = ? where document_id = ? and entity_id = ? and valid_to is null",
+                            found.validFrom(), documentId, entityId);
+                }
+            }
+            for (String entityId : now) {
+                if (!open.contains(entityId)) {
+                    this.jdbc.update("insert into document_link (document_id, entity_id, valid_from, first_revision_no, last_revision_no)"
+                            + " values (?, ?, ?, ?, ?)", documentId, entityId, found.validFrom(), revisionNo, revisionNo);
+                }
+            }
             return revision(documentId, revisionNo).orElseThrow();
         });
+    }
+
+    /**
+     * 그 개정을 확정해도 되는 차례인가: 그 문서에 더 뒤의 유효 시작일의 확정된 개정이 있으면 안 된다 (연결의 유효기간이
+     * 거꾸로 닫힌다).
+     *
+     * @throws DocumentRejectedException 더 뒤의 확정된 개정이 있을 때 (DOCUMENT_REVISION_OUT_OF_ORDER)
+     */
+    public void requireInOrder(DocumentRevision revision) {
+        List<String> later = this.jdbc.queryForList("select revision_no from document_revision where document_id = ? and status ="
+                + " 'CONFIRMED' and valid_from > ? order by valid_from, revision_no collate \"C\"", String.class, revision.documentId(),
+                revision.validFrom());
+        if (!later.isEmpty()) {
+            throw new DocumentRejectedException("DOCUMENT_REVISION_OUT_OF_ORDER", "revisionNo", "이 문서에는 더 뒤의 유효 시작일의"
+                    + " 확정된 개정이 있습니다 (개정 " + later.get(0) + "). 개정은 유효 시작일의 차례로 확정합니다: 이 개정은 거두세요.");
+        }
+    }
+
+    /**
+     * 그 문서의 그 개정보다 앞의 확정된 개정 가운데 가장 뒤의 것. 없으면 비어 있다.
+     */
+    public Optional<DocumentRevision> previousConfirmed(DocumentRevision revision) {
+        List<DocumentRevision> found = this.jdbc.query("select " + REVISION_COLUMNS + " from document_revision where document_id = ?"
+                + " and status = 'CONFIRMED' and valid_from < ? order by valid_from desc, revision_no collate \"C\" desc limit 1",
+                Documents::revisionRow, revision.documentId(), revision.validFrom());
+        return found.stream().findFirst();
+    }
+
+    /**
+     * 그 문서의 열린 연결 (종료일이 없는 것)이 가리키는 개체들: 마지막으로 확정한 개정이 가리키는 것이다. 식별자의 글자 코드 순.
+     */
+    public List<String> openLinks(String documentId) {
+        return this.jdbc.queryForList("select entity_id from document_link where document_id = ? and valid_to is null order by"
+                + " entity_id collate \"C\"", String.class, documentId);
+    }
+
+    /**
+     * 기준 날짜에 유효한 연결이 가리키는 개체들 (시작일 포함, 종료일 제외). 식별자의 글자 코드 순.
+     */
+    public List<String> linkedEntities(String documentId, LocalDate asOf) {
+        Objects.requireNonNull(asOf, "기준 날짜는 반드시 있어야 합니다");
+        return this.jdbc.queryForList("select entity_id from document_link where document_id = ? and valid_from <= ? and (valid_to is"
+                + " null or ? < valid_to) order by entity_id collate \"C\"", String.class, documentId, asOf, asOf);
     }
 
     private DocumentRevision locked(String documentId, String revisionNo) {
@@ -542,7 +615,8 @@ public class Documents {
                 row.getString("sha256"), row.getLong("size_bytes"), row.getString("media_type"), row.getString("file_name"),
                 row.getObject("registered_at", OffsetDateTime.class).toInstant(), row.getString("registered_by"),
                 confirmedAt == null ? null : confirmedAt.toInstant(), row.getString("confirmed_by"), row.getString("input_source_id"),
-                edition, TextExtraction.Outcome.valueOf(row.getString("extraction")), row.getString("extraction_reason"));
+                edition, TextExtraction.Outcome.valueOf(row.getString("extraction")), row.getString("extraction_reason"),
+                row.getString("title"));
     }
 
     private static OffsetDateTime utc(Instant instant) {

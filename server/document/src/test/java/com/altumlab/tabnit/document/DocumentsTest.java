@@ -360,6 +360,62 @@ class DocumentsTest {
     }
 
     @Test
+    void 확정하면_확정된_연결에_유효기간이_붙고_다음_개정이_가리키지_않는_것은_그_날로_끝난다() {
+        String id = "doc-period|절차서|PR-01";
+        this.documents.register(revision("doc-period", "PR-01", "1", "2026-02-01"), bytes("하나"), AT, "doc-writer");
+        this.documents.addLink(id, "1", "e|P-01", null, AT, "doc-checker");
+        this.documents.addLink(id, "1", "e|P-02", null, AT, "doc-checker");
+        // 물리친 것과 확인을 기다리는 것은 연결이 아니다.
+        this.documents.addLink(id, "1", "e|P-09", null, AT, "doc-checker");
+        this.documents.decide(id, "1", 3, false, null, null, AT, "doc-checker");
+        // 확정하기 전에는 연결이 없다.
+        assertThat(this.documents.openLinks(id)).isEmpty();
+
+        this.documents.confirmed(id, "1", "지어낸-입력자료", 1, AT, "doc-checker");
+
+        assertThat(this.documents.openLinks(id)).containsExactly("e|P-01", "e|P-02");
+        // 시작일은 포함이다.
+        assertThat(this.documents.linkedEntities(id, LocalDate.parse("2026-01-31"))).isEmpty();
+        assertThat(this.documents.linkedEntities(id, LocalDate.parse("2026-02-01"))).containsExactly("e|P-01", "e|P-02");
+
+        this.documents.register(revision("doc-period", "PR-01", "2", "2026-03-01"), bytes("둘"), AT, "doc-writer");
+        this.documents.addLink(id, "2", "e|P-03", null, AT, "doc-checker");
+        this.documents.addLink(id, "2", "e|P-01", null, AT, "doc-checker");
+        this.documents.confirmed(id, "2", "지어낸-입력자료", 2, AT, "doc-checker");
+
+        assertThat(this.documents.openLinks(id)).containsExactly("e|P-01", "e|P-03");
+        // 종료일은 제외다: 끝난 날에는 이미 가리키지 않는다. 지우지 않았으므로 앞의 날로 물으면 그대로다.
+        assertThat(this.documents.linkedEntities(id, LocalDate.parse("2026-02-28"))).containsExactly("e|P-01", "e|P-02");
+        assertThat(this.documents.linkedEntities(id, LocalDate.parse("2026-03-01"))).containsExactly("e|P-01", "e|P-03");
+        // 아무것도 가리키지 않는 개정을 확정하면 모두 끝난다. 다시 가리키면 새 기간이 열린다.
+        this.documents.register(revision("doc-period", "PR-01", "3", "2026-04-01"), bytes("셋"), AT, "doc-writer");
+        this.documents.confirmed(id, "3", "지어낸-입력자료", 3, AT, "doc-checker");
+        assertThat(this.documents.openLinks(id)).isEmpty();
+        this.documents.register(revision("doc-period", "PR-01", "4", "2026-05-01"), bytes("넷"), AT, "doc-writer");
+        this.documents.addLink(id, "4", "e|P-01", null, AT, "doc-checker");
+        this.documents.confirmed(id, "4", "지어낸-입력자료", 4, AT, "doc-checker");
+        assertThat(this.documents.linkedEntities(id, LocalDate.parse("2026-04-15"))).isEmpty();
+        assertThat(this.documents.linkedEntities(id, LocalDate.parse("2026-05-01"))).containsExactly("e|P-01");
+        // 다른 문서의 것은 닿지 않는다.
+        assertThat(this.documents.openLinks("doc-period|절차서|PR-99")).isEmpty();
+
+        // 더 뒤의 확정된 개정이 있으면 앞의 개정은 확정하지 못한다. 확인을 기다리는 제안이 남은 개정도 그렇다.
+        String other = "doc-period|절차서|PR-02";
+        this.documents.register(revision("doc-period", "PR-02", "1", "2026-02-01"), bytes("건강 교육"), AT, "doc-writer");
+        this.documents.register(revision("doc-period", "PR-02", "2", "2026-03-01"), bytes("건강 교육"), AT, "doc-writer");
+        this.documents.proposeLinks(other, "2", List.of(name("e|P-03", "건강 교육"), name("e|P-08", "건강 교육")), AT);
+        assertThatThrownBy(() -> this.documents.confirmed(other, "2", "지어낸-입력자료", 5, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_LINKS_PENDING"));
+        this.documents.decide(other, "2", 1, false, null, null, AT, "doc-checker");
+        this.documents.confirmed(other, "2", "지어낸-입력자료", 5, AT, "doc-checker");
+        assertThatThrownBy(() -> this.documents.confirmed(other, "1", "지어낸-입력자료", 6, AT, "doc-checker"))
+            .isInstanceOfSatisfying(DocumentRejectedException.class, e -> assertThat(e.code()).isEqualTo("DOCUMENT_REVISION_OUT_OF_ORDER"));
+        assertThat(this.documents.previousConfirmed(this.documents.revision(id, "4").orElseThrow()).orElseThrow().revisionNo()).isEqualTo("3");
+        assertThat(this.documents.previousConfirmed(this.documents.revision(id, "1").orElseThrow())).isEmpty();
+        assertThat(this.documents.revision(id, "4").orElseThrow().title()).isEqualTo("지어낸 절차서 PR-01");
+    }
+
+    @Test
     void 보관한_원문이_없어지거나_달라지면_내용을_주지_않는다() throws Exception {
         String id = "doc-missing|절차서|PR-01";
         Documents.Registered made = this.documents.register(revision("doc-missing", "PR-01", "1", "2026-02-01"), bytes("원래의 글"), AT,

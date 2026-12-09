@@ -15,8 +15,11 @@ import org.testcontainers.utility.DockerImageName;
  */
 public final class TestDatabaseImage {
 
-    /** 만든 이미지에 주는 이름. 개발 환경 (deploy/compose.yaml, server/api/compose.yaml)과 같은 이름이다. */
-    public static final String NAME = "tabnit-base-db:dev";
+    /**
+     * 만든 이미지에 주는 이름의 앞머리. 뒤에 이미지를 만드는 파일의 지문의 앞 열두 자가 붙는다: 그 파일이 같으면 이름이 같아
+     * 이미 만든 이미지를 그대로 쓰고 (모듈마다, 실행마다 다시 만들지 않는다), 파일을 고치면 이름이 달라져 새로 만든다.
+     */
+    public static final String NAME_PREFIX = "tabnit-base-db:test-";
 
     private static DockerImageName built;
 
@@ -31,11 +34,37 @@ public final class TestDatabaseImage {
     public static synchronized DockerImageName get() {
         if (built == null) {
             Path dockerfile = locate();
-            // 지우지 않는다 (둘째 인자): 다음 실행과 다른 모듈의 시험이 같은 이미지를 다시 쓴다.
-            String name = new ImageFromDockerfile(NAME, false).withDockerfile(dockerfile).get();
+            String name = NAME_PREFIX + fingerprint(dockerfile).substring(0, 12);
+            if (!exists(name)) {
+                // 지우지 않는다 (둘째 인자): 다음 실행과 다른 모듈의 시험이 같은 이미지를 다시 쓴다.
+                new ImageFromDockerfile(name, false).withDockerfile(dockerfile).get();
+            }
             built = DockerImageName.parse(name).asCompatibleSubstituteFor("postgres");
         }
         return built;
+    }
+
+    /** 그 이름의 이미지가 이 PC 의 Docker 에 이미 있는가. */
+    private static boolean exists(String name) {
+        try {
+            org.testcontainers.DockerClientFactory.instance().client().inspectImageCmd(name).exec();
+            return true;
+        }
+        catch (com.github.dockerjava.api.exception.NotFoundException e) {
+            return false;
+        }
+    }
+
+    private static String fingerprint(Path file) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+        }
+        catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException("데이터베이스의 이미지를 만드는 파일을 읽지 못했습니다: " + file, e);
+        }
+        catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** 지금의 폴더에서 위로 올라가며 저장소의 deploy/db/Dockerfile 을 찾는다 (시험은 모듈의 폴더에서 돈다). */

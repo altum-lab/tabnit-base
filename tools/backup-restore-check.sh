@@ -356,3 +356,80 @@ assert found["check.dump"]["restorable"] is True, "스크립트로 뜬 백업을
 ' || fail "스크립트로 뜬 백업을 화면이 읽지 못했습니다."
 echo "[확인] 화면의 백업과 복원: 뜬 것으로 복원한 상태가 백업한 때와 같고, 앱이 다시 떴고, 감사 기록에 남았습니다."
 
+
+# ── 문서 통합을 켠 설치의 원문의 백업과 복원 (카드 M-09, D2 AD-606) ─────────────────────────────────
+# 같은 설치에서 문서 통합 (30 기능 밖의 여섯째 묶음. 기본은 꺼짐)을 켜 본다. 위의 결과 파일 (합격 기준 5-3)에는 넣지
+# 않는다: 다르면 여기서 실패로 끝난다. 위의 걸음들은 꺼진 채로 돌았다: 꺼져 있으면 지금과 같다는 것을 먼저 본다.
+echo "8) 문서 통합을 켜고 (기본은 꺼짐) 원문의 백업과 복원을 봅니다."
+[ ! -e "$here/documents" ] || fail "문서 통합을 켜지 않았는데 원문의 폴더가 생겼습니다: $here/documents"
+if ls "$here"/backups/*.originals.* >/dev/null 2>&1; then
+  fail "문서 통합을 켜지 않았는데 백업의 곁에 원문의 묶음이 생겼습니다."
+fi
+session_call GET /api/v1/session | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["documentsEnabled"] is False, "문서 통합을 켜지 않았는데 켜져 있다고 답합니다"
+' || fail "꺼져 있는 설치가 문서 통합이 켜져 있다고 답했습니다."
+
+wait_for_app() {
+  local up="no"
+  for _ in $(seq 1 120); do
+    if curl -ksS -o /dev/null --max-time 2 "$base/api/v1/session" 2>/dev/null; then
+      up="yes"
+      break
+    fi
+    sleep 1
+  done
+  [ "$up" = "yes" ] || fail "앱이 2분 안에 뜨지 않았습니다. docker compose logs app 을 확인하세요."
+}
+
+# 원문의 폴더를 앱의 컨테이너에서 앱의 사용자로 다룬다 (설치 스크립트가 원문을 묶고 푸는 길과 같다).
+in_documents() {
+  docker compose -p "$project" --project-directory "$here" -f "$here/compose.yaml" -f "$here/compose.documents.yaml" \
+    --env-file "$here/.env" run --rm --no-deps -T --entrypoint sh app -c "$1"
+}
+
+printf 'TABNIT_DOCUMENTS_ENABLED=true\n' >> "$here/.env"
+install >"$work/install-documents.log" 2>&1 \
+  || { tail -n 20 "$work/install-documents.log" >&2; fail "문서 통합을 켜고 다시 띄우지 못했습니다."; }
+wait_for_app
+sign_in
+session_call GET /api/v1/session | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["documentsEnabled"] is True, "문서 통합을 켰는데 꺼져 있다고 답합니다"
+' || fail "문서 통합을 켠 설치가 꺼져 있다고 답했습니다."
+[ -d "$here/documents" ] || fail "문서 통합을 켰는데 원문의 폴더가 없습니다: $here/documents"
+
+# 지어낸 원문 하나를 앱이 두는 꼴 (폴더 아래의 파일)로 둔다. 앱의 사용자가 그 폴더에 쓸 수 있는지도 함께 본다.
+in_documents 'mkdir -p /app/documents/ab && printf %s 지어낸-원문 > /app/documents/ab/cd' \
+  || fail "앱의 사용자가 원문의 폴더에 쓰지 못했습니다."
+install backup "$here/backups/with-originals.dump" >"$work/backup-documents.log" 2>&1 \
+  || { tail -n 20 "$work/backup-documents.log" >&2; fail "문서 통합을 켠 설치를 백업하지 못했습니다."; }
+[ -s "$here/backups/with-originals.dump" ] && [ -s "$here/backups/with-originals.dump.summary" ] \
+  && [ -s "$here/backups/with-originals.dump.originals.tar" ] && [ -s "$here/backups/with-originals.dump.originals.summary" ] \
+  || fail "백업 파일의 곁에 원문의 묶음이나 그 요약이 없습니다."
+grep -qx 'files=1' "$here/backups/with-originals.dump.originals.summary" \
+  || fail "원문의 묶음의 요약에 원문의 수가 1 이 아닙니다: $(cat "$here/backups/with-originals.dump.originals.summary")"
+
+# 원문을 없애고 복원한다: 원문이 돌아와야 한다.
+in_documents 'rm -r /app/documents/ab' || fail "원문을 치우지 못했습니다."
+TABNIT_RESTORE_CONFIRM=yes install restore "$here/backups/with-originals.dump" >"$work/restore-documents.log" 2>&1 \
+  || { tail -n 20 "$work/restore-documents.log" >&2; fail "문서 통합을 켠 설치를 복원하지 못했습니다."; }
+[ "$(in_documents 'cat /app/documents/ab/cd')" = "지어낸-원문" ] || fail "복원한 뒤에 원문이 돌아오지 않았습니다."
+# 원문의 묶음이 상했으면 아무것도 바꾸기 전에 멈춘다.
+printf 'x' >> "$here/backups/with-originals.dump.originals.tar"
+if TABNIT_RESTORE_CONFIRM=yes install restore "$here/backups/with-originals.dump" >"$work/restore-broken.log" 2>&1; then
+  fail "원문의 묶음이 상했는데 복원했습니다."
+fi
+grep -q "원문의 묶음이 상했습니다" "$work/restore-broken.log" || { tail -n 5 "$work/restore-broken.log" >&2; fail "상한 원문의 묶음을 알리지 않았습니다."; }
+# 화면의 목록은 곁의 파일이 늘어도 그 백업을 그대로 읽는다.
+wait_for_app
+sign_in
+session_call GET /api/v1/backups | python3 -c '
+import json, sys
+found = {backup["name"]: backup for backup in json.load(sys.stdin)["backups"]}
+assert found["with-originals.dump"]["restorable"] is True, "원문의 묶음이 곁에 있는 백업을 화면이 읽지 못합니다: %s" % found.get("with-originals.dump")
+assert not [name for name in found if "originals" in name.replace("with-originals.dump", "")], "원문의 묶음이 백업의 목록에 보입니다"
+' || fail "원문의 묶음이 곁에 있는 백업을 화면이 읽지 못했습니다."
+# 이 사용자가 지울 수 있게 원문의 폴더를 비운다 (앱의 사용자가 만든 것이다).
+in_documents 'rm -rf /app/documents/ab' || true
+echo "[확인] 문서 통합: 꺼져 있을 때는 폴더도 묶음도 없고, 켜면 원문이 백업의 곁에 묶이고 복원하면 돌아옵니다."

@@ -524,3 +524,15 @@ test("서버에 닿지 못하면 그렇다고 알리고 화면이 비지 않는�
   await expect(page.getByRole("alert")).toContainText("서버에 연결하지 못했습니다");
   await expect(page.getByLabel("Pack")).toBeVisible();
 });
+
+test("백업 화면은 문서 통합을 켠 설치에서만 원문을 담지 않는다고 알린다", async ({ page }) => {
+  // 꺼져 있으면 (기본) 백업 화면은 지금과 같다.
+  await page.goto("/backups");
+  await expect(page.getByRole("heading", { name: "백업", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("backups-documents-note")).toHaveCount(0);
+
+  await enabled(page);
+  await page.goto("/backups");
+  await expect(page.getByTestId("backups-documents-note")).toContainText("문서의 원문 파일을 담지 않습니다");
+  await expect(page.getByTestId("backups-documents-note")).toContainText("bash install.sh backup");
+});

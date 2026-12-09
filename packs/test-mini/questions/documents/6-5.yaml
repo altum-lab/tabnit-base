@@ -177,13 +177,283 @@
         "6-5-d 에서 PR-03 의 개정 1 의 확정이 거부됐다. PR-03 의 개정은 그 하나다",
         "D3 8-1절: 판 올리기가 거부하면 개정은 초안으로 남는다. 확정한 개정이 없으므로 유효한 개정이 없다"
       ]
+    },
+    {
+      "id": "6-5-e",
+      "title": "개정 1 의 확정이 만든 판의 변동: 문서의 행과 연결의 행 둘이 모두 추가이고 변동마다 조치가 하나다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/edition",
+      "query": {
+        "editionId": "{pack}|procedure-links|1"
+      },
+      "expect": {
+        "effectiveDate": "2026-02-01",
+        "changes[#]": 3,
+        "changes[*].itemKey": [
+          "PR-01",
+          "PR-01 > 의료사업\\|P-01",
+          "PR-01 > 의료사업\\|P-02"
+        ],
+        "changes[*].kind": [
+          "ADDED",
+          "ADDED",
+          "ADDED"
+        ],
+        "changes[*].primaryEntityId": [
+          "{pack}|절차서|PR-01",
+          "{pack}|절차서|PR-01",
+          "{pack}|절차서|PR-01"
+        ],
+        "changes[*].processing.status": [
+          "PROCESSED",
+          "PROCESSED",
+          "PROCESSED"
+        ],
+        "changes[*].processing.actionCount": [
+          1,
+          1,
+          1
+        ]
+      },
+      "sources": [
+        "scenario.yaml: PR-01 의 개정 1 은 P-01 과 P-02 를 가리킨다. 그 입력 자료의 첫 변경 묶음이다: 담긴 행 셋이 모두 추가다 (D3 6절: 앞 판이 없는 입력 자료의 첫 묶음)",
+        "항목의 키: 문서의 행은 문서의 번호, 연결의 행은 '문서의 번호 > 개체의 식별자에서 Pack 을 뗀 것' (키 안의 세로 막대는 역빗금을 붙여 적는다). 순서는 항목의 키의 글자 코드 순",
+        "규칙 0010 (rules.ttl): 추가이거나 변경인 변동의 변동 대상 가운데 절차서마다 조치 하나. 세 변동 모두 변동 대상에 절차서 PR-01 이 있다 (D3 6절: 행이 만든 모든 개체가 변동 대상이다)",
+        "주 개체는 그 행이 나타내는 개체다: 매핑의 주 개체는 절차서다"
+      ]
+    },
+    {
+      "id": "6-5-e2",
+      "title": "다른 문서 (PR-02)의 개정의 확정이 만든 판의 변동: 그 문서의 것 둘뿐이다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/edition",
+      "query": {
+        "editionId": "{pack}|procedure-links|2"
+      },
+      "expect": {
+        "effectiveDate": "2026-02-01",
+        "changes[#]": 2,
+        "changes[*].itemKey": [
+          "PR-02",
+          "PR-02 > 의료사업\\|P-02"
+        ],
+        "changes[*].kind": [
+          "ADDED",
+          "ADDED"
+        ],
+        "changes[*].primaryEntityId": [
+          "{pack}|절차서|PR-02",
+          "{pack}|절차서|PR-02"
+        ],
+        "changes[*].processing.actionCount": [
+          1,
+          1
+        ]
+      },
+      "sources": [
+        "PR-02 의 개정 1 은 P-02 를 가리킨다. 변경 묶음은 그 문서의 것만 담는다 [AD-599]: PR-01 의 항목은 변동이 아니다"
+      ]
+    },
+    {
+      "id": "6-5-e3",
+      "title": "개정 2 의 확정이 만든 판의 변동: 문서의 행은 변경, 더는 가리키지 않는 개체의 행은 삭제, 그대로인 연결은 변동이 아니다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/edition",
+      "query": {
+        "editionId": "{pack}|procedure-links|3"
+      },
+      "expect": {
+        "effectiveDate": "2026-04-01",
+        "changes[#]": 2,
+        "changes[*].itemKey": [
+          "PR-01",
+          "PR-01 > 의료사업\\|P-02"
+        ],
+        "changes[*].kind": [
+          "CHANGED",
+          "REMOVED"
+        ],
+        "changes[*].processing.actionCount": [
+          1,
+          0
+        ]
+      },
+      "sources": [
+        "PR-01 의 개정 2 는 P-01 만 가리킨다. 문서의 행은 개정 번호가 1 에서 2 로 바뀐다 (변경). P-02 로의 행은 지울 행이다 (삭제). P-01 로의 행은 그대로다: 연결의 행에는 제목과 개정 번호를 적지 않는다 (D3 8-1절)",
+        "규칙 0010 은 추가와 변경에만 걸린다: 삭제의 변동에서는 조치가 나오지 않는다"
+      ]
+    },
+    {
+      "id": "6-5-f",
+      "title": "문서의 행의 변동은 영향 대상이 없다 (절차서에서 사업으로는 영향이 퍼지지 않는다)",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/impact-scopes",
+      "query": {
+        "changeEventId": "{pack}|procedure-links|1|PR-01"
+      },
+      "expect": {
+        "asOfPrevious": "2026-01-31",
+        "asOfEffective": "2026-02-01",
+        "total": 0
+      },
+      "sources": [
+        "변동 대상은 절차서 PR-01 하나다. 관계 '절차서가 다룸'의 영향 방향은 도착에서 출발로다 (ontology.ttl): 절차서 (출발)에서 사업으로 퍼지지 않는다",
+        "변동 이벤트의 id 는 Pack, 입력 자료, 판 번호, 항목의 키를 세로 막대로 이은 것이다 (D7 7절의 보기)"
+      ]
+    },
+    {
+      "id": "6-5-f2",
+      "title": "연결의 행의 변동은 그 사업에서 사업 연계를 따라 퍼진다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/impact-scopes",
+      "query": {
+        "changeEventId": "{pack}|procedure-links|1|PR-01 > 의료사업\\\\\\|P-01"
+      },
+      "expect": {
+        "total": 2,
+        "countsByDepth[*].count": [
+          2
+        ]
+      },
+      "sources": [
+        "변동 대상은 PR-01 과 P-01 이다. P-01 은 P-02 와 P-03 에 사업 연계로 이어져 있다 (data/program-v1.csv: P-01 의 연계는 P-02, P-03 의 연계는 P-01. 영향 방향은 양쪽)",
+        "P-02 를 다루는 절차서는 그때 PR-01 뿐이고 PR-01 은 변동 대상이라 세지 않는다 (PR-02 는 그 뒤의 판에서 생긴다). 영향 대상은 P-02, P-03 둘이고 둘 다 깊이 1 이다"
+      ]
+    },
+    {
+      "id": "6-5-f3",
+      "title": "PR-02 의 연결의 변동은 사업을 거쳐 그 사업을 다루는 다른 절차서 (PR-01)에 닿는다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/impact-scopes",
+      "query": {
+        "changeEventId": "{pack}|procedure-links|2|PR-02 > 의료사업\\\\\\|P-02",
+        "entityId": "{pack}|절차서|PR-01"
+      },
+      "expect": {
+        "total": 3,
+        "targets[#]": 1,
+        "targets[0].entityId": "{pack}|절차서|PR-01",
+        "targets[0].depth": 1
+      },
+      "sources": [
+        "변동 대상은 PR-02 와 P-02 다. P-02 에서: 사업 연계로 P-01 (깊이 1), P-01 에서 P-03 (깊이 2). P-02 를 다루는 절차서 PR-01 (깊이 1: 사업이 바뀌면 그 사업을 다루는 절차서가 영향을 받는다)",
+        "영향 대상은 P-01, P-03, PR-01 셋이다. entityId 로 거르면 PR-01 하나가 나온다 (total 은 거르지 않은 수다)"
+      ]
+    },
+    {
+      "id": "6-5-f4",
+      "title": "개정 2 가 더는 가리키지 않게 된 사업의 변동은 그 사업을 다루는 PR-02 에 닿는다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/impact-scopes",
+      "query": {
+        "changeEventId": "{pack}|procedure-links|3|PR-01 > 의료사업\\\\\\|P-02",
+        "entityId": "{pack}|절차서|PR-02"
+      },
+      "expect": {
+        "asOfPrevious": "2026-03-31",
+        "asOfEffective": "2026-04-01",
+        "total": 3,
+        "targets[#]": 1,
+        "targets[0].depth": 1
+      },
+      "sources": [
+        "변동 대상은 PR-01 과 P-02 다. P-02 에서: P-01 (깊이 1), P-03 (깊이 2), P-02 를 다루는 PR-02 (깊이 1). PR-01 은 변동 대상이라 세지 않는다"
+      ]
+    },
+    {
+      "id": "6-5-g",
+      "title": "조치: 변경된 문서의 행에서 그 절차서를 대상으로 조치 하나가 나오고 기한은 판의 적용일에서 열흘 뒤다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/actions",
+      "query": {
+        "packId": "{pack}",
+        "changeEventId": "{pack}|procedure-links|3|PR-01"
+      },
+      "expect": {
+        "total": 1,
+        "actions[0].ruleNo": "0010",
+        "actions[0].actionText": "바뀐 절차서를 다시 본다",
+        "actions[0].priority": 3,
+        "actions[0].dueDate": "2026-04-11",
+        "actions[0].appliesTo": "CHANGE_TARGET",
+        "actions[0].target.entityId": "{pack}|절차서|PR-01",
+        "actions[0].basis.entity.entityId": "{pack}|절차서|PR-01",
+        "actions[0].basis.inputSourceId": "procedure-links",
+        "actions[0].basis.editionNo": 3,
+        "actions[0].basis.effectiveDate": "2026-04-01"
+      },
+      "sources": [
+        "규칙 0010: 우선순위 3, 기한까지 10일, 대상은 변동 대상인 절차서. 기한은 판의 적용일 2026-04-01 에 10일을 더한 날이다 (D8 6절)",
+        "조치의 근거 조항은 그 변동의 주 개체와 그 판이다 (D3 6절)"
+      ]
+    },
+    {
+      "id": "6-5-g2",
+      "title": "조치는 모두 여섯이고 모두 그 규칙에서 나왔다 (삭제의 변동과 사업의 목록의 변동에서는 나오지 않는다)",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/actions",
+      "query": {
+        "packId": "{pack}"
+      },
+      "expect": {
+        "total": 6,
+        "actions[*].ruleNo": [
+          "0010",
+          "0010",
+          "0010",
+          "0010",
+          "0010",
+          "0010"
+        ],
+        "actions[*].appliesTo": [
+          "CHANGE_TARGET",
+          "CHANGE_TARGET",
+          "CHANGE_TARGET",
+          "CHANGE_TARGET",
+          "CHANGE_TARGET",
+          "CHANGE_TARGET"
+        ],
+        "actions[*].priority": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      "sources": [
+        "절차서의 판의 변동 일곱 가운데 추가와 변경이 여섯이다 (셋, 둘, 하나)",
+        "다른 규칙 (0001 ~ 0003)은 운영지침의 변동이거나 협력기관에 닿는 영향일 때 걸린다: 이 시나리오에는 운영지침도 협력기관도 없다",
+        "사업의 목록의 변동 (둘째 판의 둘, 셋째 판의 하나)의 변동 대상은 사업이다: 규칙 0010 의 대상 (절차서인 변동 대상)이 아니다"
+      ]
+    },
+    {
+      "id": "6-5-h",
+      "title": "변동 이벤트는 모두 열이다: 절차서의 판에서 일곱, 사업의 목록의 판에서 셋",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/change-events",
+      "query": {
+        "packId": "{pack}"
+      },
+      "expect": {
+        "total": 10
+      },
+      "sources": [
+        "절차서: 판 1 에서 셋, 판 2 에서 둘, 판 3 에서 둘",
+        "사업의 목록: 첫 판은 변동을 만들지 않는다 (D3 6절 [AD-148]). 둘째 판에서 P-01 과 P-03 이 바뀌어 둘, 셋째 판에서 P-08 이 더해져 하나"
+      ]
     }
   ],
-  "unwritten": [
-    {
-      "part": "6-5 의 변동, 영향, 조치",
-      "reason": "확정이 만든 판의 변동 이벤트와 그 영향 범위와 조치의 정답: 시험용 Pack 에 절차서를 대상으로 하는 규칙이 없어 조치의 정답이 없다. 변동의 수는 서버의 시험 (DocumentsApiTests)이 본다",
-      "questions": []
-    }
-  ]
+  "unwritten": []
 }

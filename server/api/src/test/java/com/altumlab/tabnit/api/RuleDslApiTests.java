@@ -110,7 +110,8 @@ class RuleDslApiTests {
 		assertThat(loaded.getHeader("Content-Disposition")).contains(packId).contains(".drl");
 		String drl = loaded.getContentAsString(StandardCharsets.UTF_8);
 		assertThat(drl).contains("제품은 이 글을 읽거나 실행하지 않는다");
-		assertThat(drl.lines().filter(line -> line.startsWith("rule \"")).count()).isEqualTo(3);
+		// 시험용 Pack 의 규칙은 넷이다 (0001 ~ 0003 과 절차서의 규칙 0010: 카드 M-19).
+		assertThat(drl.lines().filter(line -> line.startsWith("rule \"")).count()).isEqualTo(4);
 		// 작업 사본이 없으면 DRAFT 는 없다고 답한다. 만들면 그 규칙이다.
 		this.mvc.perform(get("/api/v1/rule-drl-exports").param("packId", packId).param("source", "DRAFT").with(MANAGER))
 			.andExpect(status().isNotFound()).andExpect(jsonPath("$.code", is("RULE_DRAFT_NOT_FOUND")));
@@ -119,7 +120,7 @@ class RuleDslApiTests {
 		String draft = this.mvc
 			.perform(get("/api/v1/rule-drl-exports").param("packId", packId).param("source", "DRAFT").with(MANAGER))
 			.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-		assertThat(draft.lines().filter(line -> line.startsWith("rule \"")).count()).isEqualTo(2);
+		assertThat(draft.lines().filter(line -> line.startsWith("rule \"")).count()).isEqualTo(3);
 		this.mvc.perform(get("/api/v1/rule-drl-exports").param("packId", packId).param("source", "OTHER").with(MANAGER))
 			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.field", is("source")));
 		this.mvc.perform(get("/api/v1/rule-drl-exports").param("packId", "dsl-none").with(MANAGER))

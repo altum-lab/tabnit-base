@@ -6,6 +6,7 @@ import { ActionsPage } from "./pages/ActionsPage";
 import { AuditPage } from "./pages/AuditPage";
 import { ChangesPage } from "./pages/ChangesPage";
 import { ContractPage } from "./pages/ContractPage";
+import { DocumentsPage } from "./pages/DocumentsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { Brand } from "./Brand";
 import { GlobalSearch } from "./GlobalSearch";
@@ -74,6 +75,8 @@ const SCREENS: {
   needs: Permission | null;
   group: string;
   icon: keyof typeof ICONS;
+  // 설정으로 켜는 묶음의 화면. 꺼져 있으면 메뉴에 없다 (문서 통합: 기본은 꺼짐. D2 AD-592).
+  feature?: "documents";
 }[] = [
   { path: "/dashboard", label: "대시보드", element: <DashboardPage />, needs: null, group: "개요", icon: "home" },
   { path: "/changes", label: "변동 감지", element: <ChangesPage />, needs: null, group: "변동 대응", icon: "bolt" },
@@ -84,6 +87,7 @@ const SCREENS: {
   { path: "/rule-workbench", label: "규칙 워크벤치", element: <RuleWorkbenchPage />, needs: "PACK_MANAGE", group: "관계와 정의", icon: "layers" },
   { path: "/glossary", label: "용어 사전", element: <GlossaryPage />, needs: null, group: "관계와 정의", icon: "book" },
   { path: "/contract", label: "데이터 계약", element: <ContractPage />, needs: null, group: "관계와 정의", icon: "book" },
+  { path: "/documents", label: "문서", element: <DocumentsPage />, needs: null, group: "관계와 정의", icon: "book", feature: "documents" },
   { path: "/audit", label: "감사 기록", element: <AuditPage />, needs: "AUDIT_READ", group: "운영", icon: "shield" },
   { path: "/users", label: "사용자", element: <UsersPage />, needs: "USER_MANAGE", group: "운영", icon: "users" },
   { path: "/sources", label: "소스", element: <SourcesPage />, needs: "SYSTEM", group: "운영", icon: "database" },
@@ -273,6 +277,10 @@ export function App() {
   const groups: { name: string; screens: typeof SCREENS }[] = [];
   for (const screen of SCREENS) {
     if (screen.needs && !can(state.session, screen.needs)) {
+      continue;
+    }
+    // 문서 통합이 꺼져 있으면 메뉴가 지금과 같다. 켜져 있는지는 서버가 내 정보의 답에 준다.
+    if (screen.feature === "documents" && !state.session.documentsEnabled) {
       continue;
     }
     const last = groups[groups.length - 1];

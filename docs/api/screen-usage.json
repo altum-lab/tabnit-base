@@ -436,6 +436,56 @@
       ]
     },
     {
+      "path": "/documents",
+      "label": "문서",
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/v1/document"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/document-file"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/document-fragments"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/document-link-decisions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/document-links"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/document-revision-confirmations"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/document-revision-withdrawals"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/document-search"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/documents"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/documents"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/packs"
+        }
+      ]
+    },
+    {
       "path": "/audit",
       "label": "감사 기록",
       "calls": [

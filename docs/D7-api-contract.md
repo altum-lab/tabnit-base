@@ -2189,7 +2189,7 @@ GET /api/v1/verification-results?packId={Pack 의 id}
 
 ## 10-1. 문서 통합
 
-여섯째 묶음의 것이다 [AD-591 ~ AD-600] (카드 M-01 의 설계). **아래 표의 열이 모두 규격 파일에 있고 구현되어 있다** (카드 M-03 ~ M-07): `uploadDocument`, `listDocuments`, `getDocument`, `downloadDocumentFile`, `withdrawDocumentRevision`, `listDocumentFragments`, `listDocumentLinks`, `decideDocumentLink`, `confirmDocumentRevision`, `searchDocuments`. `listDocuments` 의 `stale` 과 상세의 연결, 낡았는가도 구현되어 있다. 화면은 아직 없다 (걸음 1 의 뒤의 조각). 규칙은 D3 8-1절, 테이블은 D5 6-2절, Pack 의 선언은 D6 9-1절이다.
+여섯째 묶음의 것이다 [AD-591 ~ AD-600] (카드 M-01 의 설계). **아래 표의 열이 모두 규격 파일에 있고 구현되어 있다** (카드 M-03 ~ M-07): `uploadDocument`, `listDocuments`, `getDocument`, `downloadDocumentFile`, `withdrawDocumentRevision`, `listDocumentFragments`, `listDocumentLinks`, `decideDocumentLink`, `confirmDocumentRevision`, `searchDocuments`. `listDocuments` 의 `stale` 과 상세의 연결, 낡았는가도 구현되어 있다. 화면 "문서" (`/documents`)가 이 주소들을 부른다 (카드 M-08, [AD-605]): 켜져 있을 때만 메뉴에 보인다. 규칙은 D3 8-1절, 테이블은 D5 6-2절, Pack 의 선언은 D6 9-1절이다.
 
 - **켜고 끔** [AD-592] [AD-600]: 설치 설정 `tabnit.documents.enabled` (환경 변수 `TABNIT_DOCUMENTS_ENABLED`. 기본은 꺼짐). 켜면 원문을 둘 폴더 `tabnit.documents.volume-dir` 를 적어야 앱이 뜬다. 권한의 확인이 먼저다: 꺼져 있어도 로그인하지 않은 요청은 401, 권한이 없는 요청은 403 이다. **꺼져 있으면 아래의 주소는 모두 404 `DOCUMENTS_DISABLED` 로 답하고, 화면의 메뉴에 "문서"가 없다** (대표가 정했다 [AD-599]). 주소는 규격 파일에 늘 있다 (규격은 하나다). 켜져 있는지는 내 정보의 답 (`getSession` 의 `documentsEnabled`)에 싣는다 [AD-604]: 화면이 메뉴를 가리는 데 쓴다.
 - **권한** (새 권한을 더하지 않았다 [AD-600]): 보는 것 (목록, 상세, 검색, 조각, 연결의 목록, 원문 내려받기)은 보기 (`READ`), 올리기와 연결의 확인과 개정의 확정은 판 올리기 (`EDITION_WRITE`: 확정이 판을 만든다). 토큰도 그 권한으로 부른다.

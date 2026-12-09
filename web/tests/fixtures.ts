@@ -58,6 +58,13 @@ export async function apiAs(baseURL: string | undefined, user: { loginId: string
 }
 
 export const test = base.extend<{ request: APIRequestContext }>({
+  // 시험이 끝나면 끼워 넣은 것 (page.route)을 걷는다. 서버의 답을 받아 고쳐 끼우는 (route.fetch) 처리가 시험이 끝난
+  // 뒤에도 돌고 있으면 "route.fetch: Test ended" 가 나고, 그 오류는 다른 시험의 실패로 적힌다 (전체 실행에서만 가끔
+  // 그랬다). 걷을 때 아직 도는 처리의 오류는 버린다: 시험은 이미 끝났다.
+  page: async ({ page }, use) => {
+    await use(page);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  },
   context: async ({ context }, use) => {
     await login(context);
     await use(context);

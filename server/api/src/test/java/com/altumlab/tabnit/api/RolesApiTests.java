@@ -122,6 +122,7 @@ class RolesApiTests {
 				// 백업 (카드 E-36): 모두 시스템 권한이다. 백업은 저장소의 모든 자료다.
 				new Guarded("백업의 목록", get("/api/v1/backups"), operator),
 				new Guarded("지금 백업", post("/api/v1/backups"), operator),
+				new Guarded("모델 자리의 연결 시험", post("/api/v1/document-model-tests"), operator),
 				new Guarded("백업 파일 내려받기", get("/api/v1/backup-files"), operator),
 				new Guarded("백업의 곁의 파일 올리기", json("/api/v1/backup-summary-uploads"), operator),
 				new Guarded("백업 파일 올리기",

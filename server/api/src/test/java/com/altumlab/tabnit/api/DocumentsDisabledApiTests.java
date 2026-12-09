@@ -74,8 +74,12 @@ class DocumentsDisabledApiTests {
 			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
 		this.mvc.perform(get("/api/v1/document-search").param("packId", "아무-Pack").param("q", "글").with(ADMIN)).andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		// 모델 자리의 연결 시험도 문서 통합의 주소다 (카드 M-14).
+		this.mvc.perform(post("/api/v1/document-model-tests").with(ADMIN).with(csrf())).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
 		// 꺼져 있는 것은 내 정보의 답에도 그렇게 실린다: 화면이 메뉴를 가린다.
-		this.mvc.perform(get("/api/v1/session").with(ADMIN)).andExpect(status().isOk()).andExpect(jsonPath("$.documentsEnabled").value(false));
+		this.mvc.perform(get("/api/v1/session").with(ADMIN)).andExpect(status().isOk()).andExpect(jsonPath("$.documentsEnabled").value(false))
+			.andExpect(jsonPath("$.documentModelEnabled").value(false));
 		// 꺼져 있어도 권한이 먼저다: 로그인하지 않으면 401 이다 (주소가 있는지를 알려 주지 않는다).
 		this.mvc.perform(get("/api/v1/documents").param("packId", "아무-Pack")).andExpect(status().isUnauthorized());
 	}

@@ -57,6 +57,7 @@ bash install.sh
 | `TABNIT_SOURCES_SCHEDULE_TICK` | 예약한 수집을 보는 주기 (`30s`, `1m` 의 꼴). 소스에 적은 간격이 찼는지를 이 주기마다 본다. `0` 이면 예약이 돌지 않는다 | 30초 |
 | `TABNIT_MAIL_MOCK_DELIVERY` | `true` 면 알림마다 메일을 모의로 보낸 것으로 적는다 ("모의 발송됨"과 보낸 때). 시스템 운영자가 메뉴의 모의 발송함에서 본다. **실제 메일 서버로 보내는 것은 없다.** 켜기 전에 생긴 알림은 그대로다 | false |
 | `TABNIT_DOCUMENTS_ENABLED` | `true` 면 **문서 통합** (30 기능 밖의 여섯째 묶음)을 켠다: 메뉴에 "문서"가 생기고 문서의 주소가 열린다. 원문 파일은 배포 폴더의 `documents/` 에 쌓인다 (컨테이너는 그대로 둘이다). **적지 않으면 (기본) 화면, API, 컨테이너의 구성이 지금과 같다.** 켜는 법과 백업은 5절 "문서 통합" | false |
+| `TABNIT_DOCUMENTS_MODEL_ENABLED`, `TABNIT_DOCUMENTS_MODEL_BASE_URL`, `TABNIT_DOCUMENTS_MODEL_CHAT_MODEL`, `TABNIT_DOCUMENTS_MODEL_EMBEDDING_MODEL`, `TABNIT_DOCUMENTS_MODEL_TIMEOUT`, `TABNIT_DOCUMENTS_MODEL_ALLOW_SENSITIVE` | 문서 통합의 **모델 자리** (AI 모델을 부르는 자리). 문서 통합을 켠 설치에서만 읽는다. **적지 않으면 (기본) 제품은 모델을 부르지 않는다.** 켜는 법은 5절 "문서 통합"의 "모델 자리" | false, 없음, 없음, 없음, 60s, false |
 
 열쇠가 틀렸거나, 열쇠 없이 `TABNIT_PACK_SIGNATURE_REQUIRED=true` 로 두면 앱이 뜨지 않는다: `bash install.sh logs` 에 까닭이 나온다. 서명 때문에 거부한 변동 피드는 감사 기록에 거부의 코드와 사유의 문구가 남는다.
 
@@ -198,6 +199,9 @@ bash install.sh restore backups/tabnit-날짜-시각.dump
 문서 통합은 30 기능 밖의 여섯째 묶음이다 (문서의 개정을 원문과 함께 올리고, 그 글이 가리키는 개체를 이어 판으로 넘긴다). **기본은 꺼짐이고, 꺼져 있으면 이 절의 것은 아무것도 생기지 않는다.**
 
 - **켠다**: `.env` 에 `TABNIT_DOCUMENTS_ENABLED=true` 한 줄을 더하고 `bash install.sh` 를 다시 실행한다. 스크립트가 배포 폴더에 `documents/` 를 만들고, 설치 구성에 `compose.documents.yaml` 을 겹쳐 띄운다 (원문을 둘 폴더와 켜는 설정뿐이다. 컨테이너는 그대로 둘이다). 메뉴에 "문서"가 생긴다. 끄려면 그 줄을 지우고 다시 실행한다: 올려 둔 문서와 원문은 남고 화면과 주소만 닫힌다.
+- **모델 자리 (기본은 꺼짐)**: 제품이 AI 모델을 부르는 자리다. **켜지 않으면 제품은 모델을 부르지 않고 밖으로 나가는 호출이 없다.** 켜려면 `.env` 에 `TABNIT_DOCUMENTS_MODEL_ENABLED=true`, `TABNIT_DOCUMENTS_MODEL_BASE_URL=주소` (OpenAI 규격의 주소. 예: `http://모델서버:8000/v1`. 망 안의 모델 서버와 밖의 서비스 둘 다 된다), 그리고 `TABNIT_DOCUMENTS_MODEL_CHAT_MODEL=대화의 모델의 이름` 과 `TABNIT_DOCUMENTS_MODEL_EMBEDDING_MODEL=임베딩의 모델의 이름` 가운데 쓰는 것을 적고 `bash install.sh` 를 다시 실행한다. **접속 키는 `.env` 에 적지 않는다**: `source-secrets.env` 에 `TABNIT_DOCUMENTS_MODEL_API_KEY=값` 한 줄로 적는다 (키가 필요 없는 모델 서버면 적지 않는다. 키에는 빈칸과 한글을 쓸 수 없다). 설정이 틀리면 (주소가 없다, 모델의 이름이 없다, 문서 통합이 꺼져 있다) 앱이 뜨지 않고 기록에 까닭이 남는다. 띄운 뒤 시스템 운영자가 `POST /api/v1/document-model-tests` 를 불러 주소, 이름, 키가 맞는지 본다 (정해진 짧은 글만 보낸다. 문서의 글을 보내지 않는다).
+  - **켜면 문서의 글이 그 주소로 나간다** (사람이 모델을 쓰는 기능을 청할 때). 주소가 고객의 망 밖이면 글이 망 밖으로 나간다: 그 주소를 믿을 수 있을 때만 켠다. 제품은 적은 주소 하나만 부르고, 그 주소가 다른 주소로 넘겨 보내도 따라가지 않는다.
+  - **가릴 속성이 있는 Pack 의 문서의 글은 켜도 보내지 않는다.** 모델이 망 안에 있어 보내도 될 때만 `TABNIT_DOCUMENTS_MODEL_ALLOW_SENSITIVE=true` 를 적어 연다.
 - **문서를 올리려면 Pack 이 문서 통합을 선언해야 한다** (Pack 폴더의 `documents.ttl`. Pack 규격서 9-1절). 선언이 없는 Pack 에는 올리지 못한다.
 - `documents/` 폴더는 앱이 쓴다. `backups/` 와 같이 이 스크립트를 부르는 사람의 묶음 (group)으로 앱과 함께 쓴다. **그 묶음이 그 사람만의 것이 아니면 스크립트가 멈추고 알린다** (앱이 쓰지 못하면 문서를 올릴 수 없다): 이 설치만 쓰는 계정으로 실행하거나 `TABNIT_BACKUPS_SHARED_GROUP=yes bash install.sh` 로 연다. 관리자 (root)로 부르면 폴더는 앱만 쓰게 만들어진다. **이 폴더를 읽을 수 있는 사람은 문서의 원문을 모두 읽는다.**
 - **백업**: `bash install.sh backup` 이 백업 파일의 곁에 **원문을 묶은 파일 (`이름.dump.originals.tar`)과 그 요약 (`이름.dump.originals.summary`: 원문의 수와 묶음의 지문)**을 함께 만든다. **넷이 한 벌이다** (`.dump`, `.dump.summary`, `.dump.originals.tar`, `.dump.originals.summary`). 백업할 때마다 그때의 원문 전부를 다시 묶는다: 원문이 많으면 디스크를 그만큼 쓴다. 앱이 내려가 있는 동안 묶으므로 데이터와 원문이 같은 때의 것이다.
@@ -234,6 +238,7 @@ bash install.sh restore backups/tabnit-날짜-시각.dump
 | `tabnit.packs-dir` | Pack 을 둔 폴더 | 컨테이너 안의 `/app/packs` |
 | `tabnit.sources.schedule-tick` | 예약한 수집을 보는 주기. 소스에 적은 간격이 찼는지를 이 주기마다 본다. 0 이면 예약이 돌지 않는다. 설치한 서버에서는 `.env` 의 `TABNIT_SOURCES_SCHEDULE_TICK` 으로 준다 (2절) | 30초 |
 | `tabnit.documents.enabled`, `tabnit.documents.volume-dir` | 문서 통합 (30 기능 밖의 여섯째 묶음)을 켜는가와 원문 파일을 둘 폴더. 설치한 서버에서는 `.env` 의 `TABNIT_DOCUMENTS_ENABLED` 로 켜고 폴더는 스크립트가 정한다 (5절 "문서 통합") | false, 없음 |
+| `tabnit.documents.model.enabled`, `.base-url`, `.chat-model`, `.embedding-model`, `.api-key`, `.timeout`, `.allow-sensitive` | 문서 통합의 모델 자리. 설치한 서버에서는 `.env` 의 `TABNIT_DOCUMENTS_MODEL_*` 과 `source-secrets.env` 의 `TABNIT_DOCUMENTS_MODEL_API_KEY` 로 적는다 (5절 "문서 통합"의 "모델 자리"). 켰는데 문서 통합이 꺼져 있거나 주소나 모델의 이름이 없으면 앱이 뜨지 않고 까닭을 알린다 | false, 없음, 없음, 없음, 없음, 60s, false |
 | `tabnit.mail.mock-delivery` | true 면 알림마다 메일을 모의로 보낸 것으로 적는다. 실제로 보내지 않는다. 설치한 서버에서는 `.env` 의 `TABNIT_MAIL_MOCK_DELIVERY` 로 준다 (2절) | false |
 | `tabnit.pack-load.approval-required` | Pack 을 적재할 때 승인을 요구하는가. 켜면 올린 사람이 적재를 요청하고, Pack 관리 권한이 있는 다른 사람이 승인해야 적재된다. Pack 관리 권한이 있는 사용자가 둘 이상 있어야 한다 | false (요구하지 않는다) |
 | `tabnit.login.max-failures`, `tabnit.login.lock-duration` | 로그인을 몇 번 틀리면 얼마 동안 막는가 | 5번, 15분 |

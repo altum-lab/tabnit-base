@@ -29,6 +29,9 @@ dependencies {
     implementation("org.springframework:spring-jdbc")
     // 기록 (로그). 버전은 Spring Boot 가 관리한다.
     implementation("org.slf4j:slf4j-api")
+    // 모델 자리 (카드 M-14, D2 AD-608): 모델에게 보내는 본문과 답 (JSON)을 쓰고 읽는다. 제품이 이미 쓰는 것이다 (api, link):
+    // 새 구성요소가 아니다. 버전은 Spring Boot 가 관리한다. 모델은 JDK 의 HTTP 클라이언트로 부른다 (새 라이브러리 없음).
+    implementation("tools.jackson.core:jackson-databind")
     // 문서 파일에서 글자를 뽑는 라이브러리 (카드 M-04, D2 AD-601: 새 라이브러리다. 대표가 들이기로 정했다. 모두 Apache-2.0).
     // 이 모듈에서만 쓴다. Spring Boot 가 버전을 관리하지 않아 직접 적는다.
     // Pack 의 문서 통합의 선언 (documents.ttl)을 읽는다 (카드 M-05, D2 AD-602: Jena 를 pack 밖에서 이 모듈도 쓴다. AD-87 을

@@ -553,6 +553,20 @@ class ApiConfiguration implements WebMvcConfigurer {
 				new com.altumlab.tabnit.document.VolumeOriginalStore(java.nio.file.Path.of(volumeDir.strip()))));
 	}
 
+	/**
+	 * 모델 자리 (문서 통합의 기능 6-8, 카드 M-14, D2 AD-608). 기본은 꺼짐이다: 꺼져 있으면 모델을 부르는 것을 만들지 않는다.
+	 * 접속 키는 설치 설정에만 둔다 (설치한 서버에서는 소스의 비밀 값의 파일: 환경 변수 TABNIT_DOCUMENTS_MODEL_API_KEY).
+	 */
+	@Bean
+	DocumentModelSlot documentModelSlot(DocumentIntegration integration, @Value("${tabnit.documents.model.enabled:false}") boolean enabled,
+			@Value("${tabnit.documents.model.base-url:}") String baseUrl, @Value("${tabnit.documents.model.chat-model:}") String chatModel,
+			@Value("${tabnit.documents.model.embedding-model:}") String embeddingModel,
+			@Value("${tabnit.documents.model.api-key:}") String apiKey,
+			@Value("${tabnit.documents.model.timeout:60s}") java.time.Duration timeout,
+			@Value("${tabnit.documents.model.allow-sensitive:false}") boolean allowSensitive) {
+		return DocumentModelSlot.of(enabled, integration.enabled(), baseUrl, chatModel, embeddingModel, apiKey, timeout, allowSensitive);
+	}
+
 	/** 문서 통합의 Pack 의 선언을 문서 모듈과 Pack 의 정의 사이에서 잇는다 (카드 M-05, D6 9-1절). */
 	@Bean
 	DocumentBindings documentBindings(DocumentIntegration integration, com.altumlab.tabnit.core.EntitySearchQuery entitySearchQuery,

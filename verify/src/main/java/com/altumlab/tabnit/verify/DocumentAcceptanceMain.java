@@ -50,8 +50,9 @@ public final class DocumentAcceptanceMain {
     static final List<String> FEATURES = List.of("6-1", "6-2", "6-3", "6-4", "6-5", "6-6", "6-7", "6-8", "6-9", "6-10", "6-11", "6-12",
             "6-13");
 
-    /** 저장된 것을 바꾸는 확인. 읽는 확인을 모두 돌린 뒤에 적힌 차례로 돌린다. */
-    private static final Set<String> MUTATING = Set.of("document-original-removed", "document-upload", "document-post");
+    /** 저장된 것을 바꾸는 확인. 읽는 확인을 모두 돌린 뒤에 적힌 차례로 돌린다. (document-model-calls 는 읽는 확인이다.) */
+    private static final Set<String> MUTATING = Set.of("document-original-removed", "document-upload", "document-post",
+            "document-model-test");
 
     private DocumentAcceptanceMain() {
     }
@@ -247,7 +248,8 @@ public final class DocumentAcceptanceMain {
             List<AcceptanceFile.Check> checks, Map<String, AcceptanceChecks.Outcome> outcomes) throws IOException {
         String packId = pack.getFileName().toString();
         Path work = Files.createTempDirectory("tabnit-documents-acceptance-");
-        try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get())) {
+        try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get());
+                FakeModel model = new FakeModel()) {
             // 제품은 사본을 읽는다. 원문은 이 실행의 임시 폴더에 둔다.
             Path copy = work.resolve("packs").resolve(packId);
             copyFolder(pack, copy);
@@ -262,6 +264,11 @@ public final class DocumentAcceptanceMain {
             // 문서 통합을 켠다 (기본은 꺼짐이다). 30 기능의 실행기는 켜지 않는다.
             settings.put("tabnit.documents.enabled", "true");
             settings.put("tabnit.documents.volume-dir", originals.toString());
+            // 모델 자리를 켠다 (기본은 꺼짐이다). 모델은 이 실행기가 띄운 흉내 낸 모델이다: 실제 모델을 부르지 않는다 (D4 3절).
+            settings.put("tabnit.documents.model.enabled", "true");
+            settings.put("tabnit.documents.model.base-url", model.baseUrl());
+            settings.put("tabnit.documents.model.chat-model", FakeModel.CHAT_MODEL);
+            settings.put("tabnit.documents.model.embedding-model", FakeModel.EMBEDDING_MODEL);
             settings.put("spring.main.banner-mode", "off");
             settings.put("logging.level.root", "WARN");
             // 시각은 고정한다: 조회 시점은 확인마다 준다 (오늘에 기대는 확인이 없다).
@@ -334,10 +341,23 @@ public final class DocumentAcceptanceMain {
                 for (AcceptanceFile.Check check : checks) {
                     AcceptanceChecks.Outcome outcome;
                     try {
-                        outcome = evaluate(check, packId, copy, originals, as, admin);
+                        // 확인에 model: down 이 있으면 그 확인을 돌리는 동안 흉내 낸 모델이 답하지 않는다.
+                        model.down("down".equals(check.body().get("model")));
+                        int before = model.calls().size();
+                        outcome = check.kind().equals("document-model-calls") ? modelCalls(check, model.calls())
+                                : evaluate(check, packId, copy, originals, as, admin);
+                        // expectModelCalls 가 있으면 그 확인을 돌리는 동안 흉내 낸 모델이 받은 호출이 그것과 같아야 한다.
+                        if (!check.kind().equals("document-model-calls") && check.body().get("expectModelCalls") != null
+                                && outcome.passed()) {
+                            List<String> during = model.calls().subList(before, model.calls().size());
+                            outcome = modelCalls(check, during);
+                        }
                     }
                     catch (RuntimeException e) {
                         outcome = AcceptanceChecks.Outcome.broken("확인을 돌리다 오류가 났습니다: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                    }
+                    finally {
+                        model.down(false);
                     }
                     outcomes.put(check.id(), outcome);
                 }
@@ -346,6 +366,16 @@ public final class DocumentAcceptanceMain {
         finally {
             deleteFolder(work);
         }
+    }
+
+    /** 흉내 낸 모델이 받은 호출의 경로가 정답 (expectModelCalls)과 같은가. 차례까지 본다. */
+    static AcceptanceChecks.Outcome modelCalls(AcceptanceFile.Check check, List<String> calls) {
+        if (!(check.body().get("expectModelCalls") instanceof List<?>)) {
+            return AcceptanceChecks.Outcome.broken("expectModelCalls (흉내 낸 모델이 받을 호출의 경로의 목록)가 없습니다.");
+        }
+        List<String> wanted = list(check.body().get("expectModelCalls")).stream().map(String::valueOf).toList();
+        return wanted.equals(calls) ? AcceptanceChecks.Outcome.pass()
+                : AcceptanceChecks.Outcome.fail("흉내 낸 모델이 받은 호출 " + calls + " (정답: " + wanted + ")");
     }
 
     private static AcceptanceChecks.Outcome evaluate(AcceptanceFile.Check check, String packId, Path copy, Path originals,
@@ -361,6 +391,9 @@ public final class DocumentAcceptanceMain {
             case "document-post" -> {
                 return compare(http.postJson(resolve(text(body, "path"), packId), json(resolved(map(body.get("json")), packId))),
                         expectedStatus, expect, packId);
+            }
+            case "document-model-test" -> {
+                return compare(http.postJson("/api/v1/document-model-tests", "{}"), expectedStatus, expect, packId);
             }
             case "document-upload" -> {
                 return compare(http.postForm("/api/v1/documents", fields(map(body.get("upload")), packId), fileName(text(body, "file")),

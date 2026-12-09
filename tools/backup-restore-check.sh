@@ -385,7 +385,7 @@ wait_for_app() {
 # 원문의 폴더를 앱의 컨테이너에서 앱의 사용자로 다룬다 (설치 스크립트가 원문을 묶고 푸는 길과 같다).
 in_documents() {
   docker compose -p "$project" --project-directory "$here" -f "$here/compose.yaml" -f "$here/compose.documents.yaml" \
-    --env-file "$here/.env" run --rm --no-deps -T --entrypoint sh app -c "$1"
+    --env-file "$here/.env" --progress quiet run --rm --no-deps -T --entrypoint sh app -c "$1"
 }
 
 printf 'TABNIT_DOCUMENTS_ENABLED=true\n' >> "$here/.env"

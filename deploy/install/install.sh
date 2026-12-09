@@ -193,7 +193,8 @@ ensure_documents_dir
 # 문서의 원문을 앱의 컨테이너 안에서 다룬다 (앱의 사용자로, 이미지의 tar 로): 서버 PC 의 권한과 tar 의 종류에 기대지 않는다.
 # 앱은 내려가 있어도 된다 (한 번 쓰고 지우는 컨테이너다). 데이터베이스를 기다리지 않는다.
 in_documents() {
-  compose run --rm --no-deps -T --entrypoint "$1" app "${@:2}"
+  # 컨테이너를 만들고 지우는 진행의 줄은 내지 않는다 (명령이 낸 것과 오류는 그대로 나온다).
+  compose --progress quiet run --rm --no-deps -T --entrypoint "$1" app "${@:2}"
 }
 
 # 원문 파일의 수. 세지 못하면 실패한다.

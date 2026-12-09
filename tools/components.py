@@ -369,8 +369,15 @@ def require_base_matches(base, top):
         stages = re.findall(r"^FROM\s+(?:--platform=\S+\s+)?(\S+)", dockerfile.read(), re.M)
     with open(os.path.join(top, "deploy", "install", "compose.yaml"), encoding="utf-8") as compose:
         images = re.findall(r"^\s*image:\s*(\S+)", compose.read(), re.M)
+    # 데이터베이스의 이미지도 우리가 만든다 (deploy/db/Dockerfile: 공식 이미지 위에 확장을 빌드해 넣는다. 카드 M-13).
+    # 그 바탕도 실제로 쓰는 이미지다. 그 파일이 없으면 (옛 구성) 설치 구성에 적힌 이미지가 바탕이다.
+    db_stages = []
+    db_dockerfile = os.path.join(top, "deploy", "db", "Dockerfile")
+    if os.path.isfile(db_dockerfile):
+        with open(db_dockerfile, encoding="utf-8") as dockerfile:
+            db_stages = re.findall(r"^FROM\s+(?:--platform=\S+\s+)?(\S+)", dockerfile.read(), re.M)
     # 실행하는 이미지는 Dockerfile 의 마지막 단계다. 설치 구성에서는 우리 제품의 이미지가 아닌 것이 바탕이다.
-    used = set(stages[-1:]) | {image for image in images if "${" not in image}
+    used = set(stages[-1:]) | set(db_stages[-1:]) | {image for image in images if "${" not in image}
     listed = {image["image"] for image in base}
     if used != listed:
         _fail("바탕 이미지의 표(deploy/base-components.json)가 실제로 쓰는 이미지와 다릅니다. 쓰는 것: "

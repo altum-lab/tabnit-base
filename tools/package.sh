@@ -8,7 +8,7 @@
 #   bash tools/package.sh arm64           애플 실리콘 맥과 ARM 서버용만
 #
 # 만들어지는 것: dist/tabnit-base-<버전>-linux-<CPU>/ (git 에 올리지 않는다)
-#   images/tabnit-base-app.tar, images/postgres.tar   이미지 둘
+#   images/tabnit-base-app.tar, images/tabnit-base-db.tar   이미지 둘 (앱, 데이터베이스: 공식 postgres:18 위에 pgvector 확장)
 #   compose.yaml, install.sh                          설치 구성과 스크립트 (deploy/install 의 것)
 #   compose.documents.yaml                            문서 통합을 켠 설치에서만 겹치는 구성 (기본은 쓰이지 않는다)
 #   packs/                                            저장소의 Pack 들 (가상 데이터)
@@ -84,10 +84,10 @@ for arch in "$@"; do
   require_architecture "tabnit-base-app:$version" "$arch"
   docker save -o "$out/images/tabnit-base-app.tar" "tabnit-base-app:$version"
 
-  echo "2) PostgreSQL 의 이미지를 받습니다."
-  docker pull --quiet --platform "linux/$arch" postgres:18 >/dev/null
-  require_architecture postgres:18 "$arch"
-  docker save -o "$out/images/postgres.tar" postgres:18
+  echo "2) 데이터베이스의 이미지를 만듭니다 (공식 postgres:18 위에 pgvector 확장. deploy/db/Dockerfile)."
+  docker buildx build --platform "linux/$arch" -f "$top/deploy/db/Dockerfile" -t "tabnit-base-db:$version" --load "$top/deploy/db"
+  require_architecture "tabnit-base-db:$version" "$arch"
+  docker save -o "$out/images/tabnit-base-db.tar" "tabnit-base-db:$version"
 
   echo "3) 설치 구성과 Pack 을 담습니다."
   cp "$top/deploy/install/compose.yaml" "$top/deploy/install/compose.documents.yaml" "$top/deploy/install/install.sh" "$out/"
@@ -103,8 +103,8 @@ for arch in "$@"; do
   echo "[확인] $out ($(du -sh "$out" | cut -f1))"
 done
 
-# 다른 CPU 의 PostgreSQL 이미지를 받으면 이 PC 의 postgres:18 이 그것으로 바뀐다. 서버 시험이 같은 이름을 쓰므로
-# 이 PC 의 CPU 의 것으로 되돌려 놓는다.
+# 다른 CPU 의 것을 만들면 이 PC 의 postgres:18 (바탕 이미지)이 그 CPU 의 것으로 바뀔 수 있다. 서버 시험이 그 바탕으로
+# 데이터베이스의 이미지를 만들므로 이 PC 의 CPU 의 것으로 되돌려 놓는다.
 docker pull --quiet postgres:18 >/dev/null
 
 echo "설치하는 법: 폴더를 통째로 서버에 복사한 뒤 그 폴더에서  bash install.sh"

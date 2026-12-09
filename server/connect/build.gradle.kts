@@ -35,6 +35,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     // 시험은 실제 PostgreSQL 에 api 모듈의 스키마 변경 파일을 적용해 돌린다 (D2 AD-10, AD-46).
     testImplementation("org.testcontainers:testcontainers-postgresql")
+    // 시험이 띄우는 데이터베이스의 이미지 (TestDatabaseImage. 카드 M-13).
+    testImplementation(testFixtures(project(":common")))
     // 실제 Oracle (Oracle Database Free)에 붙여 보는 시험 (카드 C-38, D2 AD-563). 평소의 빌드에서는 돌지 않는다:
     // TABNIT_ORACLE_TESTS=yes 를 준 야간 실행에서만 돈다. 버전은 Spring Boot 가 관리한다.
     testImplementation("org.testcontainers:testcontainers-oracle-free")

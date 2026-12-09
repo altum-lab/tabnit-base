@@ -18,7 +18,7 @@
 
 | 파일 | 무엇 |
 |---|---|
-| `images/tabnit-base-app.tar`, `images/postgres.tar` | 컨테이너 이미지 둘 |
+| `images/tabnit-base-app.tar`, `images/tabnit-base-db.tar` | 컨테이너 이미지 둘 (앱, 데이터베이스: 공식 PostgreSQL 18 위에 pgvector 확장을 넣은 것) |
 | `install.sh`, `compose.yaml` | 설치 스크립트와 설치 구성 |
 | `packs/` | 예시 Pack 들 (지어낸 자료). 고객의 Pack 을 여기에 둔다 |
 | `VERSION`, `ARCH`, `SHA256SUMS` | 버전, CPU, 파일의 지문 |

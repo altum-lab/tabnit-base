@@ -50,6 +50,8 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
 	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-postgresql")
+	// 시험이 띄우는 데이터베이스의 이미지 (TestDatabaseImage. 카드 M-13).
+	testImplementation(testFixtures(project(":common")))
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

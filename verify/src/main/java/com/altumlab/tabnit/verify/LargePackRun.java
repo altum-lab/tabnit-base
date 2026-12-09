@@ -56,7 +56,7 @@ final class LargePackRun {
      */
     static Result run(LargePack.Expected expected, Path packsDir, LargeMeasure measure) {
         List<String> lines = new ArrayList<>();
-        try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
+        try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get())) {
             if (measure != null) {
                 database.withCommand(LargeMeasure.databaseCommand());
             }

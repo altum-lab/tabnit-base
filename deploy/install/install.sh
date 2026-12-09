@@ -299,8 +299,8 @@ load_images() {
   done
   docker image inspect "tabnit-base-app:$version" >/dev/null 2>&1 \
     || fail "앱의 이미지(tabnit-base-app:$version)를 읽어 들이지 못했습니다. images/ 의 파일을 확인하세요."
-  docker image inspect postgres:18 >/dev/null 2>&1 \
-    || fail "PostgreSQL 의 이미지(postgres:18)를 읽어 들이지 못했습니다. images/ 의 파일을 확인하세요."
+  docker image inspect "tabnit-base-db:$version" >/dev/null 2>&1 \
+    || fail "데이터베이스의 이미지(tabnit-base-db:$version)를 읽어 들이지 못했습니다. images/ 의 파일을 확인하세요."
 }
 
 # 처음 한 번 .env 를 만든다. 있으면 그대로 쓴다: 데이터베이스는 처음 만든 비밀번호만 안다.

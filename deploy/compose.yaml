@@ -9,8 +9,11 @@ name: tabnit-dev
 
 services:
   db:
-    # 큰 버전을 18 로 고정한다. 서버 시험, 검증 질문 실행, 설치 구성이 모두 같은 것을 쓴다 (D2 AD-363).
-    image: postgres:18
+    # 공식 postgres:18 위에 pgvector 확장을 빌드해 넣은 이미지다 (deploy/db/Dockerfile. 카드 M-13, D2 AD-609).
+    # 큰 버전은 18 이다. 서버 시험, 검증 질문 실행, 설치 구성이 모두 같은 파일로 만든 것을 쓴다 (D2 AD-363).
+    build:
+      context: ./db
+    image: tabnit-base-db:dev
     environment:
       POSTGRES_DB: tabnit
       POSTGRES_USER: tabnit

@@ -144,7 +144,7 @@ public final class VerifyMain {
      */
     private static Run runOnce(Path packs, Path pack, QuestionFile file, QuestionFile checks) {
         String packId = pack.getFileName().toString();
-        try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
+        try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get())) {
             database.start();
             Map<String, Object> settings = new LinkedHashMap<>();
             settings.put("spring.datasource.url", database.getJdbcUrl());

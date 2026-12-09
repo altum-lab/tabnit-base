@@ -7,7 +7,8 @@ name: tabnit
 
 services:
   db:
-    image: postgres:18
+    # 공식 postgres:18 위에 pgvector 확장을 빌드해 넣은 이미지다 (카드 M-13, D2 AD-609). 배포 폴더의 images/ 에 들어 있다.
+    image: tabnit-base-db:${TABNIT_VERSION:?제품의 버전이 없습니다. bash install.sh 로 설치하세요}
     restart: unless-stopped
     environment:
       POSTGRES_DB: tabnit

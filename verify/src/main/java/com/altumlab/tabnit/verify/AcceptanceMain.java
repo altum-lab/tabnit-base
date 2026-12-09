@@ -316,7 +316,7 @@ public final class AcceptanceMain {
             Map<String, Evaluator.Result> baseline, Map<String, AcceptanceChecks.Outcome> outcomes) {
         String packId = pack.getFileName().toString();
         Path copyRoot = null;
-        try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
+        try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get())) {
             // 제품은 사본을 읽는다: 고쳐 다시 적재하는 확인이 저장소의 Pack 을 건드리지 않는다.
             copyRoot = Files.createTempDirectory("tabnit-acceptance-");
             Path copy = copyRoot.resolve(packId);

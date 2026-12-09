@@ -37,6 +37,8 @@ dependencies {
     implementation("org.yaml:snakeyaml")
     // 질문을 돌릴 때마다 빈 PostgreSQL 을 띄운다 (D2 AD-110).
     implementation("org.testcontainers:testcontainers-postgresql")
+    // 실행기가 띄우는 데이터베이스의 이미지 (TestDatabaseImage. 카드 M-13). 실행기는 시험의 도구다.
+    implementation(testFixtures(project(":common")))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.assertj:assertj-core")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

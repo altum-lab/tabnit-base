@@ -26,7 +26,7 @@ final class RulesTestDatabase {
     }
 
     private static DataSource start() {
-        PostgreSQLContainer container = new PostgreSQLContainer(DockerImageName.parse("postgres:18"));
+        PostgreSQLContainer container = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get());
         container.start();
         Flyway.configure()
                 .dataSource(container.getJdbcUrl(), container.getUsername(), container.getPassword())

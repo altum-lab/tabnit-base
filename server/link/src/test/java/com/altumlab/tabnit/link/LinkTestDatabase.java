@@ -18,7 +18,7 @@ final class LinkTestDatabase {
     private static final String MIGRATIONS = "filesystem:../api/src/main/resources/db/migration";
 
     private static final PostgreSQLContainer CONTAINER = new PostgreSQLContainer(
-            DockerImageName.parse("postgres:18"));
+            com.altumlab.tabnit.common.testing.TestDatabaseImage.get());
 
     private static final DataSource DATA_SOURCE = start();
 

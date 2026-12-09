@@ -3378,8 +3378,10 @@
   - 화면은 계산하지 않는다: 서버가 준 값과 차례를 그대로 보인다. 가린 글은 가렸다고 보인다.
   - 권한이 없는 동작의 칸과 단추는 보이지 않는다.
 - 구현 (2026-12-09):
-  - 입력과 출력: `web/src/pages/DocumentsPage.tsx` (목록, 찾기, 올리기), `DocumentDetail.tsx` (상세, 개정, 연결과 글). 메뉴는 `App.tsx` 의 `SCREENS` 의 `feature`. 부르는 주소 열: `listPacks`, `listDocuments`, `searchDocuments`, `uploadDocument`, `getDocument`, `listDocumentLinks`, `decideDocumentLink`, `listDocumentFragments`, `confirmDocumentRevision`, `withdrawDocumentRevision` (원문 내려받기는 링크다).
+  - 입력과 출력: `web/src/pages/DocumentsPage.tsx` (목록, 찾기, 올리기), `DocumentDetail.tsx` (상세, 개정, 연결과 글). 메뉴는 `App.tsx` 의 `SCREENS` 의 `feature`. 부르는 주소 열: `listPacks`, `listDocuments`, `searchDocuments`, `uploadDocument`, `getDocument`, `listDocumentLinks`, `decideDocumentLink`, `listDocumentFragments`, `confirmDocumentRevision`, `withdrawDocumentRevision`, `downloadDocumentFile` (단추로 받고, 서버가 거부하면 그 까닭을 보인다).
   - 예외 처리: 대기, 서버의 거부 (문구 그대로), 연결 실패, 결과 없음을 따로 보인다. 늦게 온 답이 새 답을 덮지 않는다.
+  - 검토 (한 번. 높은 것 없음, 중간 넷): 고친 것은 확정하거나 거둔 뒤에도 열어 둔 연결의 칸에 고치는 단추가 남던 것, "보기"로 적용하지 않은 조건으로 쪽을 넘기던 것, 글에서 찾기의 조회 시점이 목록과 다를 수 있고 보이지 않던 것, 원문 내려받기가 링크라 거부의 까닭이 보이지 않던 것, 올린 뒤에 칸이 남던 것과 앞뒤 빈칸, 조각의 쪽을 빠르게 넘길 때의 늦은 답, 낡았다는 표시의 역할 (오류가 아니라 상태).
+  - **화면 시험의 준비를 고쳤다** (`web/tests/fixtures.ts`): 시험이 끝나면 끼워 넣은 것 (`page.route`)을 걷는다. 전체 실행에서 가끔 하나씩 실패하던 것 (`rule-simulation.spec.ts`, `pack-definition.spec.ts`, `permissions-and-paging.spec.ts`)의 까닭이 이것이었다: 서버의 답을 받아 고쳐 끼우는 처리가 시험이 끝난 뒤에도 돌고 있으면 "route.fetch: Test ended" 가 나고, 그 오류가 다른 시험의 실패로 적혔다.
   - 미진한 내용: (1) **화면 시험은 서버의 답을 끼워 넣어 본다** (`documents.spec.ts`): 시험용 서버는 기본 (꺼짐)으로 뜨므로, 켜진 서버와 화면을 끝까지 잇는 시험이 없다. 꺼져 있을 때의 것 (메뉴, 주소로 열기)은 실제 서버로 본다. (2) 문서 유형을 글자로 적는다 (고르는 목록이 없다). (3) 가리키는 개체를 식별자와 유형과 키로 보인다: 표시 이름이 없고, 관계 지도로 가는 링크가 없다. 손으로 더할 개체도 식별자를 적는다 (개체를 찾아 고르는 칸이 없다). (4) 낡았다는 근거에서 그 변동이나 판으로 가는 길이 없다. (5) 조각의 글에서 근거 위치를 굵게 보이지 않는다. (6) 설명서 (`docs/manual`)에 문서의 절이 없다.
   - 완성도: 기능 6-6 의 화면. 걸음 1 (6-1 ~ 6-6)의 기능이 화면까지 이어졌다.
   - 버전: 올리지 않았다 (30 기능 밖이고 기본은 꺼짐이다).

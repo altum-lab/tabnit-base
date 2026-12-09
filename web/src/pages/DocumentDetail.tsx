@@ -111,6 +111,33 @@ export function DocumentDetail({ documentId, asOf, canWrite, onChanged, onClose 
     }
   }
 
+  // 원문을 받는다. 서버가 거부하면 (가린 값 보기 권한이 없다, 보관한 원문이 없다) 그 까닭을 보인다.
+  async function download(revision: Revision) {
+    setActing({ kind: "running" });
+    try {
+      const { data, error, response } = await api.GET("/api/v1/document-file", {
+        params: { query: { documentId, revisionNo: revision.revisionNo } },
+        parseAs: "blob",
+      });
+      if (!data) {
+        setActing({ kind: "failed", message: messageOf(error, response.status) });
+        return;
+      }
+      const url = URL.createObjectURL(data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = revision.fileName;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      // 주소는 조금 뒤에 지운다 (누르자마자 지우면 브라우저에 따라 저장되지 않는다).
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setActing({ kind: "idle" });
+    } catch {
+      setActing({ kind: "failed", message: CONNECTION_FAILED });
+    }
+  }
+
   async function withdraw(revision: Revision) {
     setActing({ kind: "running" });
     try {
@@ -149,7 +176,7 @@ export function DocumentDetail({ documentId, asOf, canWrite, onChanged, onClose 
               ({detail.value.document.documentType}) 조회 시점 {detail.value.asOf}
             </small>
           </p>
-          <p data-testid="detail-stale" role={detail.value.stale ? "alert" : undefined}>
+          <p data-testid="detail-stale" role="status">
             {detail.value.stale ? (
               <>
                 <Badge tone="warn">낡음</Badge> 이 문서가 가리키는 개체가 개정의 유효 시작일 뒤에 바뀌었습니다. 근거{" "}
@@ -259,12 +286,9 @@ export function DocumentDetail({ documentId, asOf, canWrite, onChanged, onClose 
                   <td>{revision.validFrom}</td>
                   <td>{REVISION_STATUS[revision.status]}</td>
                   <td>
-                    <a
-                      href={`/api/v1/document-file?documentId=${encodeURIComponent(documentId)}&revisionNo=${encodeURIComponent(revision.revisionNo)}`}
-                      download={revision.fileName}
-                    >
-                      {revision.fileName}
-                    </a>
+                    <button type="button" disabled={acting.kind === "running"} onClick={() => void download(revision)}>
+                      {revision.fileName} 내려받기
+                    </button>
                     <br />
                     <small>
                       {EXTRACTION[revision.extraction]}, 조각 {revision.fragmentCount}개
@@ -298,7 +322,15 @@ export function DocumentDetail({ documentId, asOf, canWrite, onChanged, onClose 
             </small>
           </p>
 
-          {revisionNo && <RevisionLinks key={revisionNo} documentId={documentId} revisionNo={revisionNo} canWrite={canWrite} />}
+          {revisionNo && (
+            // 그 개정의 상태가 바뀌면 (확정, 거둠) 연결의 칸을 다시 읽는다: 초안이 아닌 개정에 고치는 단추가 남지 않는다.
+            <RevisionLinks
+              key={`${revisionNo} ${detail.value.revisions.find((revision) => revision.revisionNo === revisionNo)?.status ?? ""}`}
+              documentId={documentId}
+              revisionNo={revisionNo}
+              canWrite={canWrite}
+            />
+          )}
         </>
       )}
     </section>
@@ -313,15 +345,29 @@ function RevisionLinks({ documentId, revisionNo, canWrite }: { documentId: strin
   const [chosen, setChosen] = useState<Record<number, string>>({});
   const [manual, setManual] = useState("");
 
+  // 늦게 온 쪽이 새 쪽을 덮지 않게 한다.
+  const latestFragments = useRef(0);
+  const [moving, setMoving] = useState(false);
+
   const loadFragments = useCallback(
     async (offset: number) => {
+      const turn = ++latestFragments.current;
+      setMoving(true);
       try {
         const { data, error, response } = await api.GET("/api/v1/document-fragments", {
           params: { query: { documentId, revisionNo, offset, limit: FRAGMENT_PAGE } },
         });
-        setFragments(data ? { kind: "loaded", value: data } : { kind: "failed", message: messageOf(error, response.status) });
+        if (turn === latestFragments.current) {
+          setFragments(data ? { kind: "loaded", value: data } : { kind: "failed", message: messageOf(error, response.status) });
+        }
       } catch {
-        setFragments({ kind: "failed", message: CONNECTION_FAILED });
+        if (turn === latestFragments.current) {
+          setFragments({ kind: "failed", message: CONNECTION_FAILED });
+        }
+      } finally {
+        if (turn === latestFragments.current) {
+          setMoving(false);
+        }
       }
     },
     [documentId, revisionNo],
@@ -344,6 +390,7 @@ function RevisionLinks({ documentId, revisionNo, canWrite }: { documentId: strin
     void loadFragments(0);
     return () => {
       current = false;
+      latestFragments.current++;
     };
   }, [documentId, revisionNo, loadFragments]);
 
@@ -527,6 +574,7 @@ function RevisionLinks({ documentId, revisionNo, canWrite }: { documentId: strin
               limit={fragments.value.limit}
               shown={fragments.value.fragments.length}
               onMove={(next) => void loadFragments(next)}
+              disabled={moving}
             />
           </>
         ))}

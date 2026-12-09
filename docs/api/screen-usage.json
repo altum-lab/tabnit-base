@@ -444,7 +444,7 @@
           "path": "/api/v1/document"
         },
         {
-          "method": null,
+          "method": "GET",
           "path": "/api/v1/document-file"
         },
         {

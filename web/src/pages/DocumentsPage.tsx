@@ -57,6 +57,10 @@ function Documents() {
   const [text, setText] = useState("");
   const [searching, setSearching] = useState<Searching>({ kind: "idle" });
   const [selected, setSelected] = useState<string | null>(null);
+  // "보기"로 적용한 조건. 쪽을 넘기거나 다시 읽을 때는 칸에 적다 만 값이 아니라 이것을 보낸다.
+  const applied = useRef({ asOf: "", query: "", staleOnly: false });
+  // 목록이 마지막으로 답한 조회 시점. 글에서 찾기와 상세도 이 날로 본다 (목록을 다시 읽는 동안에도 그대로 둔다).
+  const [answered, setAnswered] = useState("");
   // 늦게 온 답이 새 답을 덮지 않게 한다.
   const latest = useRef(0);
   const latestSearch = useRef(0);
@@ -104,6 +108,9 @@ function Documents() {
         return;
       }
       setListing(data ? { kind: "loaded", list: data } : { kind: "failed", message: messageOf(error, response.status) });
+      if (data) {
+        setAnswered(data.asOf);
+      }
     } catch {
       if (turn === latest.current) {
         setListing({ kind: "failed", message: CONNECTION_FAILED });
@@ -111,21 +118,29 @@ function Documents() {
     }
   }, []);
 
-  function choose(next: string) {
-    setPackId(next);
+  // 칸에 적은 조건을 적용해 첫 쪽부터 읽는다. 앞의 조건으로 찾은 글은 치운다 (조회 시점이 달라졌을 수 있다).
+  function apply(pack: string) {
+    applied.current = { asOf, query, staleOnly };
     setOffset(0);
-    setSelected(null);
     setSearching({ kind: "idle" });
     latestSearch.current++;
-    void load(next, asOf, query, staleOnly, 0);
+    void load(pack, asOf, query, staleOnly, 0);
+  }
+
+  function choose(next: string) {
+    setPackId(next);
+    setSelected(null);
+    setAnswered("");
+    apply(next);
   }
 
   // 마지막에 본 Pack 으로 연다 (카드 D-33).
   useLastPack(packId, packs.kind === "loaded" ? packs.packs : null, (last) => choose(last));
 
+  // 적용한 조건 그대로 그 자리를 다시 읽는다.
   function refresh(from = offset) {
     setOffset(from);
-    void load(packId, asOf, query, staleOnly, from);
+    void load(packId, applied.current.asOf, applied.current.query, applied.current.staleOnly, from);
   }
 
   async function search(from: number) {
@@ -133,7 +148,8 @@ function Documents() {
     setSearching({ kind: "loading" });
     try {
       const { data, error, response } = await api.GET("/api/v1/document-search", {
-        params: { query: { packId, q: text, ...(asOf ? { asOf } : {}), offset: from, limit: PAGE } },
+        // 목록이 답한 조회 시점으로 찾는다: 목록과 찾은 글이 같은 날의 것이다.
+        params: { query: { packId, q: text, ...(answered ? { asOf: answered } : {}), offset: from, limit: PAGE } },
       });
       if (turn !== latestSearch.current) {
         return;
@@ -160,7 +176,7 @@ function Documents() {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            refresh(0);
+            apply(packId);
           }}
         >
           <p>
@@ -281,6 +297,9 @@ function Documents() {
           {searching.kind === "failed" && <p role="alert">{searching.message}</p>}
           {searching.kind === "loaded" && (
             <section aria-label="찾은 글">
+              <p data-testid="search-as-of">
+                조회 시점 <strong>{searching.result.asOf}</strong> 에 유효한 개정의 글에서 찾은 것입니다.
+              </p>
               {searching.result.hits.length === 0 ? (
                 <p data-testid="search-none">
                   {searching.result.total === 0 ? `'${searching.result.q}' 이(가) 든 글이 없습니다.` : "이 자리에는 찾은 것이 없습니다."}
@@ -316,6 +335,7 @@ function Documents() {
 
       {packId && canWrite && (
         <Upload
+          key={packId}
           packId={packId}
           onUploaded={(documentId) => {
             refresh();
@@ -333,7 +353,7 @@ function Documents() {
         <DocumentDetail
           key={selected}
           documentId={selected}
-          asOf={listing.kind === "loaded" ? listing.list.asOf : asOf}
+          asOf={answered}
           canWrite={canWrite}
           onChanged={() => refresh()}
           onClose={() => setSelected(null)}
@@ -366,6 +386,7 @@ function Upload({ packId, onUploaded }: { packId: string; onUploaded: (documentI
   const [validFrom, setValidFrom] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [state, setState] = useState<Uploading>({ kind: "idle" });
+  const fileInput = useRef<HTMLInputElement>(null);
 
   async function upload() {
     if (!file) {
@@ -378,11 +399,12 @@ function Upload({ packId, onUploaded }: { packId: string; onUploaded: (documentI
         body: { packId, documentType, documentNo, title, revisionNo, validFrom, file: file.name },
         bodySerializer() {
           const form = new FormData();
+          // 앞뒤 빈칸은 떼고 보낸다 (서버는 빈칸이 붙은 값을 받지 않는다).
           form.append("packId", packId);
-          form.append("documentType", documentType);
-          form.append("documentNo", documentNo);
-          form.append("title", title);
-          form.append("revisionNo", revisionNo);
+          form.append("documentType", documentType.trim());
+          form.append("documentNo", documentNo.trim());
+          form.append("title", title.trim());
+          form.append("revisionNo", revisionNo.trim());
           form.append("validFrom", validFrom);
           form.append("file", file);
           return form;
@@ -390,6 +412,13 @@ function Upload({ packId, onUploaded }: { packId: string; onUploaded: (documentI
       });
       if (data) {
         setState({ kind: "done", documentId: data.document.documentId });
+        // 올린 값은 비운다: 한 번 더 누르면 같은 개정이 겹친다고 거부된다. 유형과 번호는 다음 개정을 올릴 때 다시 쓴다.
+        setRevisionNo("");
+        setValidFrom("");
+        setFile(null);
+        if (fileInput.current) {
+          fileInput.current.value = "";
+        }
         onUploaded(data.document.documentId);
       } else {
         setState({ kind: "failed", message: messageOf(error, response.status) });
@@ -439,6 +468,7 @@ function Upload({ packId, onUploaded }: { packId: string; onUploaded: (documentI
           <label htmlFor="upload-file">원문</label>{" "}
           <input
             id="upload-file"
+            ref={fileInput}
             type="file"
             accept=".txt,.md,.pdf,.docx,.hwp,.hwpx"
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}

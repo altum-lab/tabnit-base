@@ -107,28 +107,10 @@ class DocumentsApiTests {
 				""".formatted(packId);
 	}
 
-	/** 사본의 온톨로지에 더하는 것: 문서의 유형과 그 속성, 문서가 개체를 가리키는 관계 유형. */
-	private static final String ONTOLOGY_MORE = """
-
-			ex:절차서 a owl:Class ;
-			    rdfs:label "절차서" ;
-			    tabnit:displayNameProperty ex:절차서제목 .
-			ex:절차서제목 a owl:DatatypeProperty ;
-			    rdfs:label "절차서 제목" ;
-			    rdfs:domain ex:절차서 ;
-			    rdfs:range  xsd:string .
-			ex:절차서개정 a owl:DatatypeProperty ;
-			    rdfs:label "절차서 개정" ;
-			    rdfs:domain ex:절차서 ;
-			    rdfs:range  xsd:string .
-			ex:절차서가다룸 a owl:ObjectProperty ;
-			    rdfs:label "절차서가 다룸" ;
-			    rdfs:domain ex:절차서 ;
-			    rdfs:range  ex:의료사업 ;
-			    tabnit:impactDirection tabnit:TargetToSource .
-			""";
-
-	/** 사본에 더하는 매핑: 확정된 연결의 표를 읽는 입력 자료 (D6 9-1절). */
+	/**
+	 * 사본에 두는 매핑: 확정된 연결의 표를 읽는 입력 자료 (D6 9-1절). 시험용 Pack 의 것과 같은 꼴이다 (시험이 이 글을 고쳐
+	 * 틀린 매핑을 만든다: Pack 의 파일의 띄어쓰기에 기대지 않게 여기에 따로 적는다).
+	 */
 	private static String mapping(String packId) {
 		return """
 				@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
@@ -155,24 +137,37 @@ class DocumentsApiTests {
 				""".formatted(packId);
 	}
 
-	/** 시험용 Pack 의 사본을 만들고 문서 통합의 것 (유형, 관계 유형, 매핑)을 더한다. 적재하지 않는다. */
-	private static Path copyWithDocuments(Path parent, String packId, java.util.function.UnaryOperator<String> change) throws IOException {
-		return copyWithDocuments(parent, packId, change, mapping(packId));
+	/**
+	 * 시험용 Pack 의 사본을 만든다. 적재하지 않는다. 시험용 Pack 에는 문서의 유형과 매핑과 선언이 들어 있다: 매핑과 선언은
+	 * 준 글로 바꿔 둔다 (선언이 null 이면 선언 파일을 치운다).
+	 */
+	private static Path copyWithDocuments(Path parent, String packId, java.util.function.UnaryOperator<String> change, String mapping,
+			String declaration) throws IOException {
+		Path copy = PackCopies.copyInto(parent, packId, change);
+		Files.writeString(copy.resolve("mappings/procedure-links.ttl"), mapping, StandardCharsets.UTF_8);
+		if (declaration == null) {
+			Files.deleteIfExists(copy.resolve(DocumentBindings.FILE));
+		}
+		else {
+			Files.writeString(copy.resolve(DocumentBindings.FILE), declaration, StandardCharsets.UTF_8);
+		}
+		return copy;
 	}
 
-	private static Path copyWithDocuments(Path parent, String packId, java.util.function.UnaryOperator<String> change, String mapping)
-			throws IOException {
-		Path copy = PackCopies.copyInto(parent, packId,
-				text -> text.contains("ex:운영지침 a owl:Class") ? change.apply(text) + ONTOLOGY_MORE : change.apply(text));
-		Files.writeString(copy.resolve("mappings/procedure-links.ttl"), mapping, StandardCharsets.UTF_8);
+	/** 시험용 Pack 의 사본을 선언과 함께 적재한다: 적재한 뒤에 api 가 하는 것 (선언을 읽힌다)을 그대로 한다. */
+	private Path declared(String packId, java.util.function.UnaryOperator<String> change) throws IOException {
+		Path copy = copyWithDocuments(this.temp.resolve(String.valueOf(System.nanoTime())), packId, change, mapping(packId),
+				declaration(packId));
+		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(copy, java.time.Instant.parse("2026-07-01T00:00:00Z"));
+		assertThat(this.bindings.refresh(this.definitions.find(packId).orElseThrow(), copy, java.time.Instant.parse("2026-07-01T00:00:00Z")))
+			.isEmpty();
 		return copy;
 	}
 
 	/** 사본을 그 매핑과 그 선언으로 적재하고, 선언을 읽힌 알림의 문구를 돌려준다. */
 	private List<String> declaredWith(String packId, String mapping, String declaration) throws IOException {
-		Path copy = copyWithDocuments(this.temp.resolve(String.valueOf(System.nanoTime())), packId, text -> text, mapping);
+		Path copy = copyWithDocuments(this.temp.resolve(String.valueOf(System.nanoTime())), packId, text -> text, mapping, declaration);
 		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(copy, java.time.Instant.parse("2026-07-01T00:00:00Z"));
-		Files.writeString(copy.resolve(DocumentBindings.FILE), declaration, StandardCharsets.UTF_8);
 		return this.bindings.refresh(this.definitions.find(packId).orElseThrow(), copy, java.time.Instant.parse("2026-07-01T00:00:00Z"))
 			.stream().map(com.altumlab.tabnit.pack.PackWarning::message).toList();
 	}
@@ -184,16 +179,6 @@ class DocumentsApiTests {
 
 	private static String declarationWithoutRevision(String packId) {
 		return declaration(packId).replace("    doc:revisionProperty ex:절차서개정 ;\n", "");
-	}
-
-	/** 시험용 Pack 의 사본을 선언과 함께 적재한다: 적재한 뒤에 api 가 하는 것 (선언을 읽힌다)을 그대로 한다. */
-	private Path declared(String packId, java.util.function.UnaryOperator<String> change) throws IOException {
-		Path copy = copyWithDocuments(this.temp.resolve(String.valueOf(System.nanoTime())), packId, change);
-		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(copy, java.time.Instant.parse("2026-07-01T00:00:00Z"));
-		Files.writeString(copy.resolve(DocumentBindings.FILE), declaration(packId), StandardCharsets.UTF_8);
-		assertThat(this.bindings.refresh(this.definitions.find(packId).orElseThrow(), copy, java.time.Instant.parse("2026-07-01T00:00:00Z")))
-			.isEmpty();
-		return copy;
 	}
 
 	MockMvc mvc;
@@ -451,7 +436,8 @@ class DocumentsApiTests {
 		Path packs = Files.createDirectory(this.temp.resolve("packs"));
 		PackLoading loading = new PackLoading(this.dataSource, this.clock, packs.toString(), this.processing).withDocumentBindings(this.bindings);
 		String packId = "doc-api-declare";
-		Path copy = copyWithDocuments(packs, packId, text -> text);
+		String good = mapping(packId);
+		Path copy = copyWithDocuments(packs, packId, text -> text, good, null);
 		byte[] content = "글".getBytes(StandardCharsets.UTF_8);
 
 		// 선언이 없는 Pack: 적재는 되고, 문서는 올리지 못한다.
@@ -460,9 +446,9 @@ class DocumentsApiTests {
 			.andExpect(jsonPath("$.code").value("DOCUMENT_BINDING_MISSING"));
 
 		// 틀린 선언: 없는 유형, 없는 입력 자료, 맞지 않는 관계 유형. 적재는 되고 (버전을 올렸다) 까닭을 모두 알린다.
-		Files.writeString(copy.resolve(DocumentBindings.FILE), declaration(packId).replace("\"procedure-links\"", "\"없는-자료\"")
-			.replace("ex:절차서가다룸", "ex:사업참여").replace("doc:name ex:사업명", "doc:name ex:기관명"), StandardCharsets.UTF_8);
-		copyWithDocuments(packs, packId, text -> text.replace("rdfs:label \"운영지침\"", "rdfs:label \"운영 지침\""));
+		copyWithDocuments(packs, packId, text -> text.replace("rdfs:label \"운영지침\"", "rdfs:label \"운영 지침\""), good,
+				declaration(packId).replace("\"procedure-links\"", "\"없는-자료\"").replace("ex:절차서가다룸", "ex:사업참여")
+					.replace("doc:name ex:사업명", "doc:name ex:기관명"));
 		com.altumlab.tabnit.pack.PackLoadResult rejected = loading.load(packId);
 		assertThat(rejected.outcome()).isEqualTo(com.altumlab.tabnit.pack.PackLoadResult.Outcome.UPDATED);
 		assertThat(rejected.warnings()).filteredOn(warning -> warning.file().equals(DocumentBindings.FILE))
@@ -473,18 +459,17 @@ class DocumentsApiTests {
 			.andExpect(jsonPath("$.code").value("DOCUMENT_BINDING_MISSING"));
 
 		// 가릴 속성은 식별자로도 이름으로도 쓸 수 없다 (대표가 정했다).
-		Files.writeString(copy.resolve(DocumentBindings.FILE),
-				declaration(packId).replace("doc:identifier doc:entityKey", "doc:identifier doc:entityKey , ex:연간목표인원"), StandardCharsets.UTF_8);
 		String label = "    rdfs:label \"연간 목표 인원\" ;";
-		copyWithDocuments(packs, packId, text -> text.replace(label, label + "\n    tabnit:sensitive true ;"));
+		copyWithDocuments(packs, packId, text -> text.replace(label, label + "\n    tabnit:sensitive true ;"), good,
+				declaration(packId).replace("doc:identifier doc:entityKey", "doc:identifier doc:entityKey , ex:연간목표인원"));
 		assertThat(loading.load(packId).warnings()).extracting(com.altumlab.tabnit.pack.PackWarning::message)
 			.anyMatch(message -> message.contains("연간목표인원") && message.contains("가릴 속성"));
-		Files.writeString(copy.resolve(DocumentBindings.FILE), declaration(packId), StandardCharsets.UTF_8);
 
 		// 맞는 선언: 알림이 없고 올릴 수 있다. 선언에 없는 문서 유형은 거부한다. (가릴 속성의 표시는 그대로 둔다: 끄는 적재는
 		// 가린 값 보기 권한이 있어야 한다.)
 		java.util.function.UnaryOperator<String> sensitive = text -> text.replace(label, label + "\n    tabnit:sensitive true ;");
-		copyWithDocuments(packs, packId, text -> sensitive.apply(text).replace("rdfs:label \"운영지침\"", "rdfs:label \"운영 지침\""));
+		copyWithDocuments(packs, packId, text -> sensitive.apply(text).replace("rdfs:label \"운영지침\"", "rdfs:label \"운영 지침\""), good,
+				declaration(packId));
 		assertThat(loading.load(packId).warnings()).noneMatch(warning -> warning.file().equals(DocumentBindings.FILE));
 		upload(packId, "절차서", "PR-01", "절차서", "1", "2026-02-01", content, WRITER).andExpect(status().isCreated());
 		upload(packId, "의료사업", "PR-02", "절차서", "1", "2026-02-01", content, WRITER).andExpect(status().isBadRequest())
@@ -496,8 +481,8 @@ class DocumentsApiTests {
 		assertThat(this.bindings.required(this.definitions.find(packId).orElseThrow(), "절차서").targets().get(0).names()).isEmpty();
 
 		// 선언 파일을 치우고 다시 적재하면 선언이 없어진다.
-		Files.delete(copy.resolve(DocumentBindings.FILE));
-		copyWithDocuments(packs, packId, text -> sensitive.apply(text).replace("rdfs:label \"운영지침\"", "rdfs:label \"운영  지침\""));
+		copyWithDocuments(packs, packId, text -> sensitive.apply(text).replace("rdfs:label \"운영지침\"", "rdfs:label \"운영  지침\""), good,
+				null);
 		loading.load(packId);
 		upload(packId, "절차서", "PR-03", "절차서", "1", "2026-02-01", content, WRITER).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.code").value("DOCUMENT_BINDING_MISSING"));

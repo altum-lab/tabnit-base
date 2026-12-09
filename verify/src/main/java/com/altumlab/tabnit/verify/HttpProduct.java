@@ -99,6 +99,56 @@ final class HttpProduct implements Product {
         return postFile(path, packId, inputSourceId, effectiveDate, fileName, content, Map.of());
     }
 
+    /**
+     * 여러 조각의 요청 (multipart)으로 글자 값들과 파일 하나를 보낸다 (문서 통합의 올리기). 값은 준 차례로 싣는다.
+     *
+     * @param fileName 파일의 이름. 끝의 글자로 파일의 종류를 가린다: 영문자, 숫자, 점, 밑줄, 붙임표만 남긴다
+     */
+    Reply postForm(String path, Map<String, String> fields, String fileName, byte[] content) {
+        String boundary = "----tabnit-verify-boundary";
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        try {
+            for (Map.Entry<String, String> field : fields.entrySet()) {
+                body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field.getKey() + "\"\r\n\r\n"
+                        + field.getValue() + "\r\n").getBytes(StandardCharsets.UTF_8));
+            }
+            String safeName = fileName.replaceAll("[^A-Za-z0-9._-]", "_");
+            body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + safeName
+                    + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            body.write(content);
+            body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return send("POST", path, "multipart/form-data; boundary=" + boundary, body.toByteArray());
+    }
+
+    /** 답의 상태와 본문의 바이트 그대로. */
+    record Bytes(int status, byte[] body) {
+    }
+
+    /** 주소 하나를 묻고 본문을 바이트 그대로 받는다 (원문 내려받기). */
+    Bytes getBytes(String pathAndQuery) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(this.base + pathAndQuery)).GET();
+        if (!this.cookies.isEmpty()) {
+            StringBuilder header = new StringBuilder();
+            this.cookies.forEach((name, value) -> header.append(header.isEmpty() ? "" : "; ").append(name).append('=').append(value));
+            request.header("Cookie", header.toString());
+        }
+        try {
+            HttpResponse<byte[]> response = this.client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+            return new Bytes(response.statusCode(), response.body());
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException("제품에 연결하지 못했습니다: GET " + pathAndQuery, e);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("제품의 답을 기다리다 멈췄습니다: GET " + pathAndQuery, e);
+        }
+    }
+
     private Reply postFile(String path, String packId, String inputSourceId, LocalDate effectiveDate, String fileName,
             byte[] content, Map<String, String> more) {
         String boundary = "----tabnit-verify-boundary";

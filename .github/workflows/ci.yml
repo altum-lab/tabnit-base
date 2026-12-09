@@ -125,6 +125,22 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준의 시험 (M-10, AD-607). 30 기능의 것과 따로 돌고 따로 센다:
+      # 문서 통합을 켠 제품에 묻는다. 위의 "기능 30개 가운데 통과" 는 이것으로 바뀌지 않는다.
+      - name: 문서 통합의 합격 기준의 시험
+        if: hashFiles('verify/documents.sh') != ''
+        run: bash verify/documents.sh
+
+      - name: 문서 통합의 합격 기준의 시험 보고
+        if: always() && hashFiles('verify/build/documents-acceptance-report.txt') != ''
+        run: |
+          {
+            echo "## 문서 통합의 합격 기준의 시험 (여섯째 묶음)"
+            echo '```'
+            cat verify/build/documents-acceptance-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 시험 결과 올리기
         if: failure() && hashFiles('server/gradlew') != ''
         uses: actions/upload-artifact@v7

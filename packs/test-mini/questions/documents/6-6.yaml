@@ -1,0 +1,214 @@
+# 시험용 Pack 의 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준의 정답: 기능 6-6. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/documents.sh 가 읽는다 (30 기능의 bash verify/acceptance.sh 는 이 폴더를 읽지 않는다).
+#
+# 정답은 questions/documents/scenario.yaml 의 차례와 지어낸 문서의 글 (data/), 입력 파일 (data/program-v*.csv)에서 문서의
+# 규칙 (D3 8-1절, D6 9-1절)으로 손으로 따져 적은 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다. 확인마다 sources 에 무엇에서
+# 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다.
+# confirmed 가 없다: 모두 초안이다. 대표가 입력과 정답을 확정하면 그 날을 적는다 (D4 4절).
+{
+  "feature": "6-6",
+  "title": "문서 검색과 화면",
+  "criterion": "목록·상세·검색의 건수와 순서가 정답과 일치. 낡은 문서가 조회 시점에 따라 정답과 일치",
+  "scenario": "documents",
+  "users": [],
+  "checks": [
+    {
+      "id": "6-6-a",
+      "title": "목록의 건수와 순서 (문서 번호 순)",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/documents",
+      "query": {
+        "packId": "{pack}",
+        "asOf": "2026-12-31"
+      },
+      "expect": {
+        "total": 3,
+        "documents[*].documentNo": [
+          "PR-01",
+          "PR-02",
+          "PR-03"
+        ],
+        "documents[*].linkCount": [
+          1,
+          1,
+          0
+        ]
+      },
+      "sources": [
+        "scenario.yaml: 문서는 PR-01, PR-02, PR-03 셋이다. 순서는 문서 번호의 글자 코드 순",
+        "2026-12-31 에 유효한 연결: PR-01 은 개정 2 의 P-01 하나, PR-02 는 P-02 하나, PR-03 은 확정한 개정이 없어 0"
+      ]
+    },
+    {
+      "id": "6-6-b",
+      "title": "글자 \"감염병\"으로 찾으면 조회 시점 2026-03-15 에는 PR-01 의 개정 1 의 셋째 조각이 나온다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document-search",
+      "query": {
+        "packId": "{pack}",
+        "q": "감염병",
+        "asOf": "2026-03-15"
+      },
+      "expect": {
+        "total": 1,
+        "hits[*].documentNo": [
+          "PR-01"
+        ],
+        "hits[0].revisionNo": "1",
+        "hits[0].fragmentSeq": 3,
+        "hits[0].matchStart": 0,
+        "hits[0].matchEnd": 3,
+        "hits[0].snippet": "감염병 대응 교육 사업과 함께 본다."
+      },
+      "sources": [
+        "questions/documents/data/PR-01-r1.txt 5행 (셋째 조각)에만 \"감염병\"이 있다. 2026-03-15 에 유효한 PR-01 의 개정은 1 이다 (6-2-b)",
+        "PR-02 와 PR-03 의 글에는 \"감염병\"이 없다"
+      ]
+    },
+    {
+      "id": "6-6-b2",
+      "title": "조회 시점 2026-04-02 에는 나오지 않는다 (그 날 유효한 개정 2 의 글에는 없다)",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document-search",
+      "query": {
+        "packId": "{pack}",
+        "q": "감염병",
+        "asOf": "2026-04-02"
+      },
+      "expect": {
+        "total": 0,
+        "hits[#]": 0
+      },
+      "sources": [
+        "questions/documents/data/PR-01-r2.txt 에는 \"감염병\"이 없다. 2026-04-02 에 유효한 PR-01 의 개정은 2 다"
+      ]
+    },
+    {
+      "id": "6-6-c",
+      "title": "P-01 의 속성이 바뀐 날의 전날 (2026-02-28)에는 PR-01 이 낡지 않았다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-02-28"
+      },
+      "expect": {
+        "stale": false,
+        "staleReasonTotal": 0
+      },
+      "sources": [
+        "data/program-v2.csv 의 적용일은 2026-03-01 이다: 그 앞에는 PR-01 이 가리키는 P-01, P-02 의 값이 개정 1 의 유효 시작일 (2026-02-01) 뒤에 바뀐 것이 없다"
+      ]
+    },
+    {
+      "id": "6-6-c2",
+      "title": "P-01 의 연간 목표 인원이 바뀐 날 (2026-03-01)부터 PR-01 은 낡은 문서이고 근거가 그 속성과 그 날이다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-03-01"
+      },
+      "expect": {
+        "stale": true,
+        "document.stale": true,
+        "staleReasonTotal": 2,
+        "staleReasons[*].changedOn": [
+          "2026-03-01",
+          "2026-03-01"
+        ],
+        "staleReasons[*].entityId": [
+          "{pack}|의료사업|P-01",
+          "{pack}|의료사업|P-01"
+        ],
+        "staleReasons[*].kind": [
+          "ATTRIBUTE",
+          "ATTRIBUTE"
+        ],
+        "staleReasons[*].name": [
+          "연간목표인원",
+          "연간목표인원"
+        ],
+        "staleReasons[*].change": [
+          "ENDED",
+          "STARTED"
+        ]
+      },
+      "sources": [
+        "data/program-v1.csv 2행: P-01 의 연간목표인원 1,200. data/program-v2.csv 2행: 1,500 (적용일 2026-03-01). 앞 값이 그 날로 끝나고 새 값이 그 날부터 유효하다: 근거 둘",
+        "P-02 는 두 판에서 같다. P-03 은 바뀌었지만 PR-01 의 개정 1 이 가리키지 않는다",
+        "D3 8-1절: 유효기간의 시작일이나 종료일이 개정의 유효 시작일 (2026-02-01)보다 뒤이고 조회 시점과 같거나 앞인 것. 근거의 차례는 바뀐 날, 개체, 이름 (같으면 끝난 것이 먼저: 글자 코드 순 ENDED < STARTED)"
+      ]
+    },
+    {
+      "id": "6-6-c3",
+      "title": "개정 2 의 유효 시작일 (2026-04-01)부터는 낡지 않았다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-04-01"
+      },
+      "expect": {
+        "stale": false,
+        "staleReasonTotal": 0,
+        "document.effectiveRevision.revisionNo": "2"
+      },
+      "sources": [
+        "2026-04-01 부터 유효한 개정 2 의 유효 시작일 뒤에는 P-01 이 바뀐 것이 없다 (2026-03-01 의 변경은 그 앞이다)"
+      ]
+    },
+    {
+      "id": "6-6-c4",
+      "title": "바뀌지 않은 개체만 가리키는 PR-02 는 낡지 않았다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-02",
+        "asOf": "2026-12-31"
+      },
+      "expect": {
+        "stale": false
+      },
+      "sources": [
+        "PR-02 는 P-02 를 가리킨다. data/program-v1.csv 와 data/program-v2.csv 의 P-02 의 행이 같다"
+      ]
+    },
+    {
+      "id": "6-6-c5",
+      "title": "낡은 문서만 거르면 2026-03-15 에는 PR-01 하나다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/documents",
+      "query": {
+        "packId": "{pack}",
+        "asOf": "2026-03-15",
+        "stale": "true"
+      },
+      "expect": {
+        "total": 1,
+        "documents[*].documentNo": [
+          "PR-01"
+        ]
+      },
+      "sources": [
+        "6-6-c2: 2026-03-01 부터 2026-03-31 까지 PR-01 이 낡았다. PR-02 는 낡지 않았고 PR-03 은 유효한 개정이 없다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "6-6-d",
+      "reason": "화면의 목록과 상세가 같은 값을 보이는 것: 이 실행기는 HTTP 로만 묻는다. 화면은 화면 시험 (web/tests/documents.spec.ts)이 서버의 답을 끼워 넣어 본다",
+      "questions": []
+    }
+  ]
+}

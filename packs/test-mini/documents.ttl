@@ -1,0 +1,16 @@
+# 문서 통합의 선언 (30 기능 밖의 여섯째 묶음. D6 9-1절). 엔진은 이 파일을 읽지 않는다: 문서 통합이 켜져 있을 때 문서
+# 모듈만 읽는다. 꺼져 있으면 (기본) 아무도 읽지 않는다. 모든 이름은 지어낸 것이다.
+@prefix doc: <urn:tabnit:documents#> .
+@prefix ex:  <urn:tabnit:pack:test-mini:> .
+
+ex:절차서묶음 a doc:Binding ;
+    doc:documentType  ex:절차서 ;            # 문서가 될 개체 유형
+    doc:inputSource   "procedure-links" ;   # 확정된 연결을 넘길 입력 자료
+    doc:titleProperty ex:절차서제목 ;         # 문서의 제목을 넣을 속성
+    doc:revisionProperty ex:절차서개정 ;        # 개정 번호를 넣을 속성
+    doc:target [
+        doc:entityType   ex:의료사업 ;        # 가리킬 개체의 유형
+        doc:relationType ex:절차서가다룸 ;     # "절차서가 사업을 다룬다"는 관계 유형
+        doc:identifier   doc:entityKey ;     # 글에 사업의 코드가 그대로 나오면 그 사업이다
+        doc:name         ex:사업명           # 글에 사업의 이름이 그대로 나와도 그 사업이다
+    ] .

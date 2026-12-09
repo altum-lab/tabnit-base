@@ -1,0 +1,23 @@
+# 시험용 Pack 의 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준이 함께 쓰는 차례 (D4 3절 "여섯째 묶음의 합격 기준").
+# 실행기 (bash verify/documents.sh)가 문서 통합을 켠 제품에 이 차례대로 넣은 뒤 6-1.yaml … 의 확인을 묻는다.
+# 걸음: edition (판 올리기), upload (문서의 개정 올리기: 초안), confirm (개정의 확정: 판이 된다).
+# 모든 문서와 그 글은 지어낸 것이다. documentId 의 {pack} 은 Pack 의 식별자다.
+#
+# 줄거리:
+#   2026-01-01  사업의 목록 첫 판 (P-01 방문 건강 관리, P-02 감염병 대응 교육, P-03 검진 지원).
+#   2025-12-15  절차서 PR-03 개정 1: 글에 사업의 이름 "검진 지원"이 나온다. 그 날에는 그 이름이 아직 유효하지 않다
+#               (사업의 목록은 2026-01-01 부터다). 확정하지 않는다 (초안으로 둔다).
+#   2026-02-01  절차서 PR-01 개정 1: 글에 사업의 키 P-01 과 사업의 이름 "감염병 대응 교육" (P-02 의 이름)이 나온다. 확정한다.
+#   2026-02-01  절차서 PR-02 개정 1: 글에 사업의 키 P-02 가 나온다. 확정한다.
+#   2026-03-01  사업의 목록 둘째 판: P-01 의 연간 목표 인원이 바뀌고 P-03 의 운영 여부가 바뀐다. P-02 는 그대로다.
+#   2026-04-01  절차서 PR-01 개정 2: 글에 P-01 만 나온다. 확정한다.
+steps:
+  - edition: {inputSource: program, file: data/program-v1.csv, effectiveDate: "2026-01-01"}
+  - upload: {documentType: 절차서, documentNo: PR-03, title: 지원 절차서, revisionNo: "1", validFrom: "2025-12-15", file: questions/documents/data/PR-03-r1.txt}
+  - upload: {documentType: 절차서, documentNo: PR-01, title: 방문 건강 관리 점검 절차서, revisionNo: "1", validFrom: "2026-02-01", file: questions/documents/data/PR-01-r1.txt}
+  - upload: {documentType: 절차서, documentNo: PR-02, title: 교육 절차서, revisionNo: "1", validFrom: "2026-02-01", file: questions/documents/data/PR-02-r1.txt}
+  - confirm: {documentId: "{pack}|절차서|PR-01", revisionNo: "1"}
+  - confirm: {documentId: "{pack}|절차서|PR-02", revisionNo: "1"}
+  - edition: {inputSource: program, file: data/program-v2.csv, effectiveDate: "2026-03-01"}
+  - upload: {documentType: 절차서, documentNo: PR-01, title: 방문 건강 관리 점검 절차서, revisionNo: "2", validFrom: "2026-04-01", file: questions/documents/data/PR-01-r2.txt}
+  - confirm: {documentId: "{pack}|절차서|PR-01", revisionNo: "2"}

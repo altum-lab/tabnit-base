@@ -537,6 +537,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/document-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 문서의 조각의 글에서 글자로 찾는다 (문서 통합)
+         * @description 보기 권한 (READ)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 조회 시점에 유효한 개정의 조각만 본다 (확정하지 않은 개정과 지난 개정의 글은 찾지 않는다). 영어의 큰 글자와 작은 글자를 가리지 않고 그 밖의 글자는 적힌 그대로 견준다. **순서는 문서 번호의 글자 코드 순, 같으면 문서의 식별자, 그 안은 조각의 차례다** (점수로 줄 세우지 않는다: 같은 입력에 같은 순서). 맞은 조각마다 한 줄이다. **조각의 글은 값이다**: 그 Pack 에 가릴 속성이 하나라도 있으면 가린 값 보기 권한이 없는 요청은 찾지 못한다 (403 SENSITIVE_READ_REQUIRED. 앞뒤 글만 가려서는 그 글자가 있는가로 글을 알아낼 수 있다. D2 AD-601, AD-604). 찾은 글자는 감사 기록에 남기지 않는다
+         */
+        get: operations["searchDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/document-links": {
         parameters: {
             query?: never;
@@ -2556,6 +2576,10 @@ export interface components {
             effectiveRevision?: components["schemas"]["DocumentRevision"] | null;
             /** @description 그 문서의 개정의 수 (거둔 것도 센다) */
             revisionCount: number;
+            /** @description 조회 시점에 유효한 연결의 수 (그 날 유효한 개정이 가리키는 개체의 수) */
+            linkCount: number;
+            /** @description 조회 시점에 낡았는가: 그 날 유효한 개정이 가리키는 개체 가운데 하나라도, 그 개체의 속성 값이나 관계가 그 개정의 유효 시작일 뒤에 (조회 시점까지) 바뀌었다 (D3 8-1절 "낡은 문서"). 유효한 개정이 없으면 false */
+            stale: boolean;
         };
         DocumentFragment: {
             /** @description 그 개정 안의 차례. 1 부터 */
@@ -2662,6 +2686,82 @@ export interface components {
             document: components["schemas"]["Document"];
             /** @description 그 문서의 모든 개정. 유효 시작일의 차례이고 같으면 개정 번호의 글자 코드 순 */
             revisions: components["schemas"]["DocumentRevision"][];
+            /** @description 조회 시점에 유효한 개정이 가리키는 개체. 개체의 식별자의 글자 코드 순 */
+            links: components["schemas"]["DocumentLinkedEntity"][];
+            /** @description 조회 시점에 낡았는가 (document.stale 과 같다) */
+            stale: boolean;
+            /** @description 낡았다는 근거의 수 */
+            staleReasonTotal: number;
+            /** @description 낡았다는 근거. 순서는 바뀐 날, 개체의 식별자, 속성이나 관계 유형의 이름. 200개까지 싣는다 (전체 수는 staleReasonTotal). 값은 싣지 않는다: 이름과 날짜만이다 */
+            staleReasons: components["schemas"]["DocumentStaleReason"][];
+        };
+        DocumentLinkedEntity: {
+            entityId: string;
+            entityType?: string | null;
+            entityKey?: string | null;
+            /**
+             * @description 그 연결이 나온 길
+             * @enum {string|null}
+             */
+            method?: "IDENTIFIER" | "NAME" | "MODEL" | "MANUAL" | null;
+            /** @description 근거 위치. 조각의 차례. 손으로 더한 것은 null */
+            fragmentSeq?: number | null;
+            start?: number | null;
+            end?: number | null;
+            /** @description 그 자리의 글자. 가렸거나 손으로 더한 것은 null */
+            matchedText?: string | null;
+            masked: boolean;
+        };
+        DocumentStaleReason: {
+            /**
+             * Format: date
+             * @description 바뀐 날. 그 값이나 관계의 유효기간의 시작일이나 종료일. 개정의 유효 시작일보다 뒤이고 조회 시점과 같거나 앞이다
+             */
+            changedOn: string;
+            /** @description 그 문서가 가리키는 개체 */
+            entityId: string;
+            /** @enum {string} */
+            kind: "ATTRIBUTE" | "RELATION";
+            /** @description 속성이나 관계 유형의 이름 */
+            name: string;
+            /**
+             * @description STARTED 그 날부터 유효하다. ENDED 그 날로 끝났다
+             * @enum {string}
+             */
+            change: "STARTED" | "ENDED";
+        };
+        DocumentSearchHit: {
+            documentId: string;
+            documentType: string;
+            documentNo: string;
+            title: string;
+            /** @description 조회 시점에 유효한 개정. title 은 그 개정의 제목이다 */
+            revisionNo: string;
+            fragmentSeq: number;
+            /** @enum {string} */
+            kind: "TEXT" | "TABLE_ROW";
+            pageNo?: number | null;
+            locator: string;
+            /** @description 맞은 곳과 그 앞뒤 60자 */
+            snippet: string;
+            /** @description 앞뒤 글이 그 조각의 글에서 시작하는 자리 (0 부터) */
+            snippetStart: number;
+            /** @description 맞은 곳이 그 조각의 글에서 시작하는 자리 (0 부터). 그 조각에서 처음 맞은 곳이다 */
+            matchStart: number;
+            /** @description 끝나는 자리 (제외) */
+            matchEnd: number;
+        };
+        DocumentSearchResult: {
+            packId: string;
+            /** Format: date */
+            asOf: string;
+            /** @description 찾은 글자 (앞뒤 빈칸을 뗀 것) */
+            q: string;
+            /** @description 맞은 조각의 수 */
+            total: number;
+            offset: number;
+            limit: number;
+            hits: components["schemas"]["DocumentSearchHit"][];
         };
         SourceCollectionRunList: {
             sourceId: string;
@@ -2912,6 +3012,8 @@ export interface components {
             timeZone: string;
             /** @description 비밀번호를 바꿔야 하는가. 참이면 바꾸기 전에는 내 정보를 묻는 것, 로그아웃, changeOwnPassword 밖의 API 가 403 PASSWORD_CHANGE_REQUIRED 로 막힌다 */
             mustChangePassword: boolean;
+            /** @description 문서 통합 (30 기능 밖의 여섯째 묶음)이 켜져 있는가. 기본은 꺼짐이다. 화면이 메뉴 "문서"를 가리는 데 쓴다 (D2 AD-592) */
+            documentsEnabled: boolean;
         };
         LoginRequest: {
             loginId: string;
@@ -6036,6 +6138,8 @@ export interface operations {
                 documentType?: string;
                 /** @description 문서 번호와 제목에서 찾을 글자. 큰 글자와 작은 글자를 가리지 않는다 */
                 q?: string;
+                /** @description true 면 조회 시점에 낡은 문서만, false 면 낡지 않은 문서만. 빠지면 거르지 않는다. 낡았는가는 엔진의 자료에서 나오므로, 거를 때는 그 Pack 의 (다른 조건에 맞는) 문서를 모두 보고 나서 나눈다 */
+                stale?: "true" | "false";
                 /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
                 offset?: components["parameters"]["Offset"];
                 /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
@@ -6190,6 +6294,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentFragmentList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    searchDocuments: {
+        parameters: {
+            query: {
+                packId: string;
+                /** @description 찾을 글자. 앞뒤 빈칸은 뗀다 */
+                q: string;
+                /** @description 조회 시점. 빠지면 오늘 (설치 설정의 시간대) */
+                asOf?: string;
+                documentType?: string;
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 맞은 조각을 나눠 준다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSearchResult"];
                 };
             };
             400: components["responses"]["Problem"];

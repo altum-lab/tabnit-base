@@ -226,7 +226,8 @@ public final class TextExtractor {
             StringBuilder cleaned = new StringBuilder(raw.length());
             raw.codePoints().filter(c -> c == '\t' || c == '\n' || (c >= 0x20 && c != 0x7F && !(c >= 0xD800 && c <= 0xDFFF)))
                 .forEach(cleaned::appendCodePoint);
-            String text = cleaned.toString().strip();
+            // 글자를 한 꼴 (NFC)로 맞춘다: 풀어 쓴 한글 (NFD. 어떤 PDF 와 파일이 그렇다)도 모아 쓴 글자로 찾고 견준다.
+            String text = java.text.Normalizer.normalize(cleaned.toString(), java.text.Normalizer.Form.NFC).strip();
             int part = 0;
             while (!text.isEmpty() && this.fragments.size() <= MAX_FRAGMENTS) {
                 int end = Math.min(text.length(), MAX_FRAGMENT_CHARS);

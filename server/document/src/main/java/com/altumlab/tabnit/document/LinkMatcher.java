@@ -75,7 +75,8 @@ public final class LinkMatcher {
             if (candidate.value() == null || candidate.value().strip().codePointCount(0, candidate.value().strip().length()) < MIN_VALUE_LENGTH) {
                 continue;
             }
-            String value = candidate.value().strip();
+            // 조각의 글과 같은 꼴 (NFC)로 맞춰 견준다.
+            String value = java.text.Normalizer.normalize(candidate.value(), java.text.Normalizer.Form.NFC).strip();
             byValue.computeIfAbsent(value, ignored -> new TreeSet<>()).add(candidate.entityId());
             // 그 값을 대표하는 것: 식별자가 이름보다 먼저, 그다음은 속성의 이름, 개체의 식별자의 순 (넘긴 차례에 닿지 않게).
             Candidate one = new Candidate(candidate.entityId(), candidate.method(), candidate.attribute(), value);

@@ -1331,6 +1331,15 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
+        - name: stale
+          in: query
+          required: false
+          description: >-
+            true 면 조회 시점에 낡은 문서만, false 면 낡지 않은 문서만. 빠지면 거르지 않는다. 낡았는가는 엔진의 자료에서
+            나오므로, 거를 때는 그 Pack 의 (다른 조건에 맞는) 문서를 모두 보고 나서 나눈다
+          schema:
+            type: string
+            enum: ['true', 'false']
         - $ref: '#/components/parameters/Offset'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -1523,6 +1532,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DocumentFragmentList'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/document-search:
+    get:
+      operationId: searchDocuments
+      summary: 문서의 조각의 글에서 글자로 찾는다 (문서 통합)
+      description: >-
+        보기 권한 (READ)이 있어야 부른다. 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). 조회 시점에 유효한 개정의
+        조각만 본다 (확정하지 않은 개정과 지난 개정의 글은 찾지 않는다). 영어의 큰 글자와 작은 글자를 가리지 않고 그 밖의
+        글자는 적힌 그대로 견준다. **순서는 문서 번호의 글자 코드 순, 같으면 문서의 식별자, 그 안은 조각의 차례다**
+        (점수로 줄 세우지 않는다: 같은 입력에 같은 순서). 맞은 조각마다 한 줄이다. **조각의 글은 값이다**: 그 Pack 에
+        가릴 속성이 하나라도 있으면 가린 값 보기 권한이 없는 요청은 찾지 못한다 (403 SENSITIVE_READ_REQUIRED. 앞뒤 글만
+        가려서는 그 글자가 있는가로 글을 알아낼 수 있다. D2 AD-601, AD-604). 찾은 글자는 감사 기록에 남기지 않는다
+      parameters:
+        - name: packId
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: q
+          in: query
+          required: true
+          description: 찾을 글자. 앞뒤 빈칸은 뗀다
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: asOf
+          in: query
+          required: false
+          description: 조회 시점. 빠지면 오늘 (설치 설정의 시간대)
+          schema:
+            type: string
+            format: date
+        - name: documentType
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Offset'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 맞은 조각을 나눠 준다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentSearchResult'
         '400':
           $ref: '#/components/responses/Problem'
         '401':
@@ -5879,7 +5945,7 @@ components:
           description: 확정하며 넘긴 판. 확정 전에는 null
     Document:
       type: object
-      required: [documentId, packId, documentType, documentNo, title, revisionCount]
+      required: [documentId, packId, documentType, documentNo, title, revisionCount, linkCount, stale]
       properties:
         documentId:
           type: string
@@ -5900,6 +5966,14 @@ components:
         revisionCount:
           type: integer
           description: 그 문서의 개정의 수 (거둔 것도 센다)
+        linkCount:
+          type: integer
+          description: 조회 시점에 유효한 연결의 수 (그 날 유효한 개정이 가리키는 개체의 수)
+        stale:
+          type: boolean
+          description: >-
+            조회 시점에 낡았는가: 그 날 유효한 개정이 가리키는 개체 가운데 하나라도, 그 개체의 속성 값이나 관계가 그
+            개정의 유효 시작일 뒤에 (조회 시점까지) 바뀌었다 (D3 8-1절 "낡은 문서"). 유효한 개정이 없으면 false
     DocumentFragment:
       type: object
       required: [seq, kind, locator, masked]
@@ -6059,7 +6133,7 @@ components:
             $ref: '#/components/schemas/Document'
     DocumentDetail:
       type: object
-      required: [asOf, document, revisions]
+      required: [asOf, document, revisions, links, stale, staleReasonTotal, staleReasons]
       properties:
         asOf:
           type: string
@@ -6072,6 +6146,130 @@ components:
           description: 그 문서의 모든 개정. 유효 시작일의 차례이고 같으면 개정 번호의 글자 코드 순
           items:
             $ref: '#/components/schemas/DocumentRevision'
+        links:
+          type: array
+          description: 조회 시점에 유효한 개정이 가리키는 개체. 개체의 식별자의 글자 코드 순
+          items:
+            $ref: '#/components/schemas/DocumentLinkedEntity'
+        stale:
+          type: boolean
+          description: 조회 시점에 낡았는가 (document.stale 과 같다)
+        staleReasonTotal:
+          type: integer
+          description: 낡았다는 근거의 수
+        staleReasons:
+          type: array
+          description: >-
+            낡았다는 근거. 순서는 바뀐 날, 개체의 식별자, 속성이나 관계 유형의 이름. 200개까지 싣는다 (전체 수는
+            staleReasonTotal). 값은 싣지 않는다: 이름과 날짜만이다
+          items:
+            $ref: '#/components/schemas/DocumentStaleReason'
+    DocumentLinkedEntity:
+      type: object
+      required: [entityId, masked]
+      properties:
+        entityId:
+          type: string
+        entityType:
+          type: [string, 'null']
+        entityKey:
+          type: [string, 'null']
+        method:
+          type: [string, 'null']
+          enum: [IDENTIFIER, NAME, MODEL, MANUAL, null]
+          description: 그 연결이 나온 길
+        fragmentSeq:
+          type: [integer, 'null']
+          description: 근거 위치. 조각의 차례. 손으로 더한 것은 null
+        start:
+          type: [integer, 'null']
+        end:
+          type: [integer, 'null']
+        matchedText:
+          type: [string, 'null']
+          description: 그 자리의 글자. 가렸거나 손으로 더한 것은 null
+        masked:
+          type: boolean
+    DocumentStaleReason:
+      type: object
+      required: [changedOn, entityId, kind, name, change]
+      properties:
+        changedOn:
+          type: string
+          format: date
+          description: 바뀐 날. 그 값이나 관계의 유효기간의 시작일이나 종료일. 개정의 유효 시작일보다 뒤이고 조회 시점과 같거나 앞이다
+        entityId:
+          type: string
+          description: 그 문서가 가리키는 개체
+        kind:
+          type: string
+          enum: [ATTRIBUTE, RELATION]
+        name:
+          type: string
+          description: 속성이나 관계 유형의 이름
+        change:
+          type: string
+          enum: [STARTED, ENDED]
+          description: STARTED 그 날부터 유효하다. ENDED 그 날로 끝났다
+    DocumentSearchHit:
+      type: object
+      required: [documentId, documentType, documentNo, title, revisionNo, fragmentSeq, kind, locator, snippet, snippetStart, matchStart, matchEnd]
+      properties:
+        documentId:
+          type: string
+        documentType:
+          type: string
+        documentNo:
+          type: string
+        title:
+          type: string
+        revisionNo:
+          type: string
+          description: 조회 시점에 유효한 개정. title 은 그 개정의 제목이다
+        fragmentSeq:
+          type: integer
+        kind:
+          type: string
+          enum: [TEXT, TABLE_ROW]
+        pageNo:
+          type: [integer, 'null']
+        locator:
+          type: string
+        snippet:
+          type: string
+          description: 맞은 곳과 그 앞뒤 60자
+        snippetStart:
+          type: integer
+          description: 앞뒤 글이 그 조각의 글에서 시작하는 자리 (0 부터)
+        matchStart:
+          type: integer
+          description: 맞은 곳이 그 조각의 글에서 시작하는 자리 (0 부터). 그 조각에서 처음 맞은 곳이다
+        matchEnd:
+          type: integer
+          description: 끝나는 자리 (제외)
+    DocumentSearchResult:
+      type: object
+      required: [packId, asOf, q, total, offset, limit, hits]
+      properties:
+        packId:
+          type: string
+        asOf:
+          type: string
+          format: date
+        q:
+          type: string
+          description: 찾은 글자 (앞뒤 빈칸을 뗀 것)
+        total:
+          type: integer
+          description: 맞은 조각의 수
+        offset:
+          type: integer
+        limit:
+          type: integer
+        hits:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentSearchHit'
     SourceCollectionRunList:
       type: object
       required: [sourceId, total, offset, limit, runs]
@@ -6495,7 +6693,7 @@ components:
     Session:
       type: object
       description: 로그인한 사람
-      required: [loginId, roles, permissions, timeZone, mustChangePassword]
+      required: [loginId, roles, permissions, timeZone, mustChangePassword, documentsEnabled]
       properties:
         loginId:
           type: string
@@ -6521,6 +6719,9 @@ components:
           description: >-
             비밀번호를 바꿔야 하는가. 참이면 바꾸기 전에는 내 정보를 묻는 것, 로그아웃, changeOwnPassword 밖의 API 가
             403 PASSWORD_CHANGE_REQUIRED 로 막힌다
+        documentsEnabled:
+          type: boolean
+          description: 문서 통합 (30 기능 밖의 여섯째 묶음)이 켜져 있는가. 기본은 꺼짐이다. 화면이 메뉴 "문서"를 가리는 데 쓴다 (D2 AD-592)
     LoginRequest:
       type: object
       required: [loginId, password]

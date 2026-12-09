@@ -415,6 +415,10 @@ class DocumentsApiTests {
 			.andExpect(jsonPath("$.fragments[0].masked").value(false))
 			.andExpect(jsonPath("$.fragments[0].text").value("지침 G-01 의 점검 주기는 7741001 일이다"));
 		this.mvc.perform(get("/api/v1/document-file").param("documentId", id).param("revisionNo", "1").with(READER)).andExpect(status().isOk());
+		// 글에서 찾는 것도 막는다: 앞뒤 글만 가려서는 "그 글자가 있는가"로 글을 알아낼 수 있다.
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "7741001").with(token))
+			.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SENSITIVE_READ_REQUIRED"));
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "7741001").with(READER)).andExpect(status().isOk());
 		// 연결의 근거 위치의 글자도 조각의 글이다: 함께 가린다 (개체와 자리는 준다).
 		new org.springframework.jdbc.core.JdbcTemplate(this.dataSource).update("insert into document_link_proposal (document_id,"
 				+ " revision_no, proposal_no, entity_id, fragment_seq, char_start, char_end, matched_text, method, confidence, status)"
@@ -423,6 +427,17 @@ class DocumentsApiTests {
 			.andExpect(status().isOk()).andExpect(jsonPath("$.links[0].masked").value(true))
 			.andExpect(jsonPath("$.links[0].matchedText").doesNotExist()).andExpect(jsonPath("$.links[0].start").value(3));
 		this.mvc.perform(get("/api/v1/document-links").param("documentId", id).param("revisionNo", "1").with(READER))
+			.andExpect(jsonPath("$.links[0].masked").value(false)).andExpect(jsonPath("$.links[0].matchedText").value("G-01"));
+		// 상세의 연결의 근거 위치도 그렇다 (확정된 개정의 연결로 만들어 본다).
+		org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(this.dataSource);
+		jdbc.update("update document_revision set status = 'CONFIRMED', confirmed_at = registered_at, confirmed_by = 'doc-writer',"
+				+ " input_source_id = '지어낸-입력자료', edition_no = 1 where document_id = ?", id);
+		jdbc.update("insert into document_link (document_id, entity_id, valid_from, first_revision_no, last_revision_no) values (?, ?,"
+				+ " '2026-02-01', '1', '1')", id, packId + "|절차서|G-01");
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-02-01").with(token)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.links[0].masked").value(true)).andExpect(jsonPath("$.links[0].matchedText").doesNotExist())
+			.andExpect(jsonPath("$.links[0].entityId").value(packId + "|절차서|G-01")).andExpect(jsonPath("$.links[0].start").value(3));
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-02-01").with(READER))
 			.andExpect(jsonPath("$.links[0].masked").value(false)).andExpect(jsonPath("$.links[0].matchedText").value("G-01"));
 		// 가려서 준 것이 감사 기록에 남는다 (값은 남지 않는다).
 		assertThat(this.audit.page(new AuditFilter("token:doc-plain", "listDocumentFragments", null, null, null, null), 0, 5).records())
@@ -735,6 +750,191 @@ class DocumentsApiTests {
 		// 그 뒤에 앞선 날의 개정은 확정하지 못한다: 연결의 기간이 거꾸로 닫히지 않는다.
 		confirm(id, "2", WRITER).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_REVISION_OUT_OF_ORDER"));
 		assertThat(documentLinks(id)).containsExactly("P-01 2026-02-01~");
+	}
+
+	// ── 카드 M-07: 검색, 상세의 연결, 낡은 문서 (기능 6-6. D3 8-1절) ─────────────────────────────────────
+
+	@Test
+	void 가리키는_개체가_개정의_유효_시작일_뒤에_바뀌면_그_날부터_낡았고_근거가_붙으며_새_개정을_확정하면_다시_본다() throws Exception {
+		String packId = "doc-api-stale";
+		Path copy = declared(packId, text -> text);
+		this.processing.submit(packId, "program", "program-v1.csv", Files.readAllBytes(copy.resolve("data/program-v1.csv")),
+				java.time.LocalDate.parse("2026-01-01"));
+		String id = packId + "|절차서|PR-01";
+		String other = packId + "|절차서|PR-02";
+		upload(packId, "절차서", "PR-01", "첫 절차서", "1", "2026-02-01", "사업 P-01 과 P-03 을 다룬다".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		upload(packId, "절차서", "PR-02", "둘째 절차서", "1", "2026-02-01", "사업 P-02 만 다룬다".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		// 확정하기 전에는 연결도 없고 낡지도 않았다.
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-12-31").with(READER))
+			.andExpect(jsonPath("$.links.length()").value(0)).andExpect(jsonPath("$.stale").value(false))
+			.andExpect(jsonPath("$.document.linkCount").value(0));
+		confirm(id, "1", WRITER).andExpect(status().isOk());
+		confirm(other, "1", WRITER).andExpect(status().isOk());
+
+		// 상세: 그 날 유효한 개정의 연결이 개체의 식별자 순으로, 근거 위치와 함께 보인다.
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-02-15").with(READER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.links.length()").value(2))
+			.andExpect(jsonPath("$.links[0].entityId").value(packId + "|의료사업|P-01"))
+			.andExpect(jsonPath("$.links[0].entityType").value("의료사업")).andExpect(jsonPath("$.links[0].entityKey").value("P-01"))
+			.andExpect(jsonPath("$.links[0].method").value("IDENTIFIER")).andExpect(jsonPath("$.links[0].matchedText").value("P-01"))
+			.andExpect(jsonPath("$.links[0].fragmentSeq").value(1)).andExpect(jsonPath("$.links[0].masked").value(false))
+			.andExpect(jsonPath("$.links[1].entityKey").value("P-03"))
+			.andExpect(jsonPath("$.document.linkCount").value(2))
+			.andExpect(jsonPath("$.stale").value(false)).andExpect(jsonPath("$.staleReasons.length()").value(0));
+		// 유효한 개정이 없는 날에는 연결이 없다.
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-01-31").with(READER))
+			.andExpect(jsonPath("$.links.length()").value(0)).andExpect(jsonPath("$.stale").value(false));
+
+		// 가리키는 개체의 값이 바뀐다 (2026-03-01: P-01 의 목표 인원, P-03 의 운영 여부. P-02 는 그대로다).
+		this.processing.submit(packId, "program", "program-v2.csv", Files.readAllBytes(copy.resolve("data/program-v2.csv")),
+				java.time.LocalDate.parse("2026-03-01"));
+
+		// 그 날부터 낡았다 (시작일 포함). 그 앞의 날로 물으면 낡지 않았다. 근거는 바뀐 날, 개체, 이름의 순이다.
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-02-28").with(READER))
+			.andExpect(jsonPath("$.stale").value(false));
+		String stale = body(this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-03-01").with(READER))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.stale").value(true)).andExpect(jsonPath("$.document.stale").value(true))
+			.andExpect(jsonPath("$.staleReasonTotal").value(4))
+			.andExpect(jsonPath("$.staleReasons[0].changedOn").value("2026-03-01"))
+			.andExpect(jsonPath("$.staleReasons[0].entityId").value(packId + "|의료사업|P-01"))
+			.andExpect(jsonPath("$.staleReasons[0].kind").value("ATTRIBUTE"))
+			.andExpect(jsonPath("$.staleReasons[0].name").value("연간목표인원"))
+			.andExpect(jsonPath("$.staleReasons[0].change").value("ENDED"))
+			.andExpect(jsonPath("$.staleReasons[1].change").value("STARTED"))
+			.andExpect(jsonPath("$.staleReasons[2].entityId").value(packId + "|의료사업|P-03"))
+			.andExpect(jsonPath("$.staleReasons[2].name").value("운영여부")));
+		// 근거에 값은 없다 (이름과 날짜만). 두 번 물어도 같다.
+		assertThat(stale).doesNotContain("1,500").doesNotContain("1500");
+		assertThat(body(this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-03-01").with(READER))))
+			.isEqualTo(stale);
+		// 바뀌지 않은 개체만 가리키는 문서는 낡지 않았다. 문서가 개체를 가리키는 관계 (문서 통합이 넣은 것)는 세지 않는다.
+		this.mvc.perform(get("/api/v1/document").param("documentId", other).param("asOf", "2026-12-31").with(READER))
+			.andExpect(jsonPath("$.stale").value(false));
+
+		// 목록: 낡았는가와 연결의 수가 보이고, 낡은 것만 (또는 낡지 않은 것만) 거른다.
+		this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("asOf", "2026-03-15").with(READER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(2)).andExpect(jsonPath("$.documents[0].documentNo").value("PR-01"))
+			.andExpect(jsonPath("$.documents[0].stale").value(true)).andExpect(jsonPath("$.documents[0].linkCount").value(2))
+			.andExpect(jsonPath("$.documents[1].stale").value(false)).andExpect(jsonPath("$.documents[1].linkCount").value(1));
+		this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("asOf", "2026-03-15").param("stale", "true").with(READER))
+			.andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.documents[0].documentNo").value("PR-01"));
+		this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("asOf", "2026-03-15").param("stale", "false").with(READER))
+			.andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.documents[0].documentNo").value("PR-02"));
+		this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("asOf", "2026-02-15").param("stale", "true").with(READER))
+			.andExpect(jsonPath("$.total").value(0));
+		this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("stale", "true").param("offset", "1").with(READER))
+			.andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.documents.length()").value(0));
+		this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("stale", "어쩌면").with(READER))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.field").value("stale"));
+
+		// 다른 문서가 같은 개체를 뒤에 가리키게 된 것은 세지 않는다 (문서 통합이 넣은 관계다): PR-02 는 P-02 를 가리키고,
+		// 셋째 문서가 2026-03-05 부터 P-02 를 가리켜도 PR-02 는 낡지 않았다.
+		upload(packId, "절차서", "PR-03", "셋째 절차서", "1", "2026-03-05", "사업 P-02 를 다룬다".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		confirm(packId + "|절차서|PR-03", "1", WRITER).andExpect(status().isOk());
+		this.mvc.perform(get("/api/v1/document").param("documentId", other).param("asOf", "2026-03-31").with(READER))
+			.andExpect(jsonPath("$.stale").value(false)).andExpect(jsonPath("$.staleReasonTotal").value(0));
+		// 가리키는 개체의 관계가 바뀌어도 낡는다: 2026-03-10 부터 기관들이 사업에 참여한다 (가리키는 개체는 그 관계의 도착이다).
+		this.processing.submit(packId, "partner-health", "partner-health-v1.csv", Files.readAllBytes(copy.resolve("data/partner-health-v1.csv")),
+				java.time.LocalDate.parse("2026-03-10"));
+		this.mvc.perform(get("/api/v1/document").param("documentId", other).param("asOf", "2026-03-09").with(READER))
+			.andExpect(jsonPath("$.stale").value(false));
+		this.mvc.perform(get("/api/v1/document").param("documentId", other).param("asOf", "2026-03-10").with(READER))
+			.andExpect(jsonPath("$.stale").value(true)).andExpect(jsonPath("$.staleReasonTotal").value(1))
+			.andExpect(jsonPath("$.staleReasons[0].changedOn").value("2026-03-10"))
+			.andExpect(jsonPath("$.staleReasons[0].entityId").value(packId + "|의료사업|P-02"))
+			.andExpect(jsonPath("$.staleReasons[0].kind").value("RELATION")).andExpect(jsonPath("$.staleReasons[0].name").value("사업참여"))
+			.andExpect(jsonPath("$.staleReasons[0].change").value("STARTED"));
+		// 개정의 유효 시작일 당일에 바뀐 것은 그 개정이 본 것이다: 셋째 문서 (2026-03-05)는 03-10 의 관계로만 낡는다.
+		// 2026-03-10 에 시작하는 개정은 그 날의 관계를 본 것이라 낡지 않았다.
+		upload(packId, "절차서", "PR-04", "넷째 절차서", "1", "2026-03-10", "사업 P-02 를 다룬다".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		confirm(packId + "|절차서|PR-04", "1", WRITER).andExpect(status().isOk());
+		this.mvc.perform(get("/api/v1/document").param("documentId", packId + "|절차서|PR-04").param("asOf", "2026-12-31").with(READER))
+			.andExpect(jsonPath("$.document.linkCount").value(1)).andExpect(jsonPath("$.stale").value(false));
+		// 조회 시점이 개정의 유효 시작일과 같으면 낡을 것이 없다.
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-02-01").with(READER))
+			.andExpect(jsonPath("$.stale").value(false));
+		// 목록의 답은 문서 여럿이 같은 개체를 가리켜도 문서마다 맞다.
+		this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("asOf", "2026-03-31").param("stale", "true").with(READER))
+			.andExpect(jsonPath("$.total").value(3)).andExpect(jsonPath("$.documents[0].documentNo").value("PR-01"))
+			.andExpect(jsonPath("$.documents[1].documentNo").value("PR-02")).andExpect(jsonPath("$.documents[2].documentNo").value("PR-03"));
+
+		// 새 개정을 확정하면 그 개정의 유효 시작일부터는 그 개정으로 다시 본다: 그 날까지 바뀐 것은 그 개정이 본 것이다.
+		upload(packId, "절차서", "PR-01", "첫 절차서", "2", "2026-04-01", "사업 P-01 과 P-03 을 다시 봤다".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		confirm(id, "2", WRITER).andExpect(status().isOk());
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-04-15").with(READER))
+			.andExpect(jsonPath("$.stale").value(false)).andExpect(jsonPath("$.document.effectiveRevision.revisionNo").value("2"));
+		// 앞의 날로 물으면 그 날의 답 그대로다.
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-03-15").with(READER))
+			.andExpect(jsonPath("$.stale").value(true)).andExpect(jsonPath("$.document.effectiveRevision.revisionNo").value("1"));
+	}
+
+	@Test
+	void 조각의_글에서_글자로_찾으면_조회_시점에_유효한_개정의_것만_문서_번호와_조각의_차례로_나온다() throws Exception {
+		String packId = "doc-api-search";
+		declared(packId, text -> text);
+		upload(packId, "절차서", "PR-02", "둘째 절차서", "1", "2026-02-01", "둘째 문서도 Alpha 점검을 한다".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		upload(packId, "절차서", "PR-01", "첫 절차서", "1", "2026-02-01", ("머리말\n\n" + "가".repeat(100) + " alpha 점검 " + "나".repeat(100)
+				+ "\n\n맺음말의 ALPHA").getBytes(StandardCharsets.UTF_8), WRITER).andExpect(status().isCreated());
+		// 확정하지 않은 개정의 글은 찾지 않는다.
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "alpha").with(READER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(0));
+		confirm(packId + "|절차서|PR-01", "1", WRITER).andExpect(status().isOk());
+		confirm(packId + "|절차서|PR-02", "1", WRITER).andExpect(status().isOk());
+		// 뒤 개정의 초안이 문서의 제목을 바꿔도, 검색의 제목은 조회 시점에 유효한 개정의 것이다.
+		upload(packId, "절차서", "PR-02", "훗날의 제목", "2", "2026-09-01", "훗날의 글".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		// 풀어 쓴 한글 (NFD)로 적힌 원문도 모아 쓴 글자로 찾는다. 찾을 글자를 풀어 써도 같다.
+		upload(packId, "절차서", "PR-09", "풀어 쓴 글", "1", "2026-02-01",
+				java.text.Normalizer.normalize("감염병 대응 절차", java.text.Normalizer.Form.NFD).getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		confirm(packId + "|절차서|PR-09", "1", WRITER).andExpect(status().isOk());
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "감염병").param("asOf", "2026-02-15").with(READER))
+			.andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.hits[0].snippet").value("감염병 대응 절차"));
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId)
+			.param("q", java.text.Normalizer.normalize("감염병", java.text.Normalizer.Form.NFD)).param("asOf", "2026-02-15").with(READER))
+			.andExpect(jsonPath("$.total").value(1));
+
+		String found = body(this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", " Alpha ").param("asOf", "2026-02-15")
+			.with(READER)).andExpect(status().isOk()).andExpect(jsonPath("$.q").value("Alpha")).andExpect(jsonPath("$.asOf").value("2026-02-15"))
+			.andExpect(jsonPath("$.total").value(3))
+			.andExpect(jsonPath("$.hits[0].documentNo").value("PR-01")).andExpect(jsonPath("$.hits[0].fragmentSeq").value(2))
+			.andExpect(jsonPath("$.hits[0].revisionNo").value("1")).andExpect(jsonPath("$.hits[0].locator").value("줄 3"))
+			.andExpect(jsonPath("$.hits[1].documentNo").value("PR-01")).andExpect(jsonPath("$.hits[1].fragmentSeq").value(3))
+			.andExpect(jsonPath("$.hits[2].documentNo").value("PR-02")).andExpect(jsonPath("$.hits[2].title").value("둘째 절차서")));
+		// 앞뒤 글은 맞은 곳의 앞뒤 60자다. 자리는 그 조각의 글에서의 자리다.
+		String snippet = JsonPath.read(found, "$.hits[0].snippet");
+		int snippetStart = JsonPath.<Integer>read(found, "$.hits[0].snippetStart");
+		int matchStart = JsonPath.<Integer>read(found, "$.hits[0].matchStart");
+		int matchEnd = JsonPath.<Integer>read(found, "$.hits[0].matchEnd");
+		assertThat(snippet).hasSize(60 + 5 + 60).startsWith("가").endsWith("나");
+		assertThat(snippet.substring(matchStart - snippetStart, matchEnd - snippetStart)).isEqualTo("alpha");
+		assertThat(matchStart).isEqualTo(101);
+		// 두 번 물어도 같다. 나눠 준다. 유효한 개정이 없는 날에는 없다.
+		assertThat(body(this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "Alpha").param("asOf", "2026-02-15")
+			.with(READER)))).isEqualTo(found);
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "alpha").param("offset", "2").param("limit", "5")
+			.with(READER)).andExpect(jsonPath("$.total").value(3)).andExpect(jsonPath("$.hits.length()").value(1))
+			.andExpect(jsonPath("$.hits[0].documentNo").value("PR-02"));
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "alpha").param("asOf", "2026-01-31").with(READER))
+			.andExpect(jsonPath("$.total").value(0));
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "alpha").param("documentType", "없는유형").with(READER))
+			.andExpect(jsonPath("$.total").value(0));
+		// 틀린 요청, 권한, 감사 기록 (찾은 글자는 남기지 않는다).
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "  ").with(READER)).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.field").value("q"));
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).with(READER)).andExpect(status().isBadRequest());
+		this.mvc.perform(get("/api/v1/document-search").param("q", "alpha").with(READER)).andExpect(status().isBadRequest());
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "alpha")).andExpect(status().isUnauthorized());
+		assertThat(this.audit.page(new AuditFilter("doc-reader", "searchDocuments", null, null, null, null), 0, 20).records())
+			.isNotEmpty().allSatisfy(row -> assertThat(String.valueOf(row.detail())).doesNotContainIgnoringCase("alpha"));
+		// 켜져 있는지는 내 정보의 답에 있다.
+		this.mvc.perform(get("/api/v1/session").with(READER)).andExpect(status().isOk()).andExpect(jsonPath("$.documentsEnabled").value(true));
 	}
 
 	@Test

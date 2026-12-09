@@ -114,6 +114,14 @@ class LinkMatcherTest {
     }
 
     @Test
+    void 풀어_쓴_한글의_값도_모아_쓴_글에서_찾는다() {
+        String decomposed = java.text.Normalizer.normalize("건강 교육", java.text.Normalizer.Form.NFD);
+        assertThat(decomposed).isNotEqualTo("건강 교육");
+        assertThat(LinkMatcher.match(List.of(fragment(1, "건강 교육 사업")), List.of(name("e|P-03", decomposed))))
+            .extracting(LinkMatcher.Match::entityId).containsExactly("e|P-03");
+    }
+
+    @Test
     void 빈_것과_짧은_값과_없는_값은_찾지_않는다() {
         assertThat(LinkMatcher.match(List.of(), List.of(key("e|사업|P-01", "P-01")))).isEmpty();
         assertThat(LinkMatcher.match(List.of(fragment(1, "P-01")), List.of())).isEmpty();

@@ -26,6 +26,19 @@ services:
       timeout: 3s
       retries: 30
 
+  # 문서의 원문을 둘 볼륨을 앱의 사용자 (10001)의 것으로 만든다. 한 번 돌고 끝난다. 앱의 이미지에는 그 폴더가 없어서,
+  # 그대로 붙이면 볼륨이 관리자의 것이 되어 앱이 쓰지 못한다. 개발 환경에서만 쓴다 (설치한 제품은 install.sh 가 폴더를 만든다).
+  documents-init:
+    image: tabnit-base-app:dev
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    user: "0"
+    entrypoint: ["sh", "-c", "mkdir -p /app/documents && chown 10001 /app/documents"]
+    volumes:
+      - documents-data:/app/documents
+    restart: "no"
+
   app:
     build:
       context: ..
@@ -34,6 +47,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      documents-init:
+        condition: service_completed_successfully
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/tabnit
       SPRING_DATASOURCE_USERNAME: tabnit
@@ -51,12 +66,35 @@ services:
       TABNIT_SOURCES_SCHEDULE_TICK: ${TABNIT_SOURCES_SCHEDULE_TICK:-30s}
       # 메일의 모의 발송 (D7 7절 "모의 발송함", D2 AD-508). true 면 알림마다 보낸 것으로 적는다. 실제로 보내지 않는다.
       TABNIT_MAIL_MOCK_DELIVERY: ${TABNIT_MAIL_MOCK_DELIVERY:-false}
+      # 문서 통합 (30 기능 밖의 여섯째 묶음. D2 AD-592). **기본은 꺼짐이다.** 켜려면 띄울 때 값을 준다:
+      #   TABNIT_DOCUMENTS_ENABLED=true bash tools/up.sh
+      # 원문은 아래의 볼륨 (documents-data)에 쌓인다. bash tools/up.sh destroy 가 데이터와 함께 지운다.
+      TABNIT_DOCUMENTS_ENABLED: ${TABNIT_DOCUMENTS_ENABLED:-false}
+      TABNIT_DOCUMENTS_VOLUME_DIR: /app/documents
+      # 모델 자리 (D2 AD-608, AD-610). **기본은 꺼짐이다.** 켜면 사람이 청할 때 문서의 글이 그 주소로 나간다.
+      # 접속 키는 파일에 적지 않는다: 띄우는 셸의 환경 변수 TABNIT_DOCUMENTS_MODEL_API_KEY 로 넘긴다 (docs/documents-try-real.md).
+      # 이 PC 에서 도는 모델 서버는 컨테이너에서 host.docker.internal 로 부른다 (예: http://host.docker.internal:11434/v1).
+      TABNIT_DOCUMENTS_MODEL_ENABLED: ${TABNIT_DOCUMENTS_MODEL_ENABLED:-false}
+      TABNIT_DOCUMENTS_MODEL_BASE_URL: ${TABNIT_DOCUMENTS_MODEL_BASE_URL:-}
+      TABNIT_DOCUMENTS_MODEL_CHAT_MODEL: ${TABNIT_DOCUMENTS_MODEL_CHAT_MODEL:-}
+      TABNIT_DOCUMENTS_MODEL_EMBEDDING_MODEL: ${TABNIT_DOCUMENTS_MODEL_EMBEDDING_MODEL:-}
+      TABNIT_DOCUMENTS_MODEL_API_KEY: ${TABNIT_DOCUMENTS_MODEL_API_KEY:-}
+      TABNIT_DOCUMENTS_MODEL_TIMEOUT: ${TABNIT_DOCUMENTS_MODEL_TIMEOUT:-60s}
+      TABNIT_DOCUMENTS_MODEL_ALLOW_SENSITIVE: ${TABNIT_DOCUMENTS_MODEL_ALLOW_SENSITIVE:-false}
+      TABNIT_DOCUMENTS_MODEL_CHUNK_CHARS: ${TABNIT_DOCUMENTS_MODEL_CHUNK_CHARS:-12000}
+      TABNIT_DOCUMENTS_MODEL_MAX_CHARS: ${TABNIT_DOCUMENTS_MODEL_MAX_CHARS:-400000}
+    extra_hosts:
+      # 리눅스의 Docker 에서도 이 PC 를 host.docker.internal 로 부를 수 있게 한다 (Docker Desktop 에는 이미 있다).
+      - "host.docker.internal:host-gateway"
     ports:
       # 이 PC 에서만 열린다.
       - "127.0.0.1:${TABNIT_PORT:-8088}:8080"
     volumes:
       # 저장소의 Pack 들을 읽기 전용으로 붙인다. 관리자가 이름을 골라 적재한다 (D2 AD-272).
       - ../packs:/app/packs:ro
+      # 문서의 원문 (문서 통합을 켰을 때만 쓰인다).
+      - documents-data:/app/documents
 
 volumes:
   db-data:
+  documents-data:

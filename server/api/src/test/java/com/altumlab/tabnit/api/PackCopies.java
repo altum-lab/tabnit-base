@@ -52,7 +52,7 @@ final class PackCopies {
 	}
 
 	/** 시험용 Pack 에 적힌 버전의 글. 사본에서는 이 자리에 사본의 버전을 적는다. */
-	private static final String SOURCE_VERSION = "tabnit:packVersion \"1.0.0\"";
+	private static final String SOURCE_VERSION = "tabnit:packVersion \"1.1.0\"";
 
 	private static final java.util.Map<String, String> CONTENTS = new java.util.HashMap<>();
 

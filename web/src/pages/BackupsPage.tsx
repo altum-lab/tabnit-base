@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type BackupList } from "../api/client";
+import type { components } from "../api/schema";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { can } from "../roles";
 import { SessionContext } from "../session";
@@ -21,7 +22,23 @@ const PROBLEM_LABEL: Record<string, string> = {
   SUMMARY_MISSING: "곁의 .summary 파일이 없어 복원할 수 없습니다",
   SUMMARY_INVALID: "곁의 .summary 파일의 꼴이 틀려 복원할 수 없습니다",
   NOT_READABLE: "서버가 이 파일을 읽을 권한이 없습니다 (서버에서 bash install.sh 를 한 번 실행하면 고칩니다)",
+  ORIGINALS_INCOMPLETE: "곁의 문서의 원문의 묶음 (.originals.tar)과 그 요약 (.originals.summary) 가운데 하나가 없어 복원할 수 없습니다",
+  ORIGINALS_INVALID: "곁의 문서의 원문의 묶음의 요약 (.originals.summary)의 꼴이 틀려 복원할 수 없습니다",
 };
+
+// 복원하며 문서의 원문을 어떻게 했는지 서버가 답한 것을 글로 옮긴다. 수는 서버가 센 것이다.
+function originalsMessage(originals: components["schemas"]["BackupRestoredOriginals"]): string {
+  switch (originals.code) {
+    case "RESTORED":
+      return ` 문서의 원문: 곁의 묶음에서 ${originals.extracted}개를 풀었고 ${originals.present}개는 이미 있었습니다.`;
+    case "NOT_IN_BACKUP":
+      return ` 주의: 이 데이터에는 문서의 개정 ${originals.recorded}개가 적혀 있는데 백업의 곁에 원문의 묶음 (.originals.tar)이 없습니다. 서버의 원문 폴더에 그 파일이 남아 있지 않으면 그 원문은 내려받지 못합니다.`;
+    case "DOCUMENTS_DISABLED":
+      return " 주의: 백업의 곁에 문서의 원문의 묶음이 있는데 이 서버는 문서 통합을 켜지 않아 원문은 풀지 않았습니다.";
+    default:
+      return "";
+  }
+}
 
 // 크기를 MB 로 적는다. 1MB 가 안 되면 KB 로 적는다.
 function size(bytes: number): string {
@@ -74,7 +91,11 @@ export function BackupsPage() {
         data
           ? {
               ok: true,
-              message: `백업했습니다: ${data.name} (표 ${data.tables}개, 행 ${data.rows}개). 곁의 .summary 와 한 벌입니다: 둘을 함께 내려받아 이 서버 밖에 옮겨 두세요.`,
+              message:
+                `백업했습니다: ${data.name} (표 ${data.tables}개, 행 ${data.rows}개` +
+                (data.originalFiles !== null && data.originalFiles !== undefined
+                  ? `, 문서의 원문 ${data.originalFiles}개). 곁의 .summary, .originals.tar, .originals.summary 와 한 벌입니다. 원문의 묶음은 이 화면으로 내려받지 못합니다: 서버의 백업 폴더에서 넷을 함께 이 서버 밖에 옮겨 두세요.`
+                  : "). 곁의 .summary 와 한 벌입니다: 둘을 함께 내려받아 이 서버 밖에 옮겨 두세요."),
             }
           : { ok: false, message: messageOf(error, response.status) },
       );
@@ -162,6 +183,7 @@ export function BackupsPage() {
           ok: true,
           message:
             `복원했습니다: ${data.name} (표 ${data.tables}개, 행 ${data.rows}개가 백업할 때와 같습니다).` +
+            originalsMessage(data.originals) +
             (data.restarting ? " 서버가 다시 뜨는 중입니다. 1분쯤 뒤에 다시 로그인하세요." : ""),
         });
         if (data.restarting) {
@@ -192,10 +214,10 @@ export function BackupsPage() {
       {session?.documentsEnabled && (
         // 문서 통합을 켠 설치에서만 보인다 (D2 AD-606). 꺼져 있으면 이 화면은 지금과 같다.
         <p role="note" data-testid="backups-documents-note">
-          <strong>이 화면의 백업과 복원은 문서의 원문 파일을 담지 않습니다.</strong> 문서의 원문까지 뜨고 되돌리려면 서버에서 설치
-          스크립트를 쓰세요 (<code>bash install.sh backup</code>, <code>bash install.sh restore</code>): 백업 파일의 곁에 원문을 묶은
-          파일 (<code>.originals.tar</code>)이 함께 생깁니다. 문서의 목록과 조각과 연결은 데이터베이스에 있어 이 화면의 백업에도
-          들어 있습니다.
+          <strong>이 화면의 백업은 문서의 원문을 묶은 파일을 백업 폴더에 함께 만듭니다</strong> (<code>.originals.tar</code> 와 그
+          요약 <code>.originals.summary</code>: 설치 스크립트가 만드는 것과 같습니다). 복원하면 그 묶음의 원문을 풉니다 (이미 있는
+          원문은 건드리지 않습니다). <strong>원문의 묶음은 이 화면의 내려받기와 올리기에 들어 있지 않습니다</strong>: 다른 곳에
+          두거나 다른 서버로 옮길 때는 서버의 백업 폴더에서 네 파일을 함께 옮기세요.
         </p>
       )}
       {!allowed ? (
@@ -267,7 +289,13 @@ export function BackupsPage() {
                         </td>
                         <td>{backup.version ?? ""}</td>
                         <td>{backup.tables ?? ""}</td>
-                        <td>{backup.rows ?? ""}</td>
+                        <td>
+                          {backup.rows ?? ""}
+                          {backup.originalFiles !== null && backup.originalFiles !== undefined && (
+                            // 서버가 곁의 묶음의 요약에서 읽은 수다.
+                            <small data-testid="backup-originals"> (문서의 원문 {backup.originalFiles}개)</small>
+                          )}
+                        </td>
                         <td>{backup.problem === "NOT_READABLE" ? "" : size(backup.sizeBytes)}</td>
                         <td>
                           {backup.problem !== "NOT_READABLE" && (

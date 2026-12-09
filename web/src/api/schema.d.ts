@@ -5203,10 +5203,12 @@ export interface components {
             /** @description 복원을 청할 수 있는가 (한 벌이 다 있고 곁의 파일의 꼴이 맞다). 참이어도 복원할 때 다시 확인한다 */
             restorable: boolean;
             /**
-             * @description 복원할 수 없는 까닭. SUMMARY_MISSING 곁의 파일이 없다, SUMMARY_INVALID 곁의 파일의 꼴이 틀렸다, NOT_READABLE 앱이 그 파일을 읽을 권한이 없다 (서버 PC 에서 bash install.sh 를 한 번 실행하면 권한을 고친다)
+             * @description 복원할 수 없는 까닭. SUMMARY_MISSING 곁의 파일이 없다, SUMMARY_INVALID 곁의 파일의 꼴이 틀렸다, NOT_READABLE 앱이 그 파일을 읽을 권한이 없다 (서버 PC 에서 bash install.sh 를 한 번 실행하면 권한을 고친다), ORIGINALS_INCOMPLETE 곁의 문서의 원문의 묶음 (.originals.tar)과 그 요약 (.originals.summary) 가운데 하나만 있다, ORIGINALS_INVALID 그 요약의 꼴이 틀렸다
              * @enum {string|null}
              */
-            problem: "SUMMARY_MISSING" | "SUMMARY_INVALID" | "NOT_READABLE" | null;
+            problem: "SUMMARY_MISSING" | "SUMMARY_INVALID" | "NOT_READABLE" | "ORIGINALS_INCOMPLETE" | "ORIGINALS_INVALID" | null;
+            /** @description 곁의 문서의 원문의 묶음에 든 원문의 수 (그 요약에 적힌 것). 묶음이 없으면 null (원문 없이 뜬 백업이다: 문서 통합을 켜지 않고 떴거나 화면으로 올린 백업). 묶음은 내려받기와 올리기에 들어 있지 않다: 서버의 백업 폴더에서 파일로 옮긴다 (D2 AD-615) */
+            originalFiles: number | null;
         };
         BackupList: {
             /** @description 이 서버가 화면의 백업을 쓰도록 설정되어 있는가 (백업 폴더가 있다) */
@@ -5218,6 +5220,8 @@ export interface components {
              * @description 화면으로 올릴 수 있는 백업 파일의 크기의 한도
              */
             maxUploadBytes: number;
+            /** @description 이 설치가 백업할 때 문서의 원문의 묶음을 곁에 만드는가 (문서 통합을 켠 설치다. D2 AD-615) */
+            bundlesOriginals: boolean;
             backups: components["schemas"]["Backup"][];
         };
         BackupRestoreResult: {
@@ -5227,6 +5231,24 @@ export interface components {
             rows: number;
             /** @description 앱이 곧 다시 뜨는가. 참이면 화면은 서버가 다시 뜰 때까지 기다렸다가 다시 로그인하게 한다 */
             restarting: boolean;
+            originals: components["schemas"]["BackupRestoredOriginals"];
+        };
+        /** @description 복원하며 문서의 원문을 어떻게 했는가 (D2 AD-615) */
+        BackupRestoredOriginals: {
+            /**
+             * @description RESTORED 곁의 묶음을 원문 폴더에 풀었다 (이미 있는 원문은 건드리지 않는다). NONE 곁에 묶음이 없고 복원한 데이터에도 문서의 개정이 없다. NOT_IN_BACKUP 복원한 데이터에는 문서의 개정이 있는데 곁에 묶음이 없다: 원문 폴더에 그 파일이 남아 있지 않으면 그 원문은 내려받지 못한다. DOCUMENTS_DISABLED 곁에 묶음이 있는데 이 설치는 문서 통합을 켜지 않아 풀지 않았다
+             * @enum {string}
+             */
+            code: "RESTORED" | "NONE" | "NOT_IN_BACKUP" | "DOCUMENTS_DISABLED";
+            /** @description 새로 푼 원문의 수 */
+            extracted: number;
+            /** @description 이미 있어 건드리지 않은 원문의 수 */
+            present: number;
+            /**
+             * Format: int64
+             * @description 복원한 데이터에 적힌 문서의 개정의 수
+             */
+            recorded: number;
         };
         QuarantinedRowList: {
             packId: string;

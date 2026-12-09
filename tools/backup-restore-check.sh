@@ -430,6 +430,48 @@ found = {backup["name"]: backup for backup in json.load(sys.stdin)["backups"]}
 assert found["with-originals.dump"]["restorable"] is True, "원문의 묶음이 곁에 있는 백업을 화면이 읽지 못합니다: %s" % found.get("with-originals.dump")
 assert not [name for name in found if "originals" in name.replace("with-originals.dump", "")], "원문의 묶음이 백업의 목록에 보입니다"
 ' || fail "원문의 묶음이 곁에 있는 백업을 화면이 읽지 못했습니다."
+
+# 화면의 백업도 원문을 묶는다 (카드 M-20, D2 AD-615): 앱이 라이브러리 없이 만든 묶음이 설치 스크립트의 것과 같은 한 벌이다.
+screen_documents="$(session_call POST /api/v1/backups | python3 -c '
+import json, sys
+made = json.load(sys.stdin)
+assert made["originalFiles"] == 1, "화면으로 뜬 백업의 원문의 수가 1 이 아닙니다: %s" % made
+print(made["name"])')" || fail "문서 통합을 켠 설치에서 화면으로 백업하지 못했습니다."
+[ -s "$here/backups/$screen_documents.originals.tar" ] && [ -s "$here/backups/$screen_documents.originals.summary" ] \
+  || fail "화면으로 뜬 백업의 곁에 원문의 묶음이나 그 요약이 없습니다: $screen_documents"
+grep -qx 'files=1' "$here/backups/$screen_documents.originals.summary" \
+  || fail "화면으로 뜬 원문의 묶음의 요약에 원문의 수가 1 이 아닙니다."
+recorded="$(sed -n 's/^sha256=//p' "$here/backups/$screen_documents.originals.summary" | head -n 1)"
+actual="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$here/backups/$screen_documents.originals.tar")"
+[ "$recorded" = "$actual" ] || fail "화면으로 뜬 원문의 묶음의 지문이 요약에 적힌 것과 다릅니다."
+
+# 화면으로 복원하면 없어진 원문이 돌아온다. 앱이 다시 뜬다.
+in_documents 'rm -r /app/documents/ab' || fail "원문을 치우지 못했습니다."
+session_call POST /api/v1/backup-restores -H 'Content-Type: application/json' \
+  --data "{\"name\": \"$screen_documents\", \"confirmName\": \"$screen_documents\"}" > "$work/restored-documents.json"
+python3 -c '
+import json, sys
+done = json.load(open(sys.argv[1]))
+assert done["originals"]["code"] == "RESTORED" and done["originals"]["extracted"] == 1, "화면의 복원이 원문을 풀지 않았습니다: %s" % done
+' "$work/restored-documents.json" || fail "화면의 복원의 답에서 원문을 푼 것이 기대와 다릅니다."
+went_down="no"
+for _ in $(seq 1 30); do
+  if ! curl -ksS -o /dev/null --max-time 2 "$base/api/v1/session" 2>/dev/null; then
+    went_down="yes"
+    break
+  fi
+  sleep 1
+done
+[ "$went_down" = "yes" ] || fail "화면으로 복원한 뒤에 앱이 다시 뜨지 않았습니다 (30초 동안 내려가지 않았습니다)."
+wait_for_app
+[ "$(in_documents 'cat /app/documents/ab/cd')" = "지어낸-원문" ] || fail "화면으로 복원한 뒤에 원문이 돌아오지 않았습니다."
+
+# 화면으로 뜬 것을 설치 스크립트로 복원한다 (앱이 만든 묶음을 tar 가 푼다): 어느 쪽으로 뜬 것이든 어느 쪽으로든 복원된다.
+in_documents 'rm -r /app/documents/ab' || fail "원문을 치우지 못했습니다."
+TABNIT_RESTORE_CONFIRM=yes install restore "$here/backups/$screen_documents" >"$work/restore-screen-made.log" 2>&1 \
+  || { tail -n 20 "$work/restore-screen-made.log" >&2; fail "화면으로 뜬 백업을 설치 스크립트로 복원하지 못했습니다."; }
+[ "$(in_documents 'cat /app/documents/ab/cd')" = "지어낸-원문" ] || fail "화면으로 뜬 백업을 스크립트로 복원한 뒤에 원문이 돌아오지 않았습니다."
+
 # 이 사용자가 지울 수 있게 원문의 폴더를 비운다 (앱의 사용자가 만든 것이다).
 in_documents 'rm -rf /app/documents/ab' || true
-echo "[확인] 문서 통합: 꺼져 있을 때는 폴더도 묶음도 없고, 켜면 원문이 백업의 곁에 묶이고 복원하면 돌아옵니다."
+echo "[확인] 문서 통합: 꺼져 있을 때는 폴더도 묶음도 없고, 켜면 원문이 백업의 곁에 묶이고 복원하면 돌아옵니다. 화면의 백업과 복원도 원문을 담고, 화면으로 뜬 것을 스크립트로 복원합니다."

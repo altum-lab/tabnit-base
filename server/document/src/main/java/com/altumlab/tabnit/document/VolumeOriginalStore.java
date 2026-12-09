@@ -93,6 +93,20 @@ public final class VolumeOriginalStore implements OriginalStore {
         }
     }
 
+    /**
+     * 이 폴더의 원문을 묶음 하나로 적는다 (화면의 백업. D2 AD-615). 설치 스크립트가 만드는 묶음과 서로 읽힌다.
+     *
+     * @return 담은 원문의 수
+     */
+    public int archiveTo(java.io.OutputStream out) throws IOException {
+        return OriginalsArchive.write(this.root, out);
+    }
+
+    /** 묶음의 원문을 이 폴더에 푼다 (화면의 복원). 이미 있는 원문은 건드리지 않는다. 지우는 일은 없다. */
+    public OriginalsArchive.Extracted restoreFrom(java.io.InputStream in) throws IOException {
+        return OriginalsArchive.extract(in, this.root);
+    }
+
     private Path path(String key) {
         if (key == null || !KEY.matcher(key).matches()) {
             throw new IllegalArgumentException("원문의 열쇠의 꼴이 틀렸습니다: 소문자와 숫자의 마디를 빗금으로 이은 것이어야 합니다");

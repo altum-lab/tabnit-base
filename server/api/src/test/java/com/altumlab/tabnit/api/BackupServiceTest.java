@@ -248,6 +248,112 @@ class BackupServiceTest {
 	}
 
 	@Test
+	void 문서_통합을_켠_설치에서는_백업의_곁에_원문의_묶음을_만들고_복원할_때_푼다() throws Exception {
+		// 카드 M-20, D2 AD-615: 화면의 백업과 복원이 문서의 원문을 담는다 (설치 스크립트와 같은 한 벌). 내용은 지어낸 것이다.
+		Path originals = this.dir.resolve("originals-store");
+		com.altumlab.tabnit.document.VolumeOriginalStore store = new com.altumlab.tabnit.document.VolumeOriginalStore(originals);
+		byte[] one = "지어낸 원문 하나".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		byte[] two = "지어낸 원문 둘".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		store.put("ab/cd01", one);
+		store.put("ab/cd02", two);
+		BackupService service = service(null);
+		service.originals(store);
+		assertThat(service.bundlesOriginals()).isTrue();
+
+		BackupFiles.Entry made = service.backup("bk-operator");
+
+		// 넷이 한 벌이다. 원문의 요약은 설치 스크립트의 것과 같은 꼴이다 (원문의 수와 묶음의 지문).
+		String name = made.name();
+		assertThat(this.dir.toFile().list((folder, file) -> file.startsWith(name))).containsExactlyInAnyOrder(name, name + ".summary",
+				name + ".originals.tar", name + ".originals.summary");
+		assertThat(Files.readString(this.dir.resolve(name + ".originals.summary")))
+			.isEqualTo("files=2\nsha256=" + BackupFiles.sha256(this.dir.resolve(name + ".originals.tar")) + "\n");
+		assertThat(service.originalsOf(name)).hasValueSatisfying(bundle -> {
+			assertThat(bundle.files()).isEqualTo(2);
+			assertThat(bundle.problem()).isNull();
+		});
+		// 목록에는 백업 하나로 보인다 (곁의 파일은 따로 나오지 않는다).
+		assertThat(service.list()).extracting(BackupFiles.Entry::name).containsOnlyOnce(name).noneMatch(file -> file.contains("originals"));
+		assertThat(new AuditLog(pool).after(0)).anySatisfy(row -> {
+			assertThat(row.action()).isEqualTo("backup");
+			assertThat(String.valueOf(row.detail())).contains("originals=2");
+		});
+
+		// 백업한 뒤: 원문 하나가 없어지고, 새 원문 하나가 올라왔다.
+		Files.delete(originals.resolve("ab/cd01"));
+		byte[] later = "백업한 뒤에 올라온 원문".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		store.put("ff/ee03", later);
+
+		BackupService.Restored restored = service.restore(name, name, "bk-operator");
+
+		// 없어진 것이 돌아오고, 있던 것은 건드리지 않고, 백업한 뒤에 올라온 것은 지우지 않는다.
+		assertThat(restored.originals().code()).isEqualTo("RESTORED");
+		assertThat(restored.originals().extracted()).isEqualTo(1);
+		assertThat(restored.originals().present()).isEqualTo(1);
+		assertThat(store.get("ab/cd01")).hasValue(one);
+		assertThat(store.get("ab/cd02")).hasValue(two);
+		assertThat(store.get("ff/ee03")).hasValue(later);
+
+		// 복원의 감사 기록에 원문을 어떻게 했는지가 남는다.
+		assertThat(new AuditLog(pool).after(0)).anySatisfy(row -> {
+			assertThat(row.action()).isEqualTo("restore");
+			assertThat(String.valueOf(row.detail())).contains("originals=RESTORED/1/1");
+		});
+		// 묶음이 상했으면 (지문이 다르다) 복원하지 않고 아무것도 풀지 않는다.
+		Files.delete(originals.resolve("ab/cd01"));
+		Path bundle = this.dir.resolve(name + ".originals.tar");
+		byte[] good = Files.readAllBytes(bundle);
+		byte[] broken = good.clone();
+		broken[600] ^= 0x01;
+		Files.write(bundle, broken);
+		addUser("bk-originals-kept");
+		int before = users();
+		assertThatThrownBy(() -> service.restore(name, name, "bk-operator"))
+			.isInstanceOfSatisfying(BackupService.Refused.class, e -> assertThat(e.code()).isEqualTo("RESTORE_FAILED"));
+		assertThat(originals.resolve("ab/cd01")).doesNotExist();
+		assertThat(users()).isEqualTo(before);
+		// 묶음과 요약은 한 벌이다: 하나만 있으면 복원할 수 없는 백업이다.
+		Files.write(bundle, good);
+		Path bundleSummary = this.dir.resolve(name + ".originals.summary");
+		String summaryText = Files.readString(bundleSummary);
+		Files.delete(bundleSummary);
+		assertThat(service.originalsOf(name)).hasValueSatisfying(left -> assertThat(left.problem()).isEqualTo("ORIGINALS_INCOMPLETE"));
+		assertThatThrownBy(() -> service.restore(name, name, "bk-operator"))
+			.isInstanceOfSatisfying(BackupService.Refused.class, e -> assertThat(e.code()).isEqualTo("BACKUP_NOT_RESTORABLE"));
+		Files.writeString(bundleSummary, "files=둘\n");
+		assertThat(service.originalsOf(name)).hasValueSatisfying(left -> assertThat(left.problem()).isEqualTo("ORIGINALS_INVALID"));
+		Files.writeString(bundleSummary, summaryText);
+
+		// 문서 통합을 켜지 않은 설치에서 그 백업을 복원하면: 데이터는 복원하고 원문은 풀지 않았다고 알린다.
+		BackupService plain = service(null);
+		assertThat(plain.bundlesOriginals()).isFalse();
+		BackupService.Restored without = plain.restore(name, name, "bk-operator");
+		assertThat(without.originals().code()).isEqualTo("DOCUMENTS_DISABLED");
+		assertThat(originals.resolve("ab/cd01")).doesNotExist();
+	}
+
+	@Test
+	void 원문_없이_뜬_백업을_복원하면_데이터에_적힌_원문이_묶음에_없다고_알린다() throws Exception {
+		// 문서 통합을 켜지 않은 채 뜬 백업 (또는 화면으로 올린 백업): 곁에 묶음이 없다. 데이터에는 문서의 개정이 있다.
+		String id = "bk-no-bundle|절차서|PR-01";
+		jdbc.update("insert into document (id, pack_id, document_type, document_no, title, created_at, created_by) values (?, 'bk-no-bundle',"
+				+ " '절차서', 'PR-01', '지어낸 절차서', now(), 'bk-test')", id);
+		jdbc.update("insert into document_revision (document_id, revision_no, valid_from, status, store_kind, storage_key, sha256,"
+				+ " size_bytes, file_name, registered_at, registered_by, title) values (?, '1', date '2026-02-01', 'DRAFT', 'VOLUME', 'k', ?,"
+				+ " 1, 'a.txt', now(), 'bk-test', '지어낸 절차서')", id, "1".repeat(64));
+		BackupService plain = service(null);
+		BackupFiles.Entry made = plain.backup("bk-operator");
+		assertThat(this.dir.toFile().list((folder, file) -> file.startsWith(made.name()))).containsExactlyInAnyOrder(made.name(),
+				made.name() + ".summary");
+		assertThat(plain.originalsOf(made.name())).isEmpty();
+
+		BackupService.Restored restored = plain.restore(made.name(), made.name(), "bk-operator");
+
+		assertThat(restored.originals().code()).isEqualTo("NOT_IN_BACKUP");
+		assertThat(restored.originals().recorded()).isGreaterThanOrEqualTo(1);
+	}
+
+	@Test
 	void 넣은_것이_백업할_때와_다르면_복원하지_않고_쓰던_자료는_그대로다() throws Exception {
 		BackupService service = service(null);
 		BackupFiles.Entry made = service.backup("bk-operator");

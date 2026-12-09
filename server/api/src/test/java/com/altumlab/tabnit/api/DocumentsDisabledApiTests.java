@@ -76,6 +76,10 @@ class DocumentsDisabledApiTests {
 			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
 		this.mvc.perform(post("/api/v1/document-embeddings").contentType(MediaType.APPLICATION_JSON).content("{\"packId\":\"아무-Pack\"}")
 			.with(ADMIN).with(csrf())).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		// MCP 의 주소도 문서 통합의 것이다 (카드 M-17).
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")
+			.with(ADMIN).with(csrf())).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(get("/api/v1/mcp").with(ADMIN)).andExpect(status().isNotFound());
 		// 모델 자리의 연결 시험도 문서 통합의 주소다 (카드 M-14).
 		this.mvc.perform(post("/api/v1/document-model-tests").with(ADMIN).with(csrf())).andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));

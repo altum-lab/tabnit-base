@@ -11,6 +11,8 @@
 #   2026-02-01  절차서 PR-02 개정 1: 글에 사업의 키 P-02 가 나온다. 확정한다.
 #   2026-03-01  사업의 목록 둘째 판: P-01 의 연간 목표 인원이 바뀌고 P-03 의 운영 여부가 바뀐다. P-02 는 그대로다.
 #   2026-04-01  절차서 PR-01 개정 2: 글에 P-01 만 나온다. 확정한다.
+#   2026-05-01  사업의 목록 셋째 판 (이 폴더의 data/program-v3.csv): 앞의 셋은 그대로이고 P-08 이 더해진다. P-08 의 이름은 P-02 와
+#               같은 "감염병 대응 교육"이다 (이름이 같은 개체 둘: 6-4-b). 문서와 연결은 바뀌지 않는다.
 steps:
   - edition: {inputSource: program, file: data/program-v1.csv, effectiveDate: "2026-01-01"}
   - upload: {documentType: 절차서, documentNo: PR-03, title: 지원 절차서, revisionNo: "1", validFrom: "2025-12-15", file: questions/documents/data/PR-03-r1.txt}
@@ -21,6 +23,7 @@ steps:
   - edition: {inputSource: program, file: data/program-v2.csv, effectiveDate: "2026-03-01"}
   - upload: {documentType: 절차서, documentNo: PR-01, title: 방문 건강 관리 점검 절차서, revisionNo: "2", validFrom: "2026-04-01", file: questions/documents/data/PR-01-r2.txt}
   - confirm: {documentId: "{pack}|절차서|PR-01", revisionNo: "2"}
+  - edition: {inputSource: program, file: questions/documents/data/program-v3.csv, effectiveDate: "2026-05-01"}
 
 # 흉내 낸 임베딩의 모델의 규칙 (기능 6-9. D4 3절 "걸음 2 의 합격 기준"): 글에 contains 의 글자가 있으면 그 벡터를 준다.
 # 앞의 줄이 먼저다. 맞는 줄이 없으면 modelDefaultVector 다. 지어낸 규칙이다: 가까운 차례를 손으로 따질 수 있게 한다.

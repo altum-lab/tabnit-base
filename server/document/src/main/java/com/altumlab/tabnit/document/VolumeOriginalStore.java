@@ -79,6 +79,11 @@ public final class VolumeOriginalStore implements OriginalStore {
     }
 
     @Override
+    public boolean exists(String key) {
+        return Files.isRegularFile(path(key), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    @Override
     public void remove(String key) {
         try {
             Files.deleteIfExists(path(key));

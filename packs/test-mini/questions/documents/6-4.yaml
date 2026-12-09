@@ -77,13 +77,78 @@
         "data/program-v1.csv 의 적용일은 2026-01-01 이다: PR-03 의 개정 1 의 유효 시작일 2025-12-15 에는 그 이름의 값이 유효하지 않다",
         "D3 8-1절: 일치를 볼 때의 값은 그 개정의 유효 시작일에 유효한 것이다"
       ]
+    },
+    {
+      "id": "6-4-b0",
+      "title": "이름이 같은 개체가 둘인 글을 올린다",
+      "kind": "document-upload",
+      "status": "pass",
+      "upload": {
+        "documentType": "절차서",
+        "documentNo": "PR-12",
+        "title": "교육 절차서",
+        "revisionNo": "1",
+        "validFrom": "2026-06-01"
+      },
+      "file": "questions/documents/data/PR-12-r1.txt",
+      "expectStatus": 201,
+      "expect": {
+        "revisions[0].fragmentCount": 2
+      },
+      "sources": [
+        "data/PR-12-r1.txt: 문단 둘. 둘째 문단에 사업의 이름 '감염병 대응 교육'이 나온다"
+      ]
+    },
+    {
+      "id": "6-4-b",
+      "title": "이름이 같은 개체가 둘인 글은 제안으로 남고 후보가 둘이다",
+      "kind": "document-get-after",
+      "status": "pass",
+      "path": "/api/v1/document-links",
+      "query": {
+        "documentId": "{pack}|절차서|PR-12",
+        "revisionNo": "1"
+      },
+      "expect": {
+        "links[#]": 1,
+        "links[0].entityId": null,
+        "links[0].candidates": ["{pack}|의료사업|P-02", "{pack}|의료사업|P-08"],
+        "links[0].status": "PROPOSED",
+        "links[0].method": "NAME",
+        "links[0].matchedAttribute": "사업명",
+        "links[0].fragmentSeq": 2,
+        "links[0].start": 0,
+        "links[0].end": 9,
+        "links[0].matchedText": "감염병 대응 교육"
+      },
+      "sources": [
+        "scenario.yaml: 2026-05-01 부터 P-02 와 P-08 의 이름이 같다 (data/program-v3.csv). PR-12 의 유효 시작일 2026-06-01 에 둘 다 유효하다",
+        "D3 8-1절, D6 9-1절: 같은 값의 개체가 여럿이면 정하지 않고 제안으로 둔다. 후보는 식별자의 글자 코드 순",
+        "조각 2 의 글의 맨 앞 아홉 자가 그 이름이다"
+      ]
+    },
+    {
+      "id": "6-4-b2",
+      "title": "사람이 후보 가운데 하나를 골라 확인하면 그 개체로 확정된다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-link-decisions",
+      "json": {
+        "documentId": "{pack}|절차서|PR-12",
+        "revisionNo": "1",
+        "proposalNo": 1,
+        "decision": "CONFIRM",
+        "entityId": "{pack}|의료사업|P-08"
+      },
+      "expectStatus": 200,
+      "expect": {
+        "links[0].entityId": "{pack}|의료사업|P-08",
+        "links[0].status": "CONFIRMED"
+      },
+      "sources": [
+        "D7 10-1절 decideDocumentLink: 후보가 여럿인 제안은 고른 개체 (entityId)와 함께 확인한다"
+      ]
     }
   ],
-  "unwritten": [
-    {
-      "part": "6-4-b",
-      "reason": "이름이 같은 개체가 둘인 글: 시험용 Pack 의 자료에 이름이 같은 사업이 없다. 서버의 시험 (LinkMatcherTest, DocumentsTest)이 지어낸 후보로 본다",
-      "questions": []
-    }
-  ]
+  "unwritten": []
 }

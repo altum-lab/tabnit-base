@@ -23,6 +23,13 @@ public interface OriginalStore {
     /** 그 열쇠의 원문. 없으면 비어 있다. */
     Optional<byte[]> get(String key);
 
+    /**
+     * 그 열쇠의 원문 파일이 있는가. 내용을 읽지 않는다 (지문은 보지 않는다): 있는지만 본다.
+     *
+     * @throws OriginalStoreException 보관하는 곳을 읽지 못했을 때
+     */
+    boolean exists(String key);
+
     /** 그 열쇠의 원문을 치운다 (등록이 실패했을 때의 정리). 없으면 아무 일도 없다. */
     void remove(String key);
 }

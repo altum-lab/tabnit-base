@@ -2631,6 +2631,8 @@ export interface components {
             extractionReason?: string | null;
             /** @description 그 개정의 조각의 수 */
             fragmentCount: number;
+            /** @description 보관한 원문 파일이 없는가. **문서의 상세 (getDocument 와 상세를 돌려주는 답)에서만 본다**: 목록과 그 밖의 답에서는 null 이다 (보지 않았다). 파일이 있는지만 본다: 내용의 지문이 맞는지는 내려받을 때 본다 (D2 AD-614) */
+            originalMissing?: boolean | null;
             /** Format: int64 */
             sizeBytes: number;
             mediaType?: string | null;

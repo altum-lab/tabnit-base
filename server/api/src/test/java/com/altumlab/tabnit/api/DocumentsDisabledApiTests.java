@@ -74,6 +74,8 @@ class DocumentsDisabledApiTests {
 			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
 		this.mvc.perform(get("/api/v1/document-search").param("packId", "아무-Pack").param("q", "글").with(ADMIN)).andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		this.mvc.perform(post("/api/v1/document-embeddings").contentType(MediaType.APPLICATION_JSON).content("{\"packId\":\"아무-Pack\"}")
+			.with(ADMIN).with(csrf())).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
 		// 모델 자리의 연결 시험도 문서 통합의 주소다 (카드 M-14).
 		this.mvc.perform(post("/api/v1/document-model-tests").with(ADMIN).with(csrf())).andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));

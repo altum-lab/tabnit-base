@@ -86,7 +86,7 @@ class BackupSignedAuditTest {
 			postgres.copyFileToContainer(MountableFile.forHostPath(file), "/tmp/in.dump");
 			// 제품과 같게 그 계정으로, 비밀번호를 주고 붙는다 (컨테이너 안의 소켓은 비밀번호 없이 받으므로 주소로 붙는다).
 			run("env", "PGPASSWORD=" + password, "pg_restore", "-h", "127.0.0.1", "-U", username, "-d", database, "--no-password",
-					"--no-owner", "--no-acl", "--exit-on-error", "--single-transaction", "/tmp/in.dump");
+					"--no-owner", "--no-acl", "--no-comments", "--exit-on-error", "--single-transaction", "/tmp/in.dump");
 		}
 
 		private static void run(String... command) throws Failure {

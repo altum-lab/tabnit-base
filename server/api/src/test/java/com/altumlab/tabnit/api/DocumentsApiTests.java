@@ -923,6 +923,11 @@ class DocumentsApiTests {
 			.andExpect(jsonPath("$.documentModelEnabled").value(false));
 		this.mvc.perform(post("/api/v1/document-model-tests").with(user("doc-operator").roles(TestRoles.ADMIN_NAMES)).with(csrf()))
 			.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_DISABLED"));
+		// 모델 자리가 꺼져 있으면 벡터를 만들지 못하고 뜻으로 찾지 못한다 (카드 M-16). 글자로 찾기는 그대로다 (위).
+		this.mvc.perform(post("/api/v1/document-embeddings").contentType(MediaType.APPLICATION_JSON).content("{\"packId\":\"" + packId + "\"}")
+			.with(WRITER).with(csrf())).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_DISABLED"));
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "alpha").param("mode", "semantic").with(READER))
+			.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_DISABLED"));
 	}
 
 	@Test

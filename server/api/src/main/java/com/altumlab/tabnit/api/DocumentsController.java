@@ -65,6 +65,8 @@ class DocumentsController {
 
 	static final String LINK_SUGGESTIONS_PATH = "/api/v1/document-link-suggestions";
 
+	static final String EMBEDDINGS_PATH = "/api/v1/document-embeddings";
+
 	/** 설명의 길이의 한도 (글자). */
 	static final int MAX_COMMENT = 500;
 
@@ -251,20 +253,42 @@ class DocumentsController {
 
 	/** 규격의 DocumentSearchHit. */
 	record SearchHit(String documentId, String documentType, String documentNo, String title, String revisionNo, int fragmentSeq,
-			String kind, Integer pageNo, String locator, String snippet, int snippetStart, int matchStart, int matchEnd) {
+			String kind, Integer pageNo, String locator, String snippet, int snippetStart, int matchStart, int matchEnd,
+			java.math.BigDecimal score) {
 	}
 
-	/** 규격의 DocumentSearchResult. 순서는 문서 모듈이 준 그대로다 (문서 번호, 조각의 차례). */
-	record SearchResponse(String packId, String asOf, String q, int total, int offset, int limit, List<SearchHit> hits) {
+	/**
+	 * 규격의 DocumentSearchResult. 순서는 문서 모듈이 준 그대로다 (글자로 찾기: 문서 번호, 조각의 차례. 뜻으로 찾기: 가까운 차례).
+	 *
+	 * @param mode 찾은 방식: text (글자로), semantic (뜻으로)
+	 * @param modelName 뜻으로 찾을 때 쓴 임베딩의 모델의 이름. 글자로 찾을 때는 null
+	 * @param notEmbeddedCount 뜻으로 찾을 때, 그 모델의 벡터가 없어 견주지 못한 조각의 수. 글자로 찾을 때는 null
+	 */
+	record SearchResponse(String packId, String asOf, String q, String mode, String modelName, int total, Integer notEmbeddedCount,
+			int offset, int limit, List<SearchHit> hits) {
 	}
+
+	/** 뜻으로 찾은 조각에서 보이는 글의 길이 (글자). 조각의 앞에서부터다. */
+	static final int SEMANTIC_SNIPPET = 160;
+
+	/** 한 번 청할 때 벡터를 만드는 조각의 수의 한도, 모델에 한 번에 보내는 조각의 수. */
+	static final int EMBED_PER_CALL = 256;
+
+	static final int EMBED_PER_REQUEST = 32;
 
 	@GetMapping(SEARCH_PATH)
 	@Audited(action = "searchDocuments", params = { "packId", "documentType" })
 	SearchResponse search(@RequestParam(required = false) String packId, @RequestParam(required = false) String q,
 			@RequestParam(required = false) String asOf, @RequestParam(required = false) String documentType,
-			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit,
+			@RequestParam(required = false) String mode) {
 		Documents documents = this.integration.required();
 		String pack = packId(packId);
+		boolean semantic = "semantic".equals(mode);
+		if (mode != null && !mode.isEmpty() && !semantic && !"text".equals(mode)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_QUERY", "mode",
+					"mode 는 text (글자로 찾기)나 semantic (뜻으로 찾기)이어야 합니다. 고쳐 다시 보내세요.");
+		}
 		String text = q == null ? "" : q.strip();
 		if (text.isEmpty() || text.codePointCount(0, text.length()) > 200 || text.indexOf('\u0000') >= 0) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_QUERY", "q",
@@ -278,6 +302,9 @@ class DocumentsController {
 		}
 		LocalDate date = asOf(asOf);
 		PageRequest page = PageRequest.of(offset, limit);
+		if (semantic) {
+			return semantic(documents, pack, date, blankToNull(documentType), text, page);
+		}
 		Documents.SearchPage found = documents.search(pack, date, blankToNull(documentType), text, page.offset(), page.limit());
 		String wanted = Documents.lowerAscii(java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC));
 		List<SearchHit> hits = new ArrayList<>();
@@ -297,9 +324,153 @@ class DocumentsController {
 			hits.add(new SearchHit(hit.document().id(), hit.document().documentType(), hit.document().documentNo(),
 					// 제목은 조회 시점에 유효한 그 개정의 것이다 (문서의 제목은 마지막으로 올린 개정의 것이다).
 					hit.revisionTitle(), hit.revisionNo(), hit.fragment().seq(), hit.fragment().kind().name(), hit.fragment().pageNo(), hit.fragment().locator(),
-					body.substring(from, to), from, at, end));
+					body.substring(from, to), from, at, end, null));
 		}
-		return new SearchResponse(pack, date.toString(), text, found.total(), page.offset(), page.limit(), hits);
+		return new SearchResponse(pack, date.toString(), text, "text", null, found.total(), null, page.offset(), page.limit(), hits);
+	}
+
+	/**
+	 * 뜻으로 찾는다 (기능 6-9, D2 AD-612): 물음을 임베딩의 모델로 벡터로 바꿔, 조회 시점에 유효한 개정의 조각 가운데 가까운
+	 * 것을 준다. 물음의 글이 모델로 나간다. 조각의 글은 나가지 않는다 (벡터는 앞서 만들어 둔 것이다).
+	 */
+	private SearchResponse semantic(Documents documents, String pack, LocalDate date, String documentType, String text, PageRequest page) {
+		com.altumlab.tabnit.document.DocumentModel model = embeddingModel();
+		float[] query;
+		try {
+			query = model.embed(List.of(text)).get(0);
+		}
+		catch (com.altumlab.tabnit.document.ModelUnavailableException e) {
+			AuditTrail.detail("modelFailure", e.reason().name());
+			throw modelUnavailable(e.getMessage());
+		}
+		if (zero(query)) {
+			throw modelUnavailable("모델이 길이가 0 인 벡터를 줬습니다");
+		}
+		Documents.SemanticPage found = documents.searchSemantic(pack, date, documentType, query, model.embeddingModel(), page.offset(),
+				page.limit());
+		List<SearchHit> hits = new ArrayList<>();
+		for (Documents.SemanticHit one : found.hits()) {
+			Documents.SearchHit hit = one.hit();
+			String body = hit.fragment().text();
+			int to = Math.min(body.length(), SEMANTIC_SNIPPET);
+			if (to < body.length() && Character.isLowSurrogate(body.charAt(to))) {
+				to++;
+			}
+			// 맞은 글자가 없다: 조각의 앞을 보이고 맞은 자리는 비워 둔다. 가까움은 소수 여섯째 자리까지 적는다.
+			hits.add(new SearchHit(hit.document().id(), hit.document().documentType(), hit.document().documentNo(), hit.revisionTitle(),
+					hit.revisionNo(), hit.fragment().seq(), hit.fragment().kind().name(), hit.fragment().pageNo(), hit.fragment().locator(),
+					body.substring(0, to), 0, 0, 0,
+					// 수가 아닌 가까움 (값이 아주 큰 벡터)은 가장 먼 것으로 적는다.
+					java.math.BigDecimal.valueOf(Double.isFinite(one.score()) ? one.score() : -1).setScale(6,
+							java.math.RoundingMode.HALF_UP)));
+		}
+		AuditTrail.detail("mode", "semantic");
+		AuditTrail.detail("model", model.embeddingModel());
+		return new SearchResponse(pack, date.toString(), text, "semantic", model.embeddingModel(), found.total(), found.notEmbedded(),
+				page.offset(), page.limit(), hits);
+	}
+
+	private static boolean zero(float[] vector) {
+		for (float value : vector) {
+			if (value != 0) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** 켜져 있고 임베딩의 모델이 정해진 모델 자리. 아니면 409 다. */
+	private com.altumlab.tabnit.document.DocumentModel embeddingModel() {
+		com.altumlab.tabnit.document.DocumentModel model = this.modelSlot.required();
+		if (model.embeddingModel() == null) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_MODEL_DISABLED", null,
+					"이 서버에는 임베딩의 모델이 정해져 있지 않습니다. 서버를 운영하는 사람이 설치 설정에 임베딩의 모델의 이름을 적어야 합니다."
+							+ " 글자로 찾기는 그대로 쓸 수 있습니다.");
+		}
+		return model;
+	}
+
+	private static ApiProblemException modelUnavailable(String reason) {
+		return new ApiProblemException(HttpStatus.BAD_GATEWAY, "DOCUMENT_MODEL_UNAVAILABLE", null,
+				"모델이 답하지 않았거나 읽을 수 없는 답을 줬습니다 (" + reason + "). 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 청하거나"
+						+ " 서버를 운영하는 사람에게 모델의 연결을 확인해 달라고 하세요.");
+	}
+
+	/**
+	 * 가릴 속성이 있는 Pack 의 문서의 글을 모델에 보내도 되는가를 본다 (D2 AD-610, AD-611): 설치 설정으로 열지 않았으면 409,
+	 * 열었어도 이 요청에 가린 값 보기 권한이 없으면 403 이다. 가릴 속성이 없는 Pack 은 그대로 지난다.
+	 */
+	private void requireSendable(PackDefinition definition, String field) {
+		if (definition.sensitiveAttributes().isEmpty()) {
+			return;
+		}
+		if (!this.modelSlot.allowSensitive()) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_MODEL_SENSITIVE_BLOCKED", field,
+					"이 Pack 에는 가릴 속성이 있어 문서의 글을 모델에 보내지 않습니다. 모델이 망 안에 있어 보내도 되면 서버를 운영하는"
+							+ " 사람이 설치 설정에서 열 수 있습니다.");
+		}
+		if (Masking.hidesText(definition)) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", field,
+					"이 Pack 에는 가릴 속성이 있어, 문서의 글을 모델에 보내려면 가린 값 보기 권한이 있어야 합니다. 권한이 있는 사람에게"
+							+ " 청하세요.");
+		}
+	}
+
+	/**
+	 * 규격의 DocumentEmbeddingResult.
+	 *
+	 * @param embeddedCount 이번에 벡터를 만든 조각의 수
+	 * @param remainingCount 아직 그 모델의 벡터가 없는 조각의 수. 0 이 될 때까지 다시 청한다
+	 * @param dimensions 이번에 만든 벡터의 차원. 만든 것이 없으면 null
+	 */
+	record EmbeddingResult(String packId, String modelName, int embeddedCount, int remainingCount, Integer dimensions) {
+	}
+
+	/**
+	 * 조각의 벡터를 만든다 (규격의 embedDocuments. D7 10-1절, D2 AD-612). 사람이 청할 때만 한다. 그 Pack 의 확정한 개정의 조각
+	 * 가운데 지금의 임베딩의 모델로 만든 벡터가 없는 것을, 한 번에 한도까지 만든다. 조각의 글이 모델로 나간다.
+	 */
+	@PostMapping(EMBEDDINGS_PATH)
+	@Audited(action = "embedDocuments")
+	EmbeddingResult embed(@RequestBody Map<String, Object> request) {
+		Documents documents = this.integration.required();
+		com.altumlab.tabnit.document.DocumentModel model = embeddingModel();
+		String pack = packId(request.get("packId") instanceof String text ? text : null);
+		AuditTrail.target("packId", pack);
+		requireSendable(this.packs.find(pack).orElseThrow(), "packId");
+		String name = model.embeddingModel();
+		Documents.EmbeddingBacklog backlog = documents.embeddingBacklog(pack, name, EMBED_PER_CALL);
+		// 모델은 저장의 밖에서 부른다. 하나라도 답하지 않으면 이번에 만든 것을 아무것도 저장하지 않는다.
+		List<float[]> vectors = new ArrayList<>();
+		try {
+			for (int from = 0; from < backlog.targets().size(); from += EMBED_PER_REQUEST) {
+				List<String> texts = backlog.targets().subList(from, Math.min(backlog.targets().size(), from + EMBED_PER_REQUEST)).stream()
+					.map(Documents.EmbeddingTarget::text).toList();
+				vectors.addAll(model.embed(texts));
+			}
+		}
+		catch (com.altumlab.tabnit.document.ModelUnavailableException e) {
+			AuditTrail.detail("model", name);
+			AuditTrail.detail("modelFailure", e.reason().name());
+			throw modelUnavailable(e.getMessage());
+		}
+		// 한 번에 만든 벡터의 차원은 같아야 한다 (한 모델이다). 다르면 모델의 답이 틀린 것이다.
+		Integer dimensions = vectors.isEmpty() ? null : vectors.get(0).length;
+		// 길이가 0 인 벡터는 견주지 못한다: 저장하면 그 조각이 "만든 것"이 되어 다시 만들지도 찾지도 못한다. 받지 않는다.
+		for (float[] vector : vectors) {
+			if (vector.length != dimensions || zero(vector)) {
+				AuditTrail.detail("model", name);
+				AuditTrail.detail("modelFailure", "UNREADABLE");
+				throw modelUnavailable(vector.length != dimensions ? "모델이 준 벡터의 차원이 서로 다릅니다" : "모델이 길이가 0 인 벡터를 줬습니다");
+			}
+		}
+		int saved = documents.saveEmbeddings(name, backlog.targets(), vectors, this.clock.instant());
+		int remaining = documents.embeddingBacklog(pack, name, 1).total();
+		// 감사 기록에는 모델의 이름과 수만 남는다. 글과 벡터는 남기지 않는다.
+		AuditTrail.detail("model", name);
+		AuditTrail.detail("embedded", Integer.toString(saved));
+		AuditTrail.detail("remaining", Integer.toString(remaining));
+		return new EmbeddingResult(pack, name, saved, remaining, dimensions);
 	}
 
 	@GetMapping(DOCUMENT_PATH)
@@ -577,18 +748,7 @@ class DocumentsController {
 				"DOCUMENT_BINDING_MISSING", "documentId", "이 문서의 Pack " + document.packId() + " 이 적재되어 있지 않습니다. Pack 을 적재하세요."));
 		// 가릴 속성이 있는 Pack 의 문서의 글은 기본으로 모델에 보내지 않는다. 설치 설정으로 열어도 청하는 사람은 가린 값 보기
 		// 권한이 있어야 한다 (D2 AD-610, AD-611).
-		if (!definition.sensitiveAttributes().isEmpty()) {
-			if (!this.modelSlot.allowSensitive()) {
-				throw new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_MODEL_SENSITIVE_BLOCKED", "documentId",
-						"이 Pack 에는 가릴 속성이 있어 문서의 글을 모델에 보내지 않습니다. 모델이 망 안에 있어 보내도 되면 서버를 운영하는"
-								+ " 사람이 설치 설정에서 열 수 있습니다. 연결은 손으로 더할 수 있습니다.");
-			}
-			if (Masking.hidesText(definition)) {
-				throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", "documentId",
-						"이 Pack 에는 가릴 속성이 있어, 문서의 글을 모델에 보내려면 가린 값 보기 권한이 있어야 합니다. 권한이 있는 사람에게"
-								+ " 청하세요.");
-			}
-		}
+		requireSendable(definition, "documentId");
 		DocumentBinding binding = this.bindings.required(definition, document.documentType());
 		List<com.altumlab.tabnit.document.DocumentFragment> fragments = documents.allFragments(id, no);
 		long chars = LinkSuggestions.textChars(fragments);

@@ -1,0 +1,175 @@
+# 시험용 Pack 의 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준의 정답: 기능 6-9. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/documents.sh 가 읽는다 (30 기능의 bash verify/acceptance.sh 는 이 폴더를 읽지 않는다).
+#
+# 모델은 실행기가 띄우는 흉내 낸 모델이다: 글마다 scenario.yaml 의 modelVectors 의 규칙대로 벡터를 준다 (실제 모델을 부르지
+# 않는다). 정답은 scenario.yaml 의 차례, 지어낸 문서의 글 (data/), 그 규칙, 뜻으로 찾기의 규칙 (D3 8-1절, D2 AD-612)에서 손으로
+# 따져 적은 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다. status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다.
+#
+# 확정한 개정의 조각과 그 벡터 (규칙은 앞의 줄이 먼저다: 둘러보는 [2,1,0], 현장 점검 [1,0,0], 교육 [0,1,0], 절차서 [0,0,1]):
+#   PR-01 개정 1 (2026-02-01 부터): 조각 1 "점검 절차서 PR-01 …" [0,0,1], 조각 2 "… 현장 점검을 다룬다." [1,0,0],
+#                                  조각 3 "감염병 대응 교육 사업과 …" [0,1,0]
+#   PR-01 개정 2 (2026-04-01 부터): 조각 1 "점검 절차서 PR-01 개정 2 …" [0,0,1], 조각 2 "… 현장 점검만 다룬다." [1,0,0]
+#   PR-02 개정 1 (2026-02-01 부터): 조각 1 "교육 절차서 PR-02 …" [0,1,0] (교육이 절차서보다 앞의 줄이다), 조각 2 "… 교육을 다룬다." [0,1,0]
+# 물음 "둘러보는 일"의 벡터는 [2,1,0] 이다. 가까움 (1 - 코사인 거리): [1,0,0] 과는 2/√5 = 0.894427, [0,1,0] 과는 1/√5 = 0.447214,
+# [0,0,1] 과는 0.
+{
+  "feature": "6-9",
+  "title": "임베딩 검색",
+  "criterion": "흉내 낸 모델의 벡터로 가까운 조각의 순서가 정답과 일치",
+  "scenario": "documents",
+  "users": [],
+  "checks": [
+    {
+      "id": "6-9-a0",
+      "title": "벡터를 만들기 전에는 견줄 조각이 없고, 견주지 못한 조각의 수를 알린다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document-search",
+      "query": {
+        "packId": "{pack}",
+        "q": "둘러보는 일",
+        "mode": "semantic",
+        "asOf": "2026-03-15"
+      },
+      "expect": {
+        "mode": "semantic",
+        "modelName": "fake-embedding",
+        "total": 0,
+        "notEmbeddedCount": 5,
+        "hits[#]": 0
+      },
+      "expectModelCalls": ["/v1/embeddings"],
+      "sources": [
+        "조회 시점 2026-03-15 에 유효한 개정은 PR-01 의 개정 1 (조각 셋)과 PR-02 의 개정 1 (조각 둘)이다. 벡터는 아직 만들지 않았다",
+        "D2 AD-612: 벡터는 사람이 청할 때만 만든다. 물음의 글만 모델로 간다 (임베딩의 주소에 한 번)"
+      ]
+    },
+    {
+      "id": "6-9-a1",
+      "title": "청하면 확정한 개정의 조각의 벡터를 만들고 남은 것이 없다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-embeddings",
+      "json": {
+        "packId": "{pack}"
+      },
+      "expectStatus": 200,
+      "expect": {
+        "modelName": "fake-embedding",
+        "embeddedCount": 7,
+        "remainingCount": 0,
+        "dimensions": 3
+      },
+      "expectModelCalls": ["/v1/embeddings"],
+      "sources": [
+        "확정한 개정의 조각: PR-01 의 개정 1 셋, 개정 2 둘, PR-02 의 개정 1 둘 = 일곱. 초안 (PR-03, 다른 확인이 올린 것)의 조각은 만들지 않는다",
+        "한 번에 256 개까지, 모델에는 32 개씩 보낸다 (D7 10-1절): 일곱은 한 번이다. 벡터는 세 차원이다 (scenario.yaml)"
+      ]
+    },
+    {
+      "id": "6-9-a",
+      "title": "물음에 가까운 조각 셋의 순서 (가까움이 같으면 문서 번호, 조각의 차례)",
+      "kind": "document-get-after",
+      "status": "pass",
+      "path": "/api/v1/document-search",
+      "query": {
+        "packId": "{pack}",
+        "q": "둘러보는 일",
+        "mode": "semantic",
+        "asOf": "2026-03-15",
+        "limit": "3"
+      },
+      "expect": {
+        "total": 5,
+        "notEmbeddedCount": 0,
+        "hits[#]": 3,
+        "hits[*].documentNo": ["PR-01", "PR-01", "PR-02"],
+        "hits[*].revisionNo": ["1", "1", "1"],
+        "hits[*].fragmentSeq": [2, 3, 1],
+        "hits[*].score": [0.894427, 0.447214, 0.447214]
+      },
+      "expectModelCalls": ["/v1/embeddings"],
+      "sources": [
+        "2026-03-15 에 유효한 조각 다섯: PR-01 개정 1 의 조각 2 가 [1,0,0] (0.894427). [0,1,0] 인 것이 셋 (PR-01 의 조각 3, PR-02 의 조각 1, 2: 0.447214)",
+        "가까움이 같은 셋은 문서 번호의 순, 그 안은 조각의 차례다. 앞의 셋을 받는다 (limit 3)",
+        "D3 8-1절, D2 AD-612: 순서는 가까운 차례, 같으면 문서 번호와 조각의 차례"
+      ]
+    },
+    {
+      "id": "6-9-a2",
+      "title": "조회 시점이 개정 2 의 유효 시작 뒤면 그 개정의 조각으로 견준다",
+      "kind": "document-get-after",
+      "status": "pass",
+      "path": "/api/v1/document-search",
+      "query": {
+        "packId": "{pack}",
+        "q": "둘러보는 일",
+        "mode": "semantic",
+        "asOf": "2026-04-01"
+      },
+      "expect": {
+        "total": 4,
+        "hits[*].documentNo": ["PR-01", "PR-02", "PR-02", "PR-01"],
+        "hits[*].revisionNo": ["2", "1", "1", "2"],
+        "hits[*].fragmentSeq": [2, 1, 2, 1],
+        "hits[*].score": [0.894427, 0.447214, 0.447214, 0.0]
+      },
+      "sources": [
+        "2026-04-01 부터 (시작일 포함) PR-01 은 개정 2 다: 조각 2 [1,0,0], 조각 1 [0,0,1]. PR-02 의 조각 둘은 [0,1,0]",
+        "개정 1 의 조각 3 (교육)은 그 날에는 유효한 개정의 것이 아니다"
+      ]
+    },
+    {
+      "id": "6-9-b",
+      "title": "모델이 답하지 않으면 뜻으로 찾기는 502 다",
+      "kind": "document-get-after",
+      "status": "pass",
+      "model": "down",
+      "path": "/api/v1/document-search",
+      "query": {
+        "packId": "{pack}",
+        "q": "둘러보는 일",
+        "mode": "semantic",
+        "asOf": "2026-03-15"
+      },
+      "expectStatus": 502,
+      "expect": {
+        "code": "DOCUMENT_MODEL_UNAVAILABLE"
+      },
+      "sources": [
+        "model: down 이면 흉내 낸 모델이 HTTP 503 으로 답한다",
+        "D7 10-1절: 모델이 답하지 않으면 502 DOCUMENT_MODEL_UNAVAILABLE"
+      ]
+    },
+    {
+      "id": "6-9-b2",
+      "title": "모델이 답하지 않아도 글자로 찾기는 그대로이고 모델을 부르지 않는다",
+      "kind": "document-get-after",
+      "status": "pass",
+      "model": "down",
+      "path": "/api/v1/document-search",
+      "query": {
+        "packId": "{pack}",
+        "q": "현장 점검",
+        "asOf": "2026-03-15"
+      },
+      "expect": {
+        "mode": "text",
+        "total": 1,
+        "hits[*].documentNo": ["PR-01"],
+        "hits[*].fragmentSeq": [2]
+      },
+      "expectModelCalls": [],
+      "sources": [
+        "2026-03-15 에 유효한 조각 가운데 '현장 점검'이 든 것은 PR-01 개정 1 의 조각 2 하나다",
+        "D7 10-1절: 글자로 찾기는 모델이 꺼져 있어도 된다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "6-9-b 의 모델이 꺼진 제품",
+      "reason": "모델 자리가 꺼진 제품에서 뜻으로 찾기가 409 인 것: 이 실행기는 모델 자리를 켠 제품 하나에 묻는다. 서버의 시험 (DocumentsApiTests)이 본다. 여기서는 답하지 않는 모델로 본다"
+    }
+  ]
+}

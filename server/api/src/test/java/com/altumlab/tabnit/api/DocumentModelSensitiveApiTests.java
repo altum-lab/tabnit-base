@@ -58,6 +58,7 @@ class DocumentModelSensitiveApiTests {
 		registry.add("tabnit.documents.model.enabled", () -> "true");
 		registry.add("tabnit.documents.model.base-url", () -> "http://127.0.0.1:9/v1");
 		registry.add("tabnit.documents.model.chat-model", () -> "made-up-chat");
+		registry.add("tabnit.documents.model.embedding-model", () -> "made-up-embedding");
 		registry.add("tabnit.documents.model.timeout", () -> "3s");
 		registry.add("tabnit.documents.model.allow-sensitive", () -> "true");
 	}
@@ -109,6 +110,9 @@ class DocumentModelSensitiveApiTests {
 				new SimpleGrantedAuthority("PERMISSION_EDITION_WRITE"));
 		this.mvc.perform(post("/api/v1/document-link-suggestions").contentType(MediaType.APPLICATION_JSON).content(body).with(plain)
 			.with(csrf())).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SENSITIVE_READ_REQUIRED"));
+		this.mvc.perform(post("/api/v1/document-embeddings").contentType(MediaType.APPLICATION_JSON)
+			.content("{\"packId\":\"" + packId + "\"}").with(plain).with(csrf())).andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("SENSITIVE_READ_REQUIRED"));
 		// 둘 다 있는 사람은 문을 지난다: 모델의 주소가 듣지 않아 502 다 (409 나 403 이 아니다).
 		this.mvc.perform(post("/api/v1/document-link-suggestions").contentType(MediaType.APPLICATION_JSON).content(body).with(writer)
 			.with(csrf())).andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_UNAVAILABLE"));

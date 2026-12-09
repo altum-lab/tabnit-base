@@ -21,10 +21,22 @@ final class FakeModel implements AutoCloseable {
 
     static final String EMBEDDING_MODEL = "fake-embedding";
 
-    /** 정해진 답. 임베딩은 글마다 같은 네 차원의 벡터다. */
+    /** 정해진 답. */
     private static final String CHAT_REPLY = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"확인\"}}]}";
 
-    private static final String VECTOR = "[1,0,0,0]";
+    /**
+     * 임베딩의 규칙 하나: 글에 그 글자가 있으면 그 벡터를 준다. 규칙은 시나리오의 파일에 적는다 (실행기의 코드에 Pack 의
+     * 글자를 두지 않는다).
+     *
+     * @param vector JSON 의 목록의 글 (예: [1,0,0])
+     */
+    record VectorRule(String contains, String vector) {
+    }
+
+    /** 규칙이 없을 때와 맞는 규칙이 없을 때의 벡터. */
+    private volatile String defaultVector = "[1,0,0,0]";
+
+    private volatile List<VectorRule> vectorRules = List.of();
 
     private final HttpServer server;
 
@@ -61,6 +73,22 @@ final class FakeModel implements AutoCloseable {
         this.chatContent = content;
     }
 
+    /** 임베딩의 규칙을 정한다. 앞의 규칙이 먼저다. */
+    void vectors(List<VectorRule> rules, String otherwise) {
+        this.vectorRules = List.copyOf(rules);
+        this.defaultVector = otherwise;
+    }
+
+    /** 요청의 본문 (JSON)의 input 의 글들. JSON 은 YAML 로 읽힌다. */
+    private static List<String> inputs(String asked) {
+        Object loaded = new org.yaml.snakeyaml.Yaml(new org.yaml.snakeyaml.constructor.SafeConstructor(new org.yaml.snakeyaml.LoaderOptions()))
+            .load(asked);
+        if (loaded instanceof java.util.Map<?, ?> body && body.get("input") instanceof List<?> input) {
+            return input.stream().map(String::valueOf).toList();
+        }
+        return List.of();
+    }
+
     /** 답하지 않는 모델을 흉내 낸다 (HTTP 503). */
     void down(boolean value) {
         this.down = value;
@@ -81,28 +109,19 @@ final class FakeModel implements AutoCloseable {
             reply = content == null ? CHAT_REPLY : "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":" + quoted(content) + "}}]}";
         }
         else if (path.equals("/v1/embeddings")) {
-            // 보낸 글의 수만큼 벡터를 준다: 본문의 input 의 글의 수를 센다 (글 안의 따옴표는 \" 로 적혀 있다).
-            int from = asked.indexOf("\"input\":[");
-            int count = 0;
-            boolean inside = false;
-            for (int i = Math.max(from, 0); i < asked.length(); i++) {
-                char c = asked.charAt(i);
-                if (c == '\\') {
-                    i++;
-                }
-                else if (c == '"') {
-                    inside = !inside;
-                    if (!inside && from >= 0 && i > from + 8) {
-                        count++;
+            // 보낸 글마다 벡터를 준다: 글에 맞는 첫 규칙의 벡터, 맞는 것이 없으면 정해진 벡터다.
+            StringBuilder data = new StringBuilder("{\"data\":[");
+            int index = 0;
+            for (String input : inputs(asked)) {
+                String vector = this.defaultVector;
+                for (VectorRule rule : this.vectorRules) {
+                    if (input.contains(rule.contains())) {
+                        vector = rule.vector();
+                        break;
                     }
                 }
-                else if (c == ']' && !inside && i > from + 8) {
-                    break;
-                }
-            }
-            StringBuilder data = new StringBuilder("{\"data\":[");
-            for (int i = 0; i < count; i++) {
-                data.append(i == 0 ? "" : ",").append("{\"index\":").append(i).append(",\"embedding\":").append(VECTOR).append('}');
+                data.append(index == 0 ? "" : ",").append("{\"index\":").append(index).append(",\"embedding\":").append(vector).append('}');
+                index++;
             }
             reply = data.append("]}").toString();
         }

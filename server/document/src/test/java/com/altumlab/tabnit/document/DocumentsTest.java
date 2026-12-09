@@ -516,4 +516,70 @@ class DocumentsTest {
         assertThatThrownBy(() -> this.documents.suggestLinks("doc-model|절차서|없음", "1", suggested, "지어낸-모델"))
             .isInstanceOf(DocumentRejectedException.class);
     }
+
+    @Test
+    void 확정한_개정의_조각의_벡터를_적고_기준_날짜에_유효한_개정에서_가까운_차례로_찾는다() {
+        String pack = "doc-embed";
+        // PR-01: 개정 1 (2 월부터) 조각 둘, 개정 2 (4 월부터) 조각 하나. PR-02: 조각 둘 (하나는 빈 글이 아니다). PR-03 은 초안이다.
+        this.documents.register(revision(pack, "PR-01", "1", "2026-02-01"), bytes("가 조각\n\n나 조각"), AT, "doc-writer");
+        this.documents.register(revision(pack, "PR-01", "2", "2026-04-01"), bytes("다 조각"), AT, "doc-writer");
+        this.documents.register(revision(pack, "PR-02", "1", "2026-02-01"), bytes("라 조각\n\n마 조각"), AT, "doc-writer");
+        this.documents.register(revision(pack, "PR-03", "1", "2026-02-01"), bytes("초안의 조각"), AT, "doc-writer");
+        String one = pack + "|절차서|PR-01";
+        String two = pack + "|절차서|PR-02";
+        this.documents.confirmed(one, "1", "지어낸-입력자료", 1, AT, "doc-checker");
+        this.documents.confirmed(two, "1", "지어낸-입력자료", 2, AT, "doc-checker");
+        this.documents.confirmed(one, "2", "지어낸-입력자료", 3, AT, "doc-checker");
+
+        // 벡터가 없는 조각: 확정한 개정의 것만, 식별자와 개정과 차례의 순으로. 초안의 것은 없다.
+        Documents.EmbeddingBacklog backlog = this.documents.embeddingBacklog(pack, "모델-가", 3);
+        assertThat(backlog.total()).isEqualTo(5);
+        assertThat(backlog.targets()).extracting(t -> t.documentId() + " " + t.revisionNo() + " " + t.seq() + " " + t.text())
+            .containsExactly(one + " 1 1 가 조각", one + " 1 2 나 조각", one + " 2 1 다 조각");
+        List<Documents.EmbeddingTarget> all = this.documents.embeddingBacklog(pack, "모델-가", 100).targets();
+        assertThat(all).hasSize(5);
+        // 가: (1,0) 나: (0,1) 다: (1,1) 라: (1,0) 마: 길이가 0 (견주지 않는다).
+        List<float[]> vectors = List.of(new float[] { 1, 0 }, new float[] { 0, 1 }, new float[] { 1, 1 }, new float[] { 1, 0 },
+                new float[] { 0, 0 });
+        assertThat(this.documents.saveEmbeddings("모델-가", all, vectors, AT)).isEqualTo(5);
+        // 다시 적어도 늘지 않고, 남은 것이 없다. 다른 모델에는 모두 남아 있다.
+        assertThat(this.documents.saveEmbeddings("모델-가", all, vectors, AT)).isZero();
+        assertThat(this.documents.embeddingBacklog(pack, "모델-가", 100).total()).isZero();
+        assertThat(this.documents.embeddingBacklog(pack, "모델-나", 100).total()).isEqualTo(5);
+        assertThat(this.documents.embeddingBacklog("없는-Pack", "모델-가", 100).total()).isZero();
+
+        // 3 월: PR-01 의 개정 1 (가, 나)과 PR-02 (라, 마)가 유효하다. 물음 (1,0)에 가와 라가 같이 가깝다: 문서 번호의 순이다.
+        float[] query = { 1, 0 };
+        Documents.SemanticPage march = this.documents.searchSemantic(pack, LocalDate.parse("2026-03-15"), null, query, "모델-가", 0, 10);
+        assertThat(march.hits()).extracting(h -> h.hit().document().documentNo() + " " + h.hit().fragment().text())
+            .containsExactly("PR-01 가 조각", "PR-02 라 조각", "PR-01 나 조각");
+        assertThat(march.hits().get(0).score()).isEqualTo(1.0);
+        assertThat(march.hits().get(2).score()).isEqualTo(0.0);
+        // 견준 것은 셋, 길이가 0 인 벡터의 조각 하나는 견주지 못한 것이다.
+        assertThat(march.total()).isEqualTo(3);
+        assertThat(march.notEmbedded()).isEqualTo(1);
+        assertThat(this.documents.searchSemantic(pack, LocalDate.parse("2026-03-15"), null, query, "모델-가", 0, 10)).isEqualTo(march);
+        // 4 월 1 일부터 (시작일 포함) PR-01 은 개정 2 (다)다. 3 월 31 일에는 아직 개정 1 이다.
+        assertThat(this.documents.searchSemantic(pack, LocalDate.parse("2026-04-01"), null, query, "모델-가", 0, 10).hits())
+            .extracting(h -> h.hit().fragment().text()).containsExactly("라 조각", "다 조각");
+        assertThat(this.documents.searchSemantic(pack, LocalDate.parse("2026-03-31"), null, query, "모델-가", 0, 10).hits()).hasSize(3);
+        // 쪽으로 나눠도 같은 차례다. 첫 개정보다 앞의 날에는 없다.
+        assertThat(this.documents.searchSemantic(pack, LocalDate.parse("2026-03-15"), null, query, "모델-가", 1, 1).hits())
+            .extracting(h -> h.hit().fragment().text()).containsExactly("라 조각");
+        assertThat(this.documents.searchSemantic(pack, LocalDate.parse("2026-01-31"), null, query, "모델-가", 0, 10).total()).isZero();
+        // 다른 모델의 벡터나 차원이 다른 물음과는 견주지 않는다: 모두 견주지 못한 것이다.
+        Documents.SemanticPage other = this.documents.searchSemantic(pack, LocalDate.parse("2026-03-15"), null, query, "모델-나", 0, 10);
+        assertThat(other.hits()).isEmpty();
+        assertThat(other.notEmbedded()).isEqualTo(4);
+        assertThat(this.documents.searchSemantic(pack, LocalDate.parse("2026-03-15"), null, new float[] { 1, 0, 0 }, "모델-가", 0, 10).total())
+            .isZero();
+        assertThat(this.documents.searchSemantic(pack, LocalDate.parse("2026-03-15"), "없는 유형", query, "모델-가", 0, 10).total()).isZero();
+        // 틀린 벡터는 받지 않는다.
+        assertThatThrownBy(() -> this.documents.saveEmbeddings("모델-다", all.subList(0, 1), List.of(new float[] { Float.NaN }), AT))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> this.documents.saveEmbeddings("모델-다", all, vectors.subList(0, 2), AT))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> this.documents.searchSemantic(pack, LocalDate.parse("2026-03-15"), null, new float[0], "모델-가", 0, 10))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
 }

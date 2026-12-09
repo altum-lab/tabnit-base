@@ -597,6 +597,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/document-embeddings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 조각의 벡터를 만든다 (문서 통합)
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 문서 통합이 꺼져 있으면 404, 모델 자리가 꺼져 있거나 임베딩의 모델을 정하지 않았으면 409 (DOCUMENT_MODEL_DISABLED). **사람이 청할 때만 만든다** (확정은 모델을 기다리지 않는다). 그 Pack 의 확정한 개정의 조각 가운데 지금의 임베딩의 모델로 만든 벡터가 없는 것을, 한 번에 256 개까지 만든다 (문서의 식별자, 개정 번호, 조각의 차례의 순). 남은 수 (remainingCount)가 0 이 될 때까지 다시 청한다. 조각의 글이 모델로 나간다: 가릴 속성이 있는 Pack 은 설치 설정으로 열지 않았으면 409 (DOCUMENT_MODEL_SENSITIVE_BLOCKED), 열었어도 가린 값 보기 권한이 없으면 403 (SENSITIVE_READ_REQUIRED). 모델이 답하지 않거나 읽을 수 없는 답을 주면 502 (DOCUMENT_MODEL_UNAVAILABLE)이고 이번에 만든 것을 아무것도 저장하지 않는다. 모델을 바꾸면 앞의 모델의 벡터는 남고 찾을 때 쓰지 않는다. 감사 기록에는 모델의 이름과 수만 남는다 (D2 AD-612)
+         */
+        post: operations["embedDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/document-link-suggestions": {
         parameters: {
             query?: never;
@@ -2688,6 +2708,17 @@ export interface components {
             revisionStatus: "DRAFT" | "CONFIRMED" | "WITHDRAWN";
             links: components["schemas"]["DocumentLink"][];
         };
+        DocumentEmbeddingResult: {
+            packId: string;
+            /** @description 벡터를 만든 임베딩의 모델의 이름 */
+            modelName: string;
+            /** @description 이번에 벡터를 만든 조각의 수 */
+            embeddedCount: number;
+            /** @description 아직 그 모델의 벡터가 없는 조각의 수. 0 이 될 때까지 다시 청한다 */
+            remainingCount: number;
+            /** @description 이번에 만든 벡터의 차원. 만든 것이 없으면 null */
+            dimensions?: number | null;
+        };
         DocumentLinkSuggestionResult: {
             documentId: string;
             revisionNo: string;
@@ -2835,6 +2866,8 @@ export interface components {
             matchStart: number;
             /** @description 끝나는 자리 (제외) */
             matchEnd: number;
+            /** @description 뜻으로 찾았을 때의 가까움 (1 에서 코사인 거리를 뺀 것. 1 이 가장 가깝다. 소수 여섯째 자리까지). 글자로 찾았으면 null */
+            score?: number | null;
         };
         DocumentSearchResult: {
             packId: string;
@@ -2842,8 +2875,17 @@ export interface components {
             asOf: string;
             /** @description 찾은 글자 (앞뒤 빈칸을 뗀 것) */
             q: string;
-            /** @description 맞은 조각의 수 */
+            /**
+             * @description 찾은 방식
+             * @enum {string}
+             */
+            mode: "text" | "semantic";
+            /** @description 뜻으로 찾을 때 쓴 임베딩의 모델의 이름. 글자로 찾았으면 null */
+            modelName?: string | null;
+            /** @description 맞은 조각의 수. 뜻으로 찾았으면 견준 조각의 수 */
             total: number;
+            /** @description 뜻으로 찾을 때, 그 모델의 벡터가 없어 견주지 못한 조각의 수 (벡터를 만들면 준다). 글자로 찾았으면 null */
+            notEmbeddedCount?: number | null;
             offset: number;
             limit: number;
             hits: components["schemas"]["DocumentSearchHit"][];
@@ -6399,6 +6441,8 @@ export interface operations {
                 /** @description 조회 시점. 빠지면 오늘 (설치 설정의 시간대) */
                 asOf?: string;
                 documentType?: string;
+                /** @description 찾는 방식. text (기본)는 글자로 찾는다. semantic 은 뜻으로 찾는다 (D2 AD-612): 물음 (q)을 임베딩의 모델로 벡터로 바꿔, 조회 시점에 유효한 개정의 조각 가운데 그 모델의 벡터가 있는 것을 **색인 없이 모두** 코사인 거리로 견준다. **순서는 가까운 차례, 같으면 문서 번호, 문서의 식별자, 조각의 차례다.** 맞은 조각마다 가까움 (score)이 있고 맞은 자리는 없다 (matchStart 와 matchEnd 가 0 이고 snippet 은 조각의 앞 160자다). total 은 견준 조각의 수, notEmbeddedCount 는 벡터가 없어 견주지 못한 조각의 수다. 물음의 글이 모델로 나간다. 모델 자리가 꺼져 있거나 임베딩의 모델을 정하지 않았으면 409 (DOCUMENT_MODEL_DISABLED), 모델이 답하지 않으면 502 (DOCUMENT_MODEL_UNAVAILABLE). 글자로 찾기는 모델이 꺼져 있어도 된다 */
+                mode?: "text" | "semantic";
                 /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
                 offset?: components["parameters"]["Offset"];
                 /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
@@ -6423,7 +6467,9 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
         };
     };
     listDocumentLinks: {
@@ -6494,6 +6540,39 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
+        };
+    };
+    embedDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 만든 수와 남은 수 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEmbeddingResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
         };
     };
     suggestDocumentLinks: {

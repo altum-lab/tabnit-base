@@ -97,11 +97,33 @@ class DocumentModelApiTests {
 		String content = CHAT_REPLIES.isEmpty() ? "모델의 답의 글 4417" : CHAT_REPLIES.get((int) Math.min(chats, CHAT_REPLIES.size()) - 1);
 		tools.jackson.databind.node.ObjectNode reply = JSON.createObjectNode();
 		reply.putArray("choices").addObject().putObject("message").put("content", content);
-		byte[] body = (chat ? JSON.writeValueAsString(reply)
-				: "{\"data\":[{\"index\":0,\"embedding\":[0.1,0.2,0.3,0.4]}]}").getBytes(StandardCharsets.UTF_8);
+		byte[] body = (chat ? JSON.writeValueAsString(reply) : embeddings(ASKED.get(ASKED.size() - 1).body()))
+			.getBytes(StandardCharsets.UTF_8);
 		exchange.sendResponseHeaders(status, body.length);
 		exchange.getResponseBody().write(body);
 		exchange.close();
+	}
+
+	/**
+	 * 흉내 낸 임베딩: 글마다 네 차원의 벡터를 준다. 글에 "검진", "교육", "점검"이 나온 횟수와 0.1 이다 (지어낸 규칙이다: 시험이
+	 * 가까운 차례를 손으로 따질 수 있게 한다).
+	 */
+	private static String embeddings(String asked) {
+		tools.jackson.databind.node.ObjectNode reply = JSON.createObjectNode();
+		tools.jackson.databind.node.ArrayNode data = reply.putArray("data");
+		int index = 0;
+		for (tools.jackson.databind.JsonNode input : JSON.readTree(asked).path("input")) {
+			tools.jackson.databind.node.ObjectNode one = data.addObject();
+			one.put("index", index++);
+			tools.jackson.databind.node.ArrayNode vector = one.putArray("embedding");
+			// "영벡터"가 든 글에는 길이가 0 인 벡터를 준다 (틀린 모델을 흉내 낸다).
+			boolean zero = input.asString().contains("영벡터");
+			for (String word : List.of("검진", "교육", "점검")) {
+				vector.add(zero ? 0 : input.asString().split(word, -1).length - 1);
+			}
+			vector.add(zero ? 0 : 0.1);
+		}
+		return JSON.writeValueAsString(reply);
 	}
 
 	@AfterAll
@@ -163,6 +185,105 @@ class DocumentModelApiTests {
 					text.getBytes(StandardCharsets.UTF_8)))
 			.param("packId", packId).param("documentType", "절차서").param("documentNo", documentNo).param("title", "지어낸 절차서")
 			.param("revisionNo", "1").param("validFrom", "2026-02-01").with(WRITER).with(csrf())).andExpect(status().isCreated());
+	}
+
+	private void upload(String packId, String documentNo, String validFrom, String text, boolean confirm) throws Exception {
+		this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/v1/documents")
+			.file(new org.springframework.mock.web.MockMultipartFile("file", documentNo + ".txt", "text/plain",
+					text.getBytes(StandardCharsets.UTF_8)))
+			.param("packId", packId).param("documentType", "절차서").param("documentNo", documentNo).param("title", "지어낸 절차서")
+			.param("revisionNo", "1").param("validFrom", validFrom).with(WRITER).with(csrf())).andExpect(status().isCreated());
+		if (confirm) {
+			this.mvc.perform(post("/api/v1/document-revision-confirmations").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+				.content(JSON.writeValueAsString(java.util.Map.of("documentId", packId + "|절차서|" + documentNo, "revisionNo", "1")))
+				.with(WRITER).with(csrf())).andExpect(status().isOk());
+		}
+	}
+
+	private org.springframework.test.web.servlet.ResultActions embed(String packId, RequestPostProcessor who) throws Exception {
+		return this.mvc.perform(post("/api/v1/document-embeddings").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content(JSON.writeValueAsString(java.util.Map.of("packId", packId))).with(who).with(csrf()));
+	}
+
+	private org.springframework.test.web.servlet.ResultActions semantic(String packId, String q, String asOf) throws Exception {
+		return this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", q).param("asOf", asOf)
+			.param("mode", "semantic").with(user("model-reader").roles("FIELD_OFFICER")));
+	}
+
+	@Test
+	void 사람이_청하면_확정한_개정의_조각의_벡터를_만들고_뜻으로_찾으면_가까운_차례로_준다() throws Exception {
+		String packId = pack("doc-model-embed", text -> text);
+		// 흉내 낸 벡터: (검진의 수, 교육의 수, 점검의 수, 0.1). PR-01 (2,0,0), PR-02 의 조각 1 (0,1,0), 조각 2 (1,1,0). PR-03 은 초안이다.
+		upload(packId, "PR-01", "2026-02-01", "검진 그리고 검진 이야기", true);
+		upload(packId, "PR-02", "2026-02-01", "교육 이야기\n\n검진 과 교육 이야기", true);
+		upload(packId, "PR-03", "2026-02-01", "검진 의 초안 6612", false);
+
+		// 벡터를 만들기 전: 견줄 것이 없고, 견주지 못한 조각이 셋이다. 글자로 찾기는 그대로다.
+		semantic(packId, "검진", "2026-03-01").andExpect(status().isOk()).andExpect(jsonPath("$.mode").value("semantic"))
+			.andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.notEmbeddedCount").value(3))
+			.andExpect(jsonPath("$.hits.length()").value(0));
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "검진").param("asOf", "2026-03-01")
+			.with(WRITER)).andExpect(status().isOk()).andExpect(jsonPath("$.mode").value("text")).andExpect(jsonPath("$.total").value(2))
+			.andExpect(jsonPath("$.notEmbeddedCount").doesNotExist()).andExpect(jsonPath("$.hits[0].score").doesNotExist());
+
+		ASKED.clear();
+		embed(packId, WRITER).andExpect(status().isOk()).andExpect(jsonPath("$.modelName").value("made-up-embedding"))
+			.andExpect(jsonPath("$.embeddedCount").value(3)).andExpect(jsonPath("$.remainingCount").value(0))
+			.andExpect(jsonPath("$.dimensions").value(4));
+		// 모델에는 확정한 개정의 조각 셋이 한 번에 갔다. 초안의 글은 가지 않았다.
+		assertThat(ASKED).extracting(Asked::path).containsExactly("/v1/embeddings");
+		assertThat(ASKED.get(0).body()).contains("검진 그리고 검진 이야기").contains("교육 이야기").doesNotContain("6612");
+		// 다시 청하면 만들 것이 없고 모델을 부르지 않는다.
+		ASKED.clear();
+		embed(packId, WRITER).andExpect(status().isOk()).andExpect(jsonPath("$.embeddedCount").value(0))
+			.andExpect(jsonPath("$.remainingCount").value(0)).andExpect(jsonPath("$.dimensions").doesNotExist());
+		assertThat(ASKED).isEmpty();
+
+		// 물음 "검진"의 벡터는 (1,0,0,0.1): PR-01 이 가장 가깝고, PR-02 의 조각 2, 조각 1 의 차례다.
+		semantic(packId, "검진", "2026-03-01").andExpect(status().isOk()).andExpect(jsonPath("$.modelName").value("made-up-embedding"))
+			.andExpect(jsonPath("$.total").value(3)).andExpect(jsonPath("$.notEmbeddedCount").value(0))
+			.andExpect(jsonPath("$.hits[0].documentNo").value("PR-01")).andExpect(jsonPath("$.hits[0].fragmentSeq").value(1))
+			.andExpect(jsonPath("$.hits[0].score").value(org.hamcrest.Matchers.closeTo(0.998764, 0.00001)))
+			.andExpect(jsonPath("$.hits[0].snippet").value("검진 그리고 검진 이야기")).andExpect(jsonPath("$.hits[0].matchEnd").value(0))
+			.andExpect(jsonPath("$.hits[1].documentNo").value("PR-02")).andExpect(jsonPath("$.hits[1].fragmentSeq").value(2))
+			.andExpect(jsonPath("$.hits[1].score").value(org.hamcrest.Matchers.closeTo(0.708863, 0.00001)))
+			.andExpect(jsonPath("$.hits[2].documentNo").value("PR-02")).andExpect(jsonPath("$.hits[2].fragmentSeq").value(1))
+			.andExpect(jsonPath("$.hits[2].score").value(org.hamcrest.Matchers.closeTo(0.009901, 0.00001)));
+		// 물음의 글만 모델로 갔다.
+		assertThat(ASKED).extracting(Asked::path).containsExactly("/v1/embeddings");
+		assertThat(ASKED.get(0).body()).contains("\"input\":[\"검진\"]");
+		// 쪽으로 나눠도 같은 차례다. 유효 시작일의 앞의 날에는 견줄 것이 없다 (시작일 포함).
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "검진").param("asOf", "2026-03-01")
+			.param("mode", "semantic").param("offset", "1").param("limit", "1").with(WRITER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.hits.length()").value(1)).andExpect(jsonPath("$.hits[0].fragmentSeq").value(2));
+		semantic(packId, "검진", "2026-02-01").andExpect(jsonPath("$.total").value(3));
+		semantic(packId, "검진", "2026-01-31").andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.notEmbeddedCount").value(0));
+		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "검진").param("mode", "가까이").with(WRITER))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.field").value("mode"));
+		// 감사 기록에는 모델의 이름과 수만 남는다.
+		assertThat(this.audit.page(new AuditFilter("model-writer", "embedDocuments", null, null, null, null), 0, 20).records()).isNotEmpty()
+			.allSatisfy(row -> assertThat(String.valueOf(row.detail())).doesNotContain("이야기"))
+			.anySatisfy(row -> assertThat(String.valueOf(row.detail())).contains("model=made-up-embedding").contains("embedded=3")
+				.contains("remaining=0"));
+
+		// 모델이 답하지 않으면 502 이고 아무것도 저장하지 않는다: 초안을 확정해 만들 것을 하나 만든 뒤에 본다.
+		this.mvc.perform(post("/api/v1/document-revision-confirmations").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content(JSON.writeValueAsString(java.util.Map.of("documentId", packId + "|절차서|PR-03", "revisionNo", "1"))).with(WRITER)
+			.with(csrf())).andExpect(status().isOk());
+		embeddingStatus = 503;
+		embed(packId, WRITER).andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_UNAVAILABLE"));
+		semantic(packId, "검진", "2026-03-01").andExpect(status().isBadGateway());
+		embeddingStatus = 200;
+		semantic(packId, "검진", "2026-03-01").andExpect(jsonPath("$.total").value(3)).andExpect(jsonPath("$.notEmbeddedCount").value(1));
+		embed(packId, WRITER).andExpect(status().isOk()).andExpect(jsonPath("$.embeddedCount").value(1));
+		// 모델이 길이가 0 인 벡터를 주면 받지 않는다: 저장하면 그 조각을 다시 만들지도 찾지도 못한다.
+		upload(packId, "PR-04", "2026-02-01", "영벡터 를 받을 글", true);
+		embed(packId, WRITER).andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_UNAVAILABLE"));
+		semantic(packId, "검진", "2026-03-01").andExpect(jsonPath("$.total").value(4)).andExpect(jsonPath("$.notEmbeddedCount").value(1));
+		semantic(packId, "영벡터", "2026-03-01").andExpect(status().isBadGateway());
+		// 판 올리기 권한이 없으면 만들지 못한다. 없는 Pack 은 404.
+		embed(packId, user("model-reader").roles("FIELD_OFFICER")).andExpect(status().isForbidden());
+		embed("없는-Pack", WRITER).andExpect(status().isNotFound());
 	}
 
 	private org.springframework.test.web.servlet.ResultActions suggest(String documentId, RequestPostProcessor who) throws Exception {
@@ -281,6 +402,7 @@ class DocumentModelApiTests {
 		upload(masked, "PR-01", "검진을 돕는 일을 본다.");
 		suggest(masked + "|절차서|PR-01", WRITER).andExpect(status().isConflict())
 			.andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_SENSITIVE_BLOCKED"));
+		embed(masked, WRITER).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_SENSITIVE_BLOCKED"));
 		assertThat(ASKED).isEmpty();
 	}
 

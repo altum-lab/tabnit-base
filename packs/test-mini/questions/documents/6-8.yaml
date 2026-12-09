@@ -2,7 +2,7 @@
 # bash verify/documents.sh 가 읽는다 (30 기능의 bash verify/acceptance.sh 는 이 폴더를 읽지 않는다).
 #
 # 모델은 실행기가 띄우는 흉내 낸 모델이다 (OpenAI 규격의 주소를 흉내 낸다. 대화의 모델 fake-chat, 임베딩의 모델
-# fake-embedding, 벡터는 네 차원): 실제 모델을 부르지 않는다. 실행기는 모델 자리를 켠 제품에 묻는다. 정답은 모델 자리의
+# fake-embedding. 벡터는 scenario.yaml 의 modelVectors 의 규칙대로 준다: 세 차원): 실제 모델을 부르지 않는다. 실행기는 모델 자리를 켠 제품에 묻는다. 정답은 모델 자리의
 # 규칙 (D2 AD-608, AD-610, D7 10-1절)에서 손으로 따져 적은 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
 # status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다 (D4 4절).
 {
@@ -39,11 +39,11 @@
         "chat.model": "fake-chat",
         "embedding.outcome": "OK",
         "embedding.model": "fake-embedding",
-        "embedding.dimensions": 4
+        "embedding.dimensions": 3
       },
       "expectModelCalls": ["/v1/chat/completions", "/v1/embeddings"],
       "sources": [
-        "실행기의 설정: 모델의 주소는 흉내 낸 모델의 /v1, 대화의 모델 fake-chat, 임베딩의 모델 fake-embedding. 흉내 낸 모델의 벡터는 네 차원이다",
+        "실행기의 설정: 모델의 주소는 흉내 낸 모델의 /v1, 대화의 모델 fake-chat, 임베딩의 모델 fake-embedding. 연결 시험의 글에는 scenario.yaml 의 modelVectors 의 글자가 없다: modelDefaultVector (세 차원)를 준다",
         "D7 10-1절 testDocumentModel: 대화, 임베딩의 차례로 한 번씩 묻는다. OpenAI 규격의 경로는 /chat/completions, /embeddings"
       ]
     },

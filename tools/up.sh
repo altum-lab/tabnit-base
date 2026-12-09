@@ -8,9 +8,17 @@
 #   bash tools/up.sh unlock 아이디      로그인 막힘을 푼다.
 #   bash tools/up.sh password 아이디    비밀번호를 바꾼다. 막힘도 함께 풀린다. 이미 로그인된 세션은 끝나지 않는다.
 #                                     비밀번호는 환경 변수 TABNIT_NEW_USER_PASSWORD 로 넘긴다 (12자 이상)
+#   bash tools/up.sh token 이름 권한    밖의 시스템 (예: MCP 로 붙는 에이전트)이 쓰는 토큰을 만든다. 값은 한 번만 나온다.
+#                                     권한은 READ, EDITION_WRITE, ACTION_DECIDE, PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ,
+#                                     SENSITIVE_READ 가운데 하나 이상을 쉼표로 잇는다
+#   bash tools/up.sh revoke-token 이름  토큰을 폐기한다
 #   bash tools/up.sh logs             앱의 로그를 본다
 #   bash tools/up.sh down             내린다. 데이터는 남는다
 #   bash tools/up.sh destroy          내리고 데이터(데이터베이스의 볼륨)도 지운다
+#
+# 문서 통합과 모델 자리 (기본은 꺼짐)는 띄울 때 값을 줘서 켠다. 값은 띄울 때마다 준다 (주지 않으면 꺼진 채로 다시 뜬다):
+#   TABNIT_DOCUMENTS_ENABLED=true bash tools/up.sh
+# 실제 모델과 MCP 클라이언트에 붙여 보는 차례는 docs/documents-try-real.md 에 있다.
 #
 # 주소는 http://localhost:8088 이다. 포트를 바꾸려면 TABNIT_PORT 를 준다:  TABNIT_PORT=9000 bash tools/up.sh
 # 이 PC 에서만 열린다. 다른 PC 나 서버에 설치하는 것은 이 명령의 일이 아니다 (E-07, E-09).
@@ -123,6 +131,23 @@ case "${1:-up}" in
     ensure_env
     # 비밀번호는 이 셸의 환경 변수를 컨테이너에 그대로 넘긴다. 값이 명령이나 파일에 남지 않는다.
     compose run --rm -e TABNIT_NEW_USER_PASSWORD app "--tabnit.change-password.login-id=$2"
+    ;;
+  token)
+    if [ $# -ne 3 ]; then
+      echo "쓰는 법: bash tools/up.sh token 이름 권한 (READ, EDITION_WRITE, ACTION_DECIDE, PACK_MANAGE, CHANGE_MANAGE, AUDIT_READ, SENSITIVE_READ 가운데 하나 이상을 쉼표로 잇는다)" >&2
+      exit 2
+    fi
+    ensure_env
+    # 값은 서버가 만들어 화면에 한 번만 낸다 ("토큰의 값" 아래의 tbn_ 로 시작하는 줄): 파일에 적지 않는다.
+    compose run --rm app "--tabnit.create-token.name=$2" "--tabnit.create-token.permissions=$3"
+    ;;
+  revoke-token)
+    if [ $# -ne 2 ]; then
+      echo "쓰는 법: bash tools/up.sh revoke-token 이름" >&2
+      exit 2
+    fi
+    ensure_env
+    compose run --rm app "--tabnit.revoke-token.name=$2"
     ;;
   logs)
     compose_without_password logs --tail 200 app

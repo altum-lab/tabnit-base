@@ -1,0 +1,183 @@
+# 시험용 Pack 의 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준의 정답: 기능 6-2. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/documents.sh 가 읽는다 (30 기능의 bash verify/acceptance.sh 는 이 폴더를 읽지 않는다).
+#
+# 정답은 questions/documents/scenario.yaml 의 차례와 지어낸 문서의 글 (data/), 입력 파일 (data/program-v*.csv)에서 문서의
+# 규칙 (D3 8-1절, D6 9-1절)으로 손으로 따져 적은 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다. 확인마다 sources 에 무엇에서
+# 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다.
+# confirmed 가 없다: 모두 초안이다. 대표가 입력과 정답을 확정하면 그 날을 적는다 (D4 4절).
+{
+  "feature": "6-2",
+  "title": "문서와 개정의 등록",
+  "criterion": "개정의 목록과 조회 시점의 개정이 정답과 일치. 겹치는 개정은 거부",
+  "scenario": "documents",
+  "users": [],
+  "checks": [
+    {
+      "id": "6-2-a",
+      "title": "PR-01 의 개정 둘이 유효 시작일의 차례로 나온다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-12-31"
+      },
+      "expect": {
+        "revisions[#]": 2,
+        "revisions[*].revisionNo": [
+          "1",
+          "2"
+        ],
+        "revisions[*].validFrom": [
+          "2026-02-01",
+          "2026-04-01"
+        ],
+        "revisions[*].status": [
+          "CONFIRMED",
+          "CONFIRMED"
+        ],
+        "document.revisionCount": 2
+      },
+      "sources": [
+        "scenario.yaml: PR-01 의 개정 1 (유효 시작 2026-02-01)과 개정 2 (2026-04-01)를 올리고 둘 다 확정했다",
+        "D3 8-1절: 개정의 차례는 유효 시작일의 차례다"
+      ]
+    },
+    {
+      "id": "6-2-b",
+      "title": "조회 시점 2026-03-15 에는 개정 1 이 유효하다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-03-15"
+      },
+      "expect": {
+        "asOf": "2026-03-15",
+        "document.effectiveRevision.revisionNo": "1"
+      },
+      "sources": [
+        "D3 8-1절: 조회 시점에 유효한 개정은 유효 시작일이 그 날과 같거나 앞인 확정된 개정 가운데 가장 뒤의 것. 2026-02-01 <= 2026-03-15 < 2026-04-01"
+      ]
+    },
+    {
+      "id": "6-2-b2",
+      "title": "개정 2 의 유효 시작일의 전날 (2026-03-31)에는 아직 개정 1 이 유효하다 (종료일 제외)",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-03-31"
+      },
+      "expect": {
+        "document.effectiveRevision.revisionNo": "1"
+      },
+      "sources": [
+        "개정 1 의 유효기간은 2026-02-01 부터 개정 2 의 유효 시작일 2026-04-01 의 앞까지다"
+      ]
+    },
+    {
+      "id": "6-2-b3",
+      "title": "개정 2 의 유효 시작일 (2026-04-01)에는 개정 2 가 유효하다 (시작일 포함)",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-04-01"
+      },
+      "expect": {
+        "document.effectiveRevision.revisionNo": "2"
+      },
+      "sources": [
+        "시작일은 포함이다: 2026-04-01 에는 개정 2"
+      ]
+    },
+    {
+      "id": "6-2-b4",
+      "title": "첫 개정의 유효 시작일의 앞 (2026-01-31)에는 유효한 개정이 없다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-01-31"
+      },
+      "expect": {
+        "document.effectiveRevision": null
+      },
+      "sources": [
+        "PR-01 의 첫 개정의 유효 시작일은 2026-02-01 이다: 그 앞의 날에는 유효한 개정이 없다"
+      ]
+    },
+    {
+      "id": "6-2-b5",
+      "title": "확정하지 않은 개정 (초안)은 유효한 개정이 아니다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-03",
+        "asOf": "2026-12-31"
+      },
+      "expect": {
+        "document.effectiveRevision": null,
+        "revisions[*].status": [
+          "DRAFT"
+        ]
+      },
+      "sources": [
+        "scenario.yaml: PR-03 의 개정 1 은 올리기만 하고 확정하지 않았다",
+        "D3 8-1절: 유효한 개정은 확정된 개정 가운데서 고른다"
+      ]
+    },
+    {
+      "id": "6-2-c",
+      "title": "같은 유효 시작일의 개정은 거부한다",
+      "kind": "document-upload",
+      "status": "pass",
+      "upload": {
+        "documentType": "절차서",
+        "documentNo": "PR-01",
+        "title": "방문 건강 관리 점검 절차서",
+        "revisionNo": "3",
+        "validFrom": "2026-04-01"
+      },
+      "file": "questions/documents/data/PR-01-r2.txt",
+      "expectStatus": 409,
+      "expect": {
+        "code": "DOCUMENT_REVISION_EXISTS"
+      },
+      "sources": [
+        "PR-01 에는 유효 시작일 2026-04-01 의 개정 2 가 있다",
+        "D3 8-1절: 한 문서의 개정의 유효 시작일은 개정마다 다르다. D7 10-1절: 409 DOCUMENT_REVISION_EXISTS"
+      ]
+    },
+    {
+      "id": "6-2-c2",
+      "title": "앞 개정보다 앞선 유효 시작일의 개정은 거부한다",
+      "kind": "document-upload",
+      "status": "pass",
+      "upload": {
+        "documentType": "절차서",
+        "documentNo": "PR-01",
+        "title": "방문 건강 관리 점검 절차서",
+        "revisionNo": "0",
+        "validFrom": "2026-01-15"
+      },
+      "file": "questions/documents/data/PR-01-r2.txt",
+      "expectStatus": 400,
+      "expect": {
+        "code": "INVALID_DOCUMENT"
+      },
+      "sources": [
+        "PR-01 의 개정들의 유효 시작일은 2026-02-01, 2026-04-01 이다: 2026-01-15 는 그보다 앞이다",
+        "D3 8-1절: 뒤에 올리는 개정이 더 뒤다. D7 10-1절: 앞 개정보다 앞선 유효 시작일은 400"
+      ]
+    }
+  ],
+  "unwritten": []
+}

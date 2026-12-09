@@ -1,0 +1,26 @@
+# 입력 자료 "procedure-links": 절차서와 그 절차서가 다루는 사업. 문서 통합 (30 기능 밖의 여섯째 묶음)이 문서의 개정을
+# 확정할 때 그 문서의 확정된 연결을 이 입력 자료의 변경 묶음으로 올린다 (D6 9-1절 "그 입력 자료의 매핑의 꼴", D2 AD-603).
+# 사람이 이 입력 자료에 파일을 직접 올리지 않는다. 표의 행: 절차서의 행 하나 (항목은 절차서의 번호)와, 다루는 사업마다의 행.
+@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix tabnit: <urn:tabnit:vocab:> .
+@prefix ex:     <urn:tabnit:pack:test-mini:> .
+
+ex:매핑-procedure-links a tabnit:Mapping ;
+    tabnit:inputSourceId "procedure-links" ;
+    rdfs:label "절차서가 다루는 사업" ;
+    tabnit:fileFormat tabnit:Csv ;
+    tabnit:requiredColumns ( "항목" "절차서번호" "제목" "개정" "사업코드" ) ;
+    # 항목의 키는 다른 데 쓰지 않는 열 하나다: 절차서의 행과 사업마다의 행을 항목 하나씩으로 가른다.
+    tabnit:itemKeyColumns ( "항목" ) ;
+    tabnit:primaryEntity [ tabnit:entityType ex:절차서 ; tabnit:keyColumn "절차서번호" ] ;
+    tabnit:entity [
+        tabnit:entityType ex:절차서 ;
+        tabnit:keyColumn "절차서번호" ;
+        tabnit:attribute [ tabnit:property ex:절차서제목 ; tabnit:column "제목" ] ;
+        tabnit:attribute [ tabnit:property ex:절차서개정 ; tabnit:column "개정" ]
+    ] ;
+    tabnit:relation [
+        tabnit:relationType ex:절차서가다룸 ;
+        tabnit:sourceEntity [ tabnit:entityType ex:절차서 ; tabnit:keyColumn "절차서번호" ] ;
+        tabnit:targetEntity [ tabnit:entityType ex:의료사업 ; tabnit:keyColumn "사업코드" ]
+    ] .

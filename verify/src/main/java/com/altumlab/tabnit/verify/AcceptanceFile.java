@@ -72,6 +72,13 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             Map.entry("simulation", List.of("variant", "expectFrom", "ruleNo")),
             Map.entry("role-table", List.of("usersByRole", "rows")),
             Map.entry("audit-complete", List.of("user", "requests")),
+            // 문서 통합 (30 기능 밖의 여섯째 묶음)의 확인. 그 실행기 (DocumentAcceptanceMain)만 돌린다: 30 기능의 실행기가
+            // 읽는 폴더 (questions/acceptance/)에는 두지 않는다 (D4 3절 "여섯째 묶음의 합격 기준", D2 AD-599).
+            Map.entry("document-get", List.of("path", "expect")),
+            Map.entry("document-download", List.of("documentId", "revisionNo", "file")),
+            Map.entry("document-original-removed", List.of("documentId", "revisionNo", "file", "expectStatus")),
+            Map.entry("document-upload", List.of("upload", "file", "expectStatus")),
+            Map.entry("document-post", List.of("path", "json", "expectStatus")),
             Map.entry(NIGHTLY_KIND, List.of("result", "expect.result")));
 
     /** @param roles 가진 역할의 이름 (common 의 Role). 하나 이상이고 이름의 글자 코드 순으로 둔다 */

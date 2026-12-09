@@ -1,4 +1,5 @@
-# 온톨로지: 개체 유형 넷(하위 유형 둘 포함 여섯), 관계 유형 넷, 속성 여덟.
+# 온톨로지: 개체 유형 넷(하위 유형 둘 포함 여섯)과 문서의 유형 하나, 관계 유형 넷과 문서가 개체를 가리키는 관계 유형 하나,
+# 속성 여덟과 문서의 속성 둘.
 # 영향 방향 네 가지와 속성의 형식 다섯 가지를 모두 한 번 이상 쓴다.
 # 모든 이름은 지어낸 것이다.
 @prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
@@ -109,4 +110,29 @@ ex:분담률 a owl:DatatypeProperty ;
 ex:팀명 a owl:DatatypeProperty ;
     rdfs:label "팀 이름" ;
     rdfs:domain ex:전담팀 ;
+    rdfs:range  xsd:string .
+
+# ── 문서 통합 (30 기능 밖의 여섯째 묶음. D6 9-1절) ─────────────────────────
+# 엔진에게는 보통의 개체 유형, 속성, 관계 유형이다. 어느 것이 문서 통합의 것인지는 documents.ttl 이 적는다.
+# 문서 통합이 꺼져 있으면 (기본) 이 유형의 개체는 생기지 않는다: 입력 자료 procedure-links 에 판이 올라오지 않는다.
+
+ex:절차서 a owl:Class ;
+    rdfs:label "절차서" ;
+    tabnit:displayNameProperty ex:절차서제목 .
+
+# 절차서가 다루는 사업. 사업이 바뀌면 그 사업을 다루는 절차서가 영향을 받는다. 관계는 절차서에서 사업으로 향한다.
+ex:절차서가다룸 a owl:ObjectProperty ;
+    rdfs:label "절차서가 다룸" ;
+    rdfs:domain ex:절차서 ;
+    rdfs:range  ex:의료사업 ;
+    tabnit:impactDirection tabnit:TargetToSource .
+
+ex:절차서제목 a owl:DatatypeProperty ;
+    rdfs:label "절차서 제목" ;
+    rdfs:domain ex:절차서 ;
+    rdfs:range  xsd:string .
+
+ex:절차서개정 a owl:DatatypeProperty ;
+    rdfs:label "절차서 개정" ;
+    rdfs:domain ex:절차서 ;
     rdfs:range  xsd:string .

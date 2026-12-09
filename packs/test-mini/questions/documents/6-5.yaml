@@ -1,0 +1,174 @@
+# 시험용 Pack 의 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준의 정답: 기능 6-5. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/documents.sh 가 읽는다 (30 기능의 bash verify/acceptance.sh 는 이 폴더를 읽지 않는다).
+#
+# 정답은 questions/documents/scenario.yaml 의 차례와 지어낸 문서의 글 (data/), 입력 파일 (data/program-v*.csv)에서 문서의
+# 규칙 (D3 8-1절, D6 9-1절)으로 손으로 따져 적은 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다. 확인마다 sources 에 무엇에서
+# 나왔는지 적었다. 모든 이름과 값은 지어낸 것이다.
+# status: pass 는 통과해야 하는 확인, not-yet 은 아직 통과하지 않는 확인이다.
+# confirmed 가 없다: 모두 초안이다. 대표가 입력과 정답을 확정하면 그 날을 적는다 (D4 4절).
+{
+  "feature": "6-5",
+  "title": "확정된 연결을 판으로",
+  "criterion": "확정하면 판이 하나 생기고 변동, 영향, 조치가 정답과 일치. 엔진으로 들어가는 길은 판 올리기뿐",
+  "scenario": "documents",
+  "users": [],
+  "checks": [
+    {
+      "id": "6-5-a",
+      "title": "PR-01 의 개정 1 을 확정하면 선언이 적은 입력 자료의 첫 판이 넘긴 판으로 적힌다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-02-01"
+      },
+      "expect": {
+        "revisions[0].editionId": "{pack}|procedure-links|1",
+        "revisions[0].validFrom": "2026-02-01",
+        "revisions[0].status": "CONFIRMED"
+      },
+      "sources": [
+        "documents.ttl: 넘길 입력 자료는 procedure-links 다",
+        "scenario.yaml: PR-01 의 개정 1 의 확정이 그 입력 자료에 올라가는 첫 판이다 (판 번호 1)"
+      ]
+    },
+    {
+      "id": "6-5-a2",
+      "title": "그 판은 변경 묶음이고 적용일이 개정의 유효 시작일이다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/edition",
+      "query": {
+        "editionId": "{pack}|procedure-links|1"
+      },
+      "expect": {
+        "kind": "PARTIAL",
+        "effectiveDate": "2026-02-01",
+        "inputSourceId": "procedure-links"
+      },
+      "sources": [
+        "D3 8-1절: 그 문서의 것만 담은 변경 묶음으로 올린다. 판의 적용일은 그 개정의 유효 시작일 (2026-02-01)이다"
+      ]
+    },
+    {
+      "id": "6-5-b",
+      "title": "조회 시점 2026-03-15 에 PR-01 에서 나가는 관계가 P-01, P-02 둘이다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/relations",
+      "query": {
+        "entityId": "{pack}|절차서|PR-01",
+        "asOf": "2026-03-15"
+      },
+      "expect": {
+        "total": 2,
+        "relations[*].targetEntityId": [
+          "{pack}|의료사업|P-01",
+          "{pack}|의료사업|P-02"
+        ],
+        "relations[*].relationType": [
+          "절차서가다룸",
+          "절차서가다룸"
+        ],
+        "relations[*].validFrom": [
+          "2026-02-01",
+          "2026-02-01"
+        ]
+      },
+      "sources": [
+        "6-4-a: 개정 1 의 확정된 연결은 P-01, P-02 다",
+        "documents.ttl: 관계 유형은 절차서가다룸. 관계의 시작일은 개정 1 의 유효 시작일 2026-02-01"
+      ]
+    },
+    {
+      "id": "6-5-c",
+      "title": "개정 2 의 유효 시작일의 전날 (2026-03-31)에는 P-02 로의 관계가 아직 있다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/relations",
+      "query": {
+        "entityId": "{pack}|절차서|PR-01",
+        "asOf": "2026-03-31"
+      },
+      "expect": {
+        "total": 2
+      },
+      "sources": [
+        "개정 2 의 유효 시작일은 2026-04-01 이다: 종료일은 제외이므로 그 전날에는 관계 둘이 유효하다"
+      ]
+    },
+    {
+      "id": "6-5-c2",
+      "title": "개정 2 를 확정하면 P-02 로의 관계가 2026-04-01 에 끝난다 (그 날에는 P-01 뿐이다)",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/relations",
+      "query": {
+        "entityId": "{pack}|절차서|PR-01",
+        "asOf": "2026-04-01"
+      },
+      "expect": {
+        "total": 1,
+        "relations[*].targetEntityId": [
+          "{pack}|의료사업|P-01"
+        ],
+        "relations[0].validFrom": "2026-02-01"
+      },
+      "sources": [
+        "questions/documents/data/PR-01-r2.txt 에는 P-01 만 나온다: 개정 2 는 P-02 를 가리키지 않는다",
+        "D3 8-1절: 다음 개정이 가리키지 않는 개체의 연결은 그 개정의 유효 시작일이 종료일이다. P-01 로의 관계는 이어진다 (시작일이 그대로 2026-02-01)"
+      ]
+    },
+    {
+      "id": "6-5-c3",
+      "title": "개정 2 의 판은 셋째 판이고 변동이 있다",
+      "kind": "document-get",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-01",
+        "asOf": "2026-04-01"
+      },
+      "expect": {
+        "revisions[1].editionId": "{pack}|procedure-links|3",
+        "document.linkCount": 1
+      },
+      "sources": [
+        "scenario.yaml: procedure-links 에 올라간 판은 차례로 PR-01 개정 1, PR-02 개정 1, PR-01 개정 2 다 (판 번호 3)",
+        "2026-04-01 에 유효한 연결은 P-01 하나다"
+      ]
+    },
+    {
+      "id": "6-5-d",
+      "title": "그 입력 자료의 마지막 판보다 앞선 날짜의 개정의 확정은 거부되고 개정은 초안으로 남는다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-revision-confirmations",
+      "json": {
+        "documentId": "{pack}|절차서|PR-03",
+        "revisionNo": "1"
+      },
+      "expectStatus": 422,
+      "expect": {
+        "code": "EDITION_REJECTED"
+      },
+      "sources": [
+        "PR-03 의 개정 1 의 유효 시작일은 2025-12-15 다: procedure-links 의 마지막 판의 적용일 2026-04-01 보다 앞이다",
+        "D3 8-1절: 앞서면 확정을 거부한다 (그 개정은 초안으로 남는다). D2 AD-603: 판 올리기의 거부와 같은 422 EDITION_REJECTED"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "6-5 의 변동, 영향, 조치",
+      "reason": "확정이 만든 판의 변동 이벤트와 그 영향 범위와 조치의 정답: 시험용 Pack 에 절차서를 대상으로 하는 규칙이 없어 조치의 정답이 없다. 변동의 수는 서버의 시험 (DocumentsApiTests)이 본다",
+      "questions": []
+    },
+    {
+      "part": "6-5-d 의 뒤쪽",
+      "reason": "거부된 뒤에 그 개정이 초안으로 남은 것: 저장된 것을 바꾸는 확인의 뒤에 다시 묻는 길이 이 실행기에 없다. 서버의 시험이 본다",
+      "questions": []
+    }
+  ]
+}

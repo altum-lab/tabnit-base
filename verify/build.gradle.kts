@@ -70,6 +70,16 @@ tasks.register<JavaExec>("acceptance") {
             layout.buildDirectory.file("acceptance-report.txt").get().asFile.absolutePath)
 }
 
+// 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준의 시험을 돌린다 (카드 M-10, D2 AD-599). bash verify/documents.sh 가 부른다.
+// 30 기능의 합격 기준 (acceptance)과 따로다: 읽는 폴더 (questions/documents/)도, 세는 수도 따로다. Docker 가 켜져 있어야 한다.
+tasks.register<JavaExec>("documentsAcceptance") {
+    group = "verification"
+    description = "Pack 의 문서 통합의 합격 기준의 정답으로, 문서 통합을 켠 제품에 물어 기능별 통과를 낸다"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.altumlab.tabnit.verify.DocumentAcceptanceMain")
+    args(rootProject.file("../packs").absolutePath, layout.buildDirectory.file("documents-acceptance-report.txt").get().asFile.absolutePath)
+}
+
 // 큰 시험 자료를 만들고 제품에 넣어 수를 견준다 (보드 T-07). bash verify/large.sh 가 부른다.
 // 만든 것은 빌드 폴더 아래에 둔다: 저장소에 올리지 않는다.
 tasks.register<JavaExec>("largePack") {

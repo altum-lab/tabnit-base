@@ -79,10 +79,11 @@ class PacksApiTests {
 		List<Map<String, Object>> found = JsonPath.read(body, "$.packs[?(@.packId == 'packs-b')]");
 		Map<String, Object> packB = found.get(0);
 		assertThat(packB.get("label")).isInstanceOf(String.class).isNotEqualTo("");
-		// 입력 자료의 id 의 글자 코드 순. 시험용 Pack 의 매핑 여섯이다.
+		// 입력 자료의 id 의 글자 코드 순. 시험용 Pack 의 매핑 일곱이다 (procedure-links 는 문서 통합의 연결이 들어오는 입력
+		// 자료다: 엔진에게는 보통의 매핑이다. 카드 M-10).
 		List<String> sources = JsonPath.read(body, "$.packs[?(@.packId == 'packs-b')].inputSources[*].inputSourceId");
-		assertThat(sources).containsExactly("guideline", "guideline-program", "partner-health", "partner-private", "program",
-				"team");
+		assertThat(sources).containsExactly("guideline", "guideline-program", "partner-health", "partner-private", "procedure-links",
+				"program", "team");
 		List<String> formats = JsonPath.read(body, "$.packs[?(@.packId == 'packs-b')].inputSources[*].fileFormat");
 		assertThat(formats).containsOnly("CSV");
 		// 가장 새 판: 판이 둘인 것은 둘째 판, 하나인 것은 첫 판, 없는 것은 null (항목은 빼지 않는다).
@@ -101,7 +102,7 @@ class PacksApiTests {
 		assertThat(team.get(0).get("latestEdition")).isNull();
 		// 판을 올리지 않은 Pack 은 모든 입력 자료에 판이 없다.
 		List<Object> none = JsonPath.read(body, "$.packs[?(@.packId == 'packs-a')].inputSources[*].latestEdition");
-		assertThat(none).hasSize(6).containsOnlyNulls();
+		assertThat(none).hasSize(7).containsOnlyNulls();
 		// 두 번 불러도 같다.
 		assertThat(this.mvc.perform(get("/api/v1/packs")).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8))
 			.isEqualTo(body);

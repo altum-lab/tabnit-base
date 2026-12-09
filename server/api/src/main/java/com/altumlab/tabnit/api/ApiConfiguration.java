@@ -567,6 +567,13 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return DocumentModelSlot.of(enabled, integration.enabled(), baseUrl, chatModel, embeddingModel, apiKey, timeout, allowSensitive);
 	}
 
+	/** 모델의 연결 제안에서 모델에 보내는 글의 한도 (카드 M-15, D2 AD-611). */
+	@Bean
+	DocumentSuggestionLimits documentSuggestionLimits(@Value("${tabnit.documents.model.chunk-chars:12000}") int chunkChars,
+			@Value("${tabnit.documents.model.max-chars:400000}") int maxChars) {
+		return new DocumentSuggestionLimits(chunkChars, maxChars);
+	}
+
 	/** 문서 통합의 Pack 의 선언을 문서 모듈과 Pack 의 정의 사이에서 잇는다 (카드 M-05, D6 9-1절). */
 	@Bean
 	DocumentBindings documentBindings(DocumentIntegration integration, com.altumlab.tabnit.core.EntitySearchQuery entitySearchQuery,

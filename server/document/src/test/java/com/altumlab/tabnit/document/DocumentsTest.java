@@ -466,4 +466,54 @@ class DocumentsTest {
         assertThat(this.documents.original(id, "1")).isEmpty();
         assertThatThrownBy(() -> this.documents.original(id, "없는-개정")).isInstanceOf(DocumentRejectedException.class);
     }
+
+    @Test
+    void 모델의_제안은_제안의_상태로만_들어가고_이미_있는_개체는_다시_넣지_않는다() {
+        this.documents.register(revision("doc-model", "PR-01", "1", "2026-02-01"),
+                bytes("사업 P-01 을 본다.\n\n건강 교육 사업도 본다.\n\n검진을 돕는 일도 본다."), AT, "doc-writer");
+        String id = "doc-model|절차서|PR-01";
+        // 일치로 P-01 은 확정, 이름이 같은 둘 (N-1, N-2)은 정하지 못한 제안이다.
+        assertThat(this.documents.proposeLinks(id, "1",
+                List.of(key("e|P-01", "P-01"), name("e|N-1", "건강 교육"), name("e|N-2", "건강 교육")), AT)).isEqualTo(2);
+        java.math.BigDecimal sure = new java.math.BigDecimal("0.800");
+        List<LinkSuggestions.Suggested> suggested = List.of(
+                // 이미 확정한 개체, 정하지 못한 제안의 후보, 새 개체 (둘: 뒤의 것은 겹친다).
+                new LinkSuggestions.Suggested("e|P-01", 1, 3, 7, "P-01", sure), new LinkSuggestions.Suggested("e|N-2", 2, 0, 5, "건강 교육", sure),
+                new LinkSuggestions.Suggested("e|P-03", 3, 0, 7, "검진을 돕는 일", sure),
+                new LinkSuggestions.Suggested("e|P-03", 3, 0, 3, "검진을", sure));
+        assertThat(this.documents.suggestLinks(id, "1", suggested, "지어낸-모델")).isEqualTo(3);
+
+        List<DocumentLinkProposal> links = this.documents.links(id, "1", null);
+        assertThat(links).hasSize(3);
+        DocumentLinkProposal model = links.get(2);
+        assertThat(model.proposalNo()).isEqualTo(3);
+        assertThat(model.entityId()).isEqualTo("e|P-03");
+        assertThat(model.method()).isEqualTo(DocumentLinkProposal.Method.MODEL);
+        // 자동으로 확정하지 않는다.
+        assertThat(model.status()).isEqualTo(DocumentLinkProposal.Status.PROPOSED);
+        assertThat(model.modelName()).isEqualTo("지어낸-모델");
+        assertThat(model.confidence()).isEqualByComparingTo("0.8");
+        assertThat(model.fragmentSeq()).isEqualTo(3);
+        assertThat(model.charStart()).isZero();
+        assertThat(model.charEnd()).isEqualTo(7);
+        assertThat(model.matchedText()).isEqualTo("검진을 돕는 일");
+        // 다시 청해 같은 것이 와도 쌓이지 않는다. 물리친 뒤에도 되살아나지 않는다.
+        assertThat(this.documents.suggestLinks(id, "1", suggested.subList(2, 3), "지어낸-모델")).isEqualTo(1);
+        this.documents.decide(id, "1", 3, false, null, "아니다", AT, "doc-writer");
+        assertThat(this.documents.suggestLinks(id, "1", suggested.subList(2, 3), "지어낸-모델")).isEqualTo(1);
+        assertThat(this.documents.links(id, "1", null)).hasSize(3);
+        assertThat(this.documents.allFragments(id, "1")).extracting(DocumentFragment::seq).containsExactly(1, 2, 3);
+        assertThat(this.documents.allFragments(id, "없는 개정")).isEmpty();
+
+        // 사람이 확인하면 확정이 된다. 확정한 개정에는 넣지 못한다.
+        this.documents.register(revision("doc-model", "PR-02", "1", "2026-02-01"), bytes("검진을 돕는 일을 본다."), AT, "doc-writer");
+        String other = "doc-model|절차서|PR-02";
+        assertThat(this.documents.suggestLinks(other, "1", List.of(new LinkSuggestions.Suggested("e|P-03", 1, 0, 7, "검진을 돕는 일", sure)),
+                "지어낸-모델")).isZero();
+        DocumentLinkProposal confirmed = this.documents.decide(other, "1", 1, true, null, null, AT, "doc-writer");
+        assertThat(confirmed.status()).isEqualTo(DocumentLinkProposal.Status.CONFIRMED);
+        assertThat(confirmed.method()).isEqualTo(DocumentLinkProposal.Method.MODEL);
+        assertThatThrownBy(() -> this.documents.suggestLinks("doc-model|절차서|없음", "1", suggested, "지어낸-모델"))
+            .isInstanceOf(DocumentRejectedException.class);
+    }
 }

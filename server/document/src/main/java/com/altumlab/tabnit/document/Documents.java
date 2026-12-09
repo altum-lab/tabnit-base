@@ -491,6 +491,52 @@ public class Documents {
     }
 
     /**
+     * 모델의 제안을 적는다 (기능 6-11, D2 AD-611). 제안의 상태로만 적는다: 자동으로 확정하지 않는다. 초안인 개정에서만 한다.
+     * 이미 그 개정에 있는 개체 (확정한 것, 앞서 제안된 것, 물리친 것, 정하지 못한 제안의 후보)는 다시 넣지 않는다. 준 것
+     * 가운데 같은 개체가 여럿이면 앞의 것만 넣는다.
+     *
+     * @param suggested 받은 제안. 준 차례로 적는다
+     * @return 넣지 않은 수 (이미 있는 개체)
+     * @throws DocumentRejectedException 그런 개정이 없거나 초안이 아닐 때
+     */
+    public int suggestLinks(String documentId, String revisionNo, List<LinkSuggestions.Suggested> suggested, String modelName) {
+        Objects.requireNonNull(modelName, "모델의 이름은 반드시 있어야 합니다");
+        return this.transaction.execute(status -> {
+            requireDraft(locked(documentId, revisionNo));
+            java.util.Set<String> present = new java.util.HashSet<>();
+            for (DocumentLinkProposal existing : this.jdbc.query("select * from document_link_proposal where document_id = ? and"
+                    + " revision_no = ?", Documents::proposalRow, documentId, revisionNo)) {
+                if (existing.entityId() != null) {
+                    present.add(existing.entityId());
+                }
+                present.addAll(existing.candidates());
+            }
+            Integer last = this.jdbc.queryForObject("select coalesce(max(proposal_no), 0) from document_link_proposal where"
+                    + " document_id = ? and revision_no = ?", Integer.class, documentId, revisionNo);
+            int no = last == null ? 0 : last;
+            int skipped = 0;
+            for (LinkSuggestions.Suggested one : suggested) {
+                if (!present.add(one.entityId())) {
+                    skipped++;
+                    continue;
+                }
+                no++;
+                this.jdbc.update("insert into document_link_proposal (document_id, revision_no, proposal_no, entity_id, fragment_seq,"
+                        + " char_start, char_end, matched_text, method, confidence, model_name, status) values (?, ?, ?, ?, ?, ?, ?, ?,"
+                        + " 'MODEL', ?, ?, 'PROPOSED')", documentId, revisionNo, no, one.entityId(), one.fragmentSeq(), one.start(),
+                        one.end(), one.evidence(), one.confidence(), modelName);
+            }
+            return skipped;
+        });
+    }
+
+    /** 그 개정의 조각 모두. 순서는 조각의 차례다. 그런 개정이 없으면 비어 있다. */
+    public List<DocumentFragment> allFragments(String documentId, String revisionNo) {
+        return this.jdbc.query("select seq, kind, page_no, locator, text from document_fragment where document_id = ? and"
+                + " revision_no = ? order by seq", Documents::fragmentRow, documentId, revisionNo);
+    }
+
+    /**
      * 그 개정의 연결의 제안. 순서는 제안의 차례다.
      *
      * @param status 그 상태의 것만. 모두면 null

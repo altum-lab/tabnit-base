@@ -32,6 +32,9 @@ final class FakeModel implements AutoCloseable {
 
     private volatile boolean down;
 
+    /** 대화의 답의 글. 정하지 않았으면 정해진 답이다. */
+    private volatile String chatContent;
+
     FakeModel() {
         try {
             this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -53,6 +56,11 @@ final class FakeModel implements AutoCloseable {
         return List.copyOf(this.calls);
     }
 
+    /** 대화의 답의 글 (모델의 답의 content)을 정한다. null 이면 정해진 답으로 돌아간다. */
+    void chatContent(String content) {
+        this.chatContent = content;
+    }
+
     /** 답하지 않는 모델을 흉내 낸다 (HTTP 503). */
     void down(boolean value) {
         this.down = value;
@@ -69,7 +77,8 @@ final class FakeModel implements AutoCloseable {
             reply = "{}";
         }
         else if (path.equals("/v1/chat/completions")) {
-            reply = CHAT_REPLY;
+            String content = this.chatContent;
+            reply = content == null ? CHAT_REPLY : "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":" + quoted(content) + "}}]}";
         }
         else if (path.equals("/v1/embeddings")) {
             // 보낸 글의 수만큼 벡터를 준다: 본문의 input 의 글의 수를 센다 (글 안의 따옴표는 \" 로 적혀 있다).
@@ -106,6 +115,30 @@ final class FakeModel implements AutoCloseable {
         exchange.sendResponseHeaders(status, body.length);
         exchange.getResponseBody().write(body);
         exchange.close();
+    }
+
+    /** JSON 의 글로 적는다. */
+    private static String quoted(String text) {
+        StringBuilder out = new StringBuilder("\"");
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        out.append(String.format("\\u%04x", (int) c));
+                    }
+                    else {
+                        out.append(c);
+                    }
+                }
+            }
+        }
+        return out.append('"').toString();
     }
 
     @Override

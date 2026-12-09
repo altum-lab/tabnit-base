@@ -51,12 +51,14 @@ type Props = {
   // 목록이 답한 조회 시점. 상세도 같은 날로 본다.
   asOf: string;
   canWrite: boolean;
+  // 모델에게 연결을 제안받는 단추를 보이는가: 서버의 모델 자리가 켜져 있고 판 올리기 권한이 있을 때다 (서버가 답한 값).
+  canSuggest: boolean;
   // 개정을 확정하거나 거둬 목록이 달라졌을 때.
   onChanged: () => void;
   onClose: () => void;
 };
 
-export function DocumentDetail({ documentId, asOf, canWrite, onChanged, onClose }: Props) {
+export function DocumentDetail({ documentId, asOf, canWrite, canSuggest, onChanged, onClose }: Props) {
   const [detail, setDetail] = useState<Loading<Detail>>({ kind: "loading" });
   const [revisionNo, setRevisionNo] = useState<string | null>(null);
   const [acting, setActing] = useState<Acting>({ kind: "idle" });
@@ -329,6 +331,7 @@ export function DocumentDetail({ documentId, asOf, canWrite, onChanged, onClose 
               documentId={documentId}
               revisionNo={revisionNo}
               canWrite={canWrite}
+              canSuggest={canSuggest}
             />
           )}
         </>
@@ -338,7 +341,17 @@ export function DocumentDetail({ documentId, asOf, canWrite, onChanged, onClose 
 }
 
 // 개정 하나의 연결 (제안, 확정, 물리침)과 조각의 글. 초안일 때만 고친다: 서버가 답한 개정의 상태로 단추를 보인다.
-function RevisionLinks({ documentId, revisionNo, canWrite }: { documentId: string; revisionNo: string; canWrite: boolean }) {
+function RevisionLinks({
+  documentId,
+  revisionNo,
+  canWrite,
+  canSuggest,
+}: {
+  documentId: string;
+  revisionNo: string;
+  canWrite: boolean;
+  canSuggest: boolean;
+}) {
   const [links, setLinks] = useState<Loading<LinkList>>({ kind: "loading" });
   const [fragments, setFragments] = useState<Loading<FragmentList>>({ kind: "loading" });
   const [acting, setActing] = useState<Acting>({ kind: "idle" });
@@ -413,6 +426,34 @@ function RevisionLinks({ documentId, revisionNo, canWrite }: { documentId: strin
     }
   }
 
+  // 모델에게 이 개정의 연결을 제안받는다. 받은 것은 제안으로만 들어온다: 아래의 표에서 확인하거나 물리친다. 수는 서버가
+  // 센 것을 그대로 보인다.
+  async function suggest() {
+    setActing({ kind: "running" });
+    try {
+      const { data, error, response } = await api.POST("/api/v1/document-link-suggestions", { body: { documentId, revisionNo } });
+      if (data) {
+        setLinks({ kind: "loaded", value: data });
+        const discarded: string[] = [];
+        if (data.discardedExisting > 0) discarded.push(`이미 있는 개체 ${data.discardedExisting}`);
+        if (data.discardedUnknownEntity > 0) discarded.push(`후보에 없는 개체 ${data.discardedUnknownEntity}`);
+        if (data.discardedMissingEvidence > 0) discarded.push(`글에 없는 근거 ${data.discardedMissingEvidence}`);
+        if (data.discardedMalformed > 0) discarded.push(`꼴이 틀린 답 ${data.discardedMalformed}`);
+        setActing({
+          kind: "done",
+          message:
+            `모델 ${data.modelName} 에게 ${data.requestCount}번 물어 제안 ${data.acceptedCount}개를 받았습니다.` +
+            (discarded.length > 0 ? ` 받지 않은 것: ${discarded.join(", ")}.` : "") +
+            (data.acceptedCount > 0 ? " 아래에서 확인하거나 물리치세요: 확인하기 전에는 확정되지 않습니다." : ""),
+        });
+      } else {
+        setActing({ kind: "failed", message: messageOf(error, response.status) });
+      }
+    } catch {
+      setActing({ kind: "failed", message: CONNECTION_FAILED });
+    }
+  }
+
   const editable = canWrite && links.kind === "loaded" && links.value.revisionStatus === "DRAFT";
   return (
     <section aria-label={`개정 ${revisionNo} 의 연결`} data-revision-no={revisionNo}>
@@ -425,6 +466,17 @@ function RevisionLinks({ documentId, revisionNo, canWrite }: { documentId: strin
           {acting.message}
         </p>
       )}
+      {editable && canSuggest && (
+        <p>
+          <button type="button" disabled={acting.kind === "running"} onClick={() => void suggest()} data-testid="links-suggest">
+            모델에게 연결 제안 받기
+          </button>{" "}
+          <small>
+            이 개정의 글과 가리킬 수 있는 개체의 키와 이름을 서버에 설정된 AI 모델에 보냅니다. 모델의 답은 제안으로만 들어옵니다.
+          </small>
+        </p>
+      )}
+      {acting.kind === "running" && <p role="status">처리하는 중입니다…</p>}
       {links.kind === "loaded" && (
         <>
           {links.value.links.length === 0 ? (
@@ -475,6 +527,12 @@ function RevisionLinks({ documentId, revisionNo, canWrite }: { documentId: strin
                     <td>
                       {METHOD[link.method]}
                       {link.matchedAttribute ? ` (${link.matchedAttribute})` : ""}
+                      {link.method === "MODEL" && (
+                        <small data-testid="link-model">
+                          {" "}
+                          (모델 {link.modelName}, 신뢰도 {link.confidence})
+                        </small>
+                      )}
                     </td>
                     <td>
                       {link.fragmentSeq !== null && link.fragmentSeq !== undefined ? `조각 ${link.fragmentSeq}: ` : ""}

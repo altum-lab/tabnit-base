@@ -82,6 +82,8 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             Map.entry("document-model-calls", List.of()),
             // 모델 자리의 연결 시험 (본문이 없는 주소다).
             Map.entry("document-model-test", List.of("expectStatus")),
+            // 저장된 것을 바꾸는 확인의 뒤에, 적힌 차례에서 다시 읽는다 (document-get 은 바꾸는 확인보다 먼저 돈다).
+            Map.entry("document-get-after", List.of("path", "expect")),
             Map.entry("document-post", List.of("path", "json", "expectStatus")),
             Map.entry(NIGHTLY_KIND, List.of("result", "expect.result")));
 

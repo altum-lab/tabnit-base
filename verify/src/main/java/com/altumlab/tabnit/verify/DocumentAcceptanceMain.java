@@ -52,7 +52,7 @@ public final class DocumentAcceptanceMain {
 
     /** 저장된 것을 바꾸는 확인. 읽는 확인을 모두 돌린 뒤에 적힌 차례로 돌린다. (document-model-calls 는 읽는 확인이다.) */
     private static final Set<String> MUTATING = Set.of("document-original-removed", "document-upload", "document-post",
-            "document-model-test");
+            "document-model-test", "document-get-after");
 
     private DocumentAcceptanceMain() {
     }
@@ -343,6 +343,9 @@ public final class DocumentAcceptanceMain {
                     try {
                         // 확인에 model: down 이 있으면 그 확인을 돌리는 동안 흉내 낸 모델이 답하지 않는다.
                         model.down("down".equals(check.body().get("model")));
+                        // 확인에 modelReply 가 있으면 그 확인을 돌리는 동안 흉내 낸 모델의 대화의 답이 그 글이다 ({pack} 은 Pack 의 식별자).
+                        model.chatContent(check.body().get("modelReply") == null ? null
+                                : resolve(String.valueOf(check.body().get("modelReply")), packId));
                         int before = model.calls().size();
                         outcome = check.kind().equals("document-model-calls") ? modelCalls(check, model.calls())
                                 : evaluate(check, packId, copy, originals, as, admin);
@@ -357,6 +360,7 @@ public final class DocumentAcceptanceMain {
                         outcome = AcceptanceChecks.Outcome.broken("확인을 돌리다 오류가 났습니다: " + e.getClass().getSimpleName() + ": " + e.getMessage());
                     }
                     finally {
+                        model.chatContent(null);
                         model.down(false);
                     }
                     outcomes.put(check.id(), outcome);
@@ -385,7 +389,7 @@ public final class DocumentAcceptanceMain {
         int expectedStatus = body.get("expectStatus") == null ? 200 : ((Number) body.get("expectStatus")).intValue();
         Map<String, Object> expect = body.get("expect") == null ? Map.of() : map(body.get("expect"));
         switch (check.kind()) {
-            case "document-get" -> {
+            case "document-get", "document-get-after" -> {
                 return compare(http.get(address(body, packId)), expectedStatus, expect, packId);
             }
             case "document-post" -> {

@@ -355,6 +355,7 @@ function Documents() {
           documentId={selected}
           asOf={answered}
           canWrite={canWrite}
+          canSuggest={canWrite && session?.documentModelEnabled === true}
           onChanged={() => refresh()}
           onClose={() => setSelected(null)}
         />

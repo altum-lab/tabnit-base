@@ -16,6 +16,7 @@ import com.altumlab.tabnit.document.DocumentRejectedException;
 import com.altumlab.tabnit.document.DocumentRevision;
 import com.altumlab.tabnit.document.DocumentView;
 import com.altumlab.tabnit.document.Documents;
+import com.altumlab.tabnit.document.LinkSuggestions;
 import com.altumlab.tabnit.pack.PackDefinition;
 import com.altumlab.tabnit.pack.PackDefinitions;
 
@@ -62,6 +63,8 @@ class DocumentsController {
 
 	static final String CONFIRMATIONS_PATH = "/api/v1/document-revision-confirmations";
 
+	static final String LINK_SUGGESTIONS_PATH = "/api/v1/document-link-suggestions";
+
 	/** 설명의 길이의 한도 (글자). */
 	static final int MAX_COMMENT = 500;
 
@@ -81,9 +84,15 @@ class DocumentsController {
 
 	private final com.altumlab.tabnit.core.EntityQuery entities;
 
+	private final DocumentModelSlot modelSlot;
+
+	private final DocumentSuggestionLimits suggestionLimits;
+
 	DocumentsController(DocumentIntegration integration, PackDefinitions packs, Clock clock, ZoneId installationZone,
 			DocumentBindings bindings, com.altumlab.tabnit.core.EntityQuery entities, DocumentConfirmations confirmations,
-			DocumentStaleness staleness) {
+			DocumentStaleness staleness, DocumentModelSlot modelSlot, DocumentSuggestionLimits suggestionLimits) {
+		this.modelSlot = modelSlot;
+		this.suggestionLimits = suggestionLimits;
 		this.staleness = staleness;
 		this.confirmations = confirmations;
 		this.bindings = bindings;
@@ -522,6 +531,116 @@ class DocumentsController {
 			throw rejected(e);
 		}
 		return linkList(documents, id, no, null);
+	}
+
+	// ── 모델의 연결 제안 (기능 6-11) ─────────────────────────────────────────
+
+	/**
+	 * 규격의 DocumentLinkSuggestionResult: 모델에게 청한 결과와 그 개정의 연결 모두.
+	 *
+	 * @param requestCount 모델에 물은 횟수 (조각의 묶음의 수)
+	 * @param acceptedCount 제안으로 넣은 수
+	 * @param discardedUnknownEntity 후보에 없는 개체를 가리켜 버린 수
+	 * @param discardedMissingEvidence 근거의 글이 그 조각에 그대로 없어 버린 수
+	 * @param discardedExisting 이미 그 개정에 있는 개체여서 넣지 않은 수
+	 * @param discardedMalformed 꼴이 틀려 버린 수
+	 */
+	record SuggestionResult(String documentId, String revisionNo, String revisionStatus, String modelName, int requestCount,
+			int acceptedCount, int discardedUnknownEntity, int discardedMissingEvidence, int discardedExisting, int discardedMalformed,
+			List<Link> links) {
+	}
+
+	/**
+	 * 모델에게 그 개정의 연결을 제안받는다 (규격의 suggestDocumentLinks. D7 10-1절, D3 8-1절 "모델의 제안", D2 AD-608, AD-611).
+	 * 사람이 청할 때만 모델을 부른다. 받은 것은 제안의 상태로만 저장한다: 사람이 확인해야 확정이 된다.
+	 */
+	@PostMapping(LINK_SUGGESTIONS_PATH)
+	@Audited(action = "suggestDocumentLinks")
+	SuggestionResult suggest(@RequestBody Map<String, Object> request) {
+		Documents documents = this.integration.required();
+		com.altumlab.tabnit.document.DocumentModel model = this.modelSlot.required();
+		if (model.chatModel() == null) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_MODEL_DISABLED", null,
+					"이 서버에는 대화의 모델이 정해져 있지 않습니다. 서버를 운영하는 사람이 설치 설정에 대화의 모델의 이름을 적어야 합니다.");
+		}
+		String id = required(request.get("documentId") instanceof String text ? text : null, "documentId", "문서의 식별자");
+		String no = required(request.get("revisionNo") instanceof String text ? text : null, "revisionNo", "개정 번호");
+		AuditTrail.target("documentId", id);
+		AuditTrail.target("revisionNo", no);
+		DocumentRevision revision = documents.revision(id, no).orElseThrow(DocumentsController::revisionNotFound);
+		if (revision.status() != DocumentRevision.Status.DRAFT) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_REVISION_NOT_DRAFT", "revisionNo",
+					"개정 " + no + " 은(는) 초안이 아닙니다. 모델의 제안은 초안인 개정에서만 받습니다.");
+		}
+		Document document = documents.find(id, revision.validFrom()).orElseThrow(DocumentsController::revisionNotFound).document();
+		PackDefinition definition = this.packs.find(document.packId()).orElseThrow(() -> new ApiProblemException(HttpStatus.CONFLICT,
+				"DOCUMENT_BINDING_MISSING", "documentId", "이 문서의 Pack " + document.packId() + " 이 적재되어 있지 않습니다. Pack 을 적재하세요."));
+		// 가릴 속성이 있는 Pack 의 문서의 글은 기본으로 모델에 보내지 않는다. 설치 설정으로 열어도 청하는 사람은 가린 값 보기
+		// 권한이 있어야 한다 (D2 AD-610, AD-611).
+		if (!definition.sensitiveAttributes().isEmpty()) {
+			if (!this.modelSlot.allowSensitive()) {
+				throw new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_MODEL_SENSITIVE_BLOCKED", "documentId",
+						"이 Pack 에는 가릴 속성이 있어 문서의 글을 모델에 보내지 않습니다. 모델이 망 안에 있어 보내도 되면 서버를 운영하는"
+								+ " 사람이 설치 설정에서 열 수 있습니다. 연결은 손으로 더할 수 있습니다.");
+			}
+			if (Masking.hidesText(definition)) {
+				throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", "documentId",
+						"이 Pack 에는 가릴 속성이 있어, 문서의 글을 모델에 보내려면 가린 값 보기 권한이 있어야 합니다. 권한이 있는 사람에게"
+								+ " 청하세요.");
+			}
+		}
+		DocumentBinding binding = this.bindings.required(definition, document.documentType());
+		List<com.altumlab.tabnit.document.DocumentFragment> fragments = documents.allFragments(id, no);
+		long chars = LinkSuggestions.textChars(fragments);
+		if (chars > this.suggestionLimits.maxChars()) {
+			throw new ApiProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "DOCUMENT_MODEL_INPUT_TOO_LARGE", "revisionNo",
+					"이 개정의 글이 " + chars + "자로, 모델에 보내는 한도 (" + this.suggestionLimits.maxChars() + "자)를 넘습니다. 모델의 제안을"
+							+ " 받지 못합니다. 연결은 손으로 더할 수 있습니다.");
+		}
+		List<LinkSuggestions.Entity> candidates = this.bindings.modelCandidates(definition, binding, revision.validFrom())
+			.orElseThrow(() -> new ApiProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "DOCUMENT_MODEL_INPUT_TOO_LARGE", "documentId",
+					"가리킬 수 있는 개체가 " + DocumentBindings.MAX_MODEL_CANDIDATES + "개를 넘어 모델의 제안을 받지 못합니다. 연결은 손으로"
+							+ " 더할 수 있습니다."));
+		List<LinkSuggestions.Chunk> chunks = candidates.isEmpty() ? List.of()
+				: LinkSuggestions.chunks(fragments, this.suggestionLimits.chunkChars());
+		// 모델은 저장의 밖에서 부른다 (오래 걸린다). 한 묶음이라도 답하지 않으면 아무것도 저장하지 않는다.
+		List<LinkSuggestions.Suggested> accepted = new java.util.ArrayList<>();
+		int unknown = 0;
+		int missing = 0;
+		int malformed = 0;
+		try {
+			for (LinkSuggestions.Chunk chunk : chunks) {
+				LinkSuggestions.Picked picked = LinkSuggestions
+					.pick(model.chat(LinkSuggestions.INSTRUCTIONS, LinkSuggestions.question(candidates, chunk)), candidates, chunk);
+				accepted.addAll(picked.accepted());
+				unknown += picked.unknownEntity();
+				missing += picked.missingEvidence();
+				malformed += picked.malformed();
+			}
+		}
+		catch (com.altumlab.tabnit.document.ModelUnavailableException e) {
+			AuditTrail.detail("model", model.chatModel());
+			AuditTrail.detail("modelFailure", e.reason().name());
+			throw new ApiProblemException(HttpStatus.BAD_GATEWAY, "DOCUMENT_MODEL_UNAVAILABLE", null,
+					"모델이 답하지 않았거나 읽을 수 없는 답을 줬습니다 (" + e.getMessage() + "). 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 청하거나"
+							+ " 서버를 운영하는 사람에게 모델의 연결을 확인해 달라고 하세요.");
+		}
+		int existing;
+		try {
+			// 확정이 판을 처리하는 사이에 연결이 바뀌지 않게, 확정과 같은 차례로 한다. 그 사이 개정이 확정됐으면 넣지 않는다.
+			existing = this.confirmations.exclusively(() -> documents.suggestLinks(id, no, accepted, model.chatModel()));
+		}
+		catch (DocumentRejectedException e) {
+			throw rejected(e);
+		}
+		// 감사 기록에는 누가 어느 개정에 청했는지와 모델의 이름과 수가 남는다. 글은 남기지 않는다.
+		AuditTrail.detail("model", model.chatModel());
+		AuditTrail.detail("requests", Integer.toString(chunks.size()));
+		AuditTrail.detail("accepted", Integer.toString(accepted.size() - existing));
+		AuditTrail.detail("discarded", Integer.toString(unknown + missing + malformed + existing));
+		LinkList list = linkList(documents, id, no, null);
+		return new SuggestionResult(id, no, list.revisionStatus(), model.chatModel(), chunks.size(), accepted.size() - existing, unknown,
+				missing, existing, malformed, list.links());
 	}
 
 	/** 손으로 더할 개체가 그 Pack 에 있고, 그 문서 유형이 가리킬 수 있다고 선언한 유형의 것인가. */

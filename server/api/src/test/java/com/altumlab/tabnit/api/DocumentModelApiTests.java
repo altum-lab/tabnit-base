@@ -55,6 +55,13 @@ class DocumentModelApiTests {
 	/** 임베딩의 주소가 줄 상태. */
 	private static volatile int embeddingStatus = 200;
 
+	/** 대화의 주소가 줄 상태와 답의 글 (모델의 답의 content). 차례로 하나씩 쓰고, 마지막 것은 되풀이한다. */
+	private static volatile int chatStatus = 200;
+
+	private static final List<String> CHAT_REPLIES = new CopyOnWriteArrayList<>();
+
+	private static final tools.jackson.databind.ObjectMapper JSON = new tools.jackson.databind.ObjectMapper();
+
 	private static final HttpServer MODEL = model();
 
 	private static final Path ORIGINALS = originals();
@@ -85,8 +92,12 @@ class DocumentModelApiTests {
 		ASKED.add(new Asked(path, exchange.getRequestHeaders().getFirst("Authorization"),
 				new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
 		boolean chat = path.endsWith("/chat/completions");
-		int status = chat ? 200 : embeddingStatus;
-		byte[] body = (chat ? "{\"choices\":[{\"message\":{\"content\":\"모델의 답의 글 4417\"}}]}"
+		int status = chat ? chatStatus : embeddingStatus;
+		long chats = ASKED.stream().filter(one -> one.path().endsWith("/chat/completions")).count();
+		String content = CHAT_REPLIES.isEmpty() ? "모델의 답의 글 4417" : CHAT_REPLIES.get((int) Math.min(chats, CHAT_REPLIES.size()) - 1);
+		tools.jackson.databind.node.ObjectNode reply = JSON.createObjectNode();
+		reply.putArray("choices").addObject().putObject("message").put("content", content);
+		byte[] body = (chat ? JSON.writeValueAsString(reply)
 				: "{\"data\":[{\"index\":0,\"embedding\":[0.1,0.2,0.3,0.4]}]}").getBytes(StandardCharsets.UTF_8);
 		exchange.sendResponseHeaders(status, body.length);
 		exchange.getResponseBody().write(body);
@@ -107,6 +118,9 @@ class DocumentModelApiTests {
 		registry.add("tabnit.documents.model.chat-model", () -> "made-up-chat");
 		registry.add("tabnit.documents.model.embedding-model", () -> "made-up-embedding");
 		registry.add("tabnit.documents.model.api-key", () -> "made-up-key-5523");
+		// 조각 둘이 한 묶음에 들지 않게 한다: 여러 번 묻는 것을 본다.
+		registry.add("tabnit.documents.model.chunk-chars", () -> "40");
+		registry.add("tabnit.documents.model.max-chars", () -> "300");
 	}
 
 	@Autowired
@@ -115,6 +129,161 @@ class DocumentModelApiTests {
 	@Autowired
 	AuditLog audit;
 
+	@Autowired
+	javax.sql.DataSource dataSource;
+
+	@Autowired
+	DocumentBindings bindings;
+
+	@Autowired
+	com.altumlab.tabnit.pack.PackDefinitions definitions;
+
+	@Autowired
+	EditionProcessing processing;
+
+	@org.junit.jupiter.api.io.TempDir
+	Path temp;
+
+	private static final RequestPostProcessor WRITER = user("model-writer").roles("DATA_MANAGER");
+
+	/** 시험용 Pack 의 사본을 문서 통합의 선언과 함께 적재하고 사업의 판을 넣는다. 절차서가 의료사업을 가리킨다. */
+	private String pack(String packId, java.util.function.UnaryOperator<String> change) throws Exception {
+		Path copy = PackCopies.copyInto(this.temp.resolve(String.valueOf(System.nanoTime())), packId, change);
+		java.time.Instant at = java.time.Instant.parse("2026-07-01T00:00:00Z");
+		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(copy, at);
+		assertThat(this.bindings.refresh(this.definitions.find(packId).orElseThrow(), copy, at)).isEmpty();
+		this.processing.submit(packId, "program", "program-v1.csv", Files.readAllBytes(copy.resolve("data/program-v1.csv")),
+				java.time.LocalDate.parse("2026-01-01"));
+		return packId;
+	}
+
+	private void upload(String packId, String documentNo, String text) throws Exception {
+		this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/v1/documents")
+			.file(new org.springframework.mock.web.MockMultipartFile("file", documentNo + ".txt", "text/plain",
+					text.getBytes(StandardCharsets.UTF_8)))
+			.param("packId", packId).param("documentType", "절차서").param("documentNo", documentNo).param("title", "지어낸 절차서")
+			.param("revisionNo", "1").param("validFrom", "2026-02-01").with(WRITER).with(csrf())).andExpect(status().isCreated());
+	}
+
+	private org.springframework.test.web.servlet.ResultActions suggest(String documentId, RequestPostProcessor who) throws Exception {
+		return this.mvc.perform(post("/api/v1/document-link-suggestions").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content(JSON.writeValueAsString(java.util.Map.of("documentId", documentId, "revisionNo", "1"))).with(who).with(csrf()));
+	}
+
+	private static String links(String... items) {
+		return "{\"links\":[" + String.join(",", items) + "]}";
+	}
+
+	private static String link(String entityId, int seq, String evidence, String confidence) {
+		return "{\"id\":\"" + entityId + "\",\"seq\":" + seq + ",\"evidence\":\"" + evidence + "\",\"confidence\":" + confidence + "}";
+	}
+
+	@Test
+	void 모델의_제안은_후보의_개체이고_근거가_글에_그대로_있을_때만_제안으로_들어가고_확인해야_확정된다() throws Exception {
+		String packId = pack("doc-model-suggest", text -> text);
+		String id = packId + "|절차서|PR-01";
+		// 조각 둘. P-01 은 식별자의 일치로 확정된다. 검진을 돕는 일 (P-03: 검진 지원)은 글자로는 찾지 못한다.
+		upload(packId, "PR-01", "이 절차서는 사업 P-01 을 다룬다.\n\n검진을 돕는 일과 7719 건의 기록을 본다.");
+		String p = packId + "|의료사업|";
+		// 첫 묶음의 답: 이미 확정된 P-01. 둘째 묶음의 답: 받을 것 하나, 없는 개체, 글에 없는 근거, 꼴이 틀린 것, 겹치는 것.
+		CHAT_REPLIES.add(links(link(p + "P-01", 1, "사업 P-01", "0.9")));
+		CHAT_REPLIES.add("```json\n" + links(link(p + "P-03", 2, "검진을 돕는 일", "0.8125"), link(p + "P-99", 2, "검진을 돕는 일", "0.9"),
+				link(p + "P-02", 2, "감염병 교육", "0.9"), link(p + "P-02", 2, "기록", "2"), link(p + "P-03", 2, "검진", "0.5")) + "\n```");
+
+		String answer = suggest(id, WRITER).andExpect(status().isOk()).andExpect(jsonPath("$.modelName").value("made-up-chat"))
+			.andExpect(jsonPath("$.requestCount").value(2)).andExpect(jsonPath("$.acceptedCount").value(1))
+			.andExpect(jsonPath("$.discardedUnknownEntity").value(1)).andExpect(jsonPath("$.discardedMissingEvidence").value(1))
+			.andExpect(jsonPath("$.discardedMalformed").value(1)).andExpect(jsonPath("$.discardedExisting").value(2))
+			.andExpect(jsonPath("$.revisionStatus").value("DRAFT")).andExpect(jsonPath("$.links.length()").value(2))
+			.andExpect(jsonPath("$.links[0].method").value("IDENTIFIER")).andExpect(jsonPath("$.links[0].status").value("CONFIRMED"))
+			.andExpect(jsonPath("$.links[1].entityId").value(p + "P-03")).andExpect(jsonPath("$.links[1].method").value("MODEL"))
+			.andExpect(jsonPath("$.links[1].status").value("PROPOSED")).andExpect(jsonPath("$.links[1].modelName").value("made-up-chat"))
+			.andExpect(jsonPath("$.links[1].confidence").value(0.813)).andExpect(jsonPath("$.links[1].fragmentSeq").value(2))
+			.andExpect(jsonPath("$.links[1].start").value(0)).andExpect(jsonPath("$.links[1].end").value(8))
+			.andExpect(jsonPath("$.links[1].matchedText").value("검진을 돕는 일")).andReturn().getResponse()
+			.getContentAsString(StandardCharsets.UTF_8);
+		assertThat(answer).doesNotContain("5523");
+
+		// 모델에는 그 묶음의 조각과 후보 (키와 이름)만 갔다. 가릴 속성이 아닌 다른 속성의 값도 가지 않는다.
+		List<Asked> chats = ASKED.stream().filter(one -> one.path().equals("/v1/chat/completions")).toList();
+		assertThat(chats).hasSize(2);
+		assertThat(chats.get(0).body()).contains("사업 P-01 을 다룬다").doesNotContain("검진을 돕는 일").contains("감염병 대응 교육")
+			.contains("\\\"key\\\":\\\"P-03\\\"").doesNotContain("1,200");
+		assertThat(chats.get(1).body()).contains("검진을 돕는 일").doesNotContain("사업 P-01 을 다룬다");
+		// 감사 기록에는 모델의 이름과 수만 남는다: 글은 없다.
+		assertThat(this.audit.page(new AuditFilter("model-writer", "suggestDocumentLinks", null, null, null, null), 0, 20).records())
+			.isNotEmpty().allSatisfy(row -> assertThat(String.valueOf(row.detail())).doesNotContain("검진").doesNotContain("7719"))
+			.anySatisfy(row -> assertThat(String.valueOf(row.detail())).contains("model=made-up-chat").contains("accepted=1")
+				.contains("discarded=5").contains("requests=2"));
+
+		// 확인을 기다리는 제안이 있으면 확정되지 않는다. 엔진에는 아무것도 넘어가지 않았다.
+		String confirm = JSON.writeValueAsString(java.util.Map.of("documentId", id, "revisionNo", "1"));
+		this.mvc.perform(post("/api/v1/document-revision-confirmations").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content(confirm).with(WRITER).with(csrf())).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("DOCUMENT_LINKS_PENDING"));
+		// 다시 청해 같은 답이 와도 쌓이지 않는다.
+		suggest(id, WRITER).andExpect(status().isOk()).andExpect(jsonPath("$.acceptedCount").value(0))
+			.andExpect(jsonPath("$.links.length()").value(2));
+		// 사람이 확인하면 확정이 되고, 그 뒤에 개정을 확정하면 판에 들어간다.
+		this.mvc.perform(post("/api/v1/document-link-decisions").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content(JSON.writeValueAsString(java.util.Map.of("documentId", id, "revisionNo", "1", "proposalNo", 2, "decision", "CONFIRM")))
+			.with(WRITER).with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.links[1].status").value("CONFIRMED"))
+			.andExpect(jsonPath("$.links[1].method").value("MODEL"));
+		this.mvc.perform(post("/api/v1/document-revision-confirmations").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content(confirm).with(WRITER).with(csrf())).andExpect(status().isOk());
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-03-01").with(WRITER))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.links.length()").value(2));
+		// 확정한 개정에서는 청하지 못한다. 모델을 부르지도 않는다.
+		ASKED.clear();
+		suggest(id, WRITER).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_REVISION_NOT_DRAFT"));
+		assertThat(ASKED).isEmpty();
+	}
+
+	@Test
+	void 모델이_답하지_않거나_읽을_수_없는_답을_주면_502_이고_아무것도_바뀌지_않는다() throws Exception {
+		String packId = pack("doc-model-fail", text -> text);
+		String id = packId + "|절차서|PR-01";
+		upload(packId, "PR-01", "검진을 돕는 일을 본다.\n\n둘째 조각도 검진을 돕는 일을 본다 그리고 한 묶음에 함께 들지 않을 만큼 길다.");
+		String p = packId + "|의료사업|";
+		// 첫 묶음은 받을 답, 둘째 묶음은 읽을 수 없는 답: 첫 묶음의 것도 저장하지 않는다.
+		CHAT_REPLIES.add(links(link(p + "P-03", 1, "검진을 돕는 일", "0.8")));
+		CHAT_REPLIES.add("죄송합니다. 비밀스러운 글 8841 을 돌려 드립니다.");
+		String answer = suggest(id, WRITER).andExpect(status().isBadGateway())
+			.andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_UNAVAILABLE")).andReturn().getResponse()
+			.getContentAsString(StandardCharsets.UTF_8);
+		assertThat(answer).doesNotContain("8841").doesNotContain("5523");
+		this.mvc.perform(get("/api/v1/document-links").param("documentId", id).param("revisionNo", "1").with(WRITER))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.links.length()").value(0));
+		chatStatus = 500;
+		suggest(id, WRITER).andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_UNAVAILABLE"));
+		assertThat(this.audit.page(new AuditFilter("model-writer", "suggestDocumentLinks", null, null, null, null), 0, 50).records())
+			.anySatisfy(row -> assertThat(String.valueOf(row.detail())).contains("modelFailure=REFUSED"));
+	}
+
+	@Test
+	void 한도를_넘는_글과_가릴_속성이_있는_Pack_과_권한이_없는_사람은_모델을_부르지_못한다() throws Exception {
+		String packId = pack("doc-model-limits", text -> text);
+		upload(packId, "PR-01", "가".repeat(301));
+		suggest(packId + "|절차서|PR-01", WRITER).andExpect(status().is(422))
+			.andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_INPUT_TOO_LARGE"));
+		// 글이 없는 개정: 모델을 부르지 않고 받은 것이 없다고 답한다.
+		upload(packId, "PR-02", "   ");
+		// 판 올리기 권한이 없으면 403, 없는 개정은 404, 빠진 항목은 400.
+		upload(packId, "PR-03", "검진을 돕는 일을 본다.");
+		suggest(packId + "|절차서|PR-03", user("model-reader").roles("FIELD_OFFICER")).andExpect(status().isForbidden());
+		suggest(packId + "|절차서|없음", WRITER).andExpect(status().isNotFound());
+		this.mvc.perform(post("/api/v1/document-link-suggestions").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+			.content("{\"documentId\":\"" + packId + "|절차서|PR-03\"}").with(WRITER).with(csrf())).andExpect(status().isBadRequest());
+
+		// 가릴 속성이 있는 Pack: 설치 설정으로 열지 않았으면 (기본) 누구도 청하지 못한다.
+		String label = "    rdfs:label \"점검 주기 (일)\" ;";
+		String masked = pack("doc-model-masked", text -> text.replace(label, label + "\n    tabnit:sensitive true ;"));
+		upload(masked, "PR-01", "검진을 돕는 일을 본다.");
+		suggest(masked + "|절차서|PR-01", WRITER).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_SENSITIVE_BLOCKED"));
+		assertThat(ASKED).isEmpty();
+	}
+
 	MockMvc mvc;
 
 	@BeforeEach
@@ -122,6 +291,8 @@ class DocumentModelApiTests {
 		this.mvc = MockMvcBuilders.webAppContextSetup(this.context).apply(springSecurity()).build();
 		ASKED.clear();
 		embeddingStatus = 200;
+		chatStatus = 200;
+		CHAT_REPLIES.clear();
 	}
 
 	@Test

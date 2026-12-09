@@ -1,0 +1,214 @@
+# 시험용 Pack 의 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준의 정답: 기능 6-11. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/documents.sh 가 읽는다 (30 기능의 bash verify/acceptance.sh 는 이 폴더를 읽지 않는다).
+#
+# 모델은 실행기가 띄우는 흉내 낸 모델이다: 확인의 modelReply 에 적은 글을 대화의 답으로 준다 (실제 모델을 부르지 않는다).
+# 그래서 정답은 "흉내 낸 모델이 이 답을 주면 제품이 이렇게 한다"다. 정답은 지어낸 문서의 글 (data/PR-11-r1.txt), 입력 파일
+# (data/program-v2.csv), 모델의 제안의 규칙 (D3 8-1절 "모델의 제안", D2 AD-611)에서 손으로 따져 적은 값이다. 제품이 낸 답을
+# 옮겨 적은 것이 아니다. status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다 (D4 4절).
+# 확인은 적힌 차례로 돈다 (모두 저장된 것을 바꾸는 확인이다): 올리고, 청하고, 확정을 막히고, 확인하고 물리치고, 확정하고, 읽는다.
+{
+  "feature": "6-11",
+  "title": "LLM 연결 제안과 확인 화면",
+  "criterion": "모델의 제안은 확인 전에는 엔진에 넘어가지 않는다. 신뢰도, 근거 위치, 모델 이름이 있다",
+  "scenario": "documents",
+  "users": [],
+  "checks": [
+    {
+      "id": "6-11-a0",
+      "title": "글자로는 어느 사업도 찾지 못하는 문서를 올리면 연결의 제안이 없다",
+      "kind": "document-upload",
+      "status": "pass",
+      "upload": {
+        "documentType": "절차서",
+        "documentNo": "PR-11",
+        "title": "지역 절차서",
+        "revisionNo": "1",
+        "validFrom": "2026-07-01"
+      },
+      "file": "questions/documents/data/PR-11-r1.txt",
+      "expectStatus": 201,
+      "expect": {
+        "revisions[0].extraction": "DONE",
+        "revisions[0].fragmentCount": 3,
+        "links[#]": 0
+      },
+      "expectModelCalls": [],
+      "sources": [
+        "data/PR-11-r1.txt: 빈 줄로 나뉜 문단 셋. 사업의 키 (P-01 …)도 이름 (방문 건강 관리, 감염병 대응 교육, 검진 지원)도 글자 그대로는 없다",
+        "D2 AD-608: 올리기는 모델을 부르지 않는다"
+      ]
+    },
+    {
+      "id": "6-11-a",
+      "title": "모델의 제안은 제안의 상태로 저장되고 신뢰도, 근거 위치, 모델의 이름이 있다. 없는 개체와 글에 없는 근거는 버린다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-link-suggestions",
+      "json": {
+        "documentId": "{pack}|절차서|PR-11",
+        "revisionNo": "1"
+      },
+      "modelReply": "{\"links\":[{\"id\":\"{pack}|의료사업|P-01\",\"seq\":2,\"evidence\":\"어르신 댁을 찾아가 건강을 살피는 일\",\"confidence\":0.9},{\"id\":\"{pack}|의료사업|P-02\",\"seq\":3,\"evidence\":\"전염병에 맞서는 배움의 자리\",\"confidence\":0.625},{\"id\":\"{pack}|의료사업|P-99\",\"seq\":2,\"evidence\":\"어르신 댁\",\"confidence\":0.9},{\"id\":\"{pack}|의료사업|P-03\",\"seq\":2,\"evidence\":\"검진을 돕는 일\",\"confidence\":0.9}]}",
+      "expectStatus": 200,
+      "expect": {
+        "modelName": "fake-chat",
+        "requestCount": 1,
+        "acceptedCount": 2,
+        "discardedUnknownEntity": 1,
+        "discardedMissingEvidence": 1,
+        "discardedExisting": 0,
+        "discardedMalformed": 0,
+        "revisionStatus": "DRAFT",
+        "links[#]": 2,
+        "links[*].entityId": ["{pack}|의료사업|P-01", "{pack}|의료사업|P-02"],
+        "links[*].method": ["MODEL", "MODEL"],
+        "links[*].status": ["PROPOSED", "PROPOSED"],
+        "links[*].modelName": ["fake-chat", "fake-chat"],
+        "links[*].confidence": [0.9, 0.625],
+        "links[*].fragmentSeq": [2, 3],
+        "links[*].start": [0, 0],
+        "links[*].end": [20, 15],
+        "links[*].matchedText": ["어르신 댁을 찾아가 건강을 살피는 일", "전염병에 맞서는 배움의 자리"]
+      },
+      "expectModelCalls": ["/v1/chat/completions"],
+      "sources": [
+        "modelReply: 흉내 낸 모델의 답 넷. P-01 과 P-02 는 후보이고 근거가 조각 2, 3 의 글의 맨 앞에 그대로 있다 (자리 0 부터 20 자, 15 자)",
+        "P-99 는 후보에 없다 (data/program-v2.csv 의 사업은 P-01, P-02, P-03). P-03 의 근거 '검진을 돕는 일'은 조각 2 의 글에 없다",
+        "글 전체가 한 묶음의 한도 (기본 12,000자)보다 짧다: 모델에 한 번 묻는다. 대화의 모델의 이름은 실행기의 설정 fake-chat",
+        "D3 8-1절 '모델의 제안', D2 AD-611: 후보의 개체이고 근거가 조각에 그대로 있을 때만 받는다. 제안의 상태로만 저장한다"
+      ]
+    },
+    {
+      "id": "6-11-b",
+      "title": "확인하지 않은 제안이 있는 개정은 확정되지 않는다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-revision-confirmations",
+      "json": {
+        "documentId": "{pack}|절차서|PR-11",
+        "revisionNo": "1"
+      },
+      "expectStatus": 409,
+      "expect": {
+        "code": "DOCUMENT_LINKS_PENDING"
+      },
+      "sources": [
+        "6-11-a 의 제안 둘이 확인을 기다린다",
+        "D3 8-1절: 확인을 기다리는 제안이 남은 개정은 확정하지 않는다 [AD-603]. D7 10-1절: 409 DOCUMENT_LINKS_PENDING"
+      ]
+    },
+    {
+      "id": "6-11-c1",
+      "title": "모델의 제안을 사람이 확인하면 확정이 된다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-link-decisions",
+      "json": {
+        "documentId": "{pack}|절차서|PR-11",
+        "revisionNo": "1",
+        "proposalNo": 1,
+        "decision": "CONFIRM"
+      },
+      "expectStatus": 200,
+      "expect": {
+        "links[*].status": ["CONFIRMED", "PROPOSED"],
+        "links[*].method": ["MODEL", "MODEL"]
+      },
+      "sources": [
+        "제안 1 은 P-01 이다 (6-11-a 의 차례)",
+        "D7 10-1절 decideDocumentLink: 확인하면 그 제안이 확정이 된다. 찾은 길은 바뀌지 않는다"
+      ]
+    },
+    {
+      "id": "6-11-c2",
+      "title": "모델의 제안을 사람이 물리친다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-link-decisions",
+      "json": {
+        "documentId": "{pack}|절차서|PR-11",
+        "revisionNo": "1",
+        "proposalNo": 2,
+        "decision": "REJECT"
+      },
+      "expectStatus": 200,
+      "expect": {
+        "links[*].status": ["CONFIRMED", "REJECTED"]
+      },
+      "sources": [
+        "제안 2 는 P-02 다 (6-11-a 의 차례)"
+      ]
+    },
+    {
+      "id": "6-11-c3",
+      "title": "물리친 개체를 모델이 다시 가리켜도 제안으로 되살아나지 않는다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-link-suggestions",
+      "json": {
+        "documentId": "{pack}|절차서|PR-11",
+        "revisionNo": "1"
+      },
+      "modelReply": "{\"links\":[{\"id\":\"{pack}|의료사업|P-02\",\"seq\":3,\"evidence\":\"전염병에 맞서는 배움의 자리\",\"confidence\":0.9},{\"id\":\"{pack}|의료사업|P-01\",\"seq\":2,\"evidence\":\"어르신 댁\",\"confidence\":0.9}]}",
+      "expectStatus": 200,
+      "expect": {
+        "acceptedCount": 0,
+        "discardedExisting": 2,
+        "links[#]": 2,
+        "links[*].status": ["CONFIRMED", "REJECTED"]
+      },
+      "expectModelCalls": ["/v1/chat/completions"],
+      "sources": [
+        "P-01 은 확정했고 P-02 는 물리쳤다 (6-11-c1, 6-11-c2)",
+        "D2 AD-611: 이미 그 개정에 있는 개체 (확정한 것, 물리친 것)는 다시 넣지 않는다"
+      ]
+    },
+    {
+      "id": "6-11-c4",
+      "title": "제안이 모두 판정되면 개정이 확정되고 판이 생긴다",
+      "kind": "document-post",
+      "status": "pass",
+      "path": "/api/v1/document-revision-confirmations",
+      "json": {
+        "documentId": "{pack}|절차서|PR-11",
+        "revisionNo": "1"
+      },
+      "expectStatus": 200,
+      "expect": {
+        "editionCreated": true,
+        "revisions[0].status": "CONFIRMED"
+      },
+      "expectModelCalls": [],
+      "sources": [
+        "확인을 기다리는 제안이 없다. PR-11 의 유효 시작일 2026-07-01 은 그 입력 자료의 앞 판들 (2026-02-01, 2026-04-01)보다 뒤다",
+        "D3 8-1절: 개정을 확정하면 판이 된다. 확정은 모델을 부르지 않는다"
+      ]
+    },
+    {
+      "id": "6-11-c5",
+      "title": "확인한 제안만 판에 들어간다: 문서가 가리키는 개체는 확인한 하나뿐이다",
+      "kind": "document-get-after",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-11",
+        "asOf": "2026-07-01"
+      },
+      "expect": {
+        "links[#]": 1,
+        "links[*].entityKey": ["P-01"],
+        "links[*].method": ["MODEL"]
+      },
+      "sources": [
+        "확인한 것은 P-01 하나, 물리친 것은 P-02 (6-11-c1, 6-11-c2). 조회 시점 2026-07-01 은 그 개정의 유효 시작일이다 (시작일 포함)",
+        "D3 8-1절: 엔진으로 넘어가는 것은 사람이 확인한 연결뿐이다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "6-11-d",
+      "reason": "화면에서 제안을 확인하고 물리치는 것: 이 실행기는 HTTP 로만 묻는다. 화면은 화면 시험 (web/tests/documents.spec.ts)이 서버의 답을 끼워 넣어 본다"
+    }
+  ]
+}

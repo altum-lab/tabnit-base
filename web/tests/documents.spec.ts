@@ -117,15 +117,16 @@ function links(statusOfSecond: string, entityOfSecond: string | null) {
   };
 }
 
-// 문서 통합이 켜져 있는 것으로 내 정보의 답을 바꾼다. 권한을 주면 그것으로 바꾼다.
-async function enabled(page: Page, permissions?: string[]) {
+// 문서 통합이 켜져 있는 것으로 내 정보의 답을 바꾼다. 권한을 주면 그것으로 바꾼다. model 이 참이면 모델 자리도 켜진 것으로 한다.
+async function enabled(page: Page, permissions?: string[], model = false) {
   await page.route("**/api/v1/session", async (route) => {
     if (route.request().method() !== "GET") {
       return route.fallback();
     }
     const response = await route.fetch();
     const body = await response.json();
-    await route.fulfill({ response, json: { ...body, documentsEnabled: true, ...(permissions ? { permissions } : {}) } });
+    await route.fulfill({ response, json: { ...body, documentsEnabled: true, documentModelEnabled: model, ...(permissions ? { permissions } : {}) },
+    });
   });
 }
 
@@ -320,6 +321,7 @@ test("문서를 열면 낡았다는 근거와 가리키는 개체와 개정이 �
   await expect(revisions.nth(1)).toContainText("고친 절차서");
   // 확정한 개정에는 확정과 거두기의 단추가 없다.
   await expect(revisions.nth(0).getByRole("button", { name: /확정|거두기/ })).toHaveCount(0);
+
   // 상세는 목록이 답한 조회 시점으로 본다. 낡았다는 표시는 오류가 아니다.
   expect(calls.details.at(-1)!.searchParams.get("asOf")).toBe("2026-03-15");
   await expect(detail.getByRole("alert")).toHaveCount(0);
@@ -343,6 +345,8 @@ test("문서를 열면 낡았다는 근거와 가리키는 개체와 개정이 �
   await revisions.nth(1).getByRole("button", { name: "개정 2 의 연결과 글" }).click();
   const linkRows = detail.getByRole("table", { name: "연결" }).locator("tbody tr");
   await expect(linkRows).toHaveCount(2);
+  // 모델 자리가 꺼져 있으면 (기본) 모델에게 청하는 단추가 없다.
+  await expect(detail.getByTestId("links-suggest")).toHaveCount(0);
   await expect(linkRows.nth(0)).toContainText("식별자의 일치");
   await expect(linkRows.nth(1)).toContainText("이름의 일치 (사업명)");
   await expect(linkRows.nth(1).getByTestId("masked-value")).toBeVisible();
@@ -387,6 +391,87 @@ test("문서를 열면 낡았다는 근거와 가리키는 개체와 개정이 �
   await expect(detail.getByRole("table", { name: "연결" }).locator("tbody tr")).toHaveCount(2);
   await expect(detail.getByRole("button", { name: /제안 \d 확인|제안 \d 물리침|연결 더하기/ })).toHaveCount(0);
   await expect(detail.getByText("이 개정은 초안이 아니어서 연결을 고치지 못합니다.")).toBeVisible();
+});
+
+test("모델 자리가 켜져 있으면 초안의 개정에서 모델에게 연결을 제안받고, 서버가 센 수와 모델의 이름과 신뢰도를 그대로 보인다", async ({ page }) => {
+  await enabled(page, undefined, true);
+  await documents(page, () => listOf([document("PR-01", true, 1, true)]));
+  const asked: unknown[] = [];
+  let fail = true;
+  await page.route("**/api/v1/document-link-suggestions", async (route) => {
+    asked.push(route.request().postDataJSON());
+    if (fail) {
+      // 처음에는 모델이 답하지 않는다: 서버가 준 까닭을 그대로 보인다.
+      fail = false;
+      return route.fulfill({
+        status: 502,
+        json: { status: 502, title: "모델이 답하지 않음", code: "DOCUMENT_MODEL_UNAVAILABLE", detail: "모델이 답하지 않았습니다. 아무것도 바뀌지 않았습니다." },
+      });
+    }
+    const base = links("PROPOSED", null);
+    return route.fulfill({
+      json: {
+        ...base,
+        modelName: "지어낸-모델",
+        requestCount: 2,
+        acceptedCount: 1,
+        discardedUnknownEntity: 1,
+        discardedMissingEvidence: 0,
+        discardedExisting: 2,
+        discardedMalformed: 0,
+        links: [
+          ...base.links,
+          {
+            ...base.links[0],
+            proposalNo: 3,
+            entityId: `${PACK_ID}|의료사업|P-05`,
+            fragmentSeq: 2,
+            start: 0,
+            end: 8,
+            matchedText: "검진을 돕는 일",
+            method: "MODEL",
+            confidence: 0.813,
+            modelName: "지어낸-모델",
+            status: "PROPOSED",
+            decidedAt: null,
+          },
+        ],
+      },
+    });
+  });
+  await page.goto("/documents");
+  await page.getByLabel("Pack").selectOption(PACK_ID);
+  await page.getByRole("button", { name: "PR-01 열기" }).click();
+  await page.getByRole("button", { name: "개정 2 의 연결과 글" }).click();
+  const section = page.getByRole("region", { name: "개정 2 의 연결" });
+  const button = section.getByRole("button", { name: "모델에게 연결 제안 받기" });
+  await expect(button).toBeVisible();
+  await expect(section).toContainText("AI 모델에 보냅니다");
+
+  await button.click();
+  await expect(section.getByRole("alert")).toContainText("모델이 답하지 않았습니다");
+  await expect(section.locator("tbody tr[data-proposal-no]")).toHaveCount(2);
+
+  await button.click();
+  expect(asked).toEqual([
+    { documentId: DOC, revisionNo: "2" },
+    { documentId: DOC, revisionNo: "2" },
+  ]);
+  // 수는 서버가 센 것이다. 0 인 까닭은 적지 않는다.
+  const outcome = section.getByTestId("links-outcome");
+  await expect(outcome).toContainText("모델 지어낸-모델 에게 2번 물어 제안 1개를 받았습니다");
+  await expect(outcome).toContainText("이미 있는 개체 2, 후보에 없는 개체 1.");
+  await expect(outcome).not.toContainText("글에 없는 근거");
+  await expect(outcome).toContainText("확인하기 전에는 확정되지 않습니다");
+  const row = section.locator('tbody tr[data-proposal-no="3"]');
+  await expect(row).toHaveAttribute("data-status", "PROPOSED");
+  await expect(row).toContainText("모델의 제안");
+  await expect(row.getByTestId("link-model")).toHaveText("(모델 지어낸-모델, 신뢰도 0.813)");
+  await expect(row).toContainText("조각 2: 검진을 돕는 일");
+  await expect(row).toContainText("확인을 기다림");
+  // 모델의 제안도 사람이 확인하거나 물리친다.
+  await expect(row.getByRole("button", { name: "제안 3 확인" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "제안 3 물리침" })).toBeVisible();
 });
 
 test("초안인 개정을 거두면 서버가 답한 상태로 다시 보인다", async ({ page }) => {

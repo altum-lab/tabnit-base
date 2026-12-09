@@ -482,4 +482,45 @@ final class DocumentBindings {
 		}
 		return candidates;
 	}
+
+	/** 모델에게 주는 후보의 개체의 수의 한도. 물음마다 후보를 함께 보낸다: 넘으면 모델의 제안을 청하지 못한다. */
+	static final int MAX_MODEL_CANDIDATES = 2_000;
+
+	/**
+	 * 모델에게 줄 후보 (기능 6-11, D3 8-1절 "모델의 제안"): 가리킬 유형의 개체의 키와, 그 날에 유효한 선언의 식별자와 이름의
+	 * 값. 가릴 속성은 선언에 적지 못하므로 여기에 없다 [AD-602]. 순서는 선언의 유형의 차례, 그 안에서 개체를 찾는 차례다. 이름은
+	 * 글자 코드 순이다.
+	 *
+	 * @param asOf 그 개정의 유효 시작일
+	 * @return 후보. 한도 ({@link #MAX_MODEL_CANDIDATES})를 넘으면 비어 있는 Optional
+	 */
+	java.util.Optional<List<com.altumlab.tabnit.document.LinkSuggestions.Entity>> modelCandidates(PackDefinition definition,
+			DocumentBinding binding, LocalDate asOf) {
+		List<com.altumlab.tabnit.document.LinkSuggestions.Entity> found = new ArrayList<>();
+		for (DocumentBinding.Target target : binding.targets()) {
+			for (int offset = 0;; offset += PAGE) {
+				EntityPage page = this.entities.search(definition.packId(), "", List.of(target.entityType()), asOf, offset, PAGE);
+				if (found.size() + page.entities().size() > MAX_MODEL_CANDIDATES) {
+					return java.util.Optional.empty();
+				}
+				List<String> ids = page.entities().stream().map(EntityRef::id).toList();
+				java.util.Map<String, java.util.SortedSet<String>> names = new java.util.HashMap<>();
+				if (!ids.isEmpty()) {
+					for (AttributeValue value : this.values.valuesAsOf(ids, asOf)) {
+						if (target.identifiers().contains(value.attributeName()) || target.names().contains(value.attributeName())) {
+							names.computeIfAbsent(value.entityId(), id -> new java.util.TreeSet<>()).add(value.value());
+						}
+					}
+				}
+				for (EntityRef entity : page.entities()) {
+					found.add(new com.altumlab.tabnit.document.LinkSuggestions.Entity(entity.id(), entity.entityKey(),
+							List.copyOf(names.getOrDefault(entity.id(), java.util.Collections.emptySortedSet()))));
+				}
+				if (offset + PAGE >= page.total() || page.entities().isEmpty()) {
+					break;
+				}
+			}
+		}
+		return java.util.Optional.of(found);
+	}
 }

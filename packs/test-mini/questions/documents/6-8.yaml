@@ -1,0 +1,113 @@
+# 시험용 Pack 의 문서 통합 (30 기능 밖의 여섯째 묶음)의 합격 기준의 정답: 기능 6-8. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/documents.sh 가 읽는다 (30 기능의 bash verify/acceptance.sh 는 이 폴더를 읽지 않는다).
+#
+# 모델은 실행기가 띄우는 흉내 낸 모델이다 (OpenAI 규격의 주소를 흉내 낸다. 대화의 모델 fake-chat, 임베딩의 모델
+# fake-embedding, 벡터는 네 차원): 실제 모델을 부르지 않는다. 실행기는 모델 자리를 켠 제품에 묻는다. 정답은 모델 자리의
+# 규칙 (D2 AD-608, AD-610, D7 10-1절)에서 손으로 따져 적은 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다 (D4 4절).
+{
+  "feature": "6-8",
+  "title": "모델 자리",
+  "criterion": "꺼져 있으면 모델을 부르지 않는다. 켜면 설정한 주소만 부른다",
+  "scenario": "documents",
+  "users": [
+    {
+      "loginId": "model-data-manager",
+      "roles": ["DATA_MANAGER"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "6-8-a",
+      "title": "모델 자리를 켠 제품에서도 문서를 올리고 확정하고 읽는 동안에는 모델을 부르지 않는다",
+      "kind": "document-model-calls",
+      "status": "pass",
+      "expectModelCalls": [],
+      "sources": [
+        "scenario.yaml: 개정 다섯을 올리고 셋을 확정했다. 읽는 확인 (6-1 ~ 6-6)이 이 확인보다 먼저 돈다",
+        "D2 AD-608: 모델은 사람이 청할 때만 부른다. 올리기, 확정, 목록, 상세, 글자로 찾기는 모델을 부르지 않는다"
+      ]
+    },
+    {
+      "id": "6-8-b",
+      "title": "연결 시험을 청하면 설정한 주소의 대화와 임베딩에 한 번씩 호출이 가고 답에 모델의 이름이 남는다",
+      "kind": "document-model-test",
+      "status": "pass",
+      "expectStatus": 200,
+      "expect": {
+        "chat.outcome": "OK",
+        "chat.model": "fake-chat",
+        "embedding.outcome": "OK",
+        "embedding.model": "fake-embedding",
+        "embedding.dimensions": 4
+      },
+      "expectModelCalls": ["/v1/chat/completions", "/v1/embeddings"],
+      "sources": [
+        "실행기의 설정: 모델의 주소는 흉내 낸 모델의 /v1, 대화의 모델 fake-chat, 임베딩의 모델 fake-embedding. 흉내 낸 모델의 벡터는 네 차원이다",
+        "D7 10-1절 testDocumentModel: 대화, 임베딩의 차례로 한 번씩 묻는다. OpenAI 규격의 경로는 /chat/completions, /embeddings"
+      ]
+    },
+    {
+      "id": "6-8-b2",
+      "title": "모델이 답하지 않으면 연결 시험의 결과가 실패이고 까닭이 있다",
+      "kind": "document-model-test",
+      "status": "pass",
+      "model": "down",
+      "expectStatus": 200,
+      "expect": {
+        "chat.outcome": "FAILED",
+        "chat.reason": "REFUSED",
+        "chat.status": 503,
+        "embedding.outcome": "FAILED",
+        "embedding.reason": "REFUSED"
+      },
+      "expectModelCalls": ["/v1/chat/completions", "/v1/embeddings"],
+      "sources": [
+        "model: down 이면 흉내 낸 모델이 HTTP 503 으로 답한다",
+        "D7 10-1절: 모델이 답하지 않아도 200 이고 결과에 까닭이 있다. 모델 서버가 실패로 답하면 REFUSED 와 그 상태 코드"
+      ]
+    },
+    {
+      "id": "6-8-b3",
+      "title": "시스템 권한이 없으면 연결 시험을 청하지 못하고 모델에 호출이 가지 않는다",
+      "kind": "document-model-test",
+      "status": "pass",
+      "as": "model-data-manager",
+      "expectStatus": 403,
+      "expectModelCalls": [],
+      "sources": [
+        "D7 10-1절: testDocumentModel 은 시스템 권한 (SYSTEM)이 있어야 부른다. 데이터 관리자에게는 그 권한이 없다 (D7 2절의 표)"
+      ]
+    },
+    {
+      "id": "6-8-c",
+      "title": "모델이 답하지 않아도 올리기는 된다",
+      "kind": "document-upload",
+      "status": "pass",
+      "model": "down",
+      "upload": {
+        "documentType": "절차서",
+        "documentNo": "PR-10",
+        "title": "모델 없이 올리는 절차서",
+        "revisionNo": "1",
+        "validFrom": "2026-05-01"
+      },
+      "file": "questions/documents/data/PR-03-r1.txt",
+      "expectStatus": 201,
+      "expect": {
+        "document.documentNo": "PR-10"
+      },
+      "expectModelCalls": [],
+      "sources": [
+        "PR-10 은 시나리오와 다른 확인에 없는 새 문서다: 개정 1 을 올리면 201 이다 (D7 10-1절)",
+        "D2 AD-608: 올리기는 모델을 부르지 않는다. 모델이 답하지 않아도 달라지지 않는다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "기본 설정 (모델 자리가 꺼짐)의 제품",
+      "reason": "이 실행기는 모델 자리를 켠 제품 하나에 묻는다. 꺼진 제품이 모델을 만들지 않고 그 주소가 409 인 것은 서버의 시험이 본다 (DocumentsApiTests, DocumentModelApiTests)"
+    }
+  ]
+}

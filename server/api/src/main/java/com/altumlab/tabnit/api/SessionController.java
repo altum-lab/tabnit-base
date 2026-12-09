@@ -46,8 +46,13 @@ class SessionController {
 	/** 문서 통합이 켜져 있는가를 답에 싣는다. */
 	private final DocumentIntegration documents;
 
+	/** 모델 자리가 켜져 있는가를 답에 싣는다. */
+	private final DocumentModelSlot documentModel;
+
 	SessionController(AuthenticationManager authentications, SecurityContextRepository contexts, UserAccounts accounts,
-			java.time.ZoneId installationZone, java.time.Clock clock, LoginAttempts attempts, DocumentIntegration documents) {
+			java.time.ZoneId installationZone, java.time.Clock clock, LoginAttempts attempts, DocumentIntegration documents,
+			DocumentModelSlot documentModel) {
+		this.documentModel = documentModel;
 		this.documents = documents;
 		this.attempts = attempts;
 		this.clock = clock;
@@ -205,7 +210,7 @@ class SessionController {
 			.orElse(false);
 		return new SessionResponse(authentication.getName(), roles.stream().map(Enum::name).toList(),
 				com.altumlab.tabnit.common.Role.permissionsOf(roles).stream().map(Enum::name).toList(), this.installationZone.getId(),
-				mustChange, this.documents.enabled());
+				mustChange, this.documents.enabled(), this.documentModel.enabled());
 	}
 
 }

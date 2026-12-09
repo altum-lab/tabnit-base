@@ -170,6 +170,9 @@ class SecurityConfiguration {
 			.hasAnyAuthority(holding(Permission.USER_MANAGE))
 			.requestMatchers("/actuator/**")
 			.hasAnyAuthority(holding(Permission.SYSTEM))
+			// 문서 통합의 모델 자리의 연결 시험 (카드 M-14, D2 AD-608): 서버를 운영하는 사람의 일이다. 소스의 연결 테스트와 같다.
+			.requestMatchers(DocumentModelController.TESTS_PATH)
+			.hasAnyAuthority(holding(Permission.SYSTEM))
 			// 시스템: 모의 발송함 (D2 AD-508). 모든 사람의 알림의 내용이 들어 있다.
 			.requestMatchers(MockMailsController.PATH)
 			.hasAnyAuthority(holding(Permission.SYSTEM))

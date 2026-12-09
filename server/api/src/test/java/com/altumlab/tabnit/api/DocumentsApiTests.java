@@ -918,8 +918,11 @@ class DocumentsApiTests {
 		this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "alpha")).andExpect(status().isUnauthorized());
 		assertThat(this.audit.page(new AuditFilter("doc-reader", "searchDocuments", null, null, null, null), 0, 20).records())
 			.isNotEmpty().allSatisfy(row -> assertThat(String.valueOf(row.detail())).doesNotContainIgnoringCase("alpha"));
-		// 켜져 있는지는 내 정보의 답에 있다.
-		this.mvc.perform(get("/api/v1/session").with(READER)).andExpect(status().isOk()).andExpect(jsonPath("$.documentsEnabled").value(true));
+		// 켜져 있는지는 내 정보의 답에 있다. 모델 자리는 문서 통합을 켜도 기본이 꺼짐이다 (카드 M-14): 그 주소는 409 다.
+		this.mvc.perform(get("/api/v1/session").with(READER)).andExpect(status().isOk()).andExpect(jsonPath("$.documentsEnabled").value(true))
+			.andExpect(jsonPath("$.documentModelEnabled").value(false));
+		this.mvc.perform(post("/api/v1/document-model-tests").with(user("doc-operator").roles(TestRoles.ADMIN_NAMES)).with(csrf()))
+			.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_DISABLED"));
 	}
 
 	@Test

@@ -9,6 +9,16 @@ services:
       TABNIT_DOCUMENTS_ENABLED: "true"
       # 문서의 원문을 두는 곳 (서버 볼륨). 아래의 ./documents 다.
       TABNIT_DOCUMENTS_VOLUME_DIR: /app/documents
+      # 모델 자리 (D2 AD-608, AD-610. 기본은 꺼짐): .env 에 TABNIT_DOCUMENTS_MODEL_ENABLED=true 와 모델의 주소 (OpenAI 규격),
+      # 모델의 이름을 적으면 켜진다. 켜면 사람이 청할 때 문서의 글이 그 주소로 나간다. 접속 키는 여기와 .env 에 적지 않는다:
+      # source-secrets.env 에 TABNIT_DOCUMENTS_MODEL_API_KEY=값 한 줄로 적는다 (그 파일은 값을 적힌 그대로 읽는다).
+      TABNIT_DOCUMENTS_MODEL_ENABLED: ${TABNIT_DOCUMENTS_MODEL_ENABLED:-false}
+      TABNIT_DOCUMENTS_MODEL_BASE_URL: ${TABNIT_DOCUMENTS_MODEL_BASE_URL:-}
+      TABNIT_DOCUMENTS_MODEL_CHAT_MODEL: ${TABNIT_DOCUMENTS_MODEL_CHAT_MODEL:-}
+      TABNIT_DOCUMENTS_MODEL_EMBEDDING_MODEL: ${TABNIT_DOCUMENTS_MODEL_EMBEDDING_MODEL:-}
+      TABNIT_DOCUMENTS_MODEL_TIMEOUT: ${TABNIT_DOCUMENTS_MODEL_TIMEOUT:-60s}
+      # 가릴 속성이 있는 Pack 의 문서의 글도 모델에 보내는가. 기본은 보내지 않는다 (모델이 망 안에 있을 때 알고 연다).
+      TABNIT_DOCUMENTS_MODEL_ALLOW_SENSITIVE: ${TABNIT_DOCUMENTS_MODEL_ALLOW_SENSITIVE:-false}
     volumes:
       # 문서의 원문. 지우지 않고 쌓인다. bash install.sh backup 이 백업 파일의 곁에 묶어 둔다.
       - ./documents:/app/documents

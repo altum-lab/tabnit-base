@@ -78,6 +78,10 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             Map.entry("document-download", List.of("documentId", "revisionNo", "file")),
             Map.entry("document-original-removed", List.of("documentId", "revisionNo", "file", "expectStatus")),
             Map.entry("document-upload", List.of("upload", "file", "expectStatus")),
+            // expectModelCalls 가 있어야 한다. 빈 목록 (호출이 없다)이 정답일 수 있어 여기서는 보지 않고 실행기가 본다.
+            Map.entry("document-model-calls", List.of()),
+            // 모델 자리의 연결 시험 (본문이 없는 주소다).
+            Map.entry("document-model-test", List.of("expectStatus")),
             Map.entry("document-post", List.of("path", "json", "expectStatus")),
             Map.entry(NIGHTLY_KIND, List.of("result", "expect.result")));
 

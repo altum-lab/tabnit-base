@@ -10,6 +10,7 @@
 # 만들어지는 것: dist/tabnit-base-<버전>-linux-<CPU>/ (git 에 올리지 않는다)
 #   images/tabnit-base-app.tar, images/postgres.tar   이미지 둘
 #   compose.yaml, install.sh                          설치 구성과 스크립트 (deploy/install 의 것)
+#   compose.documents.yaml                            문서 통합을 켠 설치에서만 겹치는 구성 (기본은 쓰이지 않는다)
 #   packs/                                            저장소의 Pack 들 (가상 데이터)
 #   COMPONENTS.md, components.csv, bom.json           배포물에 든 구성요소의 이름, 버전, 라이선스 (tools/components.sh)
 #   NOTICE.md                                         다른 곳의 구성요소의 고지문 (E-21. 법률 검토가 아니다)
@@ -89,7 +90,7 @@ for arch in "$@"; do
   docker save -o "$out/images/postgres.tar" postgres:18
 
   echo "3) 설치 구성과 Pack 을 담습니다."
-  cp "$top/deploy/install/compose.yaml" "$top/deploy/install/install.sh" "$out/"
+  cp "$top/deploy/install/compose.yaml" "$top/deploy/install/compose.documents.yaml" "$top/deploy/install/install.sh" "$out/"
   cp "$components/COMPONENTS.md" "$components/components.csv" "$components/bom.json" "$components/NOTICE.md" "$out/"
   chmod +x "$out/install.sh"
   cp -R "$top/packs" "$out/packs"

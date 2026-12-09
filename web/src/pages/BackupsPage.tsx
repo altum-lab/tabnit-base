@@ -189,6 +189,15 @@ export function BackupsPage() {
         <code>.dump.summary</code>). 서버의 설치 스크립트 (<code>bash install.sh backup</code>)로 뜬 것도 여기에 함께 보입니다.
         백업에는 모든 자료가 들어 있습니다 (사용자의 비밀번호의 해시와 감사 기록까지): 내려받은 파일을 조심해 다루세요.
       </p>
+      {session?.documentsEnabled && (
+        // 문서 통합을 켠 설치에서만 보인다 (D2 AD-606). 꺼져 있으면 이 화면은 지금과 같다.
+        <p role="note" data-testid="backups-documents-note">
+          <strong>이 화면의 백업과 복원은 문서의 원문 파일을 담지 않습니다.</strong> 문서의 원문까지 뜨고 되돌리려면 서버에서 설치
+          스크립트를 쓰세요 (<code>bash install.sh backup</code>, <code>bash install.sh restore</code>): 백업 파일의 곁에 원문을 묶은
+          파일 (<code>.originals.tar</code>)이 함께 생깁니다. 문서의 목록과 조각과 연결은 데이터베이스에 있어 이 화면의 백업에도
+          들어 있습니다.
+        </p>
+      )}
       {!allowed ? (
         <p role="status" data-testid="backups-not-allowed">
           백업은 시스템 권한이 있는 사람 (시스템 운영자)만 볼 수 있습니다.

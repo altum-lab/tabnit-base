@@ -1,0 +1,14 @@
+# 문서 통합 (30 기능 밖의 여섯째 묶음, D2 AD-591 ~ AD-606)을 켠 설치에서만 겹치는 구성.
+#
+# 직접 부르지 않는다. .env 에 TABNIT_DOCUMENTS_ENABLED=true 를 적고 bash install.sh 를 다시 실행하면 install.sh 가
+# compose.yaml 위에 이 파일을 겹친다. 그 줄이 없으면 (기본) 이 파일은 쓰이지 않고 컨테이너의 구성이 그대로다.
+# 컨테이너는 그대로 둘이다 (앱, PostgreSQL): 원문 파일만 이 폴더의 documents/ 에 두고 그 밖의 것은 PostgreSQL 에 둔다.
+services:
+  app:
+    environment:
+      TABNIT_DOCUMENTS_ENABLED: "true"
+      # 문서의 원문을 두는 곳 (서버 볼륨). 아래의 ./documents 다.
+      TABNIT_DOCUMENTS_VOLUME_DIR: /app/documents
+    volumes:
+      # 문서의 원문. 지우지 않고 쌓인다. bash install.sh backup 이 백업 파일의 곁에 묶어 둔다.
+      - ./documents:/app/documents

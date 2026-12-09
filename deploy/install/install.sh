@@ -27,6 +27,8 @@
 #                                         따로 만든 데이터베이스에 넣어 표마다 행의 수를 백업할 때와 견준 뒤에 바꾼다:
 #                                         다르면 복원하지 않고 지금의 데이터가 남는다
 #                                         묻지 않고 하려면 환경 변수 TABNIT_RESTORE_CONFIRM=yes 를 준다
+#   bash install.sh restore-originals 파일  백업 파일의 곁의 원문의 묶음 (.originals.tar)만 원문 폴더에 다시 푼다
+#                                         (문서 통합을 켠 설치에서, 복원할 때 원문을 풀지 못했을 때 쓴다. 데이터는 건드리지 않는다)
 #   bash install.sh logs                  앱의 로그를 본다
 #   bash install.sh down                  내린다. 데이터는 남는다
 #
@@ -88,13 +90,23 @@ version="$(tr -d ' \n\r' < "$here/VERSION")"
 
 # 설치 구성의 값은 .env 의 것만 쓴다. 이 셸의 환경 변수에 같은 이름이 있으면 docker compose 가 그것을 먼저 쓰므로
 # 지우고 부른다: 처음 설치한 뒤에 다른 값을 주고 다시 불러도, 띄우는 것과 이 스크립트가 확인하는 것이 어긋나지 않는다.
+# 문서 통합 (30 기능 밖의 여섯째 묶음, D2 AD-592)을 켰는가: .env 에 TABNIT_DOCUMENTS_ENABLED=true 가 있을 때다. 기본은 꺼짐이다.
+documents_enabled() {
+  [ -f "$env_file" ] && [ "$(sed -n 's/^TABNIT_DOCUMENTS_ENABLED=//p' "$env_file" | head -n 1)" = "true" ]
+}
+
 compose() {
+  # 문서 통합을 켠 설치에서만 그 구성을 겹친다 (원문을 둘 폴더와 켜는 설정). 꺼져 있으면 구성이 지금과 같다.
+  local files=(-f "$here/compose.yaml")
+  if documents_enabled; then
+    files+=(-f "$here/compose.documents.yaml")
+  fi
   env -u TABNIT_VERSION -u TABNIT_DB_PASSWORD -u TABNIT_TLS_MODE -u TABNIT_TLS_PASSWORD -u TABNIT_APP_ARGS \
     -u TABNIT_HOST -u TABNIT_PORT -u TABNIT_TIME_ZONE -u TABNIT_AUDIT_KEY \
     -u TABNIT_PACK_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_SIGNATURE_REQUIRED \
     -u TABNIT_FEED_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_LOAD_APPROVAL_REQUIRED -u TABNIT_SOURCES_SCHEDULE_TICK \
-    -u TABNIT_MAIL_MOCK_DELIVERY -u TABNIT_BACKUPS_GID \
-    docker compose --project-directory "$here" -f "$here/compose.yaml" --env-file "$env_file" "$@"
+    -u TABNIT_MAIL_MOCK_DELIVERY -u TABNIT_BACKUPS_GID -u TABNIT_DOCUMENTS_ENABLED -u TABNIT_DOCUMENTS_VOLUME_DIR \
+    docker compose --project-directory "$here" "${files[@]}" --env-file "$env_file" "$@"
 }
 
 # 소스의 비밀 값을 적는 파일. 설치 구성이 이 파일을 앱에 넘긴다: 없으면 docker compose 가 어느 명령도 돌리지 못하므로
@@ -145,6 +157,77 @@ ensure_backups_dir() {
   find "$backups_dir" -maxdepth 1 -type f \( -name '*.dump' -o -name '*.dump.summary' \) -exec chmod g+rw {} + 2>/dev/null || true
 }
 ensure_backups_dir
+
+# 문서의 원문을 두는 폴더 (문서 통합을 켠 설치에서만. D2 AD-594, AD-606). 앱이 쓴다. 폴더가 없으면 설치 구성이 붙일 것이
+# 없어 docker 가 관리자의 것으로 만들어 버리고 앱이 쓰지 못한다: 그래서 먼저 만든다. 꺼져 있으면 아무것도 하지 않는다.
+documents_dir="$here/documents"
+ensure_documents_dir() {
+  documents_enabled || return 0
+  [ -f "$here/compose.documents.yaml" ] \
+    || fail ".env 에서 문서 통합을 켰는데 (TABNIT_DOCUMENTS_ENABLED=true) 이 폴더에 compose.documents.yaml 이 없습니다. 배포 폴더를 통째로 다시 복사하세요."
+  (umask 007 && mkdir -p "$documents_dir") || fail "문서의 원문을 둘 폴더를 만들지 못했습니다: $documents_dir. 이 폴더에 쓸 수 있는지 확인하세요."
+  # 관리자 (root)로 부르면 폴더를 앱의 것으로 한다 (앱은 이미지에서 10001 번의 사용자로 돈다).
+  if [ "$(id -u)" = "0" ]; then
+    chown 10001:10001 "$documents_dir" 2>/dev/null \
+      || fail "문서의 원문을 둘 폴더의 주인을 앱으로 바꾸지 못했습니다: $documents_dir. 앱이 원문을 두지 못합니다."
+    chmod 700 "$documents_dir" 2>/dev/null || true
+    return 0
+  fi
+  # 그 밖에는 백업 폴더와 같이 이 사람의 묶음 (group)으로 앱과 함께 쓴다 (compose.yaml 의 group_add). 묶음이 이 사람만의
+  # 것이 아니면 열지 않는다: 같은 묶음의 다른 사람이 원문을 읽게 된다. 백업 폴더와 달리 앱이 여기에 쓰지 못하면 문서를
+  # 올릴 수 없으므로 멈추고 알린다.
+  if [ "$(id -gn)" != "$(id -un)" ] && [ "${TABNIT_BACKUPS_SHARED_GROUP:-}" != "yes" ]; then
+    # 띄우는 명령이 아니면 (로그 보기, 내리기 따위) 막지 않고 알리기만 한다.
+    if [ "$command_name" != "install" ]; then
+      echo "   (주의) 이 사용자의 묶음 ($(id -gn))이 이 사용자만의 것이 아니어서 문서의 원문 폴더를 앱과 함께 쓰도록 열지 않았습니다." >&2
+      return 0
+    fi
+    fail "문서 통합을 켰는데 이 사용자의 묶음 ($(id -gn))이 이 사용자만의 것이 아니어서 원문 폴더를 앱과 함께 쓰지 못합니다. 이 설치만 쓰는 계정으로 실행하거나, 그 묶음을 믿으면 TABNIT_BACKUPS_SHARED_GROUP=yes bash install.sh 로 실행하세요."
+  fi
+  chmod 2770 "$documents_dir" 2>/dev/null \
+    || fail "문서의 원문을 둘 폴더의 권한을 고치지 못했습니다: $documents_dir. 앱이 원문을 두지 못합니다."
+}
+command_name="${1:-install}"
+ensure_documents_dir
+
+# 문서의 원문을 앱의 컨테이너 안에서 다룬다 (앱의 사용자로, 이미지의 tar 로): 서버 PC 의 권한과 tar 의 종류에 기대지 않는다.
+# 앱은 내려가 있어도 된다 (한 번 쓰고 지우는 컨테이너다). 데이터베이스를 기다리지 않는다.
+in_documents() {
+  # 컨테이너를 만들고 지우는 진행의 줄은 내지 않는다 (명령이 낸 것과 오류는 그대로 나온다).
+  compose --progress quiet run --rm --no-deps -T --entrypoint "$1" app "${@:2}"
+}
+
+# 원문 파일의 수. 세지 못하면 실패한다.
+count_originals() {
+  local counted
+  counted="$(in_documents sh -c 'find /app/documents -type f | wc -l' 2>/dev/null | tr -d '[:space:]')" || return 1
+  case "$counted" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s' "$counted"
+}
+
+# 백업 파일의 곁의 원문의 묶음을 원문 폴더에 푼다. 이미 있는 파일은 건드리지 않는다 (원문은 내용의 지문으로 이름이 정해져
+# 있어 같은 이름이면 같은 내용이다). 묶음의 경로가 폴더 밖을 가리키면 tar 가 풀지 않는다.
+extract_originals() {
+  in_documents tar -xf - -C /app/documents --skip-old-files --no-same-owner --no-same-permissions < "$1"
+}
+
+# 백업 파일의 곁에 원문의 묶음이 있으면 그 지문이 곁의 요약과 같은지 본다. 묶음과 요약은 한 벌이다.
+require_originals_pair() {
+  local dump="$1" recorded actual
+  if [ ! -e "$dump.originals.tar" ] && [ ! -e "$dump.originals.summary" ]; then
+    return 0
+  fi
+  [ -f "$dump.originals.tar" ] && [ -f "$dump.originals.summary" ] \
+    || fail "백업 파일의 곁의 원문의 묶음 (.originals.tar)과 그 요약 (.originals.summary)은 한 벌입니다. 하나만 있습니다: $dump. 둘을 함께 옮겨 오세요."
+  recorded="$(sed -n 's/^sha256=//p' "$dump.originals.summary" | head -n 1)"
+  actual="$(file_sha256 "$dump.originals.tar" || true)"
+  [ -n "$recorded" ] || fail "원문의 묶음의 요약에 지문이 없습니다: $dump.originals.summary. 파일이 상했습니다."
+  if [ -n "$actual" ]; then
+    [ "$recorded" = "$actual" ] || fail "원문의 묶음이 상했습니다 (요약에 적힌 지문과 다릅니다): $dump.originals.tar. 파일을 다시 옮겨 오세요."
+  else
+    echo "   (원문의 묶음의 지문을 견주지 못했습니다: sha256sum 이 없습니다.)"
+  fi
+}
 if [ -n "$(find "$secrets_file" \( -perm -g+r -o -perm -o+r \) 2>/dev/null)" ]; then
   echo "   (주의) source-secrets.env 를 이 사용자 말고도 읽을 수 있습니다. chmod 600 source-secrets.env 로 좁히세요." >&2
 fi
@@ -569,7 +652,7 @@ case "${1:-install}" in
     case "$target" in /*) ;; *) target="$PWD/$target" ;; esac
     require_plain_name "$target"
     [ ! -d "$target" ] || fail "폴더가 아니라 파일의 이름을 주세요: $target"
-    [ ! -e "$target" ] && [ ! -e "$target.summary" ] \
+    [ ! -e "$target" ] && [ ! -e "$target.summary" ] && [ ! -e "$target.originals.tar" ] && [ ! -e "$target.originals.summary" ] \
       || fail "그 이름의 파일이 이미 있습니다: $target. 덮어쓰지 않습니다. 다른 이름을 주세요."
     (umask 077 && mkdir -p "$(dirname "$target")") || fail "백업 파일을 둘 폴더를 만들지 못했습니다: $(dirname "$target")"
     name="$(basename "$target")"
@@ -605,6 +688,24 @@ case "${1:-install}" in
     if command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1; then
       [ "${#fingerprint}" -eq 64 ] || backup_failed "뜬 파일의 지문을 만들지 못했습니다. 백업하지 않았습니다."
     fi
+    # 문서 통합을 켠 설치면 문서의 원문도 함께 뜬다 (D2 AD-606): 백업 파일의 곁에 원문을 묶은 파일 하나와 그 요약.
+    # 앱이 내려가 있는 동안이라 데이터베이스와 원문이 같은 때의 것이다. 꺼져 있으면 아무것도 더 만들지 않는다.
+    originals_note=""
+    if documents_enabled; then
+      echo "   문서의 원문을 묶습니다."
+      partial_files+=("$target.originals.tar.part" "$target.originals.summary.part")
+      originals_count="$(count_originals)" || backup_failed "문서의 원문의 수를 세지 못했습니다. 백업하지 않았습니다. docker 의 상태를 확인하세요."
+      (umask 007 && in_documents tar -cf - -C /app/documents . > "$target.originals.tar.part") \
+        || backup_failed "문서의 원문을 묶지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳과 docker 의 상태를 확인하세요."
+      originals_listed="$(tar -tf "$target.originals.tar.part" 2>/dev/null | grep -vc '/$' || true)"
+      [ "$originals_listed" = "$originals_count" ] \
+        || backup_failed "묶은 원문의 수 ($originals_listed)가 원문 폴더의 것 ($originals_count)과 다릅니다. 백업하지 않았습니다."
+      originals_fingerprint="$(file_sha256 "$target.originals.tar.part")"
+      [ "${#originals_fingerprint}" -eq 64 ] || backup_failed "원문의 묶음의 지문을 만들지 못했습니다. 백업하지 않았습니다."
+      (umask 007 && printf 'files=%s\nsha256=%s\n' "$originals_count" "$originals_fingerprint" > "$target.originals.summary.part") \
+        || backup_failed "원문의 묶음의 요약을 쓰지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳을 확인하세요."
+      originals_note=", 문서의 원문 ${originals_count}개"
+    fi
     table_count="$(count_tables "$counts")"
     row_count="$(count_rows "$counts")"
     (
@@ -617,9 +718,15 @@ case "${1:-install}" in
         printf '%s\n' "$counts"
       } > "$target.summary.part"
     ) || backup_failed ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다. 디스크의 빈 곳을 확인하세요."
-    mv "$target.summary.part" "$target.summary" || backup_failed ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다."
+    # 원문의 묶음과 그 요약에 먼저 이름을 준다: 백업 파일이 제 이름을 얻었을 때 곁의 것이 모두 있다.
+    if [ -n "$originals_note" ]; then
+      mv "$target.originals.tar.part" "$target.originals.tar" && mv "$target.originals.summary.part" "$target.originals.summary" \
+        || { rm -f "$target.originals.tar" "$target.originals.summary"; backup_failed "원문의 묶음에 이름을 주지 못했습니다. 백업하지 않았습니다."; }
+    fi
+    mv "$target.summary.part" "$target.summary" \
+      || { rm -f "$target.originals.tar" "$target.originals.summary"; backup_failed ".summary 파일을 쓰지 못했습니다. 백업하지 않았습니다."; }
     if ! mv "$target.part" "$target"; then
-      rm -f "$target.summary"
+      rm -f "$target.summary" "$target.originals.tar" "$target.originals.summary"
       backup_failed "백업 파일에 이름을 주지 못했습니다. 백업하지 않았습니다."
     fi
     partial_files=()
@@ -635,8 +742,12 @@ case "${1:-install}" in
     else
       echo "   (앱이 내려가 있었습니다. 띄우지 않습니다.)"
     fi
-    echo "[확인] 백업했습니다: $target (표 ${table_count}개, 행 ${row_count}개)"
-    echo "       곁의 $name.summary 와 한 벌입니다. 둘을 함께 이 서버 밖에 옮겨 두세요."
+    echo "[확인] 백업했습니다: $target (표 ${table_count}개, 행 ${row_count}개${originals_note})"
+    if [ -n "$originals_note" ]; then
+      echo "       곁의 $name.summary, $name.originals.tar, $name.originals.summary 와 한 벌입니다. 넷을 함께 이 서버 밖에 옮겨 두세요."
+    else
+      echo "       곁의 $name.summary 와 한 벌입니다. 둘을 함께 이 서버 밖에 옮겨 두세요."
+    fi
     if [ "$finished" != "yes" ]; then
       echo "[주의] 파일은 떴지만 그 사실을 감사 기록에 남기지 못했습니다. 감사 기록에는 시작의 줄만 있습니다." >&2
       exit 1
@@ -670,7 +781,12 @@ case "${1:-install}" in
       actual=""
       echo "   (지문을 견주지 못했습니다: .summary 에 지문이 없거나 sha256sum 이 없습니다.)"
     fi
+    # 곁에 문서의 원문의 묶음이 있으면 아무것도 바꾸기 전에 온전한지 본다 (D2 AD-606).
+    require_originals_pair "$source_file"
     echo "백업 파일: $source_file (버전 ${backed_up_version:-모름}, 표 ${table_count}개, 행 ${row_count}개)"
+    if [ -f "$source_file.originals.tar" ]; then
+      echo "문서의 원문: $(sed -n 's/^files=//p' "$source_file.originals.summary" | head -n 1)개 (곁의 .originals.tar)"
+    fi
     echo "지금의 데이터는 모두 이 파일의 것으로 바뀝니다. 백업한 뒤에 올린 판, 확정한 조치, 만든 사용자, 감사 기록이 사라집니다."
     if [ "${TABNIT_RESTORE_CONFIRM:-}" != "yes" ]; then
       [ -t 0 ] || fail "복원하지 않았습니다. 확인을 받지 못했습니다. 묻지 않고 하려면 TABNIT_RESTORE_CONFIRM=yes 를 주고 다시 실행하세요."
@@ -730,12 +846,48 @@ case "${1:-install}" in
     fi
     db_sql -c 'drop database if exists tabnit_before_restore' >/dev/null \
       || echo "   (주의) 바꾸기 전의 데이터베이스(tabnit_before_restore)를 지우지 못했습니다. 디스크를 차지합니다."
+    # 문서의 원문 (D2 AD-606). 데이터는 이미 바꿨다: 여기서 실패해도 되돌리지 않고, 무엇을 하면 되는지 알린다.
+    originals_left=""
+    if [ -f "$source_file.originals.tar" ]; then
+      if documents_enabled; then
+        echo "   문서의 원문을 원문 폴더에 풉니다 (이미 있는 파일은 그대로 둡니다)."
+        extract_originals "$source_file.originals.tar" \
+          || originals_left="문서의 원문을 풀지 못했습니다. 데이터는 복원했습니다. docker 의 상태와 디스크의 빈 곳을 확인한 뒤 bash install.sh restore-originals $source_file 로 원문만 다시 푸세요. 그때까지 그 문서의 원문은 내려받지 못합니다."
+      else
+        originals_left="이 백업의 곁에 문서의 원문의 묶음이 있는데 이 설치는 문서 통합을 켜지 않았습니다. 원문은 풀지 않았습니다. 쓰려면 .env 에 TABNIT_DOCUMENTS_ENABLED=true 를 적고 bash install.sh 를 실행한 뒤 bash install.sh restore-originals $source_file 를 실행하세요."
+      fi
+    else
+      # 곁에 원문의 묶음이 없는데 데이터에는 서버 볼륨에 둔 원문이 적혀 있으면 알린다 (그 표가 없는 앞 버전의 백업이면 지나간다).
+      stored="$(db_sql_in tabnit -At -c "select count(*) from document_revision where store_kind = 'VOLUME'" 2>/dev/null || true)"
+      case "$stored" in ''|0|*[!0-9]*) ;; *)
+        originals_left="이 데이터에는 문서의 원문 ${stored}개가 적혀 있는데 백업 파일의 곁에 원문의 묶음 (.originals.tar)이 없습니다. 원문 폴더에 그 파일들이 남아 있지 않으면 그 문서의 원문은 내려받지 못합니다. 백업할 때 함께 만든 묶음을 옮겨 와 bash install.sh restore-originals 로 푸세요." ;;
+      esac
+    fi
     echo "4) 앱을 띄웁니다."
     restart_app="no"
     compose up -d app >/dev/null 2>&1 || fail "복원은 했지만 앱을 띄우지 못했습니다. bash install.sh 를 실행하세요."
     wait_until_up
     echo "[확인] 복원했습니다: 표 ${table_count}개, 행 ${row_count}개가 백업할 때와 같습니다. 복원한 것은 감사 기록에 남았습니다."
     echo "       로그인되어 있던 사람은 다시 로그인해야 합니다."
+    if [ -n "$originals_left" ]; then
+      echo "[주의] $originals_left" >&2
+      exit 1
+    fi
+    ;;
+  restore-originals)
+    [ $# -eq 2 ] || { echo "쓰는 법: bash install.sh restore-originals 파일" >&2; exit 2; }
+    require_installed
+    require_this_version
+    source_file="$2"
+    case "$source_file" in /*) ;; *) source_file="$PWD/$source_file" ;; esac
+    require_plain_name "$source_file"
+    documents_enabled \
+      || fail "이 설치는 문서 통합을 켜지 않았습니다. .env 에 TABNIT_DOCUMENTS_ENABLED=true 를 적고 bash install.sh 를 실행한 뒤 다시 하세요."
+    [ -f "$source_file.originals.tar" ] || fail "백업 파일의 곁에 원문의 묶음이 없습니다: $source_file.originals.tar"
+    require_originals_pair "$source_file"
+    extract_originals "$source_file.originals.tar" \
+      || fail "문서의 원문을 풀지 못했습니다. docker 의 상태와 디스크의 빈 곳을 확인하세요. 데이터는 건드리지 않았습니다."
+    echo "[확인] 문서의 원문을 원문 폴더에 풀었습니다 (이미 있던 파일은 그대로 두었습니다). 데이터는 건드리지 않았습니다."
     ;;
   logs)
     require_installed

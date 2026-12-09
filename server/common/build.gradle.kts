@@ -1,5 +1,7 @@
 plugins {
     `java-library`
+    // 시험이 함께 쓰는 것 (데이터베이스의 이미지)을 다른 모듈의 시험에 내준다 (카드 M-13).
+    `java-test-fixtures`
     id("org.springframework.boot") apply false
     id("io.spring.dependency-management")
 }
@@ -27,6 +29,8 @@ dependencies {
     implementation("org.springframework:spring-jdbc")
     // 비밀번호 해시. Spring Security 가운데 해시 부분만 쓴다 (D2 AD-263).
     implementation("org.springframework.security:spring-security-crypto")
+    // 시험이 띄우는 데이터베이스의 이미지를 한 곳에서 준다 (TestDatabaseImage. 카드 M-13, D2 AD-609).
+    testFixturesApi("org.testcontainers:testcontainers")
     testImplementation("org.junit.jupiter:junit-jupiter")
     // 시험은 실제 PostgreSQL 에 api 모듈의 스키마 변경 파일을 적용해 돌린다 (D2 AD-10, AD-46).
     testImplementation("org.testcontainers:testcontainers-postgresql")

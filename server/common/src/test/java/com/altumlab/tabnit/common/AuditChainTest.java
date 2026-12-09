@@ -462,7 +462,7 @@ class AuditChainTest {
     }
 
     private static Started start(String target) {
-        PostgreSQLContainer container = new PostgreSQLContainer(DockerImageName.parse("postgres:18"));
+        PostgreSQLContainer container = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get());
         container.start();
         Started started = new Started(container.getJdbcUrl(), container.getUsername(), container.getPassword(),
                 new DriverManagerDataSource(container.getJdbcUrl(), container.getUsername(), container.getPassword()));

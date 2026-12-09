@@ -31,6 +31,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     // 시험은 실제 PostgreSQL 에 api 모듈의 스키마 변경 파일을 적용해 돌린다 (D2 AD-10, AD-46).
     testImplementation("org.testcontainers:testcontainers-postgresql")
+    // 시험이 띄우는 데이터베이스의 이미지 (TestDatabaseImage. 카드 M-13).
+    testImplementation(testFixtures(project(":common")))
     testImplementation("org.flywaydb:flyway-core")
     testImplementation("org.springframework:spring-jdbc")
     testRuntimeOnly("org.flywaydb:flyway-database-postgresql")

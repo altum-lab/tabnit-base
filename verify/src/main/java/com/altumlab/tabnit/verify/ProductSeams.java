@@ -610,7 +610,7 @@ final class ProductSeams {
         PackCopy made = packCopy(context, "-increment", inputSource);
         List<List<String>> before = tableLines(context.packDir(), input.get("before"));
         List<List<String>> after = tableLines(context.packDir(), input.get("after"));
-        try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
+        try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get())) {
             database.start();
             fillTable(database, before);
             System.setProperty("TABNIT_SOURCE_SECRET_" + MOCK_SECRET, database.getPassword());
@@ -778,7 +778,7 @@ final class ProductSeams {
             throw new IllegalStateException("모의 데이터베이스에 옮길 입력 파일이 비어 있습니다: " + input.get("rowsFrom"));
         }
         List<String> columns = lines.get(0);
-        try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
+        try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get())) {
             database.start();
             try (Connection connection = DriverManager.getConnection(database.getJdbcUrl(), database.getUsername(), database.getPassword())) {
                 StringBuilder create = new StringBuilder("create table acceptance_rows (");

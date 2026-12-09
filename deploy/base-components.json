@@ -23,11 +23,16 @@
     },
     {
       "image": "postgres:18",
-      "where": "deploy/install/compose.yaml 의 데이터베이스",
+      "where": "deploy/install/compose.yaml 의 데이터베이스 (이미지 tabnit-base-db: deploy/db/Dockerfile 이 이 바탕 위에 pgvector 확장을 빌드해 넣는다)",
       "components": [
         {
           "name": "PostgreSQL",
-          "version": "18 (작은 버전은 고정하지 않았다. 이미지를 받은 날의 것이다)",
+          "version": "18 (작은 버전은 고정하지 않았다. 이미지를 만든 날의 것이다)",
+          "license": "PostgreSQL"
+        },
+        {
+          "name": "pgvector (PostgreSQL 의 확장. 소스를 받아 빌드한다: 커밋 5ffa949c3f286ec8fe3b37ec4c17dd24d2522afc)",
+          "version": "1.0.0",
           "license": "PostgreSQL"
         },
         {

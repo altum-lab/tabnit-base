@@ -1,6 +1,12 @@
 services:
   postgres:
-    image: 'postgres:18'
+    # 제품의 데이터베이스의 이미지: 공식 postgres:18 위에 pgvector 확장을 빌드해 넣은 것 (deploy/db/Dockerfile. 카드 M-13).
+    # 이미지가 없으면 여기서 만든다. 이름이 postgres 가 아니어서 Spring Boot 가 무엇인지 알아보게 표시를 단다.
+    image: 'tabnit-base-db:dev'
+    build:
+      context: '../../deploy/db'
+    labels:
+      org.springframework.boot.service-connection: postgres
     environment:
       - 'POSTGRES_DB=mydatabase'
       - 'POSTGRES_PASSWORD=secret'

@@ -247,7 +247,7 @@ public final class DocumentAcceptanceMain {
             List<AcceptanceFile.Check> checks, Map<String, AcceptanceChecks.Outcome> outcomes) throws IOException {
         String packId = pack.getFileName().toString();
         Path work = Files.createTempDirectory("tabnit-documents-acceptance-");
-        try (PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:18"))) {
+        try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get())) {
             // 제품은 사본을 읽는다. 원문은 이 실행의 임시 폴더에 둔다.
             Path copy = work.resolve("packs").resolve(packId);
             copyFolder(pack, copy);

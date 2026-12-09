@@ -50,7 +50,7 @@ class BackupServiceTest {
 
 	@BeforeAll
 	static void start() {
-		postgres = new PostgreSQLContainer("postgres:18");
+		postgres = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get());
 		postgres.start();
 		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).load().migrate();
 		pool = new HikariDataSource();

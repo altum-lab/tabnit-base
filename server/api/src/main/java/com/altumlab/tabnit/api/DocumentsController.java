@@ -108,9 +108,14 @@ class DocumentsController {
 	/** 규격의 DocumentRevision. */
 	record Revision(String revisionNo, String validFrom, String status, String storeKind, String sha256, long sizeBytes, String mediaType,
 			String fileName, String registeredAt, String registeredBy, String confirmedAt, String confirmedBy, String editionId,
-			String extraction, String extractionReason, int fragmentCount, String title) {
+			String extraction, String extractionReason, int fragmentCount, String title, Boolean originalMissing) {
 
 		static Revision of(DocumentView view, DocumentRevision revision) {
+			return of(view, revision, null);
+		}
+
+		/** @param originalMissing 보관한 원문 파일이 없는가. 보지 않았으면 (목록) null */
+		static Revision of(DocumentView view, DocumentRevision revision, Boolean originalMissing) {
 			Document document = view.document();
 			return new Revision(revision.revisionNo(), revision.validFrom().toString(), revision.status().name(), revision.storeKind(),
 					revision.sha256(), revision.sizeBytes(), revision.mediaType(), revision.fileName(), revision.registeredAt().toString(),
@@ -120,7 +125,7 @@ class DocumentsController {
 					revision.editionNo() == null ? null
 							: document.packId() + "|" + revision.inputSourceId() + "|" + revision.editionNo(),
 					revision.extraction().name(), revision.extractionReason(), view.fragmentCount(revision.revisionNo()),
-					revision.title());
+					revision.title(), originalMissing);
 		}
 	}
 
@@ -184,7 +189,10 @@ class DocumentsController {
 				Masking.noteMasked();
 			}
 		}
-		return new Detail(asOf.toString(), seen.item(), view.revisions().stream().map(revision -> Revision.of(view, revision)).toList(),
+		// 상세에서만 개정마다 보관한 원문 파일이 있는지를 본다 (D2 AD-614): 없으면 내려받기 전에 알린다.
+		List<String> missing = documents.revisionsWithoutOriginal(view.document().id());
+		return new Detail(asOf.toString(), seen.item(),
+				view.revisions().stream().map(revision -> Revision.of(view, revision, missing.contains(revision.revisionNo()))).toList(),
 				links, !seen.reasons().isEmpty(), seen.reasons().size(),
 				DocumentStaleness.head(seen.reasons()).stream().map(reason -> new StaleReason(reason.changedOn().toString(),
 						reason.entityId(), reason.kind(), reason.name(), reason.change())).toList());

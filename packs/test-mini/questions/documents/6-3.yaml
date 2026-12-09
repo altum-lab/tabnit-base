@@ -94,13 +94,94 @@
         "questions/documents/data/blank.txt 에는 줄바꿈과 빈칸만 있다: 뽑을 글자가 없다",
         "D7 10-1절: 글자를 뽑지 못한 파일도 받는다 (extraction 이 EMPTY). 원문은 보관한다"
       ]
+    },
+    {
+      "id": "6-3-a2",
+      "title": "지어낸 PDF 를 올리면 쪽마다 줄이 조각이다",
+      "kind": "document-upload",
+      "status": "pass",
+      "upload": {
+        "documentType": "절차서",
+        "documentNo": "PR-21",
+        "title": "지어낸 PDF 절차서",
+        "revisionNo": "1",
+        "validFrom": "2026-06-01"
+      },
+      "file": "questions/documents/data/PR-21-r1.pdf",
+      "expectStatus": 201,
+      "expect": {
+        "revisions[0].extraction": "DONE",
+        "revisions[0].fragmentCount": 3
+      },
+      "sources": [
+        "data/PR-21-r1.pdf: 지어낸 PDF. 첫 쪽에 줄 둘, 둘째 쪽에 줄 하나"
+      ]
+    },
+    {
+      "id": "6-3-a3",
+      "title": "PDF 의 조각의 수, 차례, 쪽과 줄, 글",
+      "kind": "document-get-after",
+      "status": "pass",
+      "path": "/api/v1/document-fragments",
+      "query": {
+        "documentId": "{pack}|절차서|PR-21",
+        "revisionNo": "1"
+      },
+      "expect": {
+        "total": 3,
+        "fragments[*].seq": [1, 2, 3],
+        "fragments[*].pageNo": [1, 1, 2],
+        "fragments[*].locator": ["줄 1", "줄 2", "줄 1"],
+        "fragments[*].kind": ["TEXT", "TEXT", "TEXT"],
+        "fragments[*].text": ["Made-up procedure PR-21", "Covers program P-01 on site", "Second page for P-02"]
+      },
+      "sources": [
+        "D2 AD-601: PDF 는 쪽마다 줄이 조각이고 자리는 그 쪽 안의 줄의 번호다. 쪽의 번호가 있다"
+      ]
+    },
+    {
+      "id": "6-3-a4",
+      "title": "지어낸 워드 파일을 올리면 문단과 표의 줄이 조각이다",
+      "kind": "document-upload",
+      "status": "pass",
+      "upload": {
+        "documentType": "절차서",
+        "documentNo": "PR-22",
+        "title": "지어낸 워드 절차서",
+        "revisionNo": "1",
+        "validFrom": "2026-06-01"
+      },
+      "file": "questions/documents/data/PR-22-r1.docx",
+      "expectStatus": 201,
+      "expect": {
+        "revisions[0].extraction": "DONE",
+        "revisions[0].fragmentCount": 4
+      },
+      "sources": [
+        "data/PR-22-r1.docx: 지어낸 워드 파일. 문단 하나, 두 줄 두 칸의 표, 문단 하나"
+      ]
+    },
+    {
+      "id": "6-3-a5",
+      "title": "워드의 조각의 수, 차례, 자리, 종류, 글 (표의 줄은 칸을 탭으로 잇는다)",
+      "kind": "document-get-after",
+      "status": "pass",
+      "path": "/api/v1/document-fragments",
+      "query": {
+        "documentId": "{pack}|절차서|PR-22",
+        "revisionNo": "1"
+      },
+      "expect": {
+        "total": 4,
+        "fragments[*].seq": [1, 2, 3, 4],
+        "fragments[*].locator": ["문단 1", "표 2 의 줄 1", "표 2 의 줄 2", "문단 3"],
+        "fragments[*].kind": ["TEXT", "TABLE_ROW", "TABLE_ROW", "TEXT"],
+        "fragments[*].text": ["지어낸 점검 절차서 PR-22", "사업\t주기", "P-03\t매월", "끝 문단이다"]
+      },
+      "sources": [
+        "D2 AD-601: 워드는 본문의 문단과 표의 줄이 조각이다. 자리는 본문 안의 차례이고 표의 줄은 칸을 탭으로 잇는다"
+      ]
     }
   ],
-  "unwritten": [
-    {
-      "part": "6-3-a 의 PDF 와 워드",
-      "reason": "지어낸 PDF 와 워드 파일을 저장소에 두지 않았다 (이 확인은 글자 파일로 본다). 그 종류의 조각은 서버의 시험 (TextExtractorTest)이 그 자리에서 만든 파일로 본다",
-      "questions": []
-    }
-  ]
+  "unwritten": []
 }

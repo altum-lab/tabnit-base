@@ -1235,4 +1235,41 @@ class DocumentsApiTests {
 		sameAsApi(found, body(this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "7741002")
 			.param("asOf", "2026-03-01").with(WRITER))));
 	}
+
+	@Test
+	void 보관한_원문_파일이_없어지면_문서의_상세가_그_개정에_원문이_없다고_알린다() throws Exception {
+		String packId = "doc-api-no-original";
+		declared(packId, text -> text);
+		String id = packId + "|절차서|PR-01";
+		byte[] first = "첫 개정의 지어낸 글 5512".getBytes(StandardCharsets.UTF_8);
+		upload(packId, "절차서", "PR-01", "지어낸 절차서", "1", "2026-02-01", first, WRITER).andExpect(status().isCreated())
+			// 올린 답 (상세)에도 있다.
+			.andExpect(jsonPath("$.revisions[0].originalMissing").value(false));
+		upload(packId, "절차서", "PR-01", "지어낸 절차서", "2", "2026-04-01", "둘째 개정의 지어낸 글".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		confirm(id, "1", WRITER).andExpect(status().isOk());
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-03-01").with(READER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.revisions[0].originalMissing").value(false))
+			.andExpect(jsonPath("$.revisions[1].originalMissing").value(false));
+		// 목록에서는 보지 않는다 (문서마다 파일을 보면 느려진다): 값이 없다.
+		this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("asOf", "2026-03-01").with(READER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.documents[0].effectiveRevision.revisionNo").value("1"))
+			.andExpect(jsonPath("$.documents[0].effectiveRevision.originalMissing").doesNotExist());
+
+		// 첫 개정의 원문 파일을 서버의 폴더에서 지운다 (원문 보관은 내용의 지문을 파일의 이름으로 쓴다).
+		String wanted = sha256(first);
+		try (Stream<Path> files = Files.walk(ORIGINALS)) {
+			List<Path> found = files.filter(Files::isRegularFile).filter(file -> file.toString().replace("/", "").replace("\\", "").endsWith(wanted))
+				.toList();
+			assertThat(found).hasSize(1);
+			Files.delete(found.get(0));
+		}
+		// 상세가 그 개정에만 원문이 없다고 알린다. 내려받으면 409 다 (전과 같다).
+		this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-03-01").with(READER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.revisions[0].revisionNo").value("1")).andExpect(jsonPath("$.revisions[0].originalMissing").value(true))
+			.andExpect(jsonPath("$.revisions[1].originalMissing").value(false));
+		this.mvc.perform(get("/api/v1/document-file").param("documentId", id).param("revisionNo", "1").with(READER))
+			.andExpect(status().isConflict());
+		this.mvc.perform(get("/api/v1/document-file").param("documentId", id).param("revisionNo", "2").with(READER)).andExpect(status().isOk());
+	}
 }

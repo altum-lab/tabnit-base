@@ -578,6 +578,20 @@ public class Documents {
         return this.store.get(found.storageKey()).filter(content -> sha256(content).equals(found.sha256()));
     }
 
+    /**
+     * 그 문서의 개정 가운데 보관한 원문 파일이 없는 것의 개정 번호들 (기능 6-1. D2 AD-614). 파일이 있는지만 본다: 내용의
+     * 지문은 내려받을 때 본다. 순서는 개정의 차례다. 그런 문서가 없으면 비어 있다.
+     */
+    public List<String> revisionsWithoutOriginal(String documentId) {
+        List<String> missing = new ArrayList<>();
+        for (DocumentRevision revision : revisions(documentId)) {
+            if (!this.store.exists(revision.storageKey())) {
+                missing.add(revision.revisionNo());
+            }
+        }
+        return missing;
+    }
+
     // ── Pack 의 선언 (D6 9-1절) ──────────────────────────────────────────────
 
     /**

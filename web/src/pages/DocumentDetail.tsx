@@ -291,6 +291,10 @@ export function DocumentDetail({ documentId, asOf, canWrite, canSuggest, onChang
                     <button type="button" disabled={acting.kind === "running"} onClick={() => void download(revision)}>
                       {revision.fileName} 내려받기
                     </button>
+                    {revision.originalMissing === true && (
+                      // 서버가 본 것이다: 보관한 원문 파일이 없다. 내려받으면 서버가 그 까닭을 알린다.
+                      <strong data-testid="original-missing"> 원문 없음</strong>
+                    )}
                     <br />
                     <small>
                       {EXTRACTION[revision.extraction]}, 조각 {revision.fragmentCount}개

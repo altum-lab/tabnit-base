@@ -30,6 +30,8 @@ function revision(revisionNo: string, status: string, validFrom: string, title =
     extraction: "DONE",
     extractionReason: null,
     fragmentCount: 2,
+    // 목록에서는 서버가 보지 않는다 (null). 상세의 답에서만 참·거짓이다.
+    originalMissing: null as boolean | null,
   };
 }
 
@@ -50,7 +52,11 @@ function document(documentNo: string, stale: boolean, linkCount: number, effecti
 const DETAIL = {
   asOf: "2026-03-15",
   document: document("PR-01", true, 1, true),
-  revisions: [revision("1", "CONFIRMED", "2026-02-01"), revision("2", "DRAFT", "2026-04-01", "고친 절차서")],
+  // 개정 1 은 보관한 원문 파일이 없다.
+  revisions: [
+    { ...revision("1", "CONFIRMED", "2026-02-01"), originalMissing: true },
+    { ...revision("2", "DRAFT", "2026-04-01", "고친 절차서"), originalMissing: false },
+  ],
   links: [
     {
       entityId: `${PACK_ID}|의료사업|P-01`,
@@ -355,6 +361,9 @@ test("문서를 열면 낡았다는 근거와 가리키는 개체와 개정이 �
   await expect(revisions.nth(0)).toContainText("확정");
   await expect(revisions.nth(0)).toContainText(`${PACK_ID}|procedure-links|1`);
   await expect(revisions.nth(1)).toContainText("초안");
+  // 보관한 원문 파일이 없는 개정에는 서버가 준 대로 "원문 없음"을 보인다. 있는 개정에는 없다.
+  await expect(revisions.nth(0).getByTestId("original-missing")).toHaveText("원문 없음");
+  await expect(revisions.nth(1).getByTestId("original-missing")).toHaveCount(0);
   await expect(revisions.nth(1)).toContainText("고친 절차서");
   // 확정한 개정에는 확정과 거두기의 단추가 없다.
   await expect(revisions.nth(0).getByRole("button", { name: /확정|거두기/ })).toHaveCount(0);

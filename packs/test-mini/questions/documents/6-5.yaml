@@ -157,17 +157,32 @@
         "PR-03 의 개정 1 의 유효 시작일은 2025-12-15 다: procedure-links 의 마지막 판의 적용일 2026-04-01 보다 앞이다",
         "D3 8-1절: 앞서면 확정을 거부한다 (그 개정은 초안으로 남는다). D2 AD-603: 판 올리기의 거부와 같은 422 EDITION_REJECTED"
       ]
+    },
+    {
+      "id": "6-5-d2",
+      "title": "확정이 거부된 개정은 초안으로 남아 있다",
+      "kind": "document-get-after",
+      "status": "pass",
+      "path": "/api/v1/document",
+      "query": {
+        "documentId": "{pack}|절차서|PR-03",
+        "asOf": "2026-12-31"
+      },
+      "expect": {
+        "revisions[#]": 1,
+        "revisions[*].status": ["DRAFT"],
+        "document.effectiveRevision": null
+      },
+      "sources": [
+        "6-5-d 에서 PR-03 의 개정 1 의 확정이 거부됐다. PR-03 의 개정은 그 하나다",
+        "D3 8-1절: 판 올리기가 거부하면 개정은 초안으로 남는다. 확정한 개정이 없으므로 유효한 개정이 없다"
+      ]
     }
   ],
   "unwritten": [
     {
       "part": "6-5 의 변동, 영향, 조치",
       "reason": "확정이 만든 판의 변동 이벤트와 그 영향 범위와 조치의 정답: 시험용 Pack 에 절차서를 대상으로 하는 규칙이 없어 조치의 정답이 없다. 변동의 수는 서버의 시험 (DocumentsApiTests)이 본다",
-      "questions": []
-    },
-    {
-      "part": "6-5-d 의 뒤쪽",
-      "reason": "거부된 뒤에 그 개정이 초안으로 남은 것: 저장된 것을 바꾸는 확인의 뒤에 다시 묻는 길이 이 실행기에 없다. 서버의 시험이 본다",
       "questions": []
     }
   ]

@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -55,6 +56,8 @@ class DocumentsController {
 
 	static final String LINKS_PATH = "/api/v1/document-links";
 
+	static final String SEARCH_PATH = "/api/v1/document-search";
+
 	static final String LINK_DECISIONS_PATH = "/api/v1/document-link-decisions";
 
 	static final String CONFIRMATIONS_PATH = "/api/v1/document-revision-confirmations";
@@ -74,10 +77,14 @@ class DocumentsController {
 
 	private final DocumentConfirmations confirmations;
 
+	private final DocumentStaleness staleness;
+
 	private final com.altumlab.tabnit.core.EntityQuery entities;
 
 	DocumentsController(DocumentIntegration integration, PackDefinitions packs, Clock clock, ZoneId installationZone,
-			DocumentBindings bindings, com.altumlab.tabnit.core.EntityQuery entities, DocumentConfirmations confirmations) {
+			DocumentBindings bindings, com.altumlab.tabnit.core.EntityQuery entities, DocumentConfirmations confirmations,
+			DocumentStaleness staleness) {
+		this.staleness = staleness;
 		this.confirmations = confirmations;
 		this.bindings = bindings;
 		this.entities = entities;
@@ -108,13 +115,67 @@ class DocumentsController {
 
 	/** 규격의 Document. */
 	record Item(String documentId, String packId, String documentType, String documentNo, String title, Revision effectiveRevision,
-			int revisionCount) {
+			int revisionCount, int linkCount, boolean stale) {
+	}
 
-		static Item of(DocumentView view) {
-			Document document = view.document();
+	/** 규격의 DocumentLinkedEntity: 조회 시점에 유효한 개정이 가리키는 개체 하나와 그 근거 위치. */
+	record Linked(String entityId, String entityType, String entityKey, String method, Integer fragmentSeq, Integer start, Integer end,
+			String matchedText, boolean masked) {
+	}
+
+	/** 규격의 DocumentStaleReason. */
+	record StaleReason(String changedOn, String entityId, String kind, String name, String change) {
+	}
+
+	/** 문서 하나를 조회 시점으로 본 것에, 그 날의 연결과 낡았는가를 더한 것. */
+	private record Seen(DocumentView view, List<String> linked, List<DocumentStaleness.Reason> reasons) {
+
+		Item item() {
+			Document document = this.view.document();
 			return new Item(document.id(), document.packId(), document.documentType(), document.documentNo(), document.title(),
-					view.effective() == null ? null : Revision.of(view, view.effective()), view.revisions().size());
+					this.view.effective() == null ? null : Revision.of(this.view, this.view.effective()), this.view.revisions().size(),
+					this.linked.size(), !this.reasons.isEmpty());
 		}
+	}
+
+	/** 그 문서의 그 날의 연결과 낡았는가를 읽는다. 선언은 Pack 마다 한 번 읽어 넘긴다. */
+	private Seen seen(Documents documents, DocumentView view, LocalDate asOf, List<DocumentBinding> bindings) {
+		List<String> linked = documents.linkedEntities(view.document().id(), asOf);
+		return new Seen(view, linked, this.staleness.reasons(view.document(), view.effective(), linked, bindings, asOf));
+	}
+
+	private Detail detail(Documents documents, LocalDate asOf, DocumentView view) {
+		Seen seen = seen(documents, view, asOf, documents.bindings(view.document().packId()));
+		// 연결의 근거 위치는 그 날 유효한 개정의 확정된 제안에서 읽는다. 차례는 개체의 식별자 순이다.
+		List<Linked> links = new ArrayList<>();
+		if (view.effective() != null && !seen.linked().isEmpty()) {
+			boolean hide = hidesText(view.document().id());
+			java.util.Map<String, DocumentLinkProposal> evidence = new java.util.TreeMap<>();
+			for (DocumentLinkProposal link : documents.links(view.document().id(), view.effective().revisionNo(),
+					DocumentLinkProposal.Status.CONFIRMED)) {
+				evidence.put(link.entityId(), link);
+			}
+			java.util.Map<String, com.altumlab.tabnit.core.EntityRef> refs = new java.util.TreeMap<>();
+			for (com.altumlab.tabnit.core.EntityRef entity : this.entities.findAll(seen.linked())) {
+				refs.put(entity.id(), entity);
+			}
+			for (String entityId : seen.linked()) {
+				DocumentLinkProposal link = evidence.get(entityId);
+				com.altumlab.tabnit.core.EntityRef entity = refs.get(entityId);
+				boolean masked = hide && link != null && link.matchedText() != null;
+				links.add(new Linked(entityId, entity == null ? null : entity.entityType(), entity == null ? null : entity.entityKey(),
+						link == null ? null : link.method().name(), link == null ? null : link.fragmentSeq(),
+						link == null ? null : link.charStart(), link == null ? null : link.charEnd(),
+						link == null || masked ? null : link.matchedText(), masked));
+			}
+			if (links.stream().anyMatch(Linked::masked)) {
+				Masking.noteMasked();
+			}
+		}
+		return new Detail(asOf.toString(), seen.item(), view.revisions().stream().map(revision -> Revision.of(view, revision)).toList(),
+				links, !seen.reasons().isEmpty(), seen.reasons().size(),
+				DocumentStaleness.head(seen.reasons()).stream().map(reason -> new StaleReason(reason.changedOn().toString(),
+						reason.entityId(), reason.kind(), reason.name(), reason.change())).toList());
 	}
 
 	/** 규격의 DocumentList. 순서는 문서 모듈이 준 그대로다. */
@@ -122,29 +183,110 @@ class DocumentsController {
 	}
 
 	/** 규격의 DocumentDetail. */
-	record Detail(String asOf, Item document, List<Revision> revisions) {
-
-		static Detail of(LocalDate asOf, DocumentView view) {
-			return new Detail(asOf.toString(), Item.of(view),
-					view.revisions().stream().map(revision -> Revision.of(view, revision)).toList());
-		}
+	record Detail(String asOf, Item document, List<Revision> revisions, List<Linked> links, boolean stale, int staleReasonTotal,
+			List<StaleReason> staleReasons) {
 	}
 
 	@GetMapping(PATH)
 	@Audited(action = "listDocuments", params = { "packId", "documentType" })
 	ListResponse list(@RequestParam(required = false) String packId, @RequestParam(required = false) String asOf,
 			@RequestParam(required = false) String documentType, @RequestParam(required = false) String q,
-			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
+			@RequestParam(required = false) String stale, @RequestParam(required = false) String offset,
+			@RequestParam(required = false) String limit) {
 		Documents documents = this.integration.required();
 		String pack = packId(packId);
 		LocalDate date = asOf(asOf);
 		if (q != null && q.codePointCount(0, q.length()) > 200) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_QUERY", "q", "찾을 글자 (q)가 너무 깁니다. 200자까지 넣어 다시 보내세요.");
 		}
+		if (stale != null && !stale.isEmpty() && !stale.equals("true") && !stale.equals("false")) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_QUERY", "stale",
+					"stale 은 true (낡은 문서만)나 false (낡지 않은 문서만)여야 합니다. 고쳐 다시 보내세요.");
+		}
 		PageRequest page = PageRequest.of(offset, limit);
-		DocumentPage found = documents.list(pack, date, blankToNull(documentType), blankToNull(q), page.offset(), page.limit());
-		return new ListResponse(pack, date.toString(), found.total(), page.offset(), page.limit(),
-				found.documents().stream().map(Item::of).toList());
+		List<DocumentBinding> bindings = documents.bindings(pack);
+		if (stale == null || stale.isEmpty()) {
+			DocumentPage found = documents.list(pack, date, blankToNull(documentType), blankToNull(q), page.offset(), page.limit());
+			return new ListResponse(pack, date.toString(), found.total(), page.offset(), page.limit(),
+					found.documents().stream().map(view -> seen(documents, view, date, bindings).item()).toList());
+		}
+		// 낡았는가로 거를 때는 그 Pack 의 (다른 조건에 맞는) 문서를 모두 보고 나서 나눈다: 낡았는가는 엔진의 자료에서 나온다.
+		boolean wanted = stale.equals("true");
+		List<Item> matching = new ArrayList<>();
+		for (int from = 0;; from += STALE_SCAN) {
+			DocumentPage part = documents.list(pack, date, blankToNull(documentType), blankToNull(q), from, STALE_SCAN);
+			for (DocumentView view : part.documents()) {
+				Item item = seen(documents, view, date, bindings).item();
+				if (item.stale() == wanted) {
+					matching.add(item);
+				}
+			}
+			if (from + STALE_SCAN >= part.total() || part.documents().isEmpty()) {
+				break;
+			}
+		}
+		return new ListResponse(pack, date.toString(), matching.size(), page.offset(), page.limit(),
+				matching.stream().skip(page.offset()).limit(page.limit()).toList());
+	}
+
+	/** 낡았는가로 거를 때 문서를 한 번에 읽는 수. */
+	private static final int STALE_SCAN = 200;
+
+	// ── 검색 (기능 6-6) ─────────────────────────────────────────────────────
+
+	/** 맞은 곳의 앞뒤로 싣는 글자의 수. */
+	static final int SNIPPET_AROUND = 60;
+
+	/** 규격의 DocumentSearchHit. */
+	record SearchHit(String documentId, String documentType, String documentNo, String title, String revisionNo, int fragmentSeq,
+			String kind, Integer pageNo, String locator, String snippet, int snippetStart, int matchStart, int matchEnd) {
+	}
+
+	/** 규격의 DocumentSearchResult. 순서는 문서 모듈이 준 그대로다 (문서 번호, 조각의 차례). */
+	record SearchResponse(String packId, String asOf, String q, int total, int offset, int limit, List<SearchHit> hits) {
+	}
+
+	@GetMapping(SEARCH_PATH)
+	@Audited(action = "searchDocuments", params = { "packId", "documentType" })
+	SearchResponse search(@RequestParam(required = false) String packId, @RequestParam(required = false) String q,
+			@RequestParam(required = false) String asOf, @RequestParam(required = false) String documentType,
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
+		Documents documents = this.integration.required();
+		String pack = packId(packId);
+		String text = q == null ? "" : q.strip();
+		if (text.isEmpty() || text.codePointCount(0, text.length()) > 200 || text.indexOf('\u0000') >= 0) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_QUERY", "q",
+					"찾을 글자 (q)가 없거나 너무 깁니다. 1자에서 200자까지 넣어 다시 보내세요.");
+		}
+		// 조각의 글은 값이다 (D2 AD-601). 가릴 속성이 있는 Pack 에서는 가린 값 보기 권한이 없으면 찾지 못한다: 앞뒤 글만
+		// 가려서는 "그 글자가 있는가"로 글을 알아낼 수 있다.
+		if (Masking.hidesText(this.packs.find(pack))) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "SENSITIVE_READ_REQUIRED", "packId", "이 Pack 에는 가릴 속성이 있어, 문서의"
+					+ " 글에서 찾으려면 가린 값 보기 권한이 있어야 합니다. 그 권한이 있는 사람이 찾으세요.");
+		}
+		LocalDate date = asOf(asOf);
+		PageRequest page = PageRequest.of(offset, limit);
+		Documents.SearchPage found = documents.search(pack, date, blankToNull(documentType), text, page.offset(), page.limit());
+		String wanted = Documents.lowerAscii(text);
+		List<SearchHit> hits = new ArrayList<>();
+		for (Documents.SearchHit hit : found.hits()) {
+			String body = hit.fragment().text();
+			int at = Math.max(0, Documents.lowerAscii(body).indexOf(wanted));
+			int end = Math.min(body.length(), at + wanted.length());
+			// 앞뒤 글은 글자 (코드 포인트)의 가운데를 자르지 않는다.
+			int from = Math.max(0, at - SNIPPET_AROUND);
+			int to = Math.min(body.length(), end + SNIPPET_AROUND);
+			if (from > 0 && Character.isLowSurrogate(body.charAt(from))) {
+				from--;
+			}
+			if (to < body.length() && Character.isLowSurrogate(body.charAt(to))) {
+				to++;
+			}
+			hits.add(new SearchHit(hit.document().id(), hit.document().documentType(), hit.document().documentNo(), hit.document().title(),
+					hit.revisionNo(), hit.fragment().seq(), hit.fragment().kind().name(), hit.fragment().pageNo(), hit.fragment().locator(),
+					body.substring(from, to), from, at, end));
+		}
+		return new SearchResponse(pack, date.toString(), text, found.total(), page.offset(), page.limit(), hits);
 	}
 
 	@GetMapping(DOCUMENT_PATH)
@@ -153,7 +295,7 @@ class DocumentsController {
 		Documents documents = this.integration.required();
 		String id = required(documentId, "documentId", "문서의 식별자");
 		LocalDate date = asOf(asOf);
-		return Detail.of(date, documents.find(id, date).orElseThrow(DocumentsController::notFound));
+		return detail(documents, date, documents.find(id, date).orElseThrow(DocumentsController::notFound));
 	}
 
 	@PostMapping(PATH)
@@ -203,7 +345,7 @@ class DocumentsController {
 			AuditTrail.detail("links", Integer.toString(proposed));
 		}
 		LocalDate today = LocalDate.now(this.clock.withZone(this.installationZone));
-		return Detail.of(today, documents.find(registered.document().id(), today).orElseThrow());
+		return detail(documents, today, documents.find(registered.document().id(), today).orElseThrow());
 	}
 
 	@GetMapping(FILE_PATH)
@@ -425,7 +567,7 @@ class DocumentsController {
 		}
 		// 답은 확정한 개정의 유효 시작일로 본 문서다: 그 날부터 이 개정이 유효하다.
 		LocalDate asOf = outcome.revision().validFrom();
-		Detail detail = Detail.of(asOf, documents.find(id, asOf).orElseThrow(DocumentsController::notFound));
+		Detail detail = detail(documents, asOf, documents.find(id, asOf).orElseThrow(DocumentsController::notFound));
 		return new Confirmation(detail.asOf(), detail.document(), detail.revisions(), outcome.editionId(), outcome.editionCreated(),
 				outcome.changeCount(), outcome.skippedRows());
 	}
@@ -446,7 +588,7 @@ class DocumentsController {
 			throw rejected(e);
 		}
 		LocalDate today = LocalDate.now(this.clock.withZone(this.installationZone));
-		return Detail.of(today, documents.find(id, today).orElseThrow(DocumentsController::notFound));
+		return detail(documents, today, documents.find(id, today).orElseThrow(DocumentsController::notFound));
 	}
 
 	// ── 확인과 옮겨 담기 ────────────────────────────────────────────────────────

@@ -560,6 +560,12 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new DocumentBindings(integration, entitySearchQuery, attributeValueQuery);
 	}
 
+	/** 문서가 낡았는가를 엔진의 자료에서 본다 (카드 M-07, D3 8-1절 "낡은 문서"). */
+	@Bean
+	DocumentStaleness documentStaleness(com.altumlab.tabnit.core.AttributeValueQuery attributeValueQuery, DataSource dataSource) {
+		return new DocumentStaleness(attributeValueQuery, new com.altumlab.tabnit.core.RelationQuery(dataSource));
+	}
+
 	/** 문서의 개정을 확정해 판으로 넘긴다 (카드 M-06, D3 8-1절). */
 	@Bean
 	DocumentConfirmations documentConfirmations(DocumentIntegration integration, com.altumlab.tabnit.pack.PackDefinitions packDefinitions,

@@ -333,6 +333,63 @@ public class Documents {
         return new DocumentPage(total == null ? 0 : total, views);
     }
 
+    /** 검색에서 맞은 조각 하나: 어느 문서의 어느 개정의 어느 조각인가. */
+    public record SearchHit(Document document, String revisionNo, DocumentFragment fragment) {
+    }
+
+    /** 검색의 한 쪽. 순서는 문서 번호의 글자 코드 순, 같으면 문서의 식별자, 그 안은 조각의 차례다. */
+    public record SearchPage(int total, List<SearchHit> hits) {
+
+        public SearchPage {
+            hits = List.copyOf(hits);
+        }
+    }
+
+    /** 영어의 큰 글자만 작은 글자로 바꾼다: 저장소의 "C" 순서의 lower 와 같다 (설정에 따라 결과가 달라지지 않는다). */
+    public static String lowerAscii(String text) {
+        StringBuilder lowered = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            lowered.append(c >= 'A' && c <= 'Z' ? (char) (c + ('a' - 'A')) : c);
+        }
+        return lowered.toString();
+    }
+
+    /**
+     * 조각의 글에서 글자로 찾는다 (기능 6-6). 기준 날짜에 유효한 개정의 조각만 본다. 영어의 큰 글자와 작은 글자를 가리지
+     * 않고, 그 밖의 글자는 적힌 그대로 견준다. 점수로 줄 세우지 않는다: 같은 입력에 같은 순서다.
+     *
+     * @param text 찾을 글자. 비어 있으면 안 된다
+     * @param documentType 문서 유형으로 거른다. 거르지 않으면 null
+     */
+    public SearchPage search(String packId, LocalDate asOf, String documentType, String text, int offset, int limit) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(asOf, "기준 날짜는 반드시 있어야 합니다");
+        if (text == null || text.isEmpty()) {
+            throw new IllegalArgumentException("찾을 글자는 반드시 있어야 합니다");
+        }
+        // 기준 날짜에 유효한 개정: 유효 시작일이 그 날과 같거나 앞인 확정된 개정 가운데 가장 뒤의 것 (시작일 포함).
+        StringBuilder from = new StringBuilder(" from document d join document_revision r on r.document_id = d.id and r.status ="
+                + " 'CONFIRMED' and r.valid_from <= ? and not exists (select 1 from document_revision n where n.document_id = d.id and"
+                + " n.status = 'CONFIRMED' and n.valid_from <= ? and n.valid_from > r.valid_from) join document_fragment f on"
+                + " f.document_id = r.document_id and f.revision_no = r.revision_no where d.pack_id = ? and"
+                + " position(? in lower(f.text collate \"C\")) > 0");
+        List<Object> arguments = new ArrayList<>(List.of(asOf, asOf, packId, lowerAscii(text)));
+        if (documentType != null) {
+            from.append(" and d.document_type = ?");
+            arguments.add(documentType);
+        }
+        Integer total = this.jdbc.queryForObject("select count(*)" + from, Integer.class, arguments.toArray());
+        List<Object> paged = new ArrayList<>(arguments);
+        paged.add(limit);
+        paged.add(offset);
+        List<SearchHit> hits = this.jdbc.query("select d.id, d.pack_id, d.document_type, d.document_no, d.title, d.created_at, d.created_by,"
+                + " r.revision_no, f.seq, f.kind, f.page_no, f.locator, f.text" + from + " order by d.document_no collate \"C\","
+                + " d.id collate \"C\", f.seq limit ? offset ?",
+                (row, index) -> new SearchHit(documentRow(row, index), row.getString("revision_no"), fragmentRow(row, index)), paged.toArray());
+        return new SearchPage(total == null ? 0 : total, hits);
+    }
+
     /** 문서 하나를 기준 날짜로 본 것. 없으면 비어 있다. */
     public Optional<DocumentView> find(String documentId, LocalDate asOf) {
         Objects.requireNonNull(asOf, "기준 날짜는 반드시 있어야 합니다");

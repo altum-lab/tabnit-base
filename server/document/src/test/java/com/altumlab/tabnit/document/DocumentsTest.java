@@ -416,6 +416,44 @@ class DocumentsTest {
     }
 
     @Test
+    void 검색은_기준_날짜에_유효한_개정의_조각에서_글자로_찾고_문서_번호와_조각의_차례로_준다() {
+        this.documents.register(revision("doc-search", "PR-02", "1", "2026-02-01"), bytes("둘째 문서의 Alpha 점검\n\n다른 덩이"), AT, "doc-writer");
+        this.documents.register(revision("doc-search", "PR-01", "1", "2026-02-01"), bytes("첫 개정의 글\n\nalpha 를 본다\n\nALPHA 를 또 본다"), AT,
+                "doc-writer");
+        this.documents.register(revision("doc-search", "PR-01", "2", "2026-03-01"), bytes("둘째 개정에는 beta 100%_만 있다"), AT, "doc-writer");
+        this.documents.register(new Documents.NewRevision("doc-search", "지침서", "GD-01", "지침", "1", LocalDate.parse("2026-02-01"), "g.txt",
+                "text/plain"), bytes("지침의 alpha"), AT, "doc-writer");
+        // 확정하지 않은 개정의 조각은 찾지 않는다.
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-12-31"), null, "alpha", 0, 50).total()).isZero();
+        this.documents.confirmed("doc-search|절차서|PR-02", "1", "지어낸-입력자료", 1, AT, "doc-checker");
+        this.documents.confirmed("doc-search|절차서|PR-01", "1", "지어낸-입력자료", 2, AT, "doc-checker");
+        this.documents.confirmed("doc-search|절차서|PR-01", "2", "지어낸-입력자료", 3, AT, "doc-checker");
+        this.documents.confirmed("doc-search|지침서|GD-01", "1", "지어낸-입력자료", 4, AT, "doc-checker");
+
+        // 영어의 큰 글자와 작은 글자를 가리지 않는다. 순서는 문서 번호, 조각의 차례다.
+        Documents.SearchPage found = this.documents.search("doc-search", LocalDate.parse("2026-02-15"), null, "Alpha", 0, 50);
+        assertThat(found.total()).isEqualTo(4);
+        assertThat(found.hits()).extracting(hit -> hit.document().documentNo() + " " + hit.revisionNo() + " " + hit.fragment().seq())
+            .containsExactly("GD-01 1 1", "PR-01 1 2", "PR-01 1 3", "PR-02 1 1");
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-02-15"), null, "Alpha", 0, 50)).isEqualTo(found);
+        // 유형으로 거르고 나눠 준다.
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-02-15"), "절차서", "alpha", 1, 1).hits())
+            .extracting(hit -> hit.document().documentNo() + " " + hit.fragment().seq()).containsExactly("PR-01 3");
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-02-15"), "절차서", "alpha", 1, 1).total()).isEqualTo(3);
+        // 기준 날짜에 유효한 개정만 본다: 시작일은 포함이다. 앞 개정의 글은 그 날부터 찾지 않는다.
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-03-01"), "절차서", "alpha", 0, 50).hits())
+            .extracting(hit -> hit.document().documentNo()).containsExactly("PR-02");
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-02-28"), null, "beta", 0, 50).total()).isZero();
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-01-31"), null, "alpha", 0, 50).total()).isZero();
+        // % 와 _ 는 글자 그대로다. 다른 Pack 의 것은 찾지 않는다.
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-03-01"), null, "100%_", 0, 50).total()).isEqualTo(1);
+        assertThat(this.documents.search("doc-search", LocalDate.parse("2026-03-01"), null, "1%0", 0, 50).total()).isZero();
+        assertThat(this.documents.search("doc-search-other", LocalDate.parse("2026-03-01"), null, "beta", 0, 50).total()).isZero();
+        assertThatThrownBy(() -> this.documents.search("doc-search", LocalDate.parse("2026-03-01"), null, "", 0, 50))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void 보관한_원문이_없어지거나_달라지면_내용을_주지_않는다() throws Exception {
         String id = "doc-missing|절차서|PR-01";
         Documents.Registered made = this.documents.register(revision("doc-missing", "PR-01", "1", "2026-02-01"), bytes("원래의 글"), AT,

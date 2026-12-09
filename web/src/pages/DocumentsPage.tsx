@@ -47,6 +47,7 @@ export function DocumentsPage() {
 function Documents() {
   const session = useContext(SessionContext);
   const canWrite = can(session, "EDITION_WRITE");
+  const modelEnabled = session?.documentModelEnabled === true;
   const [packs, setPacks] = useState<Packs>({ kind: "loading" });
   const [packId, setPackId] = useState("");
   const [asOf, setAsOf] = useState("");
@@ -56,6 +57,11 @@ function Documents() {
   const [listing, setListing] = useState<Listing>({ kind: "idle" });
   const [text, setText] = useState("");
   const [searching, setSearching] = useState<Searching>({ kind: "idle" });
+  // 찾는 방식: 글자로 (기본), 뜻으로 (서버의 모델 자리가 켜져 있을 때만 고를 수 있다).
+  const [mode, setMode] = useState<"text" | "semantic">("text");
+  const [embedding, setEmbedding] = useState<
+    { kind: "idle" } | { kind: "running" } | { kind: "done"; message: string } | { kind: "failed"; message: string }
+  >({ kind: "idle" });
   const [selected, setSelected] = useState<string | null>(null);
   // "보기"로 적용한 조건. 쪽을 넘기거나 다시 읽을 때는 칸에 적다 만 값이 아니라 이것을 보낸다.
   const applied = useRef({ asOf: "", query: "", staleOnly: false });
@@ -143,13 +149,46 @@ function Documents() {
     void load(packId, applied.current.asOf, applied.current.query, applied.current.staleOnly, from);
   }
 
-  async function search(from: number) {
+  // 조각의 벡터를 만든다 (embedDocuments). 한 번에 서버의 한도까지 만든다: 남은 수는 서버가 센 것을 그대로 보인다.
+  async function embed() {
+    setEmbedding({ kind: "running" });
+    try {
+      const { data, error, response } = await api.POST("/api/v1/document-embeddings", { body: { packId } });
+      setEmbedding(
+        data
+          ? {
+              kind: "done",
+              message:
+                `모델 ${data.modelName} (으)로 조각 ${data.embeddedCount}개의 벡터를 만들었습니다. ` +
+                (data.remainingCount > 0
+                  ? `아직 ${data.remainingCount}개가 남았습니다: 한 번 더 누르세요.`
+                  : "남은 조각이 없습니다."),
+            }
+          : { kind: "failed", message: messageOf(error, response.status) },
+      );
+    } catch {
+      setEmbedding({ kind: "failed", message: CONNECTION_FAILED });
+    }
+  }
+
+  // way 와 wanted 를 주지 않으면 칸에서 고른 방식과 칸에 적은 글로 찾는다. 쪽을 옮길 때는 그 결과를 찾은 방식과 글을 준다
+  // (그 사이 칸을 고쳐도 같은 결과의 다음 쪽이다).
+  async function search(from: number, way: "text" | "semantic" = mode, wanted: string = text) {
     const turn = ++latestSearch.current;
     setSearching({ kind: "loading" });
     try {
       const { data, error, response } = await api.GET("/api/v1/document-search", {
         // 목록이 답한 조회 시점으로 찾는다: 목록과 찾은 글이 같은 날의 것이다.
-        params: { query: { packId, q: text, ...(answered ? { asOf: answered } : {}), offset: from, limit: PAGE } },
+        params: {
+          query: {
+            packId,
+            q: wanted,
+            ...(answered ? { asOf: answered } : {}),
+            ...(way === "semantic" ? { mode: way } : {}),
+            offset: from,
+            limit: PAGE,
+          },
+        },
       });
       if (turn !== latestSearch.current) {
         return;
@@ -282,27 +321,64 @@ function Documents() {
             <p>
               <label htmlFor="documents-text">찾을 글자</label>{" "}
               <input id="documents-text" type="search" maxLength={200} value={text} onChange={(event) => setText(event.target.value)} />{" "}
+              {modelEnabled && (
+                <>
+                  <label htmlFor="documents-mode">찾는 방식</label>{" "}
+                  <select id="documents-mode" value={mode} onChange={(event) => setMode(event.target.value === "semantic" ? "semantic" : "text")}>
+                    <option value="text">글자로</option>
+                    <option value="semantic">뜻으로</option>
+                  </select>{" "}
+                </>
+              )}
               <button type="submit" disabled={text.trim() === "" || searching.kind === "loading"}>
                 글에서 찾기
               </button>
             </p>
             <p>
               <small>
-                조회 시점에 유효한 개정의 글에서 글자 그대로 찾습니다 (띄어쓰기가 다르면 찾지 못합니다). 순서는 문서 번호와 그 안의
-                차례입니다.
+                {mode === "semantic"
+                  ? "조회 시점에 유효한 개정의 글 가운데 뜻이 가까운 조각을 가까운 차례로 보입니다. 찾을 글이 서버에 설정된 AI 모델로 나갑니다. 벡터를 만들어 둔 조각에서만 찾습니다."
+                  : "조회 시점에 유효한 개정의 글에서 글자 그대로 찾습니다 (띄어쓰기가 다르면 찾지 못합니다). 순서는 문서 번호와 그 안의 차례입니다."}
               </small>
             </p>
           </form>
+          {modelEnabled && canWrite && (
+            <p>
+              <button type="button" disabled={embedding.kind === "running"} onClick={() => void embed()} data-testid="documents-embed">
+                벡터 만들기
+              </button>{" "}
+              <small>
+                뜻으로 찾으려면 조각의 벡터가 있어야 합니다. 이 Pack 의 확정한 개정의 글이 서버에 설정된 AI 모델로 나갑니다.
+              </small>
+            </p>
+          )}
+          {embedding.kind === "running" && <p role="status">벡터를 만드는 중입니다…</p>}
+          {embedding.kind === "failed" && <p role="alert">{embedding.message}</p>}
+          {embedding.kind === "done" && (
+            <p role="status" data-testid="documents-embed-outcome">
+              {embedding.message}
+            </p>
+          )}
           {searching.kind === "loading" && <p role="status">찾는 중입니다…</p>}
           {searching.kind === "failed" && <p role="alert">{searching.message}</p>}
           {searching.kind === "loaded" && (
             <section aria-label="찾은 글">
               <p data-testid="search-as-of">
                 조회 시점 <strong>{searching.result.asOf}</strong> 에 유효한 개정의 글에서 찾은 것입니다.
+                {searching.result.mode === "semantic" && ` 모델 ${searching.result.modelName} 의 벡터로 견줘, 뜻이 가까운 차례입니다.`}
               </p>
+              {searching.result.mode === "semantic" && (searching.result.notEmbeddedCount ?? 0) > 0 && (
+                <p data-testid="search-not-embedded">
+                  벡터가 없어 견주지 못한 조각이 {searching.result.notEmbeddedCount}개 있습니다. 벡터를 만들면 함께 찾습니다.
+                </p>
+              )}
               {searching.result.hits.length === 0 ? (
                 <p data-testid="search-none">
-                  {searching.result.total === 0 ? `'${searching.result.q}' 이(가) 든 글이 없습니다.` : "이 자리에는 찾은 것이 없습니다."}
+                  {searching.result.total > 0
+                    ? "이 자리에는 찾은 것이 없습니다."
+                    : searching.result.mode === "semantic"
+                      ? "견줄 조각이 없습니다 (이 조회 시점에 유효한 개정의 조각에 벡터가 없습니다)."
+                      : `'${searching.result.q}' 이(가) 든 글이 없습니다.`}
                 </p>
               ) : (
                 <ul aria-label="맞은 조각">
@@ -315,6 +391,7 @@ function Documents() {
                         개정 {hit.revisionNo}, {hit.pageNo !== null && hit.pageNo !== undefined ? `${hit.pageNo}쪽 ` : ""}
                         {hit.locator}
                       </small>
+                      {hit.score !== null && hit.score !== undefined && <small data-testid="search-score"> 가까움 {hit.score}</small>}
                       <br />
                       <Snippet hit={hit} />
                     </li>
@@ -326,7 +403,7 @@ function Documents() {
                 offset={searching.result.offset}
                 limit={searching.result.limit}
                 shown={searching.result.hits.length}
-                onMove={(next) => void search(next)}
+                onMove={(next) => void search(next, searching.result.mode, searching.result.q)}
               />
             </section>
           )}
@@ -372,7 +449,7 @@ function Snippet({ hit }: { hit: SearchHit }) {
     <span data-testid="search-snippet">
       {hit.snippetStart > 0 ? "…" : ""}
       {hit.snippet.slice(0, start)}
-      <mark>{hit.snippet.slice(start, end)}</mark>
+      {end > start && <mark>{hit.snippet.slice(start, end)}</mark>}
       {hit.snippet.slice(end)}
     </span>
   );

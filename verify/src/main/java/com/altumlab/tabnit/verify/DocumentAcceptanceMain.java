@@ -269,6 +269,8 @@ public final class DocumentAcceptanceMain {
             settings.put("tabnit.documents.model.base-url", model.baseUrl());
             settings.put("tabnit.documents.model.chat-model", FakeModel.CHAT_MODEL);
             settings.put("tabnit.documents.model.embedding-model", FakeModel.EMBEDDING_MODEL);
+            // 흉내 낸 임베딩의 규칙은 시나리오의 파일에 있다 (modelVectors). 없으면 정해진 벡터 하나다.
+            vectors(pack.resolve("questions/documents/scenario.yaml"), model);
             settings.put("spring.main.banner-mode", "off");
             settings.put("logging.level.root", "WARN");
             // 시각은 고정한다: 조회 시점은 확인마다 준다 (오늘에 기대는 확인이 없다).
@@ -370,6 +372,31 @@ public final class DocumentAcceptanceMain {
         finally {
             deleteFolder(work);
         }
+    }
+
+    /**
+     * 시나리오의 파일의 modelVectors (글에 그 글자가 있으면 그 벡터)와 modelDefaultVector 를 흉내 낸 모델에 준다. 없으면
+     * 그대로 둔다.
+     */
+    static void vectors(Path scenario, FakeModel model) throws IOException {
+        Object loaded = new Yaml(new SafeConstructor(new LoaderOptions())).load(Files.readString(scenario, StandardCharsets.UTF_8));
+        if (!(loaded instanceof Map<?, ?> top) || !(top.get("modelVectors") instanceof List<?> rules)) {
+            return;
+        }
+        List<FakeModel.VectorRule> read = new ArrayList<>();
+        for (Object rule : rules) {
+            if (!(rule instanceof Map<?, ?> one) || !(one.get("contains") instanceof String contains) || contains.isEmpty()
+                    || !(one.get("vector") instanceof List<?> vector) || vector.isEmpty()) {
+                throw new QuestionFileException("questions/documents/scenario.yaml: modelVectors 의 줄마다 contains (글자)와 vector (수의"
+                        + " 목록)를 적습니다: " + rule);
+            }
+            read.add(new FakeModel.VectorRule(contains, json(vector)));
+        }
+        if (!(top.get("modelDefaultVector") instanceof List<?> otherwise) || otherwise.isEmpty()) {
+            throw new QuestionFileException("questions/documents/scenario.yaml: modelVectors 를 적었으면 modelDefaultVector (맞는 규칙이"
+                    + " 없을 때의 벡터)도 적습니다.");
+        }
+        model.vectors(read, json(otherwise));
     }
 
     /** 흉내 낸 모델이 받은 호출의 경로가 정답 (expectModelCalls)과 같은가. 차례까지 본다. */

@@ -196,11 +196,47 @@ async function documents(page: Page, list: (url: URL) => { status?: number; json
   await page.route("**/api/v1/document-search?*", async (route) => {
     const url = new URL(route.request().url());
     calls.search.push(url);
+    if (url.searchParams.get("mode") === "semantic") {
+      // 뜻으로 찾기의 답: 가까운 차례, 가까움의 수, 견주지 못한 조각의 수. 맞은 자리는 없다.
+      const hit = (documentNo: string, fragmentSeq: number, snippet: string, score: number) => ({
+        documentId: `${PACK_ID}|절차서|${documentNo}`,
+        documentType: "절차서",
+        documentNo,
+        title: "지어낸 절차서",
+        revisionNo: "1",
+        fragmentSeq,
+        kind: "TEXT",
+        pageNo: null,
+        locator: `줄 ${fragmentSeq}`,
+        snippet,
+        snippetStart: 0,
+        matchStart: 0,
+        matchEnd: 0,
+        score,
+      });
+      return route.fulfill({
+        json: {
+          packId: PACK_ID,
+          asOf: "2026-03-15",
+          q: url.searchParams.get("q"),
+          mode: "semantic",
+          modelName: "지어낸-임베딩",
+          total: 41,
+          notEmbeddedCount: 7,
+          offset: Number(url.searchParams.get("offset")),
+          limit: 20,
+          hits: [hit("PR-02", 3, "현장을 돌아보는 일을 다룬다", 0.912345), hit("PR-01", 1, "둘째로 가까운 글", 0.5)],
+        },
+      });
+    }
     await route.fulfill({
       json: {
         packId: PACK_ID,
         asOf: "2026-03-15",
         q: url.searchParams.get("q"),
+        mode: "text",
+        modelName: null,
+        notEmbeddedCount: null,
         total: 1,
         offset: 0,
         limit: 20,
@@ -219,6 +255,7 @@ async function documents(page: Page, list: (url: URL) => { status?: number; json
             snippetStart: 40,
             matchStart: 45,
             matchEnd: 47,
+            score: null,
           },
         ],
       },
@@ -498,12 +535,17 @@ test("글에서 찾으면 서버가 준 앞뒤 글과 맞은 자리를 보이고
   await page.goto("/documents");
   await page.getByLabel("Pack").selectOption(PACK_ID);
   await expect(page.getByRole("button", { name: "글에서 찾기" })).toBeDisabled();
+  // 모델 자리가 꺼져 있으면 (기본) 찾는 방식을 고르는 칸과 벡터를 만드는 단추가 없다.
+  await expect(page.getByLabel("찾는 방식")).toHaveCount(0);
+  await expect(page.getByTestId("documents-embed")).toHaveCount(0);
   await page.getByLabel("찾을 글자").fill("점검");
   await page.getByRole("button", { name: "글에서 찾기" }).click();
 
   const found = page.getByRole("region", { name: "찾은 글" });
   const hit = found.getByRole("list", { name: "맞은 조각" }).getByRole("listitem");
   await expect(hit).toHaveCount(1);
+  await expect(hit.getByTestId("search-score")).toHaveCount(0);
+  expect(calls.search.at(-1)!.searchParams.has("mode")).toBe(false);
   await expect(hit).toContainText("개정 1, 3쪽 줄 4");
   // 맞은 자리 (조각의 글의 45~47)는 앞뒤 글 (40 부터)의 5~7 이다: 그 글자를 굵게 보인다.
   await expect(hit.getByTestId("search-snippet").locator("mark")).toHaveText("점검");
@@ -515,6 +557,60 @@ test("글에서 찾으면 서버가 준 앞뒤 글과 맞은 자리를 보이고
   await expect(found.getByTestId("search-as-of")).toContainText("2026-03-15");
   await hit.getByRole("button", { name: "PR-01 지어낸 점검 절차서" }).click();
   await expect(page.getByRole("region", { name: "문서의 상세" }).getByTestId("detail-head")).toContainText("PR-01");
+});
+
+test("모델 자리가 켜져 있으면 뜻으로 찾아 서버가 준 가까운 차례와 가까움을 그대로 보이고, 벡터를 만든다", async ({ page }) => {
+  await enabled(page, undefined, true);
+  const calls = await documents(page, () => listOf([document("PR-01", false, 1, true)]));
+  const embedded: unknown[] = [];
+  let remaining = 300;
+  await page.route("**/api/v1/document-embeddings", async (route) => {
+    embedded.push(route.request().postDataJSON());
+    remaining = Math.max(0, remaining - 256);
+    await route.fulfill({
+      json: { packId: PACK_ID, modelName: "지어낸-임베딩", embeddedCount: remaining === 0 ? 44 : 256, remainingCount: remaining, dimensions: 4 },
+    });
+  });
+  await page.goto("/documents");
+  await page.getByLabel("Pack").selectOption(PACK_ID);
+
+  // 벡터 만들기: 서버가 센 만든 수와 남은 수를 그대로 알린다.
+  const embed = page.getByRole("button", { name: "벡터 만들기" });
+  await embed.click();
+  await expect(page.getByTestId("documents-embed-outcome")).toHaveText(
+    "모델 지어낸-임베딩 (으)로 조각 256개의 벡터를 만들었습니다. 아직 44개가 남았습니다: 한 번 더 누르세요.",
+  );
+  await embed.click();
+  await expect(page.getByTestId("documents-embed-outcome")).toHaveText(
+    "모델 지어낸-임베딩 (으)로 조각 44개의 벡터를 만들었습니다. 남은 조각이 없습니다.",
+  );
+  expect(embedded).toEqual([{ packId: PACK_ID }, { packId: PACK_ID }]);
+
+  // 뜻으로 찾기: 서버가 준 차례 그대로다 (화면이 가까움으로 다시 줄 세우지 않는다).
+  await page.getByLabel("찾는 방식").selectOption("semantic");
+  await page.getByLabel("찾을 글자").fill("순회 점검");
+  await page.getByRole("button", { name: "글에서 찾기" }).click();
+  const found = page.getByRole("region", { name: "찾은 글" });
+  const hits = found.getByRole("list", { name: "맞은 조각" }).getByRole("listitem");
+  await expect(hits).toHaveCount(2);
+  expect(calls.search.at(-1)!.searchParams.get("mode")).toBe("semantic");
+  expect(calls.search.at(-1)!.searchParams.get("asOf")).toBe("2026-03-15");
+  await expect(found.getByTestId("search-as-of")).toContainText("모델 지어낸-임베딩 의 벡터로 견줘, 뜻이 가까운 차례입니다");
+  await expect(found.getByTestId("search-not-embedded")).toContainText("견주지 못한 조각이 7개");
+  await expect(hits.nth(0)).toContainText("PR-02");
+  await expect(hits.nth(0).getByTestId("search-score")).toHaveText("가까움 0.912345");
+  await expect(hits.nth(0).getByTestId("search-snippet")).toHaveText("현장을 돌아보는 일을 다룬다");
+  // 맞은 글자가 없다: 굵게 보이는 자리가 없다.
+  await expect(hits.nth(0).getByTestId("search-snippet").locator("mark")).toHaveCount(0);
+  await expect(hits.nth(1)).toContainText("PR-01");
+  await expect(hits.nth(1).getByTestId("search-score")).toHaveText("가까움 0.5");
+  // 다음 쪽도 뜻으로 찾는다 (칸의 방식을 그 사이에 바꿔도 그 결과를 찾은 방식으로 옮긴다).
+  await page.getByLabel("찾는 방식").selectOption("text");
+  await page.getByLabel("찾을 글자").fill("고쳐 적은 글");
+  await found.getByRole("button", { name: "다음" }).click();
+  await expect.poll(() => calls.search.at(-1)!.searchParams.get("offset")).toBe("20");
+  expect(calls.search.at(-1)!.searchParams.get("mode")).toBe("semantic");
+  expect(calls.search.at(-1)!.searchParams.get("q")).toBe("순회 점검");
 });
 
 test("판 올리기 권한이 없으면 올리는 칸과 확정의 단추가 없고 까닭을 알리며, 목록과 글은 그대로 본다", async ({ page }) => {

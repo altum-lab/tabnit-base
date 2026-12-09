@@ -393,6 +393,155 @@ public class Documents {
         return new SearchPage(total == null ? 0 : total, hits);
     }
 
+    // ── 조각의 벡터와 뜻으로 찾기 (기능 6-9) ─────────────────────────────────
+
+    /** 벡터를 만들 조각 하나. */
+    public record EmbeddingTarget(String documentId, String revisionNo, int seq, String text) {
+    }
+
+    /**
+     * 벡터가 없는 조각.
+     *
+     * @param total 그 모델로 만든 벡터가 없는 조각의 수 (모두)
+     * @param targets 그 가운데 앞의 것들. 문서의 식별자, 개정 번호, 조각의 차례의 순이다
+     */
+    public record EmbeddingBacklog(int total, List<EmbeddingTarget> targets) {
+
+        public EmbeddingBacklog {
+            targets = List.copyOf(targets);
+        }
+    }
+
+    /**
+     * 그 Pack 의 확정한 개정의 조각 가운데 그 모델로 만든 벡터가 없는 것 (D2 AD-612). 글이 빈 조각은 세지 않는다.
+     *
+     * @param limit 돌려줄 조각의 수의 한도
+     */
+    public EmbeddingBacklog embeddingBacklog(String packId, String modelName, int limit) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(modelName, "모델의 이름은 반드시 있어야 합니다");
+        String from = " from document d join document_revision r on r.document_id = d.id and r.status = 'CONFIRMED' join"
+                + " document_fragment f on f.document_id = r.document_id and f.revision_no = r.revision_no where d.pack_id = ? and"
+                + " f.text ~ '\\S' and not exists (select 1 from document_embedding e where e.document_id = f.document_id and"
+                + " e.revision_no = f.revision_no and e.seq = f.seq and e.model_name = ?)";
+        Integer total = this.jdbc.queryForObject("select count(*)" + from, Integer.class, packId, modelName);
+        List<EmbeddingTarget> targets = this.jdbc.query("select f.document_id, f.revision_no, f.seq, f.text" + from
+                + " order by f.document_id collate \"C\", f.revision_no collate \"C\", f.seq limit ?",
+                (row, index) -> new EmbeddingTarget(row.getString("document_id"), row.getString("revision_no"), row.getInt("seq"),
+                        row.getString("text")),
+                packId, modelName, limit);
+        return new EmbeddingBacklog(total == null ? 0 : total, targets);
+    }
+
+    /**
+     * 조각의 벡터를 적는다. 이미 그 모델의 벡터가 있는 조각은 건드리지 않는다 (둘이 함께 청했을 때).
+     *
+     * @param vectors 조각마다의 벡터. targets 와 같은 차례, 같은 수다
+     * @return 새로 적은 수
+     */
+    public int saveEmbeddings(String modelName, List<EmbeddingTarget> targets, List<float[]> vectors, Instant embeddedAt) {
+        Objects.requireNonNull(embeddedAt, "만든 때는 반드시 있어야 합니다");
+        if (targets.size() != vectors.size()) {
+            throw new IllegalArgumentException("조각의 수와 벡터의 수가 다릅니다.");
+        }
+        return this.transaction.execute(status -> {
+            int saved = 0;
+            for (int i = 0; i < targets.size(); i++) {
+                EmbeddingTarget target = targets.get(i);
+                saved += this.jdbc.update("insert into document_embedding (document_id, revision_no, seq, model_name, embedding,"
+                        + " embedded_at) values (?, ?, ?, ?, ?::vector, ?) on conflict do nothing", target.documentId(),
+                        target.revisionNo(), target.seq(), modelName, vectorLiteral(vectors.get(i)),
+                        utc(embeddedAt.truncatedTo(ChronoUnit.MICROS)));
+            }
+            return saved;
+        });
+    }
+
+    /** pgvector 가 읽는 꼴의 글: [1.0,0.5]. 수가 아닌 값 (NaN, 무한)은 받지 않는다. */
+    static String vectorLiteral(float[] vector) {
+        if (vector.length == 0) {
+            throw new IllegalArgumentException("벡터가 비어 있습니다.");
+        }
+        StringBuilder text = new StringBuilder("[");
+        for (int i = 0; i < vector.length; i++) {
+            if (!Float.isFinite(vector[i])) {
+                throw new IllegalArgumentException("벡터에 수가 아닌 값이 있습니다.");
+            }
+            text.append(i == 0 ? "" : ",").append(vector[i]);
+        }
+        return text.append(']').toString();
+    }
+
+    /**
+     * 뜻으로 찾은 것 하나.
+     *
+     * @param score 가까움: 1 에서 코사인 거리를 뺀 것. 1 이 가장 가깝다
+     */
+    public record SemanticHit(SearchHit hit, double score) {
+    }
+
+    /**
+     * 뜻으로 찾은 것의 한 쪽.
+     *
+     * @param total 견준 조각의 수 (기준 날짜에 유효한 개정의, 그 모델의 벡터가 있는 조각)
+     * @param notEmbedded 그 모델의 벡터가 없어 견주지 못한 조각의 수
+     */
+    public record SemanticPage(int total, int notEmbedded, List<SemanticHit> hits) {
+
+        public SemanticPage {
+            hits = List.copyOf(hits);
+        }
+    }
+
+    /**
+     * 뜻으로 찾는다 (기능 6-9, D2 AD-612): 기준 날짜에 유효한 개정의 조각 가운데 물음의 벡터와 가까운 것. 색인 없이 모두
+     * 견준다 (코사인 거리). 같은 모델의, 물음과 같은 차원의 벡터끼리만 견준다. 순서는 가까운 차례, 같으면 문서 번호, 문서의
+     * 식별자, 조각의 차례다: 같은 자료와 같은 물음의 벡터에는 같은 순서다.
+     *
+     * @param query 물음의 벡터. 길이가 0 이 아니어야 한다
+     * @param documentType 문서 유형으로 거른다. 거르지 않으면 null
+     */
+    public SemanticPage searchSemantic(String packId, LocalDate asOf, String documentType, float[] query, String modelName, int offset,
+            int limit) {
+        Objects.requireNonNull(packId, "Pack 의 식별자는 반드시 있어야 합니다");
+        Objects.requireNonNull(asOf, "기준 날짜는 반드시 있어야 합니다");
+        String vector = vectorLiteral(query);
+        StringBuilder effective = new StringBuilder(" from document d join document_revision r on r.document_id = d.id and r.status ="
+                + " 'CONFIRMED' and r.valid_from <= ? and not exists (select 1 from document_revision n where n.document_id = d.id and"
+                + " n.status = 'CONFIRMED' and n.valid_from <= ? and n.valid_from > r.valid_from) join document_fragment f on"
+                + " f.document_id = r.document_id and f.revision_no = r.revision_no");
+        // 길이가 0 인 벡터는 코사인 거리가 없다: 견주지 않는다.
+        String embedded = " join document_embedding e on e.document_id = f.document_id and e.revision_no = f.revision_no and"
+                + " e.seq = f.seq and e.model_name = ? and vector_dims(e.embedding) = ? and vector_norm(e.embedding) > 0";
+        StringBuilder where = new StringBuilder(" where d.pack_id = ?");
+        List<Object> filter = new ArrayList<>(List.of(packId));
+        if (documentType != null) {
+            where.append(" and d.document_type = ?");
+            filter.add(documentType);
+        }
+        List<Object> counted = new ArrayList<>(List.of(asOf, asOf, modelName, query.length));
+        counted.addAll(filter);
+        Integer total = this.jdbc.queryForObject("select count(*)" + effective + embedded + where, Integer.class, counted.toArray());
+        List<Object> all = new ArrayList<>(List.of(asOf, asOf));
+        all.addAll(filter);
+        Integer fragments = this.jdbc.queryForObject("select count(*)" + effective + where + " and f.text ~ '\\S'", Integer.class,
+                all.toArray());
+        List<Object> paged = new ArrayList<>();
+        paged.add(vector);
+        paged.addAll(counted);
+        paged.add(limit);
+        paged.add(offset);
+        List<SemanticHit> hits = this.jdbc.query("select d.id, d.pack_id, d.document_type, d.document_no, d.title, d.created_at,"
+                + " d.created_by, r.revision_no, r.title as revision_title, f.seq, f.kind, f.page_no, f.locator, f.text,"
+                + " e.embedding <=> ?::vector as distance" + effective + embedded + where
+                + " order by distance, d.document_no collate \"C\", d.id collate \"C\", f.seq limit ? offset ?",
+                (row, index) -> new SemanticHit(new SearchHit(documentRow(row, index), row.getString("revision_no"),
+                        row.getString("revision_title"), fragmentRow(row, index)), 1 - row.getDouble("distance")),
+                paged.toArray());
+        int compared = total == null ? 0 : total;
+        return new SemanticPage(compared, Math.max(0, (fragments == null ? 0 : fragments) - compared), hits);
+    }
+
     /** 문서 하나를 기준 날짜로 본 것. 없으면 비어 있다. */
     public Optional<DocumentView> find(String documentId, LocalDate asOf) {
         Objects.requireNonNull(asOf, "기준 날짜는 반드시 있어야 합니다");

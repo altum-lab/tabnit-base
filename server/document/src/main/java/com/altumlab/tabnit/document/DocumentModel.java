@@ -183,11 +183,16 @@ public final class DocumentModel {
             float[] vector = new float[embedding.size()];
             for (int i = 0; i < vector.length; i++) {
                 JsonNode value = embedding.get(i);
-                if (!value.isNumber() || !Double.isFinite(value.asDouble())) {
+                if (!value.isNumber() || !Double.isFinite(value.asDouble(Double.NaN))) {
                     throw new ModelUnavailableException(ModelUnavailableException.Reason.UNREADABLE, 200,
                             "모델이 준 벡터에 수가 아닌 값이 있습니다.", null);
                 }
                 vector[i] = (float) value.asDouble();
+                // 너무 큰 수는 벡터의 값 (float)으로 옮기면 무한이 된다: 읽지 못한 답이다.
+                if (!Float.isFinite(vector[i])) {
+                    throw new ModelUnavailableException(ModelUnavailableException.Reason.UNREADABLE, 200,
+                            "모델이 준 벡터에 너무 큰 수가 있습니다.", null);
+                }
             }
             vectors[index] = vector;
         }

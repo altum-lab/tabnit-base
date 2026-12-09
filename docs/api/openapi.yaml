@@ -1580,6 +1580,21 @@ paths:
           required: false
           schema:
             type: string
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [text, semantic]
+            default: text
+          description: >-
+            찾는 방식. text (기본)는 글자로 찾는다. semantic 은 뜻으로 찾는다 (D2 AD-612): 물음 (q)을 임베딩의 모델로 벡터로
+            바꿔, 조회 시점에 유효한 개정의 조각 가운데 그 모델의 벡터가 있는 것을 **색인 없이 모두** 코사인 거리로 견준다.
+            **순서는 가까운 차례, 같으면 문서 번호, 문서의 식별자, 조각의 차례다.** 맞은 조각마다 가까움 (score)이 있고
+            맞은 자리는 없다 (matchStart 와 matchEnd 가 0 이고 snippet 은 조각의 앞 160자다). total 은 견준 조각의 수,
+            notEmbeddedCount 는 벡터가 없어 견주지 못한 조각의 수다. 물음의 글이 모델로 나간다. 모델 자리가 꺼져 있거나
+            임베딩의 모델을 정하지 않았으면 409 (DOCUMENT_MODEL_DISABLED), 모델이 답하지 않으면 502
+            (DOCUMENT_MODEL_UNAVAILABLE). 글자로 찾기는 모델이 꺼져 있어도 된다
         - $ref: '#/components/parameters/Offset'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -1597,7 +1612,11 @@ paths:
           $ref: '#/components/responses/Problem'
         '404':
           $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
         '500':
+          $ref: '#/components/responses/Problem'
+        '502':
           $ref: '#/components/responses/Problem'
   /api/v1/document-links:
     get:
@@ -1702,6 +1721,50 @@ paths:
         '409':
           $ref: '#/components/responses/Problem'
         '500':
+          $ref: '#/components/responses/Problem'
+  /api/v1/document-embeddings:
+    post:
+      operationId: embedDocuments
+      summary: 조각의 벡터를 만든다 (문서 통합)
+      description: >-
+        판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 문서 통합이 꺼져 있으면 404, 모델 자리가 꺼져 있거나 임베딩의 모델을
+        정하지 않았으면 409 (DOCUMENT_MODEL_DISABLED). **사람이 청할 때만 만든다** (확정은 모델을 기다리지 않는다). 그 Pack 의
+        확정한 개정의 조각 가운데 지금의 임베딩의 모델로 만든 벡터가 없는 것을, 한 번에 256 개까지 만든다 (문서의 식별자,
+        개정 번호, 조각의 차례의 순). 남은 수 (remainingCount)가 0 이 될 때까지 다시 청한다. 조각의 글이 모델로 나간다:
+        가릴 속성이 있는 Pack 은 설치 설정으로 열지 않았으면 409 (DOCUMENT_MODEL_SENSITIVE_BLOCKED), 열었어도 가린 값 보기
+        권한이 없으면 403 (SENSITIVE_READ_REQUIRED). 모델이 답하지 않거나 읽을 수 없는 답을 주면 502
+        (DOCUMENT_MODEL_UNAVAILABLE)이고 이번에 만든 것을 아무것도 저장하지 않는다. 모델을 바꾸면 앞의 모델의 벡터는 남고
+        찾을 때 쓰지 않는다. 감사 기록에는 모델의 이름과 수만 남는다 (D2 AD-612)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId]
+              properties:
+                packId:
+                  type: string
+      responses:
+        '200':
+          description: 만든 수와 남은 수
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEmbeddingResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '502':
           $ref: '#/components/responses/Problem'
   /api/v1/document-link-suggestions:
     post:
@@ -6160,6 +6223,24 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DocumentLink'
+    DocumentEmbeddingResult:
+      type: object
+      required: [packId, modelName, embeddedCount, remainingCount]
+      properties:
+        packId:
+          type: string
+        modelName:
+          type: string
+          description: 벡터를 만든 임베딩의 모델의 이름
+        embeddedCount:
+          type: integer
+          description: 이번에 벡터를 만든 조각의 수
+        remainingCount:
+          type: integer
+          description: 아직 그 모델의 벡터가 없는 조각의 수. 0 이 될 때까지 다시 청한다
+        dimensions:
+          type: [integer, 'null']
+          description: 이번에 만든 벡터의 차원. 만든 것이 없으면 null
     DocumentLinkSuggestionResult:
       type: object
       required: [documentId, revisionNo, revisionStatus, modelName, requestCount, acceptedCount, discardedUnknownEntity,
@@ -6393,9 +6474,12 @@ components:
         matchEnd:
           type: integer
           description: 끝나는 자리 (제외)
+        score:
+          type: [number, 'null']
+          description: 뜻으로 찾았을 때의 가까움 (1 에서 코사인 거리를 뺀 것. 1 이 가장 가깝다. 소수 여섯째 자리까지). 글자로 찾았으면 null
     DocumentSearchResult:
       type: object
-      required: [packId, asOf, q, total, offset, limit, hits]
+      required: [packId, asOf, q, mode, total, offset, limit, hits]
       properties:
         packId:
           type: string
@@ -6405,9 +6489,19 @@ components:
         q:
           type: string
           description: 찾은 글자 (앞뒤 빈칸을 뗀 것)
+        mode:
+          type: string
+          enum: [text, semantic]
+          description: 찾은 방식
+        modelName:
+          type: [string, 'null']
+          description: 뜻으로 찾을 때 쓴 임베딩의 모델의 이름. 글자로 찾았으면 null
         total:
           type: integer
-          description: 맞은 조각의 수
+          description: 맞은 조각의 수. 뜻으로 찾았으면 견준 조각의 수
+        notEmbeddedCount:
+          type: [integer, 'null']
+          description: 뜻으로 찾을 때, 그 모델의 벡터가 없어 견주지 못한 조각의 수 (벡터를 만들면 준다). 글자로 찾았으면 null
         offset:
           type: integer
         limit:

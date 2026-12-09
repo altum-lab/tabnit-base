@@ -91,7 +91,7 @@ class BackupServiceTest {
 			postgres.copyFileToContainer(MountableFile.forHostPath(file), "/tmp/in.dump");
 			// 제품과 같게 그 계정으로, 비밀번호를 주고 붙는다 (컨테이너 안의 소켓은 비밀번호 없이 받으므로 주소로 붙는다).
 			run("env", "PGPASSWORD=" + password, "pg_restore", "-h", "127.0.0.1", "-U", username, "-d", database, "--no-password",
-					"--no-owner", "--no-acl", "--exit-on-error", "--single-transaction", "/tmp/in.dump");
+					"--no-owner", "--no-acl", "--no-comments", "--exit-on-error", "--single-transaction", "/tmp/in.dump");
 		}
 
 		private static void run(String... command) throws Failure {
@@ -214,6 +214,37 @@ class BackupServiceTest {
 		// 한 번 더 복원해도 된다 (남겨 둔 것은 지워지고 새로 남는다).
 		service.restore(made.name(), made.name(), "bk-operator");
 		assertThat(users()).isEqualTo(before);
+	}
+
+	@Test
+	void 확장의_형식을_쓰는_표의_자료도_백업과_복원을_지난다() throws Exception {
+		// 문서 통합의 조각의 벡터 (카드 M-16, D2 AD-612): pgvector 확장의 형식 (vector)의 열이다. 권한 낮은 임시 계정은 확장을 켜지
+		// 못한다: 넣어 볼 데이터베이스에 앱이 먼저 켜 둔다. 값은 모두 지어낸 것이다.
+		String id = "bk-vector|절차서|PR-01";
+		jdbc.update("insert into document (id, pack_id, document_type, document_no, title, created_at, created_by) values (?, 'bk-vector',"
+				+ " '절차서', 'PR-01', '지어낸 절차서', now(), 'bk-test')", id);
+		jdbc.update("insert into document_revision (document_id, revision_no, valid_from, status, store_kind, storage_key, sha256,"
+				+ " size_bytes, file_name, registered_at, registered_by, title) values (?, '1', date '2026-02-01', 'DRAFT', 'VOLUME', 'k', ?,"
+				+ " 1, 'a.txt', now(), 'bk-test', '지어낸 절차서')", id, "0".repeat(64));
+		jdbc.update("insert into document_fragment (document_id, revision_no, seq, kind, locator, text) values (?, '1', 1, 'TEXT', '줄 1',"
+				+ " '지어낸 글')", id);
+		jdbc.update("insert into document_embedding (document_id, revision_no, seq, model_name, embedding, embedded_at) values (?, '1', 1,"
+				+ " '지어낸-모델', '[0.25,-1.5,3]'::vector, now())", id);
+		BackupService service = service(null);
+
+		BackupFiles.Entry made = service.backup("bk-operator");
+		assertThat(made.summary().counts()).containsEntry("document_embedding", 1L);
+		// 백업한 뒤에 벡터가 바뀐다.
+		jdbc.update("update document_embedding set embedding = '[9,9,9]'::vector where document_id = ?", id);
+
+		service.restore(made.name(), made.name(), "bk-operator");
+
+		assertThat(jdbc.queryForObject("select embedding::text from document_embedding where document_id = ?", String.class, id))
+			.isEqualTo("[0.25,-1.5,3]");
+		// 복원한 데이터베이스에서 그 형식의 셈이 된다 (확장이 켜져 있다).
+		assertThat(jdbc.queryForObject("select vector_dims(embedding) from document_embedding where document_id = ?", Integer.class, id))
+			.isEqualTo(3);
+		assertThat(jdbc.queryForList("select extname from pg_extension where extname = 'vector'", String.class)).containsExactly("vector");
 	}
 
 	@Test

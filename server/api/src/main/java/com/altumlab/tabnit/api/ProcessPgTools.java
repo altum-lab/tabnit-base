@@ -43,9 +43,11 @@ final class ProcessPgTools implements PgTools {
 
 	@Override
 	public void restore(String database, Path file, String username, String password) throws Failure {
-		// 주인과 권한의 문장은 넣지 않는다: 넣는 계정의 것이 된다.
+		// 주인과 권한의 문장은 넣지 않는다: 넣는 계정의 것이 된다. 설명 (comment)의 문장도 넣지 않는다: 확장의 설명은 그 확장의
+		// 주인만 달 수 있어 권한 낮은 계정으로는 실패한다 (확장은 부르는 쪽이 먼저 켜 둔다. D2 AD-612). 넣어 본 데이터베이스는
+		// 끼우지 않으므로 설명은 쓰이지 않는다.
 		run("pg_restore", List.of("--host=" + this.address.host(), "--port=" + this.address.port(), "--username=" + username,
-				"--dbname=" + database, "--no-password", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction",
+				"--dbname=" + database, "--no-password", "--no-owner", "--no-acl", "--no-comments", "--exit-on-error", "--single-transaction",
 				file.toString()), password);
 	}
 

@@ -133,7 +133,9 @@ class DocumentModelTest {
                 "{\"data\":[{\"index\":0,\"embedding\":[1,0]},{\"index\":1,\"embedding\":[1,0,0]}]}",
                 "{\"data\":[{\"index\":0,\"embedding\":[1,0]},{\"index\":0,\"embedding\":[0,1]}]}",
                 "{\"data\":[{\"index\":0,\"embedding\":[1,\"x\"]},{\"index\":1,\"embedding\":[0,1]}]}",
-                "{\"data\":[{\"index\":0,\"embedding\":[]},{\"index\":1,\"embedding\":[0,1]}]}", "{}"));
+                "{\"data\":[{\"index\":0,\"embedding\":[]},{\"index\":1,\"embedding\":[0,1]}]}",
+                // 벡터의 값으로 옮기지 못할 만큼 큰 수.
+                "{\"data\":[{\"index\":0,\"embedding\":[1e60,0]},{\"index\":1,\"embedding\":[0,1]}]}", "{}"));
         for (String one : replies) {
             this.reply = one;
             assertThatThrownBy(() -> model.embed(List.of("가", "나"))).as(one).isInstanceOfSatisfying(ModelUnavailableException.class,

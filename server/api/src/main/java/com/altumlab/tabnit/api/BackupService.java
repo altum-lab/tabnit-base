@@ -471,6 +471,24 @@ class BackupService {
 								+ " nobypassrls password '" + loaderPassword + "'");
 						sql.execute("create database " + quoted(staged) + " owner " + quoted(loader));
 					}
+					// 제품이 쓰는 확장 (pgvector)은 권한 낮은 계정이 켜지 못한다: 아무것도 넣기 전의 빈 데이터베이스에 앱의
+					// 계정으로 먼저 켜 둔다 (D2 AD-612). 백업 안의 "없으면 켠다"는 문장과 스키마 변경 파일의 같은 문장은 이미 있어
+					// 지나간다. 켜는 것은 지금 쓰는 데이터베이스에 켜져 있는 것뿐이다: 백업이 고르지 못한다.
+					List<String> extensions = new ArrayList<>();
+					try (Connection now = open(current); Statement sql = now.createStatement();
+							ResultSet found = sql.executeQuery("select extname from pg_catalog.pg_extension where extname <> 'plpgsql'"
+									+ " order by extname collate \"C\"")) {
+						while (found.next()) {
+							extensions.add(found.getString(1));
+						}
+					}
+					if (!extensions.isEmpty()) {
+						try (Connection empty = open(staged); Statement sql = empty.createStatement()) {
+							for (String extension : extensions) {
+								sql.execute("create extension if not exists " + quoted(extension));
+							}
+						}
+					}
 					this.tools.restore(staged, file, loader, loaderPassword);
 					// 여기까지는 넣은 것에 최고 권한으로 손대지 않는다: 확인도 그 계정으로 한다 (넣은 것에 심어 둔 것이 있어도
 					// 그 계정의 권한으로만 돈다).

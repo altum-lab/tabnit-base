@@ -58,3 +58,16 @@ ex:규칙-0003 a tabnit:Rule ;
     ] ;
     tabnit:actionText "지침의 점검 일정을 다시 잡는다" ;
     tabnit:dueInDays 7 .
+
+# 절차서가 새로 생기거나 바뀌면 그 절차서 자신을 다시 본다 (문서 통합의 합격 기준 6-5 가 쓴다: 문서의 개정을 확정하면 판이
+# 되고, 그 판의 변동에서 조치가 나온다). 대상이 변동 대상 자신이라 근거 경로가 비어 있다 (D2 AD-102).
+# 번호는 0004 ~ 0009 를 건너뛴다: 서버의 시험이 이 Pack 의 사본에 그 번호의 규칙을 붙여 쓴다.
+ex:규칙-0010 a tabnit:Rule ;
+    tabnit:ruleNo "0010" ;
+    rdfs:label "바뀐 절차서 다시 보기" ;
+    tabnit:priority 3 ;
+    tabnit:whenChangeKind tabnit:Added , tabnit:Changed ;
+    tabnit:appliesTo tabnit:ChangeTarget ;
+    tabnit:targetType ex:절차서 ;
+    tabnit:actionText "바뀐 절차서를 다시 본다" ;
+    tabnit:dueInDays 10 .

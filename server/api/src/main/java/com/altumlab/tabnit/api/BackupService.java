@@ -128,7 +128,38 @@ class BackupService {
 	 *
 	 * @param restarting 앱이 곧 다시 뜨는가
 	 */
-	record Restored(String name, int tables, long rows, boolean restarting) {
+	record Restored(String name, int tables, long rows, boolean restarting, OriginalsOutcome originals) {
+	}
+
+	/**
+	 * 복원하며 문서의 원문을 어떻게 했는가 (D2 AD-615).
+	 *
+	 * @param code RESTORED (곁의 묶음을 풀었다), NONE (묶음이 없고 데이터에도 문서의 원문이 적혀 있지 않다), NOT_IN_BACKUP (데이터에는
+	 *        문서의 원문이 적혀 있는데 곁에 묶음이 없다), DOCUMENTS_DISABLED (곁에 묶음이 있는데 이 설치는 문서 통합을 켜지 않아
+	 *        풀지 않았다)
+	 * @param extracted 새로 푼 원문의 수
+	 * @param present 이미 있어 건드리지 않은 원문의 수
+	 * @param recorded 복원한 데이터에 적힌 문서의 개정의 수 (원문이 있어야 하는 것)
+	 */
+	record OriginalsOutcome(String code, int extracted, int present, long recorded) {
+	}
+
+	/** 문서의 원문을 둔 곳 (문서 통합을 켠 설치에서만 있다). 있으면 백업의 곁에 원문의 묶음을 만들고 복원할 때 푼다. */
+	private volatile com.altumlab.tabnit.document.VolumeOriginalStore originals;
+
+	/** 그 백업의 곁의 원문의 묶음. 없으면 비어 있다. */
+	java.util.Optional<BackupFiles.Originals> originalsOf(String name) {
+		return this.files.originals(name);
+	}
+
+	/** 이 설치가 백업의 곁에 원문의 묶음을 만드는가 (문서 통합을 켰는가). */
+	boolean bundlesOriginals() {
+		return this.originals != null;
+	}
+
+	/** 문서의 원문을 둔 곳을 알린다 (문서 통합을 켠 설치). */
+	void originals(com.altumlab.tabnit.document.VolumeOriginalStore store) {
+		this.originals = store;
 	}
 
 	private final DataSource dataSource;
@@ -226,6 +257,12 @@ class BackupService {
 			Path summaryFile = this.files.summaryPath(name);
 			Path partial = sibling(file, BackupFiles.PARTIAL_SUFFIX);
 			Path partialSummary = sibling(summaryFile, BackupFiles.PARTIAL_SUFFIX);
+			// 문서 통합을 켠 설치: 원문의 묶음과 그 요약을 곁에 함께 만든다 (넷이 한 벌이다. 설치 스크립트와 같다).
+			com.altumlab.tabnit.document.VolumeOriginalStore store = this.originals;
+			Path bundle = this.files.originalsPath(name);
+			Path bundleSummary = this.files.originalsSummaryPath(name);
+			Path partialBundle = sibling(bundle, BackupFiles.PARTIAL_SUFFIX);
+			Path partialBundleSummary = sibling(bundleSummary, BackupFiles.PARTIAL_SUFFIX);
 			try {
 				Files.createDirectories(file.getParent());
 				TreeMap<String, Long> counts;
@@ -253,26 +290,49 @@ class BackupService {
 				BackupFiles.Summary summary = new BackupFiles.Summary(this.version, BackupFiles.sha256(partial), counts);
 				Files.writeString(partialSummary, summary.format(), StandardCharsets.UTF_8);
 				protect(partialSummary);
-				// 둘이 다 된 뒤에 이름을 준다: 곁의 파일이 없는 백업이 남지 않게 곁의 파일을 먼저 옮긴다.
+				String originalsDetail = "";
+				if (store != null) {
+					// 데이터를 뜬 뒤에 묶는다: 원문은 지워지지 않고 쌓이기만 하므로, 뜬 데이터에 적힌 원문은 모두 묶음에 들어 있다
+					// (그 사이에 올라온 원문이 더 들어 있을 수 있다: 해가 없다).
+					int bundled;
+					try (java.io.OutputStream out = new java.io.BufferedOutputStream(Files.newOutputStream(partialBundle))) {
+						bundled = store.archiveTo(out);
+					}
+					protect(partialBundle);
+					// 묶은 것을 한 번 읽어 본다: 수가 같아야 한다.
+					try (java.io.InputStream in = new java.io.BufferedInputStream(Files.newInputStream(partialBundle))) {
+						if (com.altumlab.tabnit.document.OriginalsArchive.check(in).originals() != bundled) {
+							throw new IOException("묶은 원문의 수가 다릅니다");
+						}
+					}
+					Files.writeString(partialBundleSummary, BackupFiles.Originals.format(bundled, BackupFiles.sha256(partialBundle)),
+							StandardCharsets.UTF_8);
+					protect(partialBundleSummary);
+					Files.move(partialBundleSummary, bundleSummary, StandardCopyOption.ATOMIC_MOVE);
+					Files.move(partialBundle, bundle, StandardCopyOption.ATOMIC_MOVE);
+					originalsDetail = "; originals=" + bundled;
+				}
+				// 다 된 뒤에 이름을 준다: 곁의 파일이 없는 백업이 남지 않게 곁의 파일을 먼저 옮긴다.
 				Files.move(partialSummary, summaryFile, StandardCopyOption.ATOMIC_MOVE);
 				Files.move(partial, file, StandardCopyOption.ATOMIC_MOVE);
 				try {
 					record(this.audit, actor, "backup", target, AuditOutcome.SUCCESS,
-							"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256(), started);
+							"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256() + originalsDetail,
+							started);
 				}
 				catch (RuntimeException e) {
 					// 성공의 줄을 남기지 못했다: 뜬 파일을 남기지 않는다 (아래의 답 "아무것도 남기지 않았습니다"와 맞춘다).
-					remove(file, summaryFile);
+					remove(file, summaryFile, bundle, bundleSummary);
 					throw e;
 				}
 				return this.files.find(name).orElseThrow(() -> new IllegalStateException("방금 뜬 백업을 읽지 못했습니다"));
 			}
 			catch (PgTools.Failure | SQLException | IOException | RuntimeException e) {
 				log.error("백업 {} 을(를) 뜨지 못했습니다.", name, e);
-				remove(partial, partialSummary);
+				remove(partial, partialSummary, partialBundle, partialBundleSummary);
 				// 곁의 파일만 옮겨지고 끝난 것도 지운다.
 				if (!Files.exists(file)) {
-					remove(summaryFile);
+					remove(summaryFile, bundle, bundleSummary);
 				}
 				recordFailure(this.audit, actor, "backup", target, "dumpFailed", started);
 				throw new Refused("BACKUP_FAILED", null, "백업하지 못했습니다. 아무것도 남기지 않았습니다. 서버의 디스크의 빈 곳과 데이터베이스의"
@@ -435,6 +495,15 @@ class BackupService {
 			BackupFiles.Summary summary = entry.summary();
 			Path file = this.files.path(name);
 			String target = "file=" + name;
+			// 곁의 원문의 묶음: 묶음과 요약은 한 벌이다. 하나만 있거나 요약을 읽지 못하면 복원하지 않는다 (설치 스크립트와 같다).
+			BackupFiles.Originals bundle = this.files.originals(name).orElse(null);
+			if (bundle != null && bundle.problem() != null) {
+				recordFailure(this.audit, actor, "restore", target, "BACKUP_NOT_RESTORABLE", null);
+				throw new Refused("BACKUP_NOT_RESTORABLE", "name", "이 백업은 복원할 수 없습니다: 곁의 문서의 원문의 묶음 (.originals.tar)과"
+						+ " 그 요약 (.originals.summary)이 한 벌이 아니거나 요약의 꼴이 틀렸습니다. 백업할 때 함께 만든 파일을 같은 폴더에"
+						+ " 두세요.");
+			}
+			OriginalsOutcome[] restoredOriginals = { null };
 			this.restoring.set(true);
 			// 새 요청과 예약 수집을 받지 않고, 이미 돌고 있는 것이 끝나기를 기다린다: 끼우는 사이에 쓴 것은 말없이 사라진다.
 			// 남아도 되는 하나는 이 복원의 요청 자신이다. 한도 안에 끝나지 않으면 복원하지 않는다.
@@ -460,6 +529,23 @@ class BackupService {
 				try {
 					if (!BackupFiles.sha256(file).equals(summary.sha256())) {
 						throw new Stop("restoreFailed", "백업 파일이 상했습니다 (.summary 에 적힌 지문과 다릅니다).");
+					}
+					if (bundle != null) {
+						// 묶음의 지문과 꼴을 본다: 상했거나 풀어서는 안 되는 것 (링크 따위)이 들어 있으면 아무것도 바꾸지 않는다.
+						Path bundleFile = this.files.originalsPath(name);
+						if (!BackupFiles.sha256(bundleFile).equals(bundle.sha256())) {
+							throw new Stop("originalsInvalid", "원문의 묶음이 상했습니다 (.originals.summary 에 적힌 지문과 다릅니다).");
+						}
+						try (java.io.InputStream in = new java.io.BufferedInputStream(Files.newInputStream(bundleFile))) {
+							// 요약의 수는 묶음에 든 보통 파일 모두의 수다 (설치 스크립트는 원문의 꼴이 아닌 파일도 센다).
+							if (com.altumlab.tabnit.document.OriginalsArchive.check(in).files() != bundle.files()) {
+								throw new Stop("originalsInvalid", "원문의 묶음에 든 원문의 수가 요약에 적힌 것과 다릅니다.");
+							}
+						}
+						catch (IOException e) {
+							log.error("백업 {} 의 원문의 묶음을 읽지 못했습니다.", name, e);
+							throw new Stop("originalsInvalid", "원문의 묶음을 읽지 못했습니다 (꼴이 틀렸거나 풀 수 없는 것이 들어 있습니다).");
+						}
 					}
 					try (Connection maintenance = open("postgres"); Statement sql = maintenance.createStatement()) {
 						dropDatabase(sql, staged);
@@ -576,12 +662,44 @@ class BackupService {
 						dropDatabase(sql, staged);
 						dropLoader(sql, loader);
 					}
+					// 문서의 원문: 바꿔 끼우기 전에 푼다. 풀지 못하면 복원하지 않는다 (데이터만 돌아오고 원문이 없는 상태를 만들지
+					// 않는다). 푸는 것은 없는 파일을 더할 뿐이다: 그 뒤에 끼우지 못해도 쓰던 것에 해가 없다.
+					long recorded;
+					try (Connection restored = open(reference); Statement sql = restored.createStatement();
+							// 서버의 폴더에 원문을 둔 개정의 수다 (설치 스크립트가 세는 것과 같다).
+							ResultSet counted = sql.executeQuery("select count(*) from public.document_revision where store_kind = 'VOLUME'")) {
+						counted.next();
+						recorded = counted.getLong(1);
+					}
+					com.altumlab.tabnit.document.VolumeOriginalStore store = this.originals;
+					if (bundle == null) {
+						restoredOriginals[0] = new OriginalsOutcome(recorded == 0 ? "NONE" : "NOT_IN_BACKUP", 0, 0, recorded);
+					}
+					else if (store == null) {
+						restoredOriginals[0] = new OriginalsOutcome("DOCUMENTS_DISABLED", 0, 0, recorded);
+					}
+					else {
+						reason = "originalsFailed";
+						try (java.io.InputStream in = new java.io.BufferedInputStream(Files.newInputStream(this.files.originalsPath(name)))) {
+							com.altumlab.tabnit.document.OriginalsArchive.Extracted extracted = store.restoreFrom(in);
+							restoredOriginals[0] = new OriginalsOutcome("RESTORED", extracted.extracted(), extracted.present(), recorded);
+						}
+						catch (IOException e) {
+							log.error("백업 {} 의 원문을 풀지 못했습니다.", name, e);
+							throw new Stop("originalsFailed", "문서의 원문을 원문 폴더에 풀지 못했습니다: 서버의 디스크의 빈 곳과 원문 폴더의"
+									+ " 권한을 확인하세요.");
+						}
+					}
+					reason = "restoreFailed";
 					// 복원한 것을 그 안의 감사 기록에 남긴다.
 					try (Connection restored = open(reference)) {
 						AuditLog inside = this.audit.on(new SingleConnectionDataSource(restored, true));
 						long started = record(inside, actor, "restore", target, AuditOutcome.STARTED, null, null);
+						OriginalsOutcome outcome = restoredOriginals[0];
 						record(inside, actor, "restore", target, AuditOutcome.SUCCESS,
-								"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256(), started);
+								"tables=" + summary.tables() + "; rows=" + summary.rows() + "; sha256=" + summary.sha256() + "; originals="
+										+ outcome.code() + "/" + outcome.extracted() + "/" + outcome.present(),
+								started);
 					}
 					reason = "swapFailed";
 					swap(current, reference, kept);
@@ -611,7 +729,7 @@ class BackupService {
 					keepRefusing = true;
 					this.afterRestore.run();
 				}
-				return new Restored(name, summary.tables(), summary.rows(), this.afterRestore != null);
+				return new Restored(name, summary.tables(), summary.rows(), this.afterRestore != null, restoredOriginals[0]);
 			}
 			finally {
 				if (!keepRefusing) {

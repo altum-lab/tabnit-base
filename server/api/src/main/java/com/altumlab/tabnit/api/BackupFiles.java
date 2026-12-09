@@ -156,6 +156,72 @@ final class BackupFiles {
 	record Entry(String name, long sizeBytes, Instant modifiedAt, Summary summary, String problem) {
 	}
 
+	/** 곁의 원문의 묶음과 그 요약의 꼬리 (설치 스크립트가 만드는 것과 같다. D2 AD-606, AD-615). */
+	static final String ORIGINALS_SUFFIX = ".originals.tar";
+
+	static final String ORIGINALS_SUMMARY_SUFFIX = ".originals.summary";
+
+	private static final Pattern ORIGINALS_SUMMARY = Pattern.compile("files=(\\d{1,9})\nsha256=([0-9a-f]{64})\n?");
+
+	/**
+	 * 백업 파일의 곁의 문서의 원문의 묶음.
+	 *
+	 * @param files 묶음에 든 원문의 수 (요약에 적힌 것). 읽지 못했으면 null
+	 * @param sha256 묶음의 지문 (요약에 적힌 것). 읽지 못했으면 null
+	 * @param problem 쓸 수 없는 까닭: ORIGINALS_INCOMPLETE (묶음과 요약 가운데 하나만 있다), ORIGINALS_INVALID (요약의 꼴이
+	 *        틀렸다). 없으면 null
+	 */
+	record Originals(Integer files, String sha256, String problem) {
+
+		/** 요약의 글: 설치 스크립트의 것과 같다. */
+		static String format(int files, String sha256) {
+			return "files=" + files + "\nsha256=" + sha256 + "\n";
+		}
+	}
+
+	/** 그 백업의 곁의 원문의 묶음의 자리. */
+	Path originalsPath(String name) {
+		Path file = path(name);
+		return file.resolveSibling(file.getFileName() + ORIGINALS_SUFFIX);
+	}
+
+	Path originalsSummaryPath(String name) {
+		Path file = path(name);
+		return file.resolveSibling(file.getFileName() + ORIGINALS_SUMMARY_SUFFIX);
+	}
+
+	/** 그 백업의 곁의 원문의 묶음. 묶음도 요약도 없으면 비어 있다 (원문 없이 뜬 백업이다). */
+	Optional<Originals> originals(String name) {
+		Path bundle = originalsPath(name);
+		Path summaryFile = originalsSummaryPath(name);
+		boolean hasBundle = Files.isRegularFile(bundle, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+		boolean hasSummary = Files.isRegularFile(summaryFile, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+		if (!hasBundle && !hasSummary) {
+			return Optional.empty();
+		}
+		if (!hasBundle || !hasSummary) {
+			return Optional.of(new Originals(null, null, "ORIGINALS_INCOMPLETE"));
+		}
+		try {
+			if (Files.size(summaryFile) > 1024) {
+				return Optional.of(new Originals(null, null, "ORIGINALS_INVALID"));
+			}
+			java.util.regex.Matcher read = ORIGINALS_SUMMARY.matcher(Files.readString(summaryFile, StandardCharsets.UTF_8));
+			return Optional.of(read.matches() ? new Originals(Integer.valueOf(read.group(1)), read.group(2), null)
+					: new Originals(null, null, "ORIGINALS_INVALID"));
+		}
+		catch (java.nio.charset.MalformedInputException | java.nio.file.AccessDeniedException e) {
+			return Optional.of(new Originals(null, null, "ORIGINALS_INVALID"));
+		}
+		catch (java.nio.file.NoSuchFileException e) {
+			// 보는 사이에 요약이 없어졌다.
+			return Optional.of(new Originals(null, null, "ORIGINALS_INCOMPLETE"));
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException("원문의 묶음의 요약을 읽지 못했습니다: " + name, e);
+		}
+	}
+
 	/** 폴더를 정했는가. */
 	boolean configured() {
 		return this.dir.isPresent();

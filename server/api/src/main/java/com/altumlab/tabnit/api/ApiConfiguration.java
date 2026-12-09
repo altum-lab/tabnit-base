@@ -370,7 +370,8 @@ class ApiConfiguration implements WebMvcConfigurer {
 	BackupService backupService(DataSource dataSource, com.altumlab.tabnit.common.AuditLog audit, Clock clock, ZoneId installationZone,
 			BackupFiles files, BackupsController.BackupSettings settings, org.springframework.beans.factory.ObjectProvider<PgTools> given,
 			@Value("${tabnit.backups.pg-bin-dir:}") String binDir, @Value("${tabnit.backups.tool-timeout:30m}") java.time.Duration toolTimeout,
-			@Value("${tabnit.version:}") String version, org.springframework.context.ConfigurableApplicationContext context) {
+			@Value("${tabnit.version:}") String version, org.springframework.context.ConfigurableApplicationContext context,
+			DocumentIntegration documents) {
 		BackupService.Address address = null;
 		if (files.configured() && dataSource instanceof com.zaxxer.hikari.HikariDataSource pool) {
 			try {
@@ -398,8 +399,11 @@ class ApiConfiguration implements WebMvcConfigurer {
 			exit.setDaemon(false);
 			exit.start();
 		};
-		return new BackupService(dataSource, address, files, tools, audit, clock, installationZone, version,
+		BackupService service = new BackupService(dataSource, address, files, tools, audit, clock, installationZone, version,
 				settings.maxUploadBytes(), afterRestore);
+		// 문서 통합을 켠 설치: 화면의 백업이 원문의 묶음을 곁에 만들고 화면의 복원이 푼다 (D2 AD-615).
+		service.originals(documents.originals());
+		return service;
 	}
 
 	@Bean
@@ -549,8 +553,9 @@ class ApiConfiguration implements WebMvcConfigurer {
 			throw new IllegalStateException("문서 통합을 켰는데 (tabnit.documents.enabled) 원문을 둘 폴더가 없습니다."
 					+ " 설치 설정 tabnit.documents.volume-dir (환경 변수 TABNIT_DOCUMENTS_VOLUME_DIR)에 폴더의 경로를 적으세요.");
 		}
-		return new DocumentIntegration(true, new com.altumlab.tabnit.document.Documents(dataSource,
-				new com.altumlab.tabnit.document.VolumeOriginalStore(java.nio.file.Path.of(volumeDir.strip()))));
+		com.altumlab.tabnit.document.VolumeOriginalStore originals = new com.altumlab.tabnit.document.VolumeOriginalStore(
+				java.nio.file.Path.of(volumeDir.strip()));
+		return new DocumentIntegration(true, new com.altumlab.tabnit.document.Documents(dataSource, originals), originals);
 	}
 
 	/**

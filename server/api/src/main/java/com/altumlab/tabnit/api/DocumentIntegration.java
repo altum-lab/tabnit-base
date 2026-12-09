@@ -10,11 +10,11 @@ import com.altumlab.tabnit.document.Documents;
  *
  * @param documents 켜져 있을 때의 문서의 저장소. 꺼져 있으면 null
  */
-record DocumentIntegration(boolean enabled, Documents documents) {
+record DocumentIntegration(boolean enabled, Documents documents, com.altumlab.tabnit.document.VolumeOriginalStore originals) {
 
 	/** 꺼져 있는 것. */
 	static DocumentIntegration off() {
-		return new DocumentIntegration(false, null);
+		return new DocumentIntegration(false, null, null);
 	}
 
 	/**

@@ -59,36 +59,46 @@ class BackupsController {
 
 	/** 규격의 Backup. */
 	record Item(String name, long sizeBytes, Instant modifiedAt, String version, String sha256, Integer tables, Long rows,
-			boolean restorable, String problem) {
+			boolean restorable, String problem, Integer originalFiles) {
 
-		static Item of(BackupFiles.Entry entry) {
+		/**
+		 * @param originals 곁의 문서의 원문의 묶음. 없으면 null (원문 없이 뜬 백업이다)
+		 */
+		static Item of(BackupFiles.Entry entry, BackupFiles.Originals originals) {
 			BackupFiles.Summary summary = entry.summary();
+			// 원문의 묶음과 그 요약이 한 벌이 아니면 복원하지 못한다: 그 까닭을 알린다 (곁의 파일의 문제가 먼저다).
+			String problem = entry.problem() != null || originals == null ? entry.problem() : originals.problem();
 			return new Item(entry.name(), entry.sizeBytes(), entry.modifiedAt(), summary == null ? null : summary.version(),
 					summary == null ? null : summary.sha256(), summary == null ? null : summary.tables(),
-					summary == null ? null : summary.rows(), summary != null, entry.problem());
+					summary == null ? null : summary.rows(), summary != null && problem == null, problem,
+					originals == null ? null : originals.files());
 		}
 	}
 
+	private Item item(BackupFiles.Entry entry) {
+		return Item.of(entry, this.backups.originalsOf(entry.name()).orElse(null));
+	}
+
 	/** 규격의 BackupList. 순서는 서비스가 준 그대로다. */
-	record ListResponse(boolean enabled, boolean restoresRestart, long maxUploadBytes, List<Item> backups) {
+	record ListResponse(boolean enabled, boolean restoresRestart, long maxUploadBytes, boolean bundlesOriginals, List<Item> backups) {
 	}
 
 	/** 규격의 BackupRestoreResult. */
-	record RestoreResponse(String name, int tables, long rows, boolean restarting) {
+	record RestoreResponse(String name, int tables, long rows, boolean restarting, BackupService.OriginalsOutcome originals) {
 	}
 
 	@GetMapping(PATH)
 	@Audited(action = "listBackups")
 	ListResponse list() {
-		return new ListResponse(this.backups.enabled(), this.restoresRestart, this.maxUploadBytes,
-				this.backups.list().stream().map(Item::of).toList());
+		return new ListResponse(this.backups.enabled(), this.restoresRestart, this.maxUploadBytes, this.backups.bundlesOriginals(),
+				this.backups.list().stream().map(this::item).toList());
 	}
 
 	@PostMapping(PATH)
 	@NotAudited(reason = "백업의 시작과 결과의 줄을 서비스가 직접 남긴다 (action 은 backup. 시작의 줄이 백업에 담겨야 한다, D2 AD-564)")
 	Item create(Authentication authentication) {
 		try {
-			return Item.of(this.backups.backup(me(authentication)));
+			return item(this.backups.backup(me(authentication)));
 		}
 		catch (BackupService.Refused e) {
 			throw problem(e);
@@ -158,7 +168,7 @@ class BackupsController {
 	Item upload(@RequestParam(required = false) String name, HttpServletRequest request, Authentication authentication)
 			throws IOException {
 		try {
-			return Item.of(this.backups.acceptDump(name, request.getInputStream(), me(authentication)));
+			return item(this.backups.acceptDump(name, request.getInputStream(), me(authentication)));
 		}
 		catch (BackupService.Refused e) {
 			throw problem(e);
@@ -175,7 +185,7 @@ class BackupsController {
 		String confirm = body.get("confirmName") instanceof String given ? given : null;
 		try {
 			BackupService.Restored done = this.backups.restore(name, confirm, me(authentication));
-			return new RestoreResponse(done.name(), done.tables(), done.rows(), done.restarting());
+			return new RestoreResponse(done.name(), done.tables(), done.rows(), done.restarting(), done.originals());
 		}
 		catch (BackupService.Refused e) {
 			throw problem(e);

@@ -333,8 +333,8 @@ public class Documents {
         return new DocumentPage(total == null ? 0 : total, views);
     }
 
-    /** 검색에서 맞은 조각 하나: 어느 문서의 어느 개정의 어느 조각인가. */
-    public record SearchHit(Document document, String revisionNo, DocumentFragment fragment) {
+    /** 검색에서 맞은 조각 하나: 어느 문서의 어느 개정의 어느 조각인가. 제목은 그 개정의 것이다. */
+    public record SearchHit(Document document, String revisionNo, String revisionTitle, DocumentFragment fragment) {
     }
 
     /** 검색의 한 쪽. 순서는 문서 번호의 글자 코드 순, 같으면 문서의 식별자, 그 안은 조각의 차례다. */
@@ -374,7 +374,9 @@ public class Documents {
                 + " n.status = 'CONFIRMED' and n.valid_from <= ? and n.valid_from > r.valid_from) join document_fragment f on"
                 + " f.document_id = r.document_id and f.revision_no = r.revision_no where d.pack_id = ? and"
                 + " position(? in lower(f.text collate \"C\")) > 0");
-        List<Object> arguments = new ArrayList<>(List.of(asOf, asOf, packId, lowerAscii(text)));
+        // 조각의 글은 한 꼴 (NFC)로 적혀 있다: 찾을 글자도 맞춘다.
+        List<Object> arguments = new ArrayList<>(List.of(asOf, asOf, packId,
+                lowerAscii(java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC))));
         if (documentType != null) {
             from.append(" and d.document_type = ?");
             arguments.add(documentType);
@@ -384,9 +386,10 @@ public class Documents {
         paged.add(limit);
         paged.add(offset);
         List<SearchHit> hits = this.jdbc.query("select d.id, d.pack_id, d.document_type, d.document_no, d.title, d.created_at, d.created_by,"
-                + " r.revision_no, f.seq, f.kind, f.page_no, f.locator, f.text" + from + " order by d.document_no collate \"C\","
+                + " r.revision_no, r.title as revision_title, f.seq, f.kind, f.page_no, f.locator, f.text" + from + " order by d.document_no collate \"C\","
                 + " d.id collate \"C\", f.seq limit ? offset ?",
-                (row, index) -> new SearchHit(documentRow(row, index), row.getString("revision_no"), fragmentRow(row, index)), paged.toArray());
+                (row, index) -> new SearchHit(documentRow(row, index), row.getString("revision_no"), row.getString("revision_title"),
+                        fragmentRow(row, index)), paged.toArray());
         return new SearchPage(total == null ? 0 : total, hits);
     }
 

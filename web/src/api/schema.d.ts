@@ -2735,7 +2735,7 @@ export interface components {
             documentType: string;
             documentNo: string;
             title: string;
-            /** @description 조회 시점에 유효한 개정 */
+            /** @description 조회 시점에 유효한 개정. title 은 그 개정의 제목이다 */
             revisionNo: string;
             fragmentSeq: number;
             /** @enum {string} */

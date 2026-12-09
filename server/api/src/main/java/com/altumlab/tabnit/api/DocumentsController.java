@@ -139,13 +139,14 @@ class DocumentsController {
 	}
 
 	/** 그 문서의 그 날의 연결과 낡았는가를 읽는다. 선언은 Pack 마다 한 번 읽어 넘긴다. */
-	private Seen seen(Documents documents, DocumentView view, LocalDate asOf, List<DocumentBinding> bindings) {
+	private Seen seen(Documents documents, DocumentView view, LocalDate asOf, List<DocumentBinding> bindings,
+			DocumentStaleness.Read read) {
 		List<String> linked = documents.linkedEntities(view.document().id(), asOf);
-		return new Seen(view, linked, this.staleness.reasons(view.document(), view.effective(), linked, bindings, asOf));
+		return new Seen(view, linked, this.staleness.reasons(view.document(), view.effective(), linked, bindings, asOf, read));
 	}
 
 	private Detail detail(Documents documents, LocalDate asOf, DocumentView view) {
-		Seen seen = seen(documents, view, asOf, documents.bindings(view.document().packId()));
+		Seen seen = seen(documents, view, asOf, documents.bindings(view.document().packId()), new DocumentStaleness.Read());
 		// 연결의 근거 위치는 그 날 유효한 개정의 확정된 제안에서 읽는다. 차례는 개체의 식별자 순이다.
 		List<Linked> links = new ArrayList<>();
 		if (view.effective() != null && !seen.linked().isEmpty()) {
@@ -205,10 +206,12 @@ class DocumentsController {
 		}
 		PageRequest page = PageRequest.of(offset, limit);
 		List<DocumentBinding> bindings = documents.bindings(pack);
+		// 한 요청 안에서는 같은 개체의 같은 날부터의 값과 관계를 한 번만 읽는다 (문서 여럿이 같은 개체를 가리킨다).
+		DocumentStaleness.Read read = new DocumentStaleness.Read();
 		if (stale == null || stale.isEmpty()) {
 			DocumentPage found = documents.list(pack, date, blankToNull(documentType), blankToNull(q), page.offset(), page.limit());
 			return new ListResponse(pack, date.toString(), found.total(), page.offset(), page.limit(),
-					found.documents().stream().map(view -> seen(documents, view, date, bindings).item()).toList());
+					found.documents().stream().map(view -> seen(documents, view, date, bindings, read).item()).toList());
 		}
 		// 낡았는가로 거를 때는 그 Pack 의 (다른 조건에 맞는) 문서를 모두 보고 나서 나눈다: 낡았는가는 엔진의 자료에서 나온다.
 		boolean wanted = stale.equals("true");
@@ -216,7 +219,7 @@ class DocumentsController {
 		for (int from = 0;; from += STALE_SCAN) {
 			DocumentPage part = documents.list(pack, date, blankToNull(documentType), blankToNull(q), from, STALE_SCAN);
 			for (DocumentView view : part.documents()) {
-				Item item = seen(documents, view, date, bindings).item();
+				Item item = seen(documents, view, date, bindings, read).item();
 				if (item.stale() == wanted) {
 					matching.add(item);
 				}
@@ -267,7 +270,7 @@ class DocumentsController {
 		LocalDate date = asOf(asOf);
 		PageRequest page = PageRequest.of(offset, limit);
 		Documents.SearchPage found = documents.search(pack, date, blankToNull(documentType), text, page.offset(), page.limit());
-		String wanted = Documents.lowerAscii(text);
+		String wanted = Documents.lowerAscii(java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC));
 		List<SearchHit> hits = new ArrayList<>();
 		for (Documents.SearchHit hit : found.hits()) {
 			String body = hit.fragment().text();
@@ -282,8 +285,9 @@ class DocumentsController {
 			if (to < body.length() && Character.isLowSurrogate(body.charAt(to))) {
 				to++;
 			}
-			hits.add(new SearchHit(hit.document().id(), hit.document().documentType(), hit.document().documentNo(), hit.document().title(),
-					hit.revisionNo(), hit.fragment().seq(), hit.fragment().kind().name(), hit.fragment().pageNo(), hit.fragment().locator(),
+			hits.add(new SearchHit(hit.document().id(), hit.document().documentType(), hit.document().documentNo(),
+					// 제목은 조회 시점에 유효한 그 개정의 것이다 (문서의 제목은 마지막으로 올린 개정의 것이다).
+					hit.revisionTitle(), hit.revisionNo(), hit.fragment().seq(), hit.fragment().kind().name(), hit.fragment().pageNo(), hit.fragment().locator(),
 					body.substring(from, to), from, at, end));
 		}
 		return new SearchResponse(pack, date.toString(), text, found.total(), page.offset(), page.limit(), hits);

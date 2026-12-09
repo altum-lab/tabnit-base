@@ -48,23 +48,47 @@ final class DocumentStaleness {
 		.thenComparing(Reason::name).thenComparing(Reason::kind).thenComparing(Reason::change);
 
 	/**
+	 * 한 요청 안에서 읽은 것: 개체와 날마다 그 날부터 유효한 값과 관계. 문서 여럿이 같은 개체를 가리킬 때 다시 읽지 않는다.
+	 * 요청마다 새로 만든다 (요청 사이에 두지 않는다: 자료가 바뀐다).
+	 */
+	static final class Read {
+
+		private final java.util.Map<String, List<AttributeValue>> values = new java.util.HashMap<>();
+
+		private final java.util.Map<String, List<Relation>> relations = new java.util.HashMap<>();
+	}
+
+	/**
 	 * @param effective 조회 시점에 유효한 개정. 없으면 null (낡을 것이 없다)
 	 * @param linked 그 날 유효한 연결이 가리키는 개체들
 	 * @param bindings 그 Pack 의 문서 통합의 선언. 문서가 개체를 가리키는 관계는 세지 않는다 (그것이 바뀐 것은 문서가 바뀐 것이다)
+	 * @param read 이 요청에서 읽은 것
 	 * @return 근거. 없으면 낡지 않았다. 겹치는 것은 하나로 한다
 	 */
-	List<Reason> reasons(Document document, DocumentRevision effective, List<String> linked, List<DocumentBinding> bindings, LocalDate asOf) {
+	List<Reason> reasons(Document document, DocumentRevision effective, List<String> linked, List<DocumentBinding> bindings, LocalDate asOf,
+			Read read) {
 		if (effective == null || linked.isEmpty() || !asOf.isAfter(effective.validFrom())) {
 			return List.of();
 		}
 		LocalDate from = effective.validFrom();
 		TreeSet<Reason> found = new TreeSet<>(ORDER);
 		// 개정의 유효 시작일부터 하루라도 유효한 것을 읽어, 시작일이나 종료일이 그 날 뒤이고 조회 시점과 같거나 앞인 것을 고른다.
-		for (AttributeValue value : this.values.valuesInEffectFrom(linked, from)) {
-			add(found, value.period(), from, asOf, value.entityId(), "ATTRIBUTE", value.attributeName());
+		// 아직 읽지 않은 개체의 값은 한 번에 읽는다.
+		List<String> unread = linked.stream().filter(entityId -> !read.values.containsKey(entityId + "\n" + from)).toList();
+		if (!unread.isEmpty()) {
+			for (String entityId : unread) {
+				read.values.put(entityId + "\n" + from, new ArrayList<>());
+			}
+			for (AttributeValue value : this.values.valuesInEffectFrom(unread, from)) {
+				read.values.get(value.entityId() + "\n" + from).add(value);
+			}
 		}
 		for (String entityId : linked) {
-			for (Relation relation : this.relations.relationsInEffectFrom(entityId, from)) {
+			for (AttributeValue value : read.values.get(entityId + "\n" + from)) {
+				add(found, value.period(), from, asOf, value.entityId(), "ATTRIBUTE", value.attributeName());
+			}
+			for (Relation relation : read.relations.computeIfAbsent(entityId + "\n" + from,
+					ignored -> this.relations.relationsInEffectFrom(entityId, from))) {
 				if (!fromDocuments(relation, document.packId(), bindings)) {
 					add(found, relation.period(), from, asOf, entityId, "RELATION", relation.relationType());
 				}

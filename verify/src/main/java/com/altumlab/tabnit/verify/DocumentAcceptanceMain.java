@@ -423,6 +423,30 @@ public final class DocumentAcceptanceMain {
                 return compare(http.postJson(resolve(text(body, "path"), packId), json(resolved(map(body.get("json")), packId))),
                         expectedStatus, expect, packId);
             }
+            case "document-mcp-same" -> {
+                // 앞 판 (2025-11-25)의 도구 부르기로 묻고, 같은 사람이 API 에 물은 답과 견준다.
+                Map<String, Object> message = new LinkedHashMap<>();
+                message.put("jsonrpc", "2.0");
+                message.put("id", 1);
+                message.put("method", "tools/call");
+                message.put("params", Map.of("name", text(body, "tool"), "arguments", resolved(map(body.get("arguments")), packId)));
+                Product.Reply called = http.postJson("/api/v1/mcp", json(message));
+                Product.Reply asked = http.get(address(body, packId));
+                if (called.status() != 200 || asked.status() != 200) {
+                    return AcceptanceChecks.Outcome.fail("MCP 는 HTTP " + called.status() + ", API 는 HTTP " + asked.status() + " (둘 다 200 이어야 한다)");
+                }
+                Object structured = at(called.body(), "result.structuredContent");
+                if (!Boolean.FALSE.equals(at(called.body(), "result.isError")) || structured == null) {
+                    return AcceptanceChecks.Outcome.fail("도구의 답이 오류이거나 구조가 있는 내용이 없습니다: " + called.body());
+                }
+                // 견줄 것이 비어 있지 않은지도 본다 (expect).
+                AcceptanceChecks.Outcome expected = compare(asked, 200, expect, packId);
+                if (!expected.passed()) {
+                    return expected;
+                }
+                return json(structured).equals(json(asked.body())) ? AcceptanceChecks.Outcome.pass()
+                        : AcceptanceChecks.Outcome.fail("도구의 답이 API 의 답과 다릅니다. 도구: " + json(structured) + " API: " + json(asked.body()));
+            }
             case "document-model-test" -> {
                 return compare(http.postJson("/api/v1/document-model-tests", "{}"), expectedStatus, expect, packId);
             }

@@ -597,6 +597,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * MCP 서버 (문서 통합). 밖의 에이전트가 문서와 영향을 읽는다
+         * @description 보기 권한 (READ)이 있어야 부른다 (토큰이나 로그인). 문서 통합이 꺼져 있으면 404 (DOCUMENTS_DISABLED). MCP (Model Context Protocol)의 Streamable HTTP 다: 본문은 JSON-RPC 2.0 의 메시지 하나이고 (묶음은 받지 않는다) 답도 JSON 이다 (이 규격의 Problem 이 아니다. 인증과 권한의 오류만 Problem 이다). **읽는 도구만 있다: 바꾸는 도구가 없다.** 상태를 두지 않는다 (세션이 없고 서버가 먼저 보내는 것이 없다: GET 과 DELETE 는 405). 모델을 부르지 않는다. 규격의 두 판을 받는다 (D2 AD-613): **2026-07-28** (요청마다 params._meta 에 io.modelcontextprotocol/protocolVersion 과 clientCapabilities, 머리에 MCP-Protocol-Version, Mcp-Method, tools/call 에는 Mcp-Name. 방법은 server/discover, tools/list, tools/call)과 **2025-11-25** (initialize, ping, tools/list, tools/call. 알림은 202). 요청에 그 _meta 의 판이 있으면 새 판으로 받는다. 도구는 list_documents, get_document, search_documents (글자로만), list_document_links, get_entity_impact 다: 인자는 그 API 의 물음의 값과 같고, 답의 structuredContent 는 같은 조회 시점의 그 API 의 답과 같다 (가림과 권한의 규칙도 같다). 그 API 가 거부하는 것 (없는 문서, 틀린 값, 가린 값 보기 권한)은 도구의 오류 (isError)다. 주고받기의 오류는 JSON-RPC 의 오류다 (-32700, -32600, -32601, -32602, -32603, 새 판의 -32020 과 -32022). Origin 머리가 있고 이 서버의 주소가 아니면 403. 부를 때마다 감사 기록에 남는다 (방법, 도구, 판. 인자의 글은 남기지 않는다)
+         */
+        post: operations["callMcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/document-embeddings": {
         parameters: {
             query?: never;
@@ -6540,6 +6560,74 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
+        };
+    };
+    callMcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description JSON-RPC 의 답 (결과나 오류) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description 알림을 받았다 (본문 없음) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 읽지 못하는 본문, 꼴이 틀린 요청, 새 판의 머리나 판이 틀린 요청 (JSON-RPC 의 오류) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["Problem"];
+            /** @description 보기 권한이 없다 (Problem). Origin 이 이 서버의 주소가 아니다 (JSON-RPC 의 오류) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description 문서 통합이 꺼져 있다 (Problem). 새 판에서 모르는 방법 (JSON-RPC 의 오류) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description 도구를 부르다 난 오류 (새 판의 JSON-RPC 의 오류 -32603) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
         };
     };
     embedDocuments: {

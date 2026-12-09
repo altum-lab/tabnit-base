@@ -80,6 +80,8 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             Map.entry("document-upload", List.of("upload", "file", "expectStatus")),
             // expectModelCalls 가 있어야 한다. 빈 목록 (호출이 없다)이 정답일 수 있어 여기서는 보지 않고 실행기가 본다.
             Map.entry("document-model-calls", List.of()),
+            // MCP 의 도구의 답 (구조가 있는 내용)이 같은 물음의 API 의 답과 같은가 (기능 6-7).
+            Map.entry("document-mcp-same", List.of("tool", "arguments", "path")),
             // 모델 자리의 연결 시험 (본문이 없는 주소다).
             Map.entry("document-model-test", List.of("expectStatus")),
             // 저장된 것을 바꾸는 확인의 뒤에, 적힌 차례에서 다시 읽는다 (document-get 은 바꾸는 확인보다 먼저 돈다).

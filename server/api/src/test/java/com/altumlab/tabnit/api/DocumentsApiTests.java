@@ -990,4 +990,249 @@ class DocumentsApiTests {
 		this.mvc.perform(get("/api/v1/document-file").param("documentId", packId + "|절차서|PR-01").param("revisionNo", "1").with(READER))
 			.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DOCUMENT_FILE_MISSING"));
 	}
+
+	// ── MCP 서버 (기능 6-7, 카드 M-17, D2 AD-613) ─────────────────────────────
+
+	private static final tools.jackson.databind.ObjectMapper JSON = new tools.jackson.databind.ObjectMapper();
+
+	private static final RequestPostProcessor MCP_TOKEN = user("token:mcp-reader")
+		.authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("PERMISSION_READ"));
+
+	/** 앞 판 (2025-11-25)의 요청: 머리에 판만 있다. */
+	private ResultActions mcp(String body) throws Exception {
+		return this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).header("MCP-Protocol-Version", "2025-11-25")
+			.content(body).with(MCP_TOKEN).with(csrf()));
+	}
+
+	private String call(int id, String tool, String arguments) {
+		return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool + "\",\"arguments\":" + arguments
+				+ "}}";
+	}
+
+	/** 새 판 (2026-07-28)의 요청: 요청마다 _meta 에 판과 능력, 머리에 판과 방법 (과 이름)이 있다. */
+	private ResultActions modern(String method, String params, String nameHeader) throws Exception {
+		String meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}";
+		org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request = post("/api/v1/mcp")
+			.contentType(MediaType.APPLICATION_JSON).header("MCP-Protocol-Version", "2026-07-28").header("Mcp-Method", method)
+			.content("{\"jsonrpc\":\"2.0\",\"id\":\"m-1\",\"method\":\"" + method + "\",\"params\":{" + (params.isEmpty() ? "" : params + ",")
+					+ meta + "}}")
+			.with(MCP_TOKEN).with(csrf());
+		if (nameHeader != null) {
+			request.header("Mcp-Name", nameHeader);
+		}
+		return this.mvc.perform(request);
+	}
+
+	/** 도구의 답의 구조가 있는 내용이 같은 조회 시점의 API 의 답과 같은가. 글로 적은 내용도 같은 것이어야 한다. */
+	private void sameAsApi(String mcpAnswer, String apiAnswer) {
+		tools.jackson.databind.JsonNode result = JSON.readTree(mcpAnswer).path("result");
+		assertThat(result.path("isError").asBoolean(true)).isFalse();
+		assertThat(result.path("structuredContent")).isEqualTo(JSON.readTree(apiAnswer));
+		assertThat(result.path("content").size()).isEqualTo(1);
+		assertThat(result.path("content").path(0).path("type").asString()).isEqualTo("text");
+		assertThat(JSON.readTree(result.path("content").path(0).path("text").asString())).isEqualTo(JSON.readTree(apiAnswer));
+	}
+
+	@Test
+	void MCP_의_읽는_도구의_답은_같은_조회_시점의_API_의_답과_같고_바꾸는_도구가_없다() throws Exception {
+		String packId = "doc-api-mcp";
+		Path copy = declared(packId, text -> text);
+		this.processing.submit(packId, "program", "program-v1.csv", Files.readAllBytes(copy.resolve("data/program-v1.csv")),
+				java.time.LocalDate.parse("2026-01-01"));
+		String id = packId + "|절차서|PR-01";
+		upload(packId, "절차서", "PR-01", "지어낸 절차서", "1", "2026-02-01", "이 절차서는 사업 P-01 의 현장을 다룬다.".getBytes(StandardCharsets.UTF_8),
+				WRITER).andExpect(status().isCreated());
+		confirm(id, "1", WRITER).andExpect(status().isOk());
+
+		// 앞 판의 처음 인사: 받는 판, 도구만 있다는 능력, 서버의 이름. 알림은 받기만 한다 (202, 본문 없음).
+		mcp("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
+				+ "\"clientInfo\":{\"name\":\"지어낸 클라이언트\",\"version\":\"1\"}}}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.id").value(1)).andExpect(jsonPath("$.result.protocolVersion").value("2025-11-25"))
+			.andExpect(jsonPath("$.result.capabilities.tools").isMap()).andExpect(jsonPath("$.result.serverInfo.name").value("tabnit-base"))
+			.andExpect(jsonPath("$.result.instructions").isString());
+		assertThat(body(mcp("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}").andExpect(status().isAccepted()))).isEmpty();
+		mcp("{\"jsonrpc\":\"2.0\",\"id\":\"p\",\"method\":\"ping\"}").andExpect(status().isOk()).andExpect(jsonPath("$.id").value("p"))
+			.andExpect(jsonPath("$.result").isMap());
+
+		// 도구의 목록: 다섯, 정해진 차례. 모두 읽기만 한다고 적혀 있다. 바꾸는 도구가 없다.
+		String listed = body(mcp("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").andExpect(status().isOk()));
+		List<String> names = JsonPath.read(listed, "$.result.tools[*].name");
+		assertThat(names).containsExactly("list_documents", "get_document", "search_documents", "list_document_links", "get_entity_impact");
+		assertThat(JsonPath.<List<Boolean>>read(listed, "$.result.tools[*].annotations.readOnlyHint")).hasSize(5).containsOnly(true);
+		assertThat(JsonPath.<List<String>>read(listed, "$.result.tools[*].inputSchema.type")).containsOnly("object");
+		assertThat(JsonPath.<List<String>>read(listed, "$.result.tools[2].inputSchema.required")).containsExactly("packId", "q");
+		// 글에서 찾기의 도구는 방식 (뜻으로)을 받지 않는다: 이 주소로는 모델을 부르지 않는다.
+		assertThat(JsonPath.<java.util.Map<String, Object>>read(listed, "$.result.tools[2].inputSchema.properties")).doesNotContainKey("mode");
+		for (String write : List.of("upload_document", "confirm_document_revision", "decide_document_link", "embed_documents",
+				"suggest_document_links")) {
+			mcp(call(3, write, "{}")).andExpect(status().isOk()).andExpect(jsonPath("$.error.code").value(-32602));
+		}
+
+		// 도구의 답은 같은 조회 시점의 API 의 답과 같다 (같은 토큰으로 묻는다).
+		sameAsApi(body(mcp(call(4, "list_documents", "{\"packId\":\"" + packId + "\",\"asOf\":\"2026-03-01\"}")).andExpect(status().isOk())),
+				body(this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("asOf", "2026-03-01").with(MCP_TOKEN))));
+		sameAsApi(body(mcp(call(5, "get_document", "{\"documentId\":\"" + id + "\",\"asOf\":\"2026-03-01\"}"))),
+				body(this.mvc.perform(get("/api/v1/document").param("documentId", id).param("asOf", "2026-03-01").with(MCP_TOKEN))));
+		sameAsApi(body(mcp(call(6, "search_documents", "{\"packId\":\"" + packId + "\",\"q\":\"현장\",\"asOf\":\"2026-03-01\",\"limit\":5}"))),
+				body(this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "현장").param("asOf", "2026-03-01")
+					.param("limit", "5").with(MCP_TOKEN))));
+		sameAsApi(body(mcp(call(7, "list_document_links", "{\"documentId\":\"" + id + "\",\"revisionNo\":\"1\"}"))),
+				body(this.mvc.perform(get("/api/v1/document-links").param("documentId", id).param("revisionNo", "1").with(MCP_TOKEN))));
+		String entity = packId + "|의료사업|P-01";
+		sameAsApi(body(mcp(call(8, "get_entity_impact", "{\"entityId\":\"" + entity + "\",\"asOf\":\"2026-03-01\"}"))),
+				body(this.mvc.perform(get("/api/v1/impact").param("entityId", entity).param("asOf", "2026-03-01").with(MCP_TOKEN))));
+		// 조회 시점이 유효 시작일의 앞이면 유효한 개정이 없다: API 와 같이 답한다.
+		assertThat(JsonPath.<Object>read(body(mcp(call(9, "get_document", "{\"documentId\":\"" + id + "\",\"asOf\":\"2026-01-31\"}"))),
+				"$.result.structuredContent.document.effectiveRevision")).isNull();
+
+		// 화면의 API 가 거부하는 것은 도구의 오류다 (없는 문서, 틀린 값). 꼴이 틀린 인자와 모르는 인자도 그렇다.
+		mcp(call(10, "get_document", "{\"documentId\":\"" + packId + "|절차서|없음\"}")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.result.isError").value(true))
+			.andExpect(jsonPath("$.result.content[0].text").value(org.hamcrest.Matchers.startsWith("DOCUMENT_NOT_FOUND")));
+		mcp(call(11, "search_documents", "{\"packId\":\"" + packId + "\"}")).andExpect(jsonPath("$.result.isError").value(true))
+			.andExpect(jsonPath("$.result.content[0].text").value(org.hamcrest.Matchers.startsWith("INVALID_QUERY")));
+		mcp(call(12, "search_documents", "{\"packId\":\"" + packId + "\",\"q\":\"현장\",\"mode\":\"semantic\"}"))
+			.andExpect(jsonPath("$.result.isError").value(true))
+			.andExpect(jsonPath("$.result.content[0].text").value(org.hamcrest.Matchers.startsWith("INVALID_ARGUMENTS")));
+		mcp(call(13, "list_documents", "{\"packId\":[\"" + packId + "\"]}")).andExpect(jsonPath("$.result.isError").value(true));
+		// 없는 개체: API 가 404 ENTITY_NOT_FOUND 로 답하는 것이다. 도구의 오류다 (안의 오류가 아니다).
+		mcp(call(17, "get_entity_impact", "{\"entityId\":\"" + packId + "|의료사업|없음\"}")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.result.isError").value(true))
+			.andExpect(jsonPath("$.result.content[0].text").value(org.hamcrest.Matchers.startsWith("ENTITY_NOT_FOUND")));
+		// 빈 글의 인자는 적지 않은 것이다 (조회 시점을 비워 보내면 서버의 오늘이다).
+		mcp(call(18, "get_document", "{\"documentId\":\"" + id + "\",\"asOf\":\"\"}")).andExpect(jsonPath("$.result.isError").value(false));
+		// 본문의 종류를 적지 않아도 UTF-8 의 JSON 으로 읽는다: 한글의 인자가 깨지지 않는다.
+		this.mvc.perform(post("/api/v1/mcp").content(call(19, "get_document", "{\"documentId\":\"" + id + "\"}").getBytes(StandardCharsets.UTF_8))
+			.with(MCP_TOKEN).with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(false));
+		mcp("{\"jsonrpc\":2.0,\"id\":20,\"method\":\"ping\"}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value(-32600));
+		// 주고받기의 오류: 모르는 방법, 꼴이 틀린 요청, 읽지 못하는 본문, 묶음.
+		mcp("{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"resources/list\"}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.error.code").value(-32601));
+		mcp("{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/call\",\"params\":{\"name\":\"get_document\",\"arguments\":\"글\"}}")
+			.andExpect(jsonPath("$.error.code").value(-32602));
+		mcp("JSON 이 아닌 글").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(-32700));
+		mcp("[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}]").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value(-32600));
+		mcp("{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"tools/list\",\"params\":[]}").andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value(-32602));
+
+		// 서버가 먼저 보내는 것이 없다: GET 과 DELETE 는 405. 로그인하지 않으면 401. 다른 곳의 화면 (Origin)은 403.
+		this.mvc.perform(get("/api/v1/mcp").with(MCP_TOKEN)).andExpect(status().isMethodNotAllowed());
+		this.mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/mcp").with(MCP_TOKEN).with(csrf()))
+			.andExpect(status().isMethodNotAllowed());
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}").with(csrf()))
+			.andExpect(status().isUnauthorized());
+		// 보기 권한이 없는 토큰은 거부된다 (다른 권한만 있는 토큰).
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
+			.with(user("token:mcp-no-read")
+				.authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("PERMISSION_EDITION_WRITE")))
+			.with(csrf())).andExpect(status().isForbidden());
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).header("Origin", "https://other.example")
+			.header("Host", "tabnit.example").content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}").with(MCP_TOKEN).with(csrf()))
+			.andExpect(status().isForbidden());
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).header("Origin", "https://tabnit.example")
+			.header("Host", "tabnit.example").content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}").with(MCP_TOKEN).with(csrf()))
+			.andExpect(status().isOk());
+
+		// 도구를 부를 때마다 감사 기록에 남는다: 누가, 어느 방법, 어느 도구. 인자의 글 (찾은 글자)은 남기지 않는다.
+		assertThat(this.audit.page(new AuditFilter("token:mcp-reader", "callMcp", null, null, null, null), 0, 100).records())
+			.anySatisfy(row -> assertThat(String.valueOf(row.detail())).contains("method=tools/call").contains("tool=search_documents")
+				.contains("protocol=2025-11-25"))
+			.anySatisfy(row -> assertThat(String.valueOf(row.detail())).contains("toolError=DOCUMENT_NOT_FOUND"))
+			.anySatisfy(row -> assertThat(String.valueOf(row.detail())).contains("toolError=ENTITY_NOT_FOUND"))
+			// 무엇을 읽었는지 (식별자)는 남는다.
+			.anySatisfy(row -> assertThat(String.valueOf(row.target())).contains("packId=" + packId))
+			.anySatisfy(row -> assertThat(String.valueOf(row.target())).contains("documentId=" + id).contains("revisionNo=1"))
+			.allSatisfy(row -> assertThat(String.valueOf(row.detail())).doesNotContain("현장"));
+	}
+
+	@Test
+	void MCP_의_새_판은_요청마다_판과_머리를_보고_처음_인사_없이_답한다() throws Exception {
+		String packId = "doc-api-mcp-modern";
+		declared(packId, text -> text);
+
+		// 서버의 소개: 받는 판 둘, 도구만 있다는 능력. 답마다 resultType 과 서버의 정보가 있다.
+		modern("server/discover", "", null).andExpect(status().isOk()).andExpect(jsonPath("$.id").value("m-1"))
+			.andExpect(jsonPath("$.result.resultType").value("complete"))
+			.andExpect(jsonPath("$.result.supportedVersions[0]").value("2026-07-28"))
+			.andExpect(jsonPath("$.result.supportedVersions[1]").value("2025-11-25"))
+			.andExpect(jsonPath("$.result.capabilities.tools").isMap()).andExpect(jsonPath("$.result.ttlMs").isNumber())
+			.andExpect(jsonPath("$.result.cacheScope").value("public"))
+			.andExpect(jsonPath("$.result._meta['io.modelcontextprotocol/serverInfo'].name").value("tabnit-base"));
+		modern("tools/list", "", null).andExpect(status().isOk()).andExpect(jsonPath("$.result.resultType").value("complete"))
+			.andExpect(jsonPath("$.result.tools.length()").value(5)).andExpect(jsonPath("$.result.ttlMs").isNumber())
+			.andExpect(jsonPath("$.result.cacheScope").value("public"));
+		// 도구 부르기: 머리의 이름이 본문의 이름과 같아야 한다. 답은 API 의 답과 같다.
+		String arguments = "\"name\":\"list_documents\",\"arguments\":{\"packId\":\"" + packId + "\",\"asOf\":\"2026-03-01\"}";
+		String answer = body(modern("tools/call", arguments, "list_documents").andExpect(status().isOk())
+			.andExpect(jsonPath("$.result.resultType").value("complete")));
+		sameAsApi(answer, body(this.mvc.perform(get("/api/v1/documents").param("packId", packId).param("asOf", "2026-03-01").with(MCP_TOKEN))));
+		// ASCII 로 적지 못하는 이름은 =?base64?…?= 로 싸서 온다: 풀어서 견준다 (여기서는 같은 이름을 싸서 보낸다).
+		String wrapped = "=?base64?" + java.util.Base64.getEncoder().encodeToString("list_documents".getBytes(StandardCharsets.UTF_8)) + "?=";
+		modern("tools/call", arguments, wrapped).andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(false));
+		assertThat(McpController.decodeName("=?base64?" + java.util.Base64.getEncoder().encodeToString("도구".getBytes(StandardCharsets.UTF_8)) + "?="))
+			.isEqualTo("도구");
+		assertThat(McpController.decodeName("=?base64?***?=")).isNull();
+
+		// 머리가 빠졌거나 본문과 다르면 400 이고 그 코드다.
+		modern("tools/call", arguments, null).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(-32020));
+		modern("tools/call", arguments, "get_document").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(-32020));
+		String meta = "{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}";
+		String list = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":" + meta + "}}";
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).content(list).with(MCP_TOKEN).with(csrf()))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(-32020));
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).header("MCP-Protocol-Version", "2026-07-28")
+			.header("Mcp-Method", "tools/call").content(list).with(MCP_TOKEN).with(csrf())).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value(-32020));
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).header("MCP-Protocol-Version", "2025-11-25")
+			.header("Mcp-Method", "tools/list").content(list).with(MCP_TOKEN).with(csrf())).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value(-32020));
+		// 받지 않는 판: 400 이고 받는 판을 알린다. 능력이 빠진 요청: 400 이고 -32602.
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).header("MCP-Protocol-Version", "1900-01-01")
+			.header("Mcp-Method", "tools/list")
+			.content(list.replace("\"2026-07-28\"", "\"1900-01-01\"")).with(MCP_TOKEN).with(csrf())).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error.code").value(-32022)).andExpect(jsonPath("$.error.data.requested").value("1900-01-01"))
+			.andExpect(jsonPath("$.error.data.supported[0]").value("2026-07-28"));
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).header("MCP-Protocol-Version", "2026-07-28")
+			.header("Mcp-Method", "tools/list")
+			.content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":"
+					+ "\"2026-07-28\"}}}")
+			.with(MCP_TOKEN).with(csrf())).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(-32602));
+		// 새 판의 머리만 있고 _meta 가 없는 요청: 400 이고 무엇이 빠졌는지 알린다.
+		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).header("MCP-Protocol-Version", "2026-07-28")
+			.header("Mcp-Method", "tools/list").content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").with(MCP_TOKEN).with(csrf()))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(-32602));
+		// 새 판에는 ping 이 없다: 모르는 방법은 404 다. 모르는 도구는 400 이다.
+		modern("ping", "", null).andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value(-32601));
+		modern("tools/call", "\"name\":\"없는_도구\",\"arguments\":{}",
+				"=?base64?" + java.util.Base64.getEncoder().encodeToString("없는_도구".getBytes(StandardCharsets.UTF_8)) + "?=")
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(-32602));
+		// 화면의 API 가 거부하는 것은 새 판에서도 도구의 오류다.
+		modern("tools/call", "\"name\":\"get_document\",\"arguments\":{\"documentId\":\"" + packId + "|절차서|없음\"}", "get_document")
+			.andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(true))
+			.andExpect(jsonPath("$.result.resultType").value("complete"));
+	}
+
+	@Test
+	void MCP_의_도구에도_가림의_규칙이_그대로_걸린다() throws Exception {
+		String packId = "doc-api-mcp-masked";
+		String label = "    rdfs:label \"점검 주기 (일)\" ;";
+		declared(packId, text -> text.replace(label, label + "\n    tabnit:sensitive true ;"));
+		String id = packId + "|절차서|PR-01";
+		upload(packId, "절차서", "PR-01", "절차서", "1", "2026-02-01", "지침 G-01 의 점검 주기는 7741002 일이다".getBytes(StandardCharsets.UTF_8), WRITER)
+			.andExpect(status().isCreated());
+		confirm(id, "1", WRITER).andExpect(status().isOk());
+		// 가린 값 보기 권한이 없는 토큰: 글에서 찾기는 도구의 오류이고, 답 어디에도 그 글이 없다.
+		String refused = body(mcp(call(1, "search_documents", "{\"packId\":\"" + packId + "\",\"q\":\"7741002\",\"asOf\":\"2026-03-01\"}"))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(true))
+			.andExpect(jsonPath("$.result.content[0].text").value(org.hamcrest.Matchers.startsWith("SENSITIVE_READ_REQUIRED"))));
+		assertThat(refused).doesNotContain("점검 주기는");
+		// 권한이 있는 사람이 같은 도구를 부르면 찾는다 (API 와 같다).
+		String found = body(this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON)
+			.content(call(2, "search_documents", "{\"packId\":\"" + packId + "\",\"q\":\"7741002\",\"asOf\":\"2026-03-01\"}")).with(WRITER)
+			.with(csrf())).andExpect(status().isOk()));
+		sameAsApi(found, body(this.mvc.perform(get("/api/v1/document-search").param("packId", packId).param("q", "7741002")
+			.param("asOf", "2026-03-01").with(WRITER))));
+	}
 }

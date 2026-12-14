@@ -174,39 +174,63 @@ class AssistantApiTests {
 			.toString();
 	}
 
+	private static String questionOf(String packId, String focusId, String question, String questionId) {
+		return JSON.createObjectNode().put("screen", "actions").put("packId", packId).put("focusId", focusId).put("question", question)
+			.put("questionId", questionId).toString();
+	}
+
+	private static String fieldOf(JsonNode fact, String label) {
+		for (JsonNode field : fact.path("fields")) {
+			if (field.path("label").asString().equals(label)) {
+				return field.path("value").asString();
+			}
+		}
+		return null;
+	}
+
 	@Test
-	void 모델이_청한_조치를_묻는_사람의_권한으로_읽어_건네고_읽은_것을_근거로_돌려주며_감사_기록에는_글을_남기지_않는다() throws Exception {
+	void 직접_적은_물음은_모델이_청한_것을_묻는_사람의_권한으로_읽어_자료로_싣고_설명은_자료와_대조해_지난_것만_싣는다() throws Exception {
 		List<Action> actions = prepare("ast-flow");
 		Action action = actions.get(0);
 		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
 		reply("{\"tool_calls\":[" + call("c2", "get_rule",
 				JSON.createObjectNode().put("packId", "ast-flow").put("ruleNo", action.ruleNo()).toString()) + ","
 				+ call("c3", "get_action", "{\"actionId\":\"없는 조치 5519\"}") + "]}");
-		reply("{\"content\":\"지어낸 답의 글 7731\\n\\n→ 이 규칙으로 나온 다른 조치는?\\n→ 기한은 어떻게 정해졌나요?\"}");
+		// 설명: 읽은 자료에 있는 값만 쓴다. 이어서 물을 것 가운데 하나에는 자료에 없는 식별자가 있다.
+		reply(JSON.createObjectNode().put("content", "이 조치는 규칙 " + action.ruleNo() + " 이 만들었습니다. 기한은 " + action.dueDate()
+				+ " 입니다.\n\n→ 조치 ZZ-999 는 어떤가요?\n→ 기한은 어떻게 정해졌나요?").toString());
 		long mark = this.audit.lastId();
 
-		List<JsonNode> lines = ask(OFFICER, question("ast-flow", action.id(), "이 조치는 왜 생겼나요? 물음의 글 8842"));
+		List<JsonNode> lines = ask(OFFICER, question("ast-flow", action.id(), "이 조치에 대해 알려 주세요. 물음의 글 8842"));
 
-		// 읽는 동안의 줄 셋과 답의 줄 하나. 차례는 읽은 차례다.
 		assertThat(lines).extracting(line -> line.path("type").asString()).containsExactly("reading", "reading", "reading", "answer");
 		assertThat(lines.get(0).path("label").asString()).isEqualTo("조치를 읽는 중");
-		assertThat(lines.get(1).path("tool").asString()).isEqualTo("get_rule");
 		JsonNode answer = lines.get(3);
-		assertThat(answer.path("text").asString()).isEqualTo("지어낸 답의 글 7731");
-		assertThat(answer.path("followUps")).extracting(JsonNode::asString)
-			.containsExactly("이 규칙으로 나온 다른 조치는?", "기한은 어떻게 정해졌나요?");
-		assertThat(answer.path("cutShort").asBoolean()).isFalse();
-		assertThat(answer.path("modelName").asString()).isEqualTo("made-up-chat");
+		// 설명은 대조를 지났다. 자료에 없는 식별자가 든 이어서 물을 것은 빠진다.
+		assertThat(answer.path("text").asString()).startsWith("이 조치는 규칙 " + action.ruleNo());
+		assertThat(answer.path("textWithheld").asBoolean()).isFalse();
 		assertThat(answer.path("notice").isNull()).isTrue();
-		// 근거: 실제로 읽은 것 그대로다. 읽지 못한 것은 그렇다고 적힌다.
-		JsonNode sources = answer.path("sources");
-		assertThat(sources).hasSize(3);
-		assertThat(sources.get(0).path("kind").asString()).isEqualTo("action");
-		assertThat(sources.get(0).path("id").asString()).isEqualTo(action.id());
-		assertThat(sources.get(0).path("refused").asBoolean()).isFalse();
-		assertThat(sources.get(1).path("kind").asString()).isEqualTo("rule");
-		assertThat(sources.get(1).path("id").asString()).isEqualTo(action.ruleNo());
-		assertThat(sources.get(2).path("refused").asBoolean()).isTrue();
+		assertThat(answer.path("followUps")).extracting(JsonNode::asString).containsExactly("기한은 어떻게 정해졌나요?");
+		assertThat(answer.path("modelName").asString()).isEqualTo("made-up-chat");
+		// 답의 기준: Pack 과 그 버전. 화면이 조회 시점을 주지 않았다.
+		assertThat(answer.path("basis").path("packId").asString()).isEqualTo("ast-flow");
+		assertThat(answer.path("basis").path("packVersion").asString())
+			.isEqualTo(new com.altumlab.tabnit.pack.PackDefinitions(this.dataSource).find("ast-flow").orElseThrow().packVersion());
+		assertThat(answer.path("basis").path("asOf").isNull()).isTrue();
+		// 자료: 서버가 읽은 것 그대로다 (모델의 글에서 온 것이 아니다). 읽지 못한 것은 그렇다고 적힌다.
+		JsonNode facts = answer.path("facts");
+		assertThat(facts).hasSize(3);
+		assertThat(facts.get(0).path("kind").asString()).isEqualTo("action");
+		assertThat(facts.get(0).path("id").asString()).isEqualTo(action.id());
+		assertThat(facts.get(0).path("title").asString()).isEqualTo("조치: " + action.actionText());
+		assertThat(fieldOf(facts.get(0), "식별자")).isEqualTo(action.id());
+		assertThat(fieldOf(facts.get(0), "기한")).isEqualTo(action.dueDate().toString());
+		assertThat(fieldOf(facts.get(0), "상태")).isEqualTo("PENDING");
+		assertThat(fieldOf(facts.get(0), "규칙")).startsWith(action.ruleNo() + " ");
+		assertThat(facts.get(1).path("kind").asString()).isEqualTo("rule");
+		assertThat(facts.get(1).path("title").asString()).startsWith("규칙 " + action.ruleNo() + ": ");
+		assertThat(facts.get(2).path("refused").asBoolean()).isTrue();
+		assertThat(facts.get(2).path("fields")).isEmpty();
 
 		// 모델에는: 지침에 화면과 Pack 과 열어 둔 조치와 묻는 사람이 있고, 도구는 읽는 것 다섯뿐이다.
 		JsonNode first = ASKED.get(0);
@@ -217,25 +241,140 @@ class AssistantApiTests {
 		// 도구의 답은 화면의 API 의 답과 같은 꼴이다 (조치와 이력).
 		JsonNode handed = JSON.readTree(ASKED.get(1).path("messages").get(3).path("content").asString());
 		assertThat(handed.path("action").path("id").asString()).isEqualTo(action.id());
-		assertThat(handed.path("action").path("ruleNo").asString()).isEqualTo(action.ruleNo());
 		assertThat(handed.has("history")).isTrue();
-		// 없는 조치는 화면의 API 가 거부하는 까닭으로 모델에 건네진다.
 		JsonNode third = ASKED.get(2).path("messages");
 		assertThat(third.get(third.size() - 1).path("content").asString()).contains("ACTION_NOT_FOUND");
 
-		// 감사 기록: 물음 하나에 시작과 끝의 줄. 화면, Pack, 읽은 도구와 식별자가 남고 물음과 답의 글은 남지 않는다.
+		// 감사 기록: 화면, Pack, 읽은 도구와 식별자, 대조의 결과가 남고 물음과 답의 글은 남지 않는다.
 		List<AuditRecord> rows = this.audit.after(mark);
 		assertThat(rows).extracting(AuditRecord::action).containsOnly("askAssistant");
 		AuditRecord finished = rows.get(rows.size() - 1);
 		assertThat(finished.actor()).isEqualTo("ast-officer");
 		assertThat(finished.target()).contains("packId=ast-flow");
-		assertThat(finished.detail()).contains("screen=actions").contains("model=made-up-chat").contains("get_action:").contains("get_rule:")
-			.contains("cutShort=false");
-		assertThat(String.valueOf(finished.detail()) + finished.target()).doesNotContain("8842").doesNotContain("7731");
+		assertThat(finished.detail()).contains("screen=actions").contains("mode=free").contains("model=made-up-chat").contains("get_action:")
+			.contains("get_rule:").contains("cutShort=false").contains("unverified=0").contains("explained=true");
+		assertThat(String.valueOf(finished.detail()) + finished.target()).doesNotContain("8842").doesNotContain("만들었습니다");
 	}
 
 	@Test
-	void 읽는_횟수의_한도를_넘으면_그때까지_읽은_것으로_답하고_읽은_것이_없는_답에는_알림이_붙는다() throws Exception {
+	void 설명에_읽은_자료에_없는_값이_있으면_설명을_버리고_자료만_싣는다() throws Exception {
+		List<Action> actions = prepare("ast-check");
+		Action action = actions.get(0);
+		for (String made : List.of("기한은 2099-01-01 입니다.", "조치 ZZ-999 와 같은 규칙입니다.", "이런 조치가 77건 더 있습니다.",
+				"할 일은 \"자료에 없는 지어낸 할 일\" 입니다.")) {
+			reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+			reply(JSON.createObjectNode().put("content", made + "\n→ 이어서 물을 것").toString());
+			long mark = this.audit.lastId();
+			List<JsonNode> lines = ask(OFFICER, question("ast-check", action.id(), "이 조치에 대해 알려 주세요"));
+			JsonNode answer = lines.get(lines.size() - 1);
+			assertThat(answer.path("text").isNull()).as(made).isTrue();
+			assertThat(answer.path("textWithheld").asBoolean()).isTrue();
+			assertThat(answer.path("notice").asString()).isEqualTo(AssistantController.TEXT_WITHHELD);
+			assertThat(answer.path("followUps")).isEmpty();
+			// 자료는 그대로 싣는다.
+			assertThat(fieldOf(answer.path("facts").get(0), "식별자")).isEqualTo(action.id());
+			List<AuditRecord> rows = this.audit.after(mark);
+			assertThat(rows.get(rows.size() - 1).detail()).contains("unverified=1").contains("explained=false");
+		}
+		// 서버가 아는 값 (Pack, 묻는 사람)은 쓸 수 있다.
+		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply("{\"content\":\"Pack ast-check 에서 ast-officer 님이 물은 조치입니다.\"}");
+		List<JsonNode> allowed = ask(OFFICER, question("ast-check", action.id(), "이 조치에 대해 알려 주세요"));
+		assertThat(allowed.get(allowed.size() - 1).path("text").asString()).contains("ast-officer");
+		// 물음에 적은 값은 자료가 아니다: 사람이 적은 값을 사실처럼 되받아 말하는 글은 버린다.
+		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply("{\"content\":\"네, 조치 XY-7 의 기한은 2031-05-05 입니다.\"}");
+		List<JsonNode> led = ask(OFFICER, question("ast-check", action.id(), "조치 XY-7 의 기한이 2031-05-05 맞죠?"));
+		assertThat(led.get(led.size() - 1).path("text").isNull()).isTrue();
+		assertThat(led.get(led.size() - 1).path("textWithheld").asBoolean()).isTrue();
+		// 나눠 받기의 값 (limit)은 자료의 수가 아니다: 목록의 한도 7 로 "7건"이 지나가지 않는다.
+		reply("{\"tool_calls\":[" + call("c1", "list_actions", "{\"packId\":\"ast-check\",\"limit\":\"7\",\"status\":\"DONE\"}") + "]}");
+		reply("{\"content\":\"끝난 조치는 7건입니다.\"}");
+		List<JsonNode> paged = ask(OFFICER, question("ast-check", null, "끝난 조치는 몇 건인가요"));
+		assertThat(paged.get(paged.size() - 1).path("text").isNull()).isTrue();
+	}
+
+	@Test
+	void 정해진_물음은_서버가_정한_대로_읽고_모델에는_도구를_주지_않으며_같은_물음에는_같은_자료가_나온다() throws Exception {
+		List<Action> actions = prepare("ast-plan");
+		// 영향 대상에 난 조치: 따라간 경로가 있다.
+		Action action = actions.stream().filter(one -> one.appliesTo() == com.altumlab.tabnit.pack.RuleSubject.IMPACT_TARGET).findFirst()
+			.orElseThrow();
+		reply("{\"content\":\"자료를 푼 설명입니다.\"}");
+		long mark = this.audit.lastId();
+		List<JsonNode> lines = ask(OFFICER, questionOf("ast-plan", action.id(), "이 조치는 왜 생겼나요?", "actions.why"));
+
+		// 조치 → 그 규칙 → 그 변동의 영향 범위에서 그 대상의 경로. 차례가 정해져 있다.
+		assertThat(lines).extracting(line -> line.path("type").asString()).containsExactly("reading", "reading", "reading", "answer");
+		assertThat(lines).extracting(line -> line.path("tool").asString("")).containsExactly("get_action", "get_rule", "get_impact_scope", "");
+		JsonNode answer = lines.get(3);
+		JsonNode facts = answer.path("facts");
+		assertThat(facts).extracting(fact -> fact.path("kind").asString()).containsExactly("action", "rule", "impactScope");
+		assertThat(facts).allSatisfy(fact -> assertThat(fact.path("refused").asBoolean()).isFalse());
+		assertThat(facts.get(1).path("id").asString()).isEqualTo(action.ruleNo());
+		assertThat(facts.get(2).path("id").asString()).isEqualTo(action.changeEventId());
+		assertThat(fieldOf(facts.get(2), "변동 이벤트")).isEqualTo(action.changeEventId());
+		// 영향 범위는 그 조치의 대상 하나로 좁혀 읽었다: 경로가 한 줄이다.
+		assertThat(facts.get(2).path("lines")).hasSize(1);
+		assertThat(answer.path("text").asString()).isEqualTo("자료를 푼 설명입니다.");
+		// 모델은 한 번만 불렸고 도구를 받지 않았다. 읽은 자료가 물음의 뒤에 붙어 갔다.
+		assertThat(ASKED).hasSize(1);
+		assertThat(ASKED.get(0).has("tools")).isFalse();
+		JsonNode turns = ASKED.get(0).path("messages");
+		assertThat(turns.get(turns.size() - 1).path("content").asString()).startsWith("이 조치는 왜 생겼나요?").contains("[읽은 자료]")
+			.contains(action.ruleNo());
+		List<AuditRecord> rows = this.audit.after(mark);
+		assertThat(rows.get(rows.size() - 1).detail()).contains("mode=actions.why").contains("get_impact_scope:");
+
+		// 같은 물음을 다시 하면 자료와 기준이 같다 (모델의 글이 달라도).
+		reply("{\"content\":\"다른 글귀의 설명입니다.\"}");
+		JsonNode again = ask(OFFICER, questionOf("ast-plan", action.id(), "이 조치는 왜 생겼나요?", "actions.why")).get(3);
+		assertThat(again.path("facts")).isEqualTo(facts);
+		assertThat(again.path("basis")).isEqualTo(answer.path("basis"));
+
+		// 변동된 개체 자신에 난 조치는 따라간 경로가 없다: 조치와 규칙만 읽는다.
+		Action direct = actions.stream().filter(one -> one.appliesTo() == com.altumlab.tabnit.pack.RuleSubject.CHANGE_TARGET).findFirst()
+			.orElseThrow();
+		reply("{\"content\":\"변동된 개체에 난 조치의 설명입니다.\"}");
+		List<JsonNode> directLines = ask(OFFICER, questionOf("ast-plan", direct.id(), "이 조치는 왜 생겼나요?", "actions.why"));
+		assertThat(directLines.get(directLines.size() - 1).path("facts")).extracting(fact -> fact.path("kind").asString())
+			.containsExactly("action", "rule");
+
+		// 내게 맡겨진 조치: 묻는 사람의 이름으로 거른 목록 하나.
+		reply("{\"content\":\"맡겨진 조치의 설명입니다.\"}");
+		List<JsonNode> mine = ask(OFFICER, questionOf("ast-plan", null, "내가 먼저 처리할 조치는 무엇인가요?", "actions.mine"));
+		JsonNode listed = mine.get(mine.size() - 1).path("facts").get(0);
+		assertThat(listed.path("kind").asString()).isEqualTo("actions");
+		assertThat(fieldOf(listed, "담당자로 거름")).isEqualTo("ast-officer");
+
+		// 없는 조치: 읽은 것이 없으면 모델을 부르지 않고 설명을 싣지 않는다.
+		int before = ASKED.size();
+		List<JsonNode> missing = ask(OFFICER, questionOf("ast-plan", "없는 조치 5519", "이 조치는 왜 생겼나요?", "actions.why"));
+		JsonNode none = missing.get(missing.size() - 1);
+		assertThat(none.path("text").isNull()).isTrue();
+		assertThat(none.path("notice").asString()).isEqualTo(AssistantController.NOTHING_READ);
+		assertThat(none.path("facts").get(0).path("refused").asBoolean()).isTrue();
+		assertThat(ASKED).hasSize(before);
+
+		// 다른 Pack 의 조치를 열어 둔 채 물으면 거부한다: 다른 Pack 의 같은 번호의 규칙을 자료로 싣지 않는다.
+		prepare("ast-plan-other");
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(questionOf("ast-plan-other", action.id(), "이 조치는 왜 생겼나요?", "actions.why"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_MISMATCH"));
+		// 열어 둔 것이 없거나 없는 이름이면 묻기 전에 거부한다. 없는 Pack 도 그렇다.
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(questionOf("ast-plan", null, "이 조치는 왜 생겼나요?", "actions.why"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_REQUIRED"));
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(questionOf("ast-plan", null, "물음", "actions.unknown"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_QUESTION_UNKNOWN"));
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(question("ast-no-such-pack", null, "물음"))).andExpect(status().isNotFound());
+		assertThat(ASKED).hasSize(before);
+	}
+
+	@Test
+	void 읽는_횟수의_한도를_넘으면_그때까지_읽은_것으로_답하고_읽은_것이_없으면_설명을_싣지_않는다() throws Exception {
 		prepare("ast-limit");
 		String list = call("c", "list_actions", "{\"packId\":\"ast-limit\",\"limit\":\"2\"}");
 		reply("{\"tool_calls\":[" + list + "," + list + "," + list + "," + list + "]}");
@@ -243,22 +382,27 @@ class AssistantApiTests {
 		List<JsonNode> lines = ask(OFFICER, question("ast-limit", null, "내가 먼저 처리할 조치는?"));
 		JsonNode answer = lines.get(lines.size() - 1);
 		// 이 시험의 서버의 한도는 3 번이다.
-		assertThat(answer.path("sources")).hasSize(3);
-		assertThat(answer.path("sources").get(0).path("kind").asString()).isEqualTo("actions");
-		assertThat(answer.path("sources").get(0).path("id").isNull()).isTrue();
+		assertThat(answer.path("facts")).hasSize(3);
+		assertThat(answer.path("facts").get(0).path("kind").asString()).isEqualTo("actions");
+		assertThat(answer.path("facts").get(0).path("id").isNull()).isTrue();
+		// 목록의 줄은 서버가 준 차례 그대로이고, 받을 수의 한도 (2)만큼이다.
+		assertThat(answer.path("facts").get(0).path("lines")).hasSize(2);
 		assertThat(answer.path("cutShort").asBoolean()).isTrue();
-		assertThat(answer.path("followUps")).isEmpty();
+		assertThat(answer.path("text").asString()).isEqualTo("읽은 데까지의 답");
 
-		// 아무것도 읽지 않은 답: 글은 그대로 주고, 자료에 근거하지 않았다는 알림을 곁에 싣는다.
+		// 아무것도 읽지 않은 답: 설명을 싣지 않는다 (자료에 근거하지 않은 글을 내보내지 않는다).
 		reply("{\"content\":\"읽지 않고 한 답\"}");
 		JsonNode unread = ask(OFFICER, question("ast-limit", null, "안녕하세요")).get(0);
 		assertThat(unread.path("type").asString()).isEqualTo("answer");
-		assertThat(unread.path("sources")).isEmpty();
+		assertThat(unread.path("facts")).isEmpty();
+		assertThat(unread.path("text").isNull()).isTrue();
+		assertThat(unread.path("textWithheld").asBoolean()).isFalse();
 		assertThat(unread.path("notice").asString()).isEqualTo(AssistantController.NOTHING_READ);
 	}
 
 	@Test
 	void 모델이_답하지_않으면_마지막_줄로_까닭을_알리고_틀린_물음은_묻기_전에_거부한다() throws Exception {
+		prepare("ast-down");
 		modelStatus = 503;
 		List<JsonNode> lines = ask(OFFICER, question("ast-down", null, "이 조치는 왜 생겼나요?"));
 		assertThat(lines).hasSize(1);
@@ -288,6 +432,7 @@ class AssistantApiTests {
 
 	@Test
 	void 앞의_대화는_모델에_차례대로_가고_답의_끝의_줄만_이어서_물을_것으로_뗀다() throws Exception {
+		prepare("ast-history");
 		reply("{\"content\":\"답\"}");
 		ask(OFFICER, JSON.createObjectNode().put("screen", "actions").put("packId", "ast-history").put("question", "셋째 물음")
 			.set("history", JSON.createArrayNode().add(JSON.createObjectNode().put("role", "user").put("content", "첫 물음"))

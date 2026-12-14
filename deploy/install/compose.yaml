@@ -80,6 +80,11 @@ services:
       TABNIT_MODEL_TIMEOUT: ${TABNIT_MODEL_TIMEOUT:-60s}
       # 가릴 속성이 있는 Pack 의 글도 모델에 보내는가. 기본은 보내지 않는다 (모델이 망 안에 있을 때 알고 연다).
       TABNIT_MODEL_ALLOW_SENSITIVE: ${TABNIT_MODEL_ALLOW_SENSITIVE:-false}
+      # AI 도우미 (D2 AD-618, AD-623. 기본은 꺼짐): 모델 자리를 켠 설치에서 TABNIT_ASSISTANT_ENABLED=true 를 적으면 화면에 AI
+      # 도우미가 생긴다. 물음 하나의 한도: 자료를 읽는 횟수와 시간.
+      TABNIT_ASSISTANT_ENABLED: ${TABNIT_ASSISTANT_ENABLED:-false}
+      TABNIT_ASSISTANT_MAX_READS: ${TABNIT_ASSISTANT_MAX_READS:-8}
+      TABNIT_ASSISTANT_TIMEOUT: ${TABNIT_ASSISTANT_TIMEOUT:-2m}
     # HTTPS 로 여는 설정. install.sh 가 인증서의 종류에 맞춰 .env 에 적는다 (자체 서명 또는 받은 인증서).
     command: ${TABNIT_APP_ARGS:?HTTPS 의 설정이 없습니다. bash install.sh 로 설치하세요}
     ports:

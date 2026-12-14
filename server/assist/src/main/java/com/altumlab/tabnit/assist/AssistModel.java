@@ -148,6 +148,150 @@ public final class AssistModel {
     }
 
     /**
+     * 대화의 한 마디. 모델에게 차례대로 준다.
+     *
+     * @param role system (지침), user (사람의 물음), assistant (모델의 앞의 답), tool (도구가 읽어 준 것)
+     * @param content 글. assistant 가 도구만 청했으면 null 이어도 된다
+     * @param calls assistant 가 청한 도구들. 그 밖에는 빈 목록
+     * @param callId tool 이 답하는 청의 식별자. 그 밖에는 null
+     */
+    public record Turn(String role, String content, List<ToolCall> calls, String callId) {
+
+        public Turn {
+            Objects.requireNonNull(role, "마디의 갈래는 반드시 있어야 합니다");
+            calls = calls == null ? List.of() : List.copyOf(calls);
+        }
+
+        public static Turn system(String content) {
+            return new Turn("system", Objects.requireNonNull(content), List.of(), null);
+        }
+
+        public static Turn user(String content) {
+            return new Turn("user", Objects.requireNonNull(content), List.of(), null);
+        }
+
+        public static Turn assistant(String content, List<ToolCall> calls) {
+            return new Turn("assistant", content, calls, null);
+        }
+
+        public static Turn tool(String callId, String content) {
+            return new Turn("tool", Objects.requireNonNull(content), List.of(), Objects.requireNonNull(callId));
+        }
+    }
+
+    /**
+     * 모델이 청한 도구 하나 (OpenAI 규격의 tool call).
+     *
+     * @param arguments 인자의 JSON 의 글. 모델이 적은 그대로다: 읽는 쪽이 확인한다
+     */
+    public record ToolCall(String id, String name, String arguments) {
+    }
+
+    /**
+     * 모델에게 알려 주는 도구 하나. 인자는 모두 글이다.
+     *
+     * @param arguments 인자의 이름과 설명. 적힌 차례다
+     * @param required 반드시 있어야 하는 인자
+     */
+    public record ToolSpec(String name, String description, java.util.Map<String, String> arguments, List<String> required) {
+
+        public ToolSpec {
+            Objects.requireNonNull(name, "도구의 이름은 반드시 있어야 합니다");
+            Objects.requireNonNull(description, "도구의 설명은 반드시 있어야 합니다");
+            arguments = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(arguments));
+            required = List.copyOf(required);
+        }
+    }
+
+    /**
+     * 모델의 답 한 번: 글이거나, 도구의 청이거나, 둘 다다.
+     *
+     * @param content 답의 글. 도구만 청했으면 null
+     * @param calls 청한 도구들. 답에 적힌 차례다
+     */
+    public record Reply(String content, List<ToolCall> calls) {
+    }
+
+    /**
+     * 대화의 모델에게 도구와 함께 묻는다 (OpenAI 규격의 tools). 모델은 글로 답하거나 도구를 청한다: 도구를 부르는 것은
+     * 부른 쪽의 일이다.
+     *
+     * @param turns 지금까지의 마디. 하나 이상
+     * @param tools 모델이 청할 수 있는 도구. 비어 있으면 글로만 답한다
+     * @throws IllegalStateException 대화의 모델을 정하지 않았을 때
+     * @throws ModelUnavailableException 모델이 답하지 않았거나 읽을 수 없는 답을 줬을 때 (글도 도구의 청도 없는 답도 그렇다)
+     */
+    public Reply converse(List<Turn> turns, List<ToolSpec> tools) {
+        if (this.settings.chatModel() == null) {
+            throw new IllegalStateException("대화의 모델의 이름을 정하지 않았습니다 (설치 설정 tabnit.model.chat-model).");
+        }
+        if (turns.isEmpty()) {
+            throw new IllegalArgumentException("물을 마디가 없습니다.");
+        }
+        ObjectNode body = this.json.createObjectNode();
+        body.put("model", this.settings.chatModel());
+        body.put("temperature", 0);
+        ArrayNode messages = body.putArray("messages");
+        for (Turn turn : turns) {
+            ObjectNode message = messages.addObject().put("role", turn.role());
+            if (turn.content() == null) {
+                message.putNull("content");
+            }
+            else {
+                message.put("content", turn.content());
+            }
+            if (turn.callId() != null) {
+                message.put("tool_call_id", turn.callId());
+            }
+            if (!turn.calls().isEmpty()) {
+                ArrayNode calls = message.putArray("tool_calls");
+                for (ToolCall call : turn.calls()) {
+                    ObjectNode one = calls.addObject().put("id", call.id()).put("type", "function");
+                    one.putObject("function").put("name", call.name()).put("arguments", call.arguments());
+                }
+            }
+        }
+        if (!tools.isEmpty()) {
+            ArrayNode offered = body.putArray("tools");
+            for (ToolSpec tool : tools) {
+                ObjectNode function = offered.addObject().put("type", "function").putObject("function");
+                function.put("name", tool.name()).put("description", tool.description());
+                ObjectNode parameters = function.putObject("parameters").put("type", "object");
+                ObjectNode properties = parameters.putObject("properties");
+                tool.arguments().forEach((name, description) -> properties.putObject(name).put("type", "string").put("description", description));
+                ArrayNode required = parameters.putArray("required");
+                tool.required().forEach(required::add);
+            }
+        }
+        JsonNode message = post("/chat/completions", body).path("choices").path(0).path("message");
+        List<ToolCall> calls = new ArrayList<>();
+        JsonNode asked = message.path("tool_calls");
+        if (asked.isArray()) {
+            for (JsonNode one : asked) {
+                JsonNode name = one.path("function").path("name");
+                JsonNode arguments = one.path("function").path("arguments");
+                if (!name.isString() || name.asString().isBlank()) {
+                    throw new ModelUnavailableException(ModelUnavailableException.Reason.UNREADABLE, 200,
+                            "모델이 청한 도구에 이름이 없습니다.", null);
+                }
+                // 식별자를 주지 않는 모델 서버가 있다: 차례로 지어 준다 (같은 답이면 같은 식별자다).
+                String id = one.path("id").isString() && !one.path("id").asString().isBlank() ? one.path("id").asString()
+                        : "call-" + (calls.size() + 1);
+                // 인자는 규격으로는 JSON 의 글이다. 객체로 주는 모델 서버도 있어 글로 바꿔 받는다.
+                calls.add(new ToolCall(id, name.asString(), arguments.isString() ? arguments.asString()
+                        : arguments.isObject() ? arguments.toString() : "{}"));
+            }
+        }
+        JsonNode content = message.path("content");
+        String text = content.isString() && !content.asString().isBlank() ? content.asString() : null;
+        if (text == null && calls.isEmpty()) {
+            throw new ModelUnavailableException(ModelUnavailableException.Reason.UNREADABLE, 200,
+                    "모델의 답에 글도 도구의 청도 없습니다.", null);
+        }
+        return new Reply(text, List.copyOf(calls));
+    }
+
+    /**
      * 글들을 임베딩의 모델로 벡터로 바꾼다.
      *
      * @param inputs 바꿀 글들. 하나 이상

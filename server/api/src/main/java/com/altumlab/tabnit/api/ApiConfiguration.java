@@ -573,6 +573,16 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return ModelSlot.of(enabled, baseUrl, chatModel, embeddingModel, apiKey, timeout, allowSensitive);
 	}
 
+	/**
+	 * AI 도우미 (기능 7-2 ~ 7-4, 카드 N-03, D2 AD-618, AD-622, AD-623). 모델 자리 위에 따로 켠다. 기본은 꺼짐이다.
+	 */
+	@Bean
+	AssistantSlot assistantSlot(ModelSlot model, @Value("${tabnit.assistant.enabled:false}") boolean enabled,
+			@Value("${tabnit.assistant.max-reads:8}") int maxReads,
+			@Value("${tabnit.assistant.timeout:2m}") java.time.Duration timeout) {
+		return AssistantSlot.of(enabled, model, maxReads, timeout);
+	}
+
 	/** 모델의 연결 제안에서 모델에 보내는 글의 한도 (카드 M-15, D2 AD-611). */
 	@Bean
 	DocumentSuggestionLimits documentSuggestionLimits(@Value("${tabnit.documents.suggestions.chunk-chars:12000}") int chunkChars,

@@ -32,6 +32,10 @@ dependencies {
     implementation(project(":common"))
     // 영향 범위 계산만 따로 잴 때 core 의 공개 API 를 부른다 (A-07)
     implementation(project(":core"))
+    // 회귀 질문을 만들 때 모델 자리 (assist 의 공개 API)로 AI 모델에게 묻는다 (카드 N-08). 모델의 답 (JSON)은 제품이 이미 쓰는
+    // Jackson 으로 읽는다.
+    implementation(project(":assist"))
+    implementation("tools.jackson.core:jackson-databind")
     implementation("org.springframework.boot:spring-boot")
     // 질문과 정답은 YAML 이다 (D2 AD-107). Spring Boot 에 들어 있는 것을 쓴다.
     implementation("org.yaml:snakeyaml")
@@ -80,6 +84,34 @@ tasks.register<JavaExec>("documentsAcceptance") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("com.altumlab.tabnit.verify.DocumentAcceptanceMain")
     args(rootProject.file("../packs").absolutePath, layout.buildDirectory.file("documents-acceptance-report.txt").get().asFile.absolutePath)
+}
+
+// 회귀 질문 (기능 7-7, 카드 N-08). 검증 질문과 따로다: 읽는 폴더 (questions/regression/)도, 세는 수도 따로다.
+// Docker 가 켜져 있어야 한다. 후보는 빌드 폴더 아래에 둔다: 고정하기 전에는 Pack 을 건드리지 않는다.
+tasks.register<JavaExec>("regression") {
+    group = "verification"
+    description = "고정한 회귀 질문을 돌려, 엔진의 답이 고정할 때와 달라졌는지 본다"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.altumlab.tabnit.verify.RegressionMain")
+    args("run", rootProject.file("../packs").absolutePath, layout.buildDirectory.file("regression-report.txt").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("regressionMake") {
+    group = "verification"
+    description = "AI 모델이 고른 물음에 엔진의 답을 붙여 회귀 질문의 후보를 만든다 (-Ppack=이름 -Pcount=수)"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.altumlab.tabnit.verify.RegressionMain")
+    args("make", rootProject.file("../packs").absolutePath, (findProperty("pack") ?: "").toString(),
+            (findProperty("count") ?: "30").toString(), layout.buildDirectory.dir("regression-candidates").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("regressionFix") {
+    group = "verification"
+    description = "회귀 질문의 후보를 기준으로 고정하거나 (-Ppack=이름), 고정해 둔 기준을 다시 적는다 (-Pagain=true)"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.altumlab.tabnit.verify.RegressionMain")
+    args("fix", rootProject.file("../packs").absolutePath, (findProperty("pack") ?: "").toString(),
+            layout.buildDirectory.dir("regression-candidates").get().asFile.absolutePath, (findProperty("again") ?: "false").toString())
 }
 
 // 큰 시험 자료를 만들고 제품에 넣어 수를 견준다 (보드 T-07). bash verify/large.sh 가 부른다.

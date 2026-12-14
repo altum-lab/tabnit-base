@@ -1921,7 +1921,7 @@ paths:
         보기 권한이면 본다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 넣은 차례다 (id 의 순). status 로 거른다.
         제안은 관계가 아니다: 확인을 기다리는 쌍이고, 확인한 것만 관계로 등록된다 (decideRelationSuggestion). 개체의 표시 이름은
         그 제안을 청한 조회 시점의 것이다. 근거의 글이 가릴 속성의 것이 됐으면 가린 값 보기 권한이 없는 요청에는 주지 않는다
-        (evidence.text 가 null 이고 masked 가 true 다) (D7 10-3절, D2 AD-625)
+        (evidence.text 가 null 이고 masked 가 true 다) (D7 10-3절, D2 AD-626)
       parameters:
         - name: packId
           in: query
@@ -1970,7 +1970,7 @@ paths:
         앞서 제안된 쌍 (확인한 것, 물리친 것 포함)은 넣지 않는다. 버린 것은 까닭별로 센다. 한쪽 끝의 개체가 500개를 넘거나
         글이 한도를 넘으면 422 (RELATION_SUGGESTION_INPUT_TOO_LARGE). 모델이 답하지 않거나 읽을 수 없는 답을 주면 (한 번의 답에
         쌍이 200개를 넘는 것도 그렇다) 502 (DOCUMENT_MODEL_UNAVAILABLE)이고 아무것도 바뀌지 않는다. 감사 기록에는 모델의 이름과 수만 남는다 (글은 남기지 않는다)
-        (D7 10-3절, D2 AD-625)
+        (D7 10-3절, D2 AD-626)
       requestBody:
         required: true
         content:
@@ -2023,7 +2023,7 @@ paths:
         제안은 대기로 남는다. **확인하는 적용일에 두 개체가 이미 그 관계로 이어져 있으면 받지 않는다**: 409
         (RELATION_SUGGESTION_ALREADY_RELATED). 있던 관계를 끝내고 다시 넣지 않는다. 제안은 대기로 남는다. 제안 하나를
         정하는 일은 한 번에 하나씩 한다. 물리침 (REJECT)은 제안만 물리친 것으로 적는다: 다시 청해도 그 쌍은 제안되지 않는다.
-        누가 언제 정했는지와 사유가 제안에 남는다 (D7 10-3절, D2 AD-625)
+        누가 언제 정했는지와 사유가 제안에 남는다 (D7 10-3절, D2 AD-626)
       requestBody:
         required: true
         content:

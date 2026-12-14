@@ -144,6 +144,50 @@ public final class VerifyMain {
      */
     private static Run runOnce(Path packs, Path pack, QuestionFile file, QuestionFile checks) {
         String packId = pack.getFileName().toString();
+        try {
+            return withProduct(packs, pack, file, (http, steps) -> {
+                Evaluator evaluator = new Evaluator(packId, http);
+                return new Run(evaluator.evaluate(file, steps), checks == null ? List.of() : evaluator.evaluate(checks, steps));
+            });
+        }
+        catch (NotStarted e) {
+            return allFailed(file, checks, e.getMessage());
+        }
+        catch (IOException | RuntimeException e) {
+            return allFailed(file, checks,
+                    "제품을 띄우거나 시나리오를 돌리지 못했습니다: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    /** 시나리오를 올린 제품에 하는 일. */
+    interface Session<T> {
+
+        /**
+         * @param http 로그인해 둔 제품
+         * @param steps 시나리오의 단계마다 판을 올렸을 때의 제품의 답
+         */
+        T apply(HttpProduct http, Map<Integer, Product.Reply> steps) throws IOException;
+    }
+
+    /** 시나리오를 다 올리기 전에 막혔다 (로그인, Pack 적재, 단계의 파일). 문구는 까닭이다. */
+    static final class NotStarted extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        NotStarted(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * 빈 저장소로 제품을 띄우고, Pack 을 적재하고, 시나리오의 단계를 차례대로 올린 뒤 그 제품에 일을 한다. 끝나면 제품과
+     * 저장소는 사라진다. 제품의 시계는 고정한 것이다. 회귀 질문의 실행기 ({@link RegressionMain})도 이 길로 띄운다:
+     * 검증 질문과 같은 상태에서 묻는다.
+     *
+     * @throws NotStarted 시나리오를 다 올리기 전에 막혔을 때
+     */
+    static <T> T withProduct(Path packs, Path pack, QuestionFile file, Session<T> session) throws IOException {
+        String packId = pack.getFileName().toString();
         try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get())) {
             database.start();
             Map<String, Object> settings = new LinkedHashMap<>();
@@ -177,30 +221,23 @@ public final class VerifyMain {
                 HttpProduct http = new HttpProduct(port);
                 Product.Reply login = http.login(loginId, password);
                 if (login.status() != 200) {
-                    return allFailed(file, checks, "제품에 로그인하지 못했습니다: HTTP " + login.status());
+                    throw new NotStarted("제품에 로그인하지 못했습니다: HTTP " + login.status());
                 }
                 Product.Reply loaded = http.loadPack(packId);
                 if (loaded.status() != 200) {
-                    return allFailed(file, checks, "Pack 을 적재하지 못했습니다: HTTP " + loaded.status() + " " + loaded.body());
+                    throw new NotStarted("Pack 을 적재하지 못했습니다: HTTP " + loaded.status() + " " + loaded.body());
                 }
                 Map<Integer, Product.Reply> steps = new LinkedHashMap<>();
                 for (QuestionFile.Step step : file.steps()) {
                     Path data = pack.resolve(step.file()).normalize();
                     if (!data.startsWith(pack) || !Files.isRegularFile(data)) {
-                        return allFailed(file, checks,
-                                "시나리오 " + step.step() + "단계의 파일이 Pack 폴더 안에 없습니다: " + step.file());
+                        throw new NotStarted("시나리오 " + step.step() + "단계의 파일이 Pack 폴더 안에 없습니다: " + step.file());
                     }
                     steps.put(step.step(), http.submitEdition(packId, step.inputSource(), step.effectiveDate(),
                             data.getFileName().toString(), Files.readAllBytes(data)));
                 }
-                Evaluator evaluator = new Evaluator(packId, http);
-                return new Run(evaluator.evaluate(file, steps),
-                        checks == null ? List.of() : evaluator.evaluate(checks, steps));
+                return session.apply(http, steps);
             }
-        }
-        catch (IOException | RuntimeException e) {
-            return allFailed(file, checks,
-                    "제품을 띄우거나 시나리오를 돌리지 못했습니다: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
 

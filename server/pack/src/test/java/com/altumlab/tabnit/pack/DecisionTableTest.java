@@ -65,7 +65,7 @@ class DecisionTableTest {
         Files.writeString(pack.resolve("decision-tables.ttl"),
                 HEAD.formatted("dt-basic") + TABLE.replace("분담률에 따른 안내", "고친 이름"), StandardCharsets.UTF_8);
         Path packFile = pack.resolve("pack.ttl");
-        Files.writeString(packFile, Files.readString(packFile).replace("tabnit:packVersion \"1.0.0\"", "tabnit:packVersion \"1.1.0\""));
+        Files.writeString(packFile, Files.readString(packFile).replace("tabnit:packVersion \"1.1.0\"", "tabnit:packVersion \"1.2.0\""));
         loader.load(pack, AT.plusSeconds(1), null, "dt-loader");
         assertThat(definitions.find("dt-basic").orElseThrow().decisionTables().get(0).label()).isEqualTo("고친 이름");
         assertThat(loads.changes("dt-basic", 2, 0, 50).changes()).extracting(PackLoadChange::kind, PackLoadChange::name)

@@ -706,7 +706,20 @@ test("조치를 맡기고 확정하면 담당자의 수신함에 알림이 생�
   const page = await context.newPage();
   await page.goto("/");
   // 위 띠에 안 읽은 수가 보인다 (서버가 센 수).
-  await expect(page.getByTestId("inbox-badge")).toHaveText(`(${before.unread})`);
+  try {
+    await expect(page.getByTestId("inbox-badge")).toHaveText(`(${before.unread})`);
+  } catch (error) {
+    // 수가 다르면 그 사이에 이 사람에게 알림이 더 생긴 것이다 (전체 실행에서 드물게 하나 많았다: 원인을 찾지 못했다).
+    // 다시 나면 무엇이 생겼는지 알 수 있게, 수를 읽은 뒤에 생긴 알림을 오류에 싣는다.
+    const now = (await (await admin.get("/api/v1/notifications", { params: { limit: "200" } })).json()) as Inbox & {
+      notifications: { id: number; kind: string; actionId: string | null; actor?: string | null; createdAt?: string; title?: string }[];
+    };
+    const known = new Set(before.notifications.map((item) => item.id));
+    const added = now.notifications.filter((item) => !known.has(item.id));
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}\n수를 읽은 뒤에 생긴 알림 ${added.length}개 (지금 안 읽은 수 ${now.unread}): ${JSON.stringify(added)}`,
+    );
+  }
   await page.getByRole("link", { name: /수신함/ }).click();
   await expect(page.getByRole("heading", { name: "수신함" })).toBeVisible();
   await expect(page.getByTestId("inbox-unread")).toHaveText(`안 읽은 알림 ${before.unread}건`);

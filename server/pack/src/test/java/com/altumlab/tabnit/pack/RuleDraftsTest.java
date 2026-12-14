@@ -86,7 +86,7 @@ class RuleDraftsTest {
         // 저장하지 않고 본다: 다음 버전과 바뀌는 것의 수, 배포하면 될 정의.
         RuleDrafts.Preview preview = drafts.preview("rd-flow", AT.plusSeconds(10), null);
         assertThat(preview.check().outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
-        assertThat(preview.check().packVersion()).isEqualTo("1.0.1");
+        assertThat(preview.check().packVersion()).isEqualTo("1.1.1");
         assertThat(preview.definition().rules()).isEqualTo(draft.rules());
         assertThat(definitions.find("rd-flow").orElseThrow()).isEqualTo(before);
 
@@ -94,7 +94,7 @@ class RuleDraftsTest {
 
         assertThat(result.outcome()).isEqualTo(PackLoadResult.Outcome.UPDATED);
         PackDefinition now = definitions.find("rd-flow").orElseThrow();
-        assertThat(now.packVersion()).isEqualTo("1.0.1");
+        assertThat(now.packVersion()).isEqualTo("1.1.1");
         assertThat(now.rules()).isEqualTo(draft.rules());
         // 규칙 말고는 그대로다.
         assertThat(now.entityTypes()).isEqualTo(before.entityTypes());
@@ -104,7 +104,7 @@ class RuleDraftsTest {
         PackLoad latest = loads.history("rd-flow", 0, 1).loads().get(0);
         assertThat(latest).extracting(PackLoad::seq, PackLoad::outcome, PackLoad::packVersion, PackLoad::previousVersion,
                 PackLoad::loadedBy, PackLoad::approvedBy, PackLoad::archived)
-            .containsExactly(2, PackLoadResult.Outcome.UPDATED, "1.0.1", before.packVersion(), "rd-author", "rd-reviewer", true);
+            .containsExactly(2, PackLoadResult.Outcome.UPDATED, "1.1.1", before.packVersion(), "rd-author", "rd-reviewer", true);
         assertThat(latest.changeCount()).isPositive();
         // 배포하면 작업 사본은 없어진다.
         assertThat(drafts.find("rd-flow", AT.plusSeconds(12))).isEmpty();
@@ -113,7 +113,7 @@ class RuleDraftsTest {
         assertThat(definitions.find("rd-flow").orElseThrow().rules()).isEqualTo(before.rules());
         drafts.create("rd-flow", "rd-author", AT.plusSeconds(14));
         drafts.saveRule("rd-flow", edited, "rd-author", AT.plusSeconds(15));
-        assertThat(drafts.preview("rd-flow", AT.plusSeconds(16), null).check().packVersion()).isEqualTo("1.0.2");
+        assertThat(drafts.preview("rd-flow", AT.plusSeconds(16), null).check().packVersion()).isEqualTo("1.1.2");
     }
 
     @Test
@@ -189,7 +189,7 @@ class RuleDraftsTest {
         // 그 사이에 폴더로 새 버전이 적재됐다.
         Path packFile = folder.resolve("pack.ttl");
         Files.writeString(packFile, Files.readString(packFile, StandardCharsets.UTF_8)
-            .replace("tabnit:packVersion \"1.0.0\"", "tabnit:packVersion \"2.0.0\"").replace("tabnit:defaultMaxDepth 3", "tabnit:defaultMaxDepth 4"),
+            .replace("tabnit:packVersion \"1.1.0\"", "tabnit:packVersion \"2.0.0\"").replace("tabnit:defaultMaxDepth 3", "tabnit:defaultMaxDepth 4"),
                 StandardCharsets.UTF_8);
         loader.load(folder, AT.plusSeconds(4), null, "rd-other");
 

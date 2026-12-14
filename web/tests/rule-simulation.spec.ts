@@ -234,7 +234,10 @@ test("꺼 둔 규칙이 있으면 켠 것으로 돌려 볼 수 있고, 꺼 둔 �
 
   await box.check();
 
-  await expect(panel(page).getByTestId("simulation-outcome")).toContainText("꺼 둔 규칙을 켠 것으로 돌렸습니다");
+  // 칸을 켜면 화면이 다시 묻는다. 답이 올 때까지 결과의 칸이 화면에 없다 (돌려 보는 중의 글만 보인다). 전체 실행에서
+  // 드물게 이 답이 기본의 한도 (5초)를 넘겨 떨어졌다 (실패의 기록: 켜기 전의 글을 한 번 본 뒤 한도까지 칸이 없었다).
+  // 아래에서 끌 때와 같은 한도로 기다린다. 무엇을 보는지는 그대로다: 켠 것으로 돌린 답의 글과 서버에 물은 값.
+  await expect(panel(page).getByTestId("simulation-outcome")).toContainText("꺼 둔 규칙을 켠 것으로 돌렸습니다", { timeout: 20_000 });
   const rows = panel(page).getByRole("table", { name: "만들어질 조치" }).locator("tbody tr");
   await expect(rows.nth(0).getByTestId("from-disabled")).toHaveText("꺼 둔 규칙");
   await expect(panel(page).getByTestId("from-disabled")).toHaveCount(1);

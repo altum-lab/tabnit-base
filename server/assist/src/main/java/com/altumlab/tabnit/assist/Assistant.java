@@ -96,6 +96,10 @@ public final class Assistant {
         List<Read> reads = new ArrayList<>();
         // 모델이 도구를 청하는 차례의 한도: 한 번에 여럿을 청할 수 있으므로 읽는 횟수의 한도보다 많이 돌지 않는다.
         for (int round = 0; round <= maxReads; round++) {
+            // 읽고 난 뒤 시간의 한도를 넘었으면 도구를 더 주지 않는다: 바로 마지막 물음으로 간다.
+            if (round > 0 && expired.getAsBoolean()) {
+                break;
+            }
             AssistModel.Reply reply = model.converse(turns, tools);
             if (reply.calls().isEmpty()) {
                 return new Answer(reply.content(), List.copyOf(reads), false);

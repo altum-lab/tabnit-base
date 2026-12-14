@@ -186,9 +186,15 @@ class AssistantController {
 		catch (ModelUnavailableException e) {
 			AuditTrail.detail("read", String.join(",", read));
 			AuditTrail.detail("modelFailure", e.reason().name());
-			line(out, this.json.createObjectNode().put("type", "failed").put("code", "ASSISTANT_MODEL_UNAVAILABLE").put("message",
-					"모델이 답하지 않았거나 읽을 수 없는 답을 줬습니다 (" + e.getMessage() + "). 잠시 뒤 다시 묻거나 서버를 운영하는 사람에게 모델의"
-							+ " 연결을 확인해 달라고 하세요."));
+			try {
+				line(out, this.json.createObjectNode().put("type", "failed").put("code", "ASSISTANT_MODEL_UNAVAILABLE").put("message",
+						"모델이 답하지 않았거나 읽을 수 없는 답을 줬습니다 (" + e.getMessage() + "). 잠시 뒤 다시 묻거나 서버를 운영하는 사람에게 모델의"
+								+ " 연결을 확인해 달라고 하세요."));
+			}
+			catch (UncheckedIOException gone) {
+				// 화면이 이미 끊었다: 알릴 곳이 없다.
+				AuditTrail.detail("outcome", "abandoned");
+			}
 			return;
 		}
 		catch (UncheckedIOException e) {

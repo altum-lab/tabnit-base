@@ -47,7 +47,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 관계의 제안 (AI 기능의 7-5, 카드 N-06. D7 10-2절, 설계 문서 4절의 둘째 바탕): 사람이 청하면 개체의 글 (속성의 값)에서
+ * 관계의 제안 (AI 기능의 7-5, 카드 N-06. D7 10-3절, 설계 문서 4절의 둘째 바탕): 사람이 청하면 개체의 글 (속성의 값)에서
  * 관계로 보이는 쌍을 모델에게 물어 제안으로 저장하고, 사람이 확인한 것만 관계의 등록으로 엔진에 넘긴다.
  *
  * <p>받고, 확인하고, 넘기고, 돌려준다. 제품의 자료를 읽어 모델에 건네는 일과 권한의 확인은 여기서 한다 (모듈 assist 는 자료를

@@ -49,10 +49,14 @@ class SessionController {
 	/** 모델 자리가 켜져 있는가를 답에 싣는다. */
 	private final ModelSlot documentModel;
 
+	/** AI 도우미가 켜져 있는가를 답에 싣는다. */
+	private final AssistantSlot assistant;
+
 	SessionController(AuthenticationManager authentications, SecurityContextRepository contexts, UserAccounts accounts,
 			java.time.ZoneId installationZone, java.time.Clock clock, LoginAttempts attempts, DocumentIntegration documents,
-			ModelSlot documentModel) {
+			ModelSlot documentModel, AssistantSlot assistant) {
 		this.documentModel = documentModel;
+		this.assistant = assistant;
 		this.documents = documents;
 		this.attempts = attempts;
 		this.clock = clock;
@@ -210,7 +214,7 @@ class SessionController {
 			.orElse(false);
 		return new SessionResponse(authentication.getName(), roles.stream().map(Enum::name).toList(),
 				com.altumlab.tabnit.common.Role.permissionsOf(roles).stream().map(Enum::name).toList(), this.installationZone.getId(),
-				mustChange, this.documents.enabled(), this.documentModel.enabled());
+				mustChange, this.documents.enabled(), this.documentModel.enabled(), this.assistant.enabled());
 	}
 
 }

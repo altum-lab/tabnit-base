@@ -198,7 +198,7 @@ class SecurityConfiguration {
 					DocumentsController.PATH, DocumentsController.WITHDRAWALS_PATH, DocumentsController.LINK_DECISIONS_PATH,
 					DocumentsController.CONFIRMATIONS_PATH, DocumentsController.LINK_SUGGESTIONS_PATH,
 					DocumentsController.EMBEDDINGS_PATH,
-					// 관계의 제안: 모델에게 청하고, 확인하거나 물리친다 (확인하면 관계의 등록이 된다. D7 10-2절). 보는 것은 "보기"다.
+					// 관계의 제안: 모델에게 청하고, 확인하거나 물리친다 (확인하면 관계의 등록이 된다. D7 10-3절). 보는 것은 "보기"다.
 					RelationSuggestionsController.PATH, RelationSuggestionsController.DECISIONS_PATH)
 			.hasAnyAuthority(holding(Permission.EDITION_WRITE))
 			// 조치 결정: 상태를 바꾼다 (하나씩, 묶어서), 담당자를 바꾼다.

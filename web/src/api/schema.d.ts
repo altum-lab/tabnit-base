@@ -597,6 +597,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant-answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * AI 도우미에게 묻는다 (AI 기능)
+         * @description 로그인한 사람은 누구나 부른다. AI 도우미가 꺼져 있으면 (기본) 404 (ASSISTANT_DISABLED). 화면에서 받은 물음 하나를 설치 설정의 모델에 묻는다 (D2 AD-618, AD-622, AD-623). 모델이 청한 자료는 **묻는 사람의 권한으로, 화면이 부르는 조회와 같은 코드로** 읽어 건넨다. **읽기만 한다: 바꾸는 도구가 없다.** 가릴 속성의 값은 그 권한이 있는 사람의 물음에서도 가린 채로 건넨다 (설치 설정 tabnit.model.allow-sensitive 로 연 설치만 그대로 건넨다). 물음 하나에 읽는 횟수와 시간의 한도가 있다 (설치 설정. 기본 8번, 2분): 넘으면 그때까지 읽은 것으로 답하고 cutShort 가 참이다. **대화를 저장하지 않는다**: 앞의 대화는 화면이 history 로 함께 보낸다. 감사 기록에는 화면, Pack, 읽은 도구와 식별자만 남는다 (물음과 답의 글은 남기지 않는다). 답은 **줄마다 JSON 하나인 흐름**이다 (application/x-ndjson): 읽는 동안 reading 의 줄이 오고, 마지막 줄이 answer 이거나 failed 다 (흐름이 시작된 뒤의 실패는 상태 코드가 아니라 마지막 줄로 알린다). 지금 답하는 화면은 actions (조치)다
+         */
+        post: operations["askAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcp": {
         parameters: {
             query?: never;
@@ -666,13 +686,13 @@ export interface paths {
         };
         /**
          * 그 Pack 의 관계의 제안을 본다 (AI 기능)
-         * @description 보기 권한이면 본다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 넣은 차례다 (id 의 순). status 로 거른다. 제안은 관계가 아니다: 확인을 기다리는 쌍이고, 확인한 것만 관계로 등록된다 (decideRelationSuggestion). 개체의 표시 이름은 그 제안을 청한 조회 시점의 것이다. 근거의 글이 가릴 속성의 것이 됐으면 가린 값 보기 권한이 없는 요청에는 주지 않는다 (evidence.text 가 null 이고 masked 가 true 다) (D7 10-2절, D2 AD-625)
+         * @description 보기 권한이면 본다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 넣은 차례다 (id 의 순). status 로 거른다. 제안은 관계가 아니다: 확인을 기다리는 쌍이고, 확인한 것만 관계로 등록된다 (decideRelationSuggestion). 개체의 표시 이름은 그 제안을 청한 조회 시점의 것이다. 근거의 글이 가릴 속성의 것이 됐으면 가린 값 보기 권한이 없는 요청에는 주지 않는다 (evidence.text 가 null 이고 masked 가 true 다) (D7 10-3절, D2 AD-625)
          */
         get: operations["listRelationSuggestions"];
         put?: never;
         /**
          * 모델에게 관계로 보이는 개체의 쌍을 제안받는다 (AI 기능)
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 모델 자리가 꺼져 있거나 대화의 모델을 정하지 않았으면 409 (DOCUMENT_MODEL_DISABLED). **사람이 청할 때만 모델을 부른다.** 관계 유형 하나를 정해 청한다: 그 관계 유형의 출발 쪽과 도착 쪽에 올 수 있는 (하위 유형 포함), 조회 시점에 유효한 개체의 글 (글자 형식의 속성의 값)과 이름 (키, 표시 이름)을 모델에 보낸다. **가릴 속성의 값은 보내지 않는다.** 두 갈래로 묻는다 (출발 쪽의 글이 도착 쪽을 가리키는가, 도착 쪽의 글이 출발 쪽을 가리키는가). 양 끝에 올 수 있는 유형이 같은 관계 유형은 한 번만 묻는다: 글을 가진 개체가 출발이다. 양 끝의 유형이 일부만 겹치면 첫 갈래에서 받은 쌍을 둘째 갈래에서 같은 모양으로 다시 받지 않는다. 글이 많으면 여러 번 묻는다 (requestCount). **모델의 답은 제안 (PENDING)으로만 저장한다.** 받는 것은 두 개체가 보낸 것 가운데 있고, 모델이 든 근거의 글이 읽은 개체의 글에 글자 그대로 있고, 그 근거에 가리킨 개체의 이름이나 키가 들어 있는 것뿐이다 (근거의 속성은 제품이 찾아 적는다). 키는 낱말로 들어 있어야 한다: 앞뒤에 글자나 숫자가 바로, 또는 잇는 기호 (- _ . /) 하나를 사이에 두고 붙어 있으면 다른 키의 한 토막이다 (바로 뒤의 한글은 조사로 보아 받는다). 빈 키와 한 글자의 이름은 근거로 보지 않는다. 조회 시점에 이미 그 관계로 이어진 쌍과 앞서 제안된 쌍 (확인한 것, 물리친 것 포함)은 넣지 않는다. 버린 것은 까닭별로 센다. 한쪽 끝의 개체가 500개를 넘거나 글이 한도를 넘으면 422 (RELATION_SUGGESTION_INPUT_TOO_LARGE). 모델이 답하지 않거나 읽을 수 없는 답을 주면 (한 번의 답에 쌍이 200개를 넘는 것도 그렇다) 502 (DOCUMENT_MODEL_UNAVAILABLE)이고 아무것도 바뀌지 않는다. 감사 기록에는 모델의 이름과 수만 남는다 (글은 남기지 않는다) (D7 10-2절, D2 AD-625)
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 모델 자리가 꺼져 있거나 대화의 모델을 정하지 않았으면 409 (DOCUMENT_MODEL_DISABLED). **사람이 청할 때만 모델을 부른다.** 관계 유형 하나를 정해 청한다: 그 관계 유형의 출발 쪽과 도착 쪽에 올 수 있는 (하위 유형 포함), 조회 시점에 유효한 개체의 글 (글자 형식의 속성의 값)과 이름 (키, 표시 이름)을 모델에 보낸다. **가릴 속성의 값은 보내지 않는다.** 두 갈래로 묻는다 (출발 쪽의 글이 도착 쪽을 가리키는가, 도착 쪽의 글이 출발 쪽을 가리키는가). 양 끝에 올 수 있는 유형이 같은 관계 유형은 한 번만 묻는다: 글을 가진 개체가 출발이다. 양 끝의 유형이 일부만 겹치면 첫 갈래에서 받은 쌍을 둘째 갈래에서 같은 모양으로 다시 받지 않는다. 글이 많으면 여러 번 묻는다 (requestCount). **모델의 답은 제안 (PENDING)으로만 저장한다.** 받는 것은 두 개체가 보낸 것 가운데 있고, 모델이 든 근거의 글이 읽은 개체의 글에 글자 그대로 있고, 그 근거에 가리킨 개체의 이름이나 키가 들어 있는 것뿐이다 (근거의 속성은 제품이 찾아 적는다). 키는 낱말로 들어 있어야 한다: 앞뒤에 글자나 숫자가 바로, 또는 잇는 기호 (- _ . /) 하나를 사이에 두고 붙어 있으면 다른 키의 한 토막이다 (바로 뒤의 한글은 조사로 보아 받는다). 빈 키와 한 글자의 이름은 근거로 보지 않는다. 조회 시점에 이미 그 관계로 이어진 쌍과 앞서 제안된 쌍 (확인한 것, 물리친 것 포함)은 넣지 않는다. 버린 것은 까닭별로 센다. 한쪽 끝의 개체가 500개를 넘거나 글이 한도를 넘으면 422 (RELATION_SUGGESTION_INPUT_TOO_LARGE). 모델이 답하지 않거나 읽을 수 없는 답을 주면 (한 번의 답에 쌍이 200개를 넘는 것도 그렇다) 502 (DOCUMENT_MODEL_UNAVAILABLE)이고 아무것도 바뀌지 않는다. 감사 기록에는 모델의 이름과 수만 남는다 (글은 남기지 않는다) (D7 10-3절, D2 AD-625)
          */
         post: operations["suggestRelations"];
         delete?: never;
@@ -692,7 +712,7 @@ export interface paths {
         put?: never;
         /**
          * 관계의 제안을 확인하거나 물리친다 (AI 기능)
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 대기인 제안만 정한다: 이미 정한 제안이면 409 (RELATION_SUGGESTION_DECIDED). **확인 (CONFIRM)하면 그 쌍을 관계로 등록한다**: 관계 등록 (registerRelation)과 같은 길이다 (그 관계의 "직접 등록" 입력 자료의 변경 묶음 하나. 앞의 관계를 바꾸지 않는 등록이다). 그 뒤는 지금의 흐름이다 (변동, 영향 범위, 조치). 등록을 받지 않으면 (registerRelation 의 거부와 같은 답) 제안은 대기로 남는다. **확인하는 적용일에 두 개체가 이미 그 관계로 이어져 있으면 받지 않는다**: 409 (RELATION_SUGGESTION_ALREADY_RELATED). 있던 관계를 끝내고 다시 넣지 않는다. 제안은 대기로 남는다. 제안 하나를 정하는 일은 한 번에 하나씩 한다. 물리침 (REJECT)은 제안만 물리친 것으로 적는다: 다시 청해도 그 쌍은 제안되지 않는다. 누가 언제 정했는지와 사유가 제안에 남는다 (D7 10-2절, D2 AD-625)
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 대기인 제안만 정한다: 이미 정한 제안이면 409 (RELATION_SUGGESTION_DECIDED). **확인 (CONFIRM)하면 그 쌍을 관계로 등록한다**: 관계 등록 (registerRelation)과 같은 길이다 (그 관계의 "직접 등록" 입력 자료의 변경 묶음 하나. 앞의 관계를 바꾸지 않는 등록이다). 그 뒤는 지금의 흐름이다 (변동, 영향 범위, 조치). 등록을 받지 않으면 (registerRelation 의 거부와 같은 답) 제안은 대기로 남는다. **확인하는 적용일에 두 개체가 이미 그 관계로 이어져 있으면 받지 않는다**: 409 (RELATION_SUGGESTION_ALREADY_RELATED). 있던 관계를 끝내고 다시 넣지 않는다. 제안은 대기로 남는다. 제안 하나를 정하는 일은 한 번에 하나씩 한다. 물리침 (REJECT)은 제안만 물리친 것으로 적는다: 다시 청해도 그 쌍은 제안되지 않는다. 누가 언제 정했는지와 사유가 제안에 남는다 (D7 10-3절, D2 AD-625)
          */
         post: operations["decideRelationSuggestion"];
         delete?: never;
@@ -3207,8 +3227,68 @@ export interface components {
             mustChangePassword: boolean;
             /** @description 문서 통합 (30 기능 밖의 여섯째 묶음)이 켜져 있는가. 기본은 꺼짐이다. 화면이 메뉴 "문서"를 가리는 데 쓴다 (D2 AD-592) */
             documentsEnabled: boolean;
-            /** @description 문서 통합의 모델 자리가 켜져 있는가 (D2 AD-608). 기본은 꺼짐이다. 화면이 모델을 부르는 단추를 가리는 데 쓴다 */
+            /** @description 모델 자리가 켜져 있는가 (D2 AD-608, AD-619). 기본은 꺼짐이다. 이름의 document 는 처음 만든 자리의 이름이 남은 것이다 */
             documentModelEnabled: boolean;
+            /** @description AI 도우미가 켜져 있는가 (D2 AD-618, AD-623). 기본은 꺼짐이다. 화면이 위 띠의 단추를 가리는 데 쓴다 */
+            assistantEnabled: boolean;
+        };
+        /** @description AI 도우미에게 하는 물음 하나 */
+        AssistantQuestion: {
+            /**
+             * @description 묻는 화면. 지금은 조치 화면만 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED)
+             * @enum {string}
+             */
+            screen: "actions";
+            /** @description 화면에서 고른 Pack */
+            packId: string;
+            /**
+             * Format: date
+             * @description 화면의 조회 시점. 없으면 뺀다
+             */
+            asOf?: string | null;
+            /** @description 그 화면에서 열어 둔 것의 식별자 (조치 화면이면 조치). 없으면 뺀다 */
+            focusId?: string | null;
+            /** @description 앞의 대화. 서버는 저장하지 않는다 */
+            history?: {
+                /** @enum {string} */
+                role: "user" | "assistant";
+                content: string;
+            }[];
+            question: string;
+        };
+        /** @description AI 도우미의 답의 한 줄. type 이 reading 이면 tool 과 label 이 있다 (무엇을 읽는 중인가). answer 면 text, followUps, sources, cutShort, modelName, notice 가 있다. failed 면 code 와 message 가 있다 */
+        AssistantEvent: {
+            /** @enum {string} */
+            type: "reading" | "answer" | "failed";
+            /** @description 읽는 도구의 이름 */
+            tool?: string;
+            /** @description 읽는 동안 보일 말 */
+            label?: string;
+            /** @description 모델의 답의 글 */
+            text?: string;
+            /** @description 이어서 물을 만한 것. 모델이 답의 끝에 적은 것이다. 없을 수 있다 */
+            followUps?: string[];
+            /** @description 답하려고 읽은 것. 읽은 차례다. 화면이 그 화면으로 가는 길을 만든다 */
+            sources?: components["schemas"]["AssistantSource"][];
+            /** @description 한도 (읽는 횟수, 시간)를 넘어 더 읽지 못했는가 */
+            cutShort?: boolean;
+            modelName?: string;
+            /** @description 읽은 것이 없는 답에 붙는 알림. 그 밖에는 null */
+            notice?: string | null;
+            /** @enum {string} */
+            code?: "ASSISTANT_MODEL_UNAVAILABLE";
+            message?: string;
+        };
+        /** @description AI 도우미가 답하려고 읽은 것 하나 */
+        AssistantSource: {
+            /** @enum {string} */
+            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule";
+            /** @description 읽은 것의 식별자. 목록을 읽은 것이면 null */
+            id: string | null;
+            packId: string;
+            label: string;
+            /** @description 읽지 못했는가 (없는 것, 틀린 값, 권한) */
+            refused: boolean;
         };
         LoginRequest: {
             loginId: string;
@@ -5433,7 +5513,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "DOCUMENTS_DISABLED" | "MCP_DISABLED" | "DOCUMENT_MODEL_DISABLED" | "DOCUMENT_MODEL_UNAVAILABLE" | "DOCUMENT_MODEL_INPUT_TOO_LARGE" | "DOCUMENT_MODEL_SENSITIVE_BLOCKED" | "DOCUMENT_REVISION_OUT_OF_ORDER" | "DOCUMENT_LINKS_PENDING" | "DOCUMENT_BINDING_MISSING" | "INVALID_DOCUMENT_LINK" | "DOCUMENT_LINK_NOT_FOUND" | "DOCUMENT_LINK_EXISTS" | "INVALID_DOCUMENT" | "DOCUMENT_NOT_FOUND" | "DOCUMENT_REVISION_EXISTS" | "DOCUMENT_REVISION_NOT_FOUND" | "DOCUMENT_REVISION_NOT_DRAFT" | "DOCUMENT_FILE_MISSING" | "RESTORE_BUSY" | "LOGIN_RATE_LIMITED" | "RULE_DRAFT_UNREADABLE" | "INVALID_DEFINITION_EDIT" | "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE" | "MISSING_SUGGESTION_ID" | "RELATION_SUGGESTION_NOT_FOUND" | "RELATION_SUGGESTION_DECIDED" | "RELATION_SUGGESTION_INPUT_TOO_LARGE" | "RELATION_SUGGESTION_ALREADY_RELATED";
+            code: "DOCUMENTS_DISABLED" | "MCP_DISABLED" | "MISSING_BODY" | "ASSISTANT_DISABLED" | "ASSISTANT_SCREEN_UNSUPPORTED" | "INVALID_ASSISTANT_QUESTION" | "DOCUMENT_MODEL_DISABLED" | "DOCUMENT_MODEL_UNAVAILABLE" | "DOCUMENT_MODEL_INPUT_TOO_LARGE" | "DOCUMENT_MODEL_SENSITIVE_BLOCKED" | "DOCUMENT_REVISION_OUT_OF_ORDER" | "DOCUMENT_LINKS_PENDING" | "DOCUMENT_BINDING_MISSING" | "INVALID_DOCUMENT_LINK" | "DOCUMENT_LINK_NOT_FOUND" | "DOCUMENT_LINK_EXISTS" | "INVALID_DOCUMENT" | "DOCUMENT_NOT_FOUND" | "DOCUMENT_REVISION_EXISTS" | "DOCUMENT_REVISION_NOT_FOUND" | "DOCUMENT_REVISION_NOT_DRAFT" | "DOCUMENT_FILE_MISSING" | "RESTORE_BUSY" | "LOGIN_RATE_LIMITED" | "RULE_DRAFT_UNREADABLE" | "INVALID_DEFINITION_EDIT" | "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE" | "MISSING_SUGGESTION_ID" | "RELATION_SUGGESTION_NOT_FOUND" | "RELATION_SUGGESTION_DECIDED" | "RELATION_SUGGESTION_INPUT_TOO_LARGE" | "RELATION_SUGGESTION_ALREADY_RELATED";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */
@@ -6699,6 +6779,35 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    askAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantQuestion"];
+            };
+        };
+        responses: {
+            /** @description 줄마다 AssistantEvent 하나 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": components["schemas"]["AssistantEvent"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

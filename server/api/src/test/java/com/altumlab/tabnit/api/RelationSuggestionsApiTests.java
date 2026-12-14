@@ -45,7 +45,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * 카드 N-06 수용 기준 (AI 기능의 7-5 "관계의 제안", D7 10-2절): 사람이 청하면 개체의 글에서 관계로 보이는 쌍을 모델에게
+ * 카드 N-06 수용 기준 (AI 기능의 7-5 "관계의 제안", D7 10-3절): 사람이 청하면 개체의 글에서 관계로 보이는 쌍을 모델에게
  * 물어 제안으로 저장하고, 사람이 확인한 것만 관계의 등록 (직접 등록의 판)으로 엔진에 넘어간다.
  *
  * <p>모델은 흉내 낸 서버다 (이 PC 안에서만 뜬다): 실제 모델을 부르지 않는다. 시험용 Pack 의 사본에 지어낸 판을 올린다.

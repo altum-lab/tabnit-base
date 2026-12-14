@@ -35,8 +35,39 @@ final class Masking {
 	private Masking() {
 	}
 
+	/** 이 요청에서 가린 값을 주지 않기로 한 동안의 표시 (요청의 속성). */
+	private static final String WITHHELD = Masking.class.getName() + ".withheld";
+
+	/**
+	 * 일을 하는 동안에는 이 요청이 가린 값을 보지 못하는 것으로 한다: 그 권한이 있는 사람의 요청이어도 그렇다. AI 도우미가
+	 * 모델에 건넬 자료를 읽을 때 쓴다 (가릴 값은 모델에 가린 채로만 보낸다: D2 AD-618).
+	 */
+	static <T> T withheld(java.util.function.Supplier<T> work) {
+		org.springframework.web.context.request.RequestAttributes request = org.springframework.web.context.request.RequestContextHolder
+			.getRequestAttributes();
+		if (request == null) {
+			throw new IllegalStateException("요청을 처리하는 중이 아닙니다: 가린 값을 주지 않는 표시를 둘 곳이 없습니다.");
+		}
+		Object before = request.getAttribute(WITHHELD, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+		request.setAttribute(WITHHELD, Boolean.TRUE, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+		try {
+			return work.get();
+		}
+		finally {
+			if (before == null) {
+				request.removeAttribute(WITHHELD, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+			}
+		}
+	}
+
 	/** 이 요청이 가린 값을 보는가. */
 	static boolean sees() {
+		org.springframework.web.context.request.RequestAttributes current = org.springframework.web.context.request.RequestContextHolder
+			.getRequestAttributes();
+		if (current != null
+				&& current.getAttribute(WITHHELD, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST) != null) {
+			return false;
+		}
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 		if (authentication == null) {
 			// 요청을 처리하는 중인데 로그인이 없으면 가린다 (닫힌 쪽이 기본이다). 가리지 않는 것은 요청이 아닌 실행뿐이다:

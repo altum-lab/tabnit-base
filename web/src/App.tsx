@@ -8,6 +8,7 @@ import { ChangesPage } from "./pages/ChangesPage";
 import { ContractPage } from "./pages/ContractPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { Assistant } from "./Assistant";
 import { Brand } from "./Brand";
 import { GlobalSearch } from "./GlobalSearch";
 import { ImpactPage } from "./pages/ImpactPage";
@@ -157,6 +158,8 @@ type SessionState =
 export function App() {
   const [state, setState] = useState<SessionState>({ kind: "checking" });
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  // AI 도우미의 칸을 열어 두었는가. 화면을 옮겨도 그대로다.
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   // 서버에 내 정보를 묻는다. 이 응답과 함께 위조 요청 방어의 토큰 쿠키가 온다.
   const check = useCallback(async (notice: string | null) => {
@@ -297,6 +300,13 @@ export function App() {
         <Brand />
         <GlobalSearch />
         <p className="session">
+          {state.session.assistantEnabled && (
+            <>
+              <button type="button" aria-expanded={assistantOpen} onClick={() => setAssistantOpen((current) => !current)} data-testid="assistant-toggle">
+                AI 도우미
+              </button>{" "}
+            </>
+          )}
           <InboxLink />{" "}
           <span data-testid="session-user" className="user-chip">
             {state.session.loginId} ({roleLabels(state.session.roles)})
@@ -344,6 +354,8 @@ export function App() {
         </Routes>
         </SessionContext.Provider>
       </main>
+      {/* AI 도우미: 서버가 켠 설치에서만 있다 (기본은 없다). 화면을 옮겨도 대화가 이어지게 뼈대에 둔다. */}
+      {state.session.assistantEnabled && <Assistant open={assistantOpen} onClose={() => setAssistantOpen(false)} />}
       </div>
     </>
   );

@@ -7,7 +7,7 @@ import { SessionContext } from "../session";
 import { formatInstant } from "../time";
 import { EntityName } from "./EntityName";
 
-// 관계의 제안 (카드 N-06, AI 기능의 7-5. D7 10-2절, D2 AD-625). 관계 지도 화면의 한 칸이다.
+// 관계의 제안 (카드 N-06, AI 기능의 7-5. D7 10-3절, D2 AD-625). 관계 지도 화면의 한 칸이다.
 // 서버의 suggestRelations, listRelationSuggestions, decideRelationSuggestion (docs/api/openapi.yaml) 을 부른다.
 //
 // AI 가 관계로 보이는 개체의 쌍을 찾아 제안하고, 사람이 확인한 것만 관계로 등록된다. 제안은 관계가 아니다.

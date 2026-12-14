@@ -180,6 +180,10 @@
           "path": "/api/v1/assignable-users"
         },
         {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
+        {
           "method": "GET",
           "path": "/api/v1/impact-scopes"
         },
@@ -607,6 +611,10 @@
       "path": null,
       "label": "공통 (위 띠, 로그인, 수신함)",
       "calls": [
+        {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
         {
           "method": "GET",
           "path": "/api/v1/entities"

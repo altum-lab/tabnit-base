@@ -574,6 +574,16 @@ class ApiConfiguration implements WebMvcConfigurer {
 	}
 
 	/**
+	 * AI 도우미 (기능 7-2 ~ 7-4, 카드 N-03, D2 AD-618, AD-622, AD-623). 모델 자리 위에 따로 켠다. 기본은 꺼짐이다.
+	 */
+	@Bean
+	AssistantSlot assistantSlot(ModelSlot model, @Value("${tabnit.assistant.enabled:false}") boolean enabled,
+			@Value("${tabnit.assistant.max-reads:8}") int maxReads,
+			@Value("${tabnit.assistant.timeout:2m}") java.time.Duration timeout) {
+		return AssistantSlot.of(enabled, model, maxReads, timeout);
+	}
+
+	/**
 	 * 관계의 제안의 저장 (AI 기능의 7-5, 카드 N-06). 모듈 assist 의 테이블이다. 모델 자리가 꺼져 있으면 (기본) 이것을 부르는
 	 * 주소가 모두 409 로 답해 읽지도 쓰지도 않는다.
 	 */

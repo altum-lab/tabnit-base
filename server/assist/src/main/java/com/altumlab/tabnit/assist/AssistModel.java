@@ -231,6 +231,8 @@ public final class AssistModel {
         ObjectNode body = this.json.createObjectNode();
         body.put("model", this.settings.chatModel());
         body.put("temperature", 0);
+        // 같은 물음에 되도록 같은 글이 나오게 씨앗을 고정한다 (OpenAI 규격의 seed. 같다는 보장은 아니다: D2 AD-624).
+        body.put("seed", 0);
         ArrayNode messages = body.putArray("messages");
         for (Turn turn : turns) {
             ObjectNode message = messages.addObject().put("role", turn.role());

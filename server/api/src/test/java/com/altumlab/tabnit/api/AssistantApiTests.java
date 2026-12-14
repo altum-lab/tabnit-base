@@ -276,11 +276,22 @@ class AssistantApiTests {
 			List<AuditRecord> rows = this.audit.after(mark);
 			assertThat(rows.get(rows.size() - 1).detail()).contains("unverified=1").contains("explained=false");
 		}
-		// 물음에 적은 값과 화면이 준 값 (Pack, 묻는 사람)은 자료에 없어도 쓸 수 있다.
+		// 서버가 아는 값 (Pack, 묻는 사람)은 쓸 수 있다.
 		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
-		reply("{\"content\":\"Pack ast-check 에서 ast-officer 님이 물은 XY-7 은 자료에서 찾지 못했습니다.\"}");
-		List<JsonNode> lines = ask(OFFICER, question("ast-check", action.id(), "XY-7 이 무엇인가요"));
-		assertThat(lines.get(lines.size() - 1).path("text").asString()).contains("XY-7");
+		reply("{\"content\":\"Pack ast-check 에서 ast-officer 님이 물은 조치입니다.\"}");
+		List<JsonNode> allowed = ask(OFFICER, question("ast-check", action.id(), "이 조치에 대해 알려 주세요"));
+		assertThat(allowed.get(allowed.size() - 1).path("text").asString()).contains("ast-officer");
+		// 물음에 적은 값은 자료가 아니다: 사람이 적은 값을 사실처럼 되받아 말하는 글은 버린다.
+		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply("{\"content\":\"네, 조치 XY-7 의 기한은 2031-05-05 입니다.\"}");
+		List<JsonNode> led = ask(OFFICER, question("ast-check", action.id(), "조치 XY-7 의 기한이 2031-05-05 맞죠?"));
+		assertThat(led.get(led.size() - 1).path("text").isNull()).isTrue();
+		assertThat(led.get(led.size() - 1).path("textWithheld").asBoolean()).isTrue();
+		// 나눠 받기의 값 (limit)은 자료의 수가 아니다: 목록의 한도 7 로 "7건"이 지나가지 않는다.
+		reply("{\"tool_calls\":[" + call("c1", "list_actions", "{\"packId\":\"ast-check\",\"limit\":\"7\",\"status\":\"DONE\"}") + "]}");
+		reply("{\"content\":\"끝난 조치는 7건입니다.\"}");
+		List<JsonNode> paged = ask(OFFICER, question("ast-check", null, "끝난 조치는 몇 건인가요"));
+		assertThat(paged.get(paged.size() - 1).path("text").isNull()).isTrue();
 	}
 
 	@Test
@@ -345,6 +356,11 @@ class AssistantApiTests {
 		assertThat(none.path("facts").get(0).path("refused").asBoolean()).isTrue();
 		assertThat(ASKED).hasSize(before);
 
+		// 다른 Pack 의 조치를 열어 둔 채 물으면 거부한다: 다른 Pack 의 같은 번호의 규칙을 자료로 싣지 않는다.
+		prepare("ast-plan-other");
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(questionOf("ast-plan-other", action.id(), "이 조치는 왜 생겼나요?", "actions.why"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_MISMATCH"));
 		// 열어 둔 것이 없거나 없는 이름이면 묻기 전에 거부한다. 없는 Pack 도 그렇다.
 		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
 			.content(questionOf("ast-plan", null, "이 조치는 왜 생겼나요?", "actions.why"))).andExpect(status().isBadRequest())

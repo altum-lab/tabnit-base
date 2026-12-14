@@ -137,8 +137,12 @@ class AssistantController {
 	/** 답의 기준 (Pack 의 버전)을 읽는다. */
 	private final PacksController packs;
 
+	/** 열어 둔 조치가 어느 Pack 의 것인지 본다. */
+	private final com.altumlab.tabnit.rules.ActionRecords actionRecords;
+
 	AssistantController(AssistantSlot slot, ObjectMapper json, Clock clock, ActionsController actions, ActionDecisionsController decisions,
-			ChangeEventsController changes, PacksController packs) {
+			ChangeEventsController changes, PacksController packs, com.altumlab.tabnit.rules.ActionRecords actionRecords) {
+		this.actionRecords = actionRecords;
 		this.slot = slot;
 		this.json = json;
 		this.clock = clock;
@@ -231,6 +235,13 @@ class AssistantController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_REQUIRED", "focusId",
 					"어느 것을 묻는지 알 수 없습니다. 화면에서 물을 것을 먼저 여세요 (조치 화면이면 조치의 줄에서 근거와 이력 보기).");
 		}
+		// 열어 둔 조치가 물은 Pack 의 것이 아니면 거부한다: 다른 Pack 의 같은 번호의 규칙을 자료로 싣지 않는다.
+		if (asked.focusId() != null) {
+			this.actionRecords.find(asked.focusId()).filter(action -> !action.packId().equals(asked.packId())).ifPresent(action -> {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
+						"열어 둔 조치가 이 Pack 의 것이 아닙니다. 화면에서 조치를 다시 열고 물어 주세요.");
+			});
+		}
 		// 답의 기준: Pack 의 버전. 없는 Pack 이면 여기서 404 로 끝난다 (묻기 전이다).
 		String packVersion = AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
 		AuditTrail.detail("screen", asked.screen());
@@ -311,15 +322,10 @@ class AssistantController {
 		List<String> ground = new ArrayList<>();
 		reads.stream().filter(read -> read.data() != null).forEach(read -> leaves(read.data(), ground));
 		boolean nothingRead = ground.isEmpty();
-		ground.add(asked.question());
+		// 읽은 자료 말고 쓸 수 있는 값은 서버가 아는 둘뿐이다: Pack (있는 것을 확인했다)과 묻는 사람 (로그인). 물음의 글, 앞의 대화,
+		// 화면이 보낸 열어 둔 것과 조회 시점은 바탕이 아니다: 사람이 적은 값을 사실처럼 되받아 말하는 글을 지나가게 하지 않는다.
 		ground.add(asked.packId());
 		ground.add(loginId);
-		if (asked.focusId() != null) {
-			ground.add(asked.focusId());
-		}
-		if (asked.asOf() != null) {
-			ground.add(asked.asOf());
-		}
 		Split split = text == null ? new Split(null, List.of()) : split(text);
 		String notice = null;
 		boolean withheld = false;
@@ -413,9 +419,19 @@ class AssistantController {
 		return this.json.writeValueAsString(all);
 	}
 
-	/** 읽은 답의 모든 값 (글, 수)을 모은다. 대조의 바탕이다. */
+	/** 자료의 값이 아닌 항목: 나눠 받기의 값 (물은 것을 되돌려 준 것)과 고친 횟수. 이것으로 "20건"이 지나가지 않게 한다. */
+	private static final java.util.Set<String> NOT_FACTS = java.util.Set.of("offset", "limit", "revision", "assignmentRevision");
+
+	/** 읽은 답의 값 (글, 수)을 하나씩 모은다. 대조의 바탕이다. 값 하나가 원소 하나다. */
 	private static void leaves(JsonNode node, List<String> into) {
-		if (node.isObject() || node.isArray()) {
+		if (node.isObject()) {
+			for (Map.Entry<String, JsonNode> property : node.properties()) {
+				if (!NOT_FACTS.contains(property.getKey())) {
+					leaves(property.getValue(), into);
+				}
+			}
+		}
+		else if (node.isArray()) {
 			node.forEach(child -> leaves(child, into));
 		}
 		else if (node.isString() || node.isNumber()) {
@@ -428,6 +444,13 @@ class AssistantController {
 	private static void field(ObjectNode fact, String label, JsonNode value) {
 		if (value != null && (value.isString() || value.isNumber() || value.isBoolean()) && !value.asString().isBlank()) {
 			((ArrayNode) fact.get("fields")).addObject().put("label", label).put("value", value.asString());
+		}
+	}
+
+	/** 값이 비어 있으면 싣지 않는다. */
+	private static void text(ObjectNode fact, String label, String value) {
+		if (!value.isBlank()) {
+			((ArrayNode) fact.get("fields")).addObject().put("label", label).put("value", value);
 		}
 	}
 
@@ -453,15 +476,16 @@ class AssistantController {
 		field(fact, "기한", action.path("dueDate"));
 		field(fact, "우선순위", action.path("priority"));
 		field(fact, "담당자", action.path("assignee"));
-		((ArrayNode) fact.get("fields")).addObject().put("label", "대상").put("value", entity(action.path("target")));
+		text(fact, "대상", entity(action.path("target")));
 		field(fact, "대상의 갈래", action.path("appliesTo"));
-		((ArrayNode) fact.get("fields")).addObject().put("label", "규칙")
-			.put("value", action.path("ruleNo").asString("") + " " + action.path("ruleLabel").asString(""));
+		text(fact, "규칙", action.path("ruleNo").asString("") + " " + action.path("ruleLabel").asString(""));
 		field(fact, "변동 이벤트", action.path("changeEventId"));
 		JsonNode basis = action.path("basis");
-		((ArrayNode) fact.get("fields")).addObject().put("label", "근거").put("value", entity(basis.path("entity")));
-		((ArrayNode) fact.get("fields")).addObject().put("label", "근거의 판").put("value", basis.path("inputSourceLabel").asString("") + " "
-				+ basis.path("editionNo").asString("") + "판, 적용일 " + basis.path("effectiveDate").asString(""));
+		text(fact, "근거", entity(basis.path("entity")));
+		if (basis.isObject()) {
+			text(fact, "근거의 판", basis.path("inputSourceLabel").asString("") + " " + basis.path("editionNo").asString("") + "판, 적용일 "
+					+ basis.path("effectiveDate").asString(""));
+		}
 		for (JsonNode decision : data.path("history")) {
 			line(fact, "이력 " + decision.path("seq").asString("") + ": " + decision.path("fromStatus").asString("") + " → "
 					+ decision.path("toStatus").asString("") + ", " + decision.path("decidedBy").asString("") + ", "

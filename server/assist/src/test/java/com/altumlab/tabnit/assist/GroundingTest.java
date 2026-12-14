@@ -5,21 +5,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 모델의 글을 읽은 자료와 대조하는 규칙 (D2 AD-624, 카드 N-04). 업무 영역의 말은 지어낸 것이다. */
+/** 모델의 글을 읽은 자료와 대조하는 규칙 (D2 AD-624, 카드 N-09). 업무 영역의 말은 지어낸 것이다. */
 class GroundingTest {
 
-    private static final List<String> MATERIAL = List.of("{\"id\":\"pk|조치|A-17\",\"ruleNo\":\"0003\",\"dueDate\":\"2026-03-08\",\"priority\":1,"
-            + "\"dueInDays\":10,\"total\":1234,\"ratio\":0.5,\"actionText\":\"지침의 점검 일정을 다시 잡는다\",\"target\":\"방문 건강 관리 운영 기준\"}",
-            "이 조치는 왜 생겼나요?", "pk", "kim-officer");
+    /** 읽은 자료의 값들. 값 하나가 원소 하나다. */
+    private static final List<String> MATERIAL = List.of("pk|조치|A-17", "0003", "2026-03-08", "1", "10", "1234", "0.5",
+            "지침의 점검 일정을 다시 잡는다", "방문 건강 관리 운영 기준", "승인하지 않음", "2026-12-14T09:52:24Z", "kim-officer", "R-12");
 
     @Test
     void 자료에_있는_값만_쓴_글은_걸리지_않는다() {
         assertThat(Grounding.unverified("조치 pk|조치|A-17 은 규칙 0003 이 만들었습니다. 기한은 2026년 3월 8일 (2026-03-08)이고 변동이 난 날에서"
                 + " 10일 뒤입니다. 우선순위는 1 입니다. 할 일은 \"지침의 점검 일정을 다시 잡는다\" 입니다. 담당자는 kim-officer 입니다.", MATERIAL))
             .isEmpty();
-        // 줄 머리의 차례 번호는 값이 아니다. 쉼표가 든 수와 끝이 0 인 소수는 같은 수로 본다.
-        assertThat(Grounding.unverified("1. 전체는 1,234 건입니다.\n2) 비율은 0.50 입니다.\n 3. 대상은 '방문 건강 관리  운영 기준' 입니다.", MATERIAL))
-            .isEmpty();
+        // 줄 머리의 차례 번호는 값이 아니다. 쉼표가 든 수와 끝이 0 인 소수는 같은 수로 본다. 따옴표의 글은 값의 낱말의 경계에서 맞는다.
+        assertThat(Grounding.unverified("1. 전체는 1,234 건입니다.\n2) 비율은 0.50 입니다.\n 3. 대상은 '방문 건강 관리  운영 기준' 이고 \"운영 기준\" 입니다.",
+                MATERIAL)).isEmpty();
+        // 날짜의 다른 꼴과 해가 없는 날, 식별자의 통째인 토막, 굵게 적은 것, 표의 칸.
+        assertThat(Grounding.unverified("기한은 2026.3.8 (3월 8일)입니다. **A-17** 과 `R-12`, |A-17| 입니다. 식별자의 끝은 A-17.", MATERIAL)).isEmpty();
         // 값이 없는 글.
         assertThat(Grounding.unverified("자료에서 찾지 못했습니다. 조치 화면에서 확인하세요.", MATERIAL)).isEmpty();
         assertThat(Grounding.unverified("", List.of())).isEmpty();
@@ -32,12 +34,39 @@ class GroundingTest {
         assertThat(Grounding.unverified("2026년 4월 1일까지 3건을 처리합니다.", MATERIAL)).containsExactly("2026-04-01", "3");
         assertThat(Grounding.unverified("할 일은 \"지침을 고쳐 쓴다\" 입니다.", MATERIAL)).containsExactly("지침을 고쳐 쓴다");
         assertThat(Grounding.unverified("담당자는 lee-officer 입니다. 같은 값은 한 번만: lee-officer.", MATERIAL)).containsExactly("lee-officer");
-        // 자료의 수의 한 토막은 그 수가 아니다 (1234 가 있다고 123 이 있는 것이 아니다).
+    }
+
+    @Test
+    void 자료의_값의_한_토막은_그_값이_아니다() {
+        // 식별자: A-17 이 있다고 A-1 이 있는 것이 아니다. 0003 이 있다고 003 이, R-12 가 있다고 R-1 이 있는 것이 아니다.
+        assertThat(Grounding.unverified("조치 A-1 은 규칙 003 과 R-1 이 만들었습니다.", MATERIAL)).containsExactly("A-1", "003", "R-1");
+        // 수: 1234 가 있다고 123 이, 날짜 2026-03-08 이 있다고 8 이나 2026 이, 번호 0003 이 있다고 3 이 있는 것이 아니다.
         assertThat(Grounding.unverified("전체는 123 건입니다.", MATERIAL)).containsExactly("123");
-        // 자료의 번호 0003 은 수 3 이 아니다.
-        assertThat(Grounding.unverified("조치는 3건입니다.", List.of("{\"ruleNo\":\"0003\"}"))).containsExactly("3");
-        // 자료의 날짜의 숫자는 수가 아니다 (2026-03-08 이 있다고 8 이 있는 것이 아니다).
-        assertThat(Grounding.unverified("8건입니다.", MATERIAL)).containsExactly("8");
+        assertThat(Grounding.unverified("8건이고 2026 건입니다.", MATERIAL)).containsExactly("8", "2026");
+        assertThat(Grounding.unverified("조치는 3건입니다.", List.of("0003"))).containsExactly("3");
+        // 시각의 한 토막, 날짜의 한 토막.
+        assertThat(Grounding.unverified("09:52 에 2026-03 에 확정했습니다.", MATERIAL)).containsExactly("09:52", "2026-03");
+        // 따옴표의 글: 값의 낱말의 한 토막 (뜻이 뒤집힌다), 두 값을 이어야 맞는 글.
+        assertThat(Grounding.unverified("사유는 \"승인\" 입니다.", MATERIAL)).containsExactly("승인");
+        assertThat(Grounding.unverified("\"다시 잡는다 방문 건강\" 입니다.", MATERIAL)).containsExactly("다시 잡는다 방문 건강");
+    }
+
+    @Test
+    void 수를_적는_여러_꼴을_놓치지_않는다() {
+        // 천의 자리의 쉼표: 1,000 은 1 과 000 이 아니라 1000 이다.
+        assertThat(Grounding.unverified("전체는 1,000건입니다.", List.of("0003", "1"))).containsExactly("1000");
+        assertThat(Grounding.unverified("전체는 1,000건입니다.", List.of("1000"))).isEmpty();
+        // 쉼표로 늘어놓은 수, 빼기 표가 붙은 수, 점으로 시작하는 수: 모두 본다.
+        assertThat(Grounding.unverified("우선순위 1,2,3 입니다.", MATERIAL)).containsExactly("2", "3");
+        assertThat(Grounding.unverified("-5일, .7 입니다.", MATERIAL)).containsExactly("5", "7");
+        // 점이 둘인 것은 수가 아니라 식별자다 (2.0.5 가 2 로 읽히지 않는다).
+        assertThat(Grounding.unverified("버전 2.0.5 입니다.", List.of("2"))).containsExactly("2.0.5");
+        // 전각 숫자와 동그라미 숫자.
+        assertThat(Grounding.unverified("기한은 ２０２６-０４-０１, ３건, ⑦건입니다.", MATERIAL)).containsExactly("2026-04-01", "3", "7");
+        // 해가 없는 날: 자료의 어느 날짜의 달과 날이어야 한다 (낱낱의 수 3 과 10 이 있어도 3월 10일은 없다).
+        assertThat(Grounding.unverified("기한은 3월 10일입니다.", List.of("2026-03-08", "3", "10"))).containsExactly("03-10");
+        // 다른 꼴의 날짜.
+        assertThat(Grounding.unverified("2026/4/1 과 2026.04.02 입니다.", MATERIAL)).containsExactly("2026-04-01", "2026-04-02");
     }
 
     @Test

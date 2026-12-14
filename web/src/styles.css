@@ -1154,3 +1154,31 @@ aside.assistant {
     border-top: 1px solid var(--line);
   }
 }
+.assistant-fact {
+  margin: 6px 0;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+}
+.assistant-fact p {
+  margin: 0 0 4px;
+}
+.assistant-fact dl {
+  margin: 0;
+}
+.assistant-fact dl > div {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: 2px 8px;
+}
+.assistant-fact dt {
+  color: var(--muted);
+}
+.assistant-fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.assistant-fact li {
+  overflow-wrap: anywhere;
+}

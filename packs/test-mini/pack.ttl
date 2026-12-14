@@ -8,6 +8,6 @@
 <urn:tabnit:pack:test-mini:> a tabnit:Pack ;
     tabnit:packId "test-mini" ;
     rdfs:label "시험용 Pack: 공공의료 사업 운영 (지어낸 영역)" ;
-    tabnit:packVersion "1.0.0" ;
+    tabnit:packVersion "1.1.0" ;
     tabnit:formatVersion 1 ;
     tabnit:defaultMaxDepth 3 .

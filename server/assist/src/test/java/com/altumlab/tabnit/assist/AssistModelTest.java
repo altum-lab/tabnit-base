@@ -1,4 +1,4 @@
-package com.altumlab.tabnit.document;
+package com.altumlab.tabnit.assist;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -18,10 +18,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * 모델 자리 (기능 6-8, D2 AD-608). 흉내 낸 모델 서버 (이 PC 안에서만 뜬다)에 OpenAI 규격으로 묻는 것을 본다. 실제 모델을
+ * 모델 자리 (기능 7-1: 앞의 6-8, D2 AD-608, AD-619). 흉내 낸 모델 서버 (이 PC 안에서만 뜬다)에 OpenAI 규격으로 묻는 것을 본다. 실제 모델을
  * 부르지 않는다. 글과 키는 모두 지어낸 것이다.
  */
-class DocumentModelTest {
+class AssistModelTest {
 
     /** 흉내 낸 모델 서버가 받은 요청 하나. */
     private record Asked(String path, String authorization, String body) {
@@ -83,8 +83,8 @@ class DocumentModelTest {
         exchange.close();
     }
 
-    private DocumentModel model(String key, Duration timeout) {
-        return new DocumentModel(new DocumentModel.Settings(URI.create("http://127.0.0.1:" + this.server.getAddress().getPort() + "/v1/"),
+    private AssistModel model(String key, Duration timeout) {
+        return new AssistModel(new AssistModel.Settings(URI.create("http://127.0.0.1:" + this.server.getAddress().getPort() + "/v1/"),
                 "지어낸-대화-모델", "지어낸-임베딩-모델", key, timeout));
     }
 
@@ -126,7 +126,7 @@ class DocumentModelTest {
 
     @Test
     void 수나_차원이나_차례가_틀린_임베딩의_답은_읽지_못한_답이다() {
-        DocumentModel model = model(null, Duration.ofSeconds(5));
+        AssistModel model = model(null, Duration.ofSeconds(5));
         List<String> replies = new ArrayList<>(List.of(
                 // 수가 모자란다, 차원이 다르다, 차례가 겹친다, 수가 아니다, 비었다.
                 "{\"data\":[{\"index\":0,\"embedding\":[1,0]}]}",
@@ -146,7 +146,7 @@ class DocumentModelTest {
 
     @Test
     void 모델이_실패로_답하거나_읽을_수_없는_답을_주면_까닭과_함께_알리고_보낸_글과_키를_문구에_싣지_않는다() {
-        DocumentModel model = model("made-up-key-7741", Duration.ofSeconds(5));
+        AssistModel model = model("made-up-key-7741", Duration.ofSeconds(5));
         // 모델 서버가 보낸 글을 되돌려 실어도 문구에 옮기지 않는다.
         this.status = 500;
         this.reply = "{\"error\":\"비밀스러운 글 7742001 을 받았습니다\"}";
@@ -187,14 +187,14 @@ class DocumentModelTest {
         assertThat(Duration.ofNanos(System.nanoTime() - began)).isLessThan(Duration.ofMillis(2500));
         this.stallBodyMillis = 0;
         // 한도를 넘는 답은 다 받지 않고 읽지 못한 답으로 알린다.
-        this.reply = "{\"choices\":[{\"message\":{\"content\":\"" + "가".repeat(DocumentModel.MAX_REPLY_BYTES / 3 + 10) + "\"}}]}";
+        this.reply = "{\"choices\":[{\"message\":{\"content\":\"" + "가".repeat(AssistModel.MAX_REPLY_BYTES / 3 + 10) + "\"}}]}";
         assertThatThrownBy(() -> model(null, Duration.ofSeconds(20)).chat("지침", "물음"))
             .isInstanceOfSatisfying(ModelUnavailableException.class,
                     e -> assertThat(e.reason()).isEqualTo(ModelUnavailableException.Reason.UNREADABLE));
         // 아무것도 듣지 않는 주소.
         int port = this.server.getAddress().getPort();
         this.server.stop(0);
-        DocumentModel gone = new DocumentModel(new DocumentModel.Settings(URI.create("http://127.0.0.1:" + port + "/v1"), "모델", null, null,
+        AssistModel gone = new AssistModel(new AssistModel.Settings(URI.create("http://127.0.0.1:" + port + "/v1"), "모델", null, null,
                 Duration.ofSeconds(2)));
         assertThatThrownBy(() -> gone.chat("지침", "물음")).isInstanceOfSatisfying(ModelUnavailableException.class,
                 e -> assertThat(e.reason()).isEqualTo(ModelUnavailableException.Reason.UNREACHABLE));
@@ -205,26 +205,26 @@ class DocumentModelTest {
     @Test
     void 틀린_설정은_받지_않고_설정의_글에_접속_키를_싣지_않는다() {
         Duration wait = Duration.ofSeconds(5);
-        assertThatThrownBy(() -> new DocumentModel.Settings(URI.create("ftp://모델/v1"), "m", null, null, wait))
+        assertThatThrownBy(() -> new AssistModel.Settings(URI.create("ftp://모델/v1"), "m", null, null, wait))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new DocumentModel.Settings(URI.create("/v1"), "m", null, null, wait))
+        assertThatThrownBy(() -> new AssistModel.Settings(URI.create("/v1"), "m", null, null, wait))
             .isInstanceOf(IllegalArgumentException.class);
         // 호스트 이름에 밑줄이 있으면 읽지 못한다: 그렇다고 알린다.
-        assertThatThrownBy(() -> new DocumentModel.Settings(URI.create("http://model_server:8000/v1"), "m", null, null, wait))
+        assertThatThrownBy(() -> new AssistModel.Settings(URI.create("http://model_server:8000/v1"), "m", null, null, wait))
             .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("밑줄");
         // 주소에 아이디와 비밀번호나 물음표 뒤의 값을 적지 못한다 (키가 주소에 실려 기록에 남는다).
-        assertThatThrownBy(() -> new DocumentModel.Settings(URI.create("https://user:pw@model.example/v1"), "m", null, null, wait))
+        assertThatThrownBy(() -> new AssistModel.Settings(URI.create("https://user:pw@model.example/v1"), "m", null, null, wait))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new DocumentModel.Settings(URI.create("https://model.example/v1?key=x"), "m", null, null, wait))
+        assertThatThrownBy(() -> new AssistModel.Settings(URI.create("https://model.example/v1?key=x"), "m", null, null, wait))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new DocumentModel.Settings(URI.create("https://model.example/v1"), "m", null, null, Duration.ZERO))
+        assertThatThrownBy(() -> new AssistModel.Settings(URI.create("https://model.example/v1"), "m", null, null, Duration.ZERO))
             .isInstanceOf(IllegalArgumentException.class);
         // 머리에 실을 수 없는 글자가 든 키는 받지 않는다. 그 문구에 키를 싣지 않는다.
         for (String key : List.of("지어낸-키-7741", "made up 7741", "made-up\n7741")) {
-            assertThatThrownBy(() -> new DocumentModel.Settings(URI.create("https://model.example/v1"), "m", null, key, wait))
+            assertThatThrownBy(() -> new AssistModel.Settings(URI.create("https://model.example/v1"), "m", null, key, wait))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageNotContaining("7741");
         }
-        DocumentModel.Settings settings = new DocumentModel.Settings(URI.create("https://model.example/v1"), " 대화 ", " ", "made-up-key-7741",
+        AssistModel.Settings settings = new AssistModel.Settings(URI.create("https://model.example/v1"), " 대화 ", " ", "made-up-key-7741",
                 wait);
         assertThat(settings.chatModel()).isEqualTo("대화");
         assertThat(settings.embeddingModel()).isNull();

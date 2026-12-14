@@ -57,6 +57,8 @@ class DocumentsApiTests {
 	@DynamicPropertySource
 	static void enable(DynamicPropertyRegistry registry) {
 		registry.add("tabnit.documents.enabled", () -> "true");
+		// MCP 서버는 따로 연다 (D2 AD-619).
+		registry.add("tabnit.mcp.enabled", () -> "true");
 		registry.add("tabnit.documents.volume-dir", ORIGINALS::toString);
 	}
 

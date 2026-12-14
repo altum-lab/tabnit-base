@@ -86,13 +86,13 @@ class DocumentsController {
 
 	private final com.altumlab.tabnit.core.EntityQuery entities;
 
-	private final DocumentModelSlot modelSlot;
+	private final ModelSlot modelSlot;
 
 	private final DocumentSuggestionLimits suggestionLimits;
 
 	DocumentsController(DocumentIntegration integration, PackDefinitions packs, Clock clock, ZoneId installationZone,
 			DocumentBindings bindings, com.altumlab.tabnit.core.EntityQuery entities, DocumentConfirmations confirmations,
-			DocumentStaleness staleness, DocumentModelSlot modelSlot, DocumentSuggestionLimits suggestionLimits) {
+			DocumentStaleness staleness, ModelSlot modelSlot, DocumentSuggestionLimits suggestionLimits) {
 		this.modelSlot = modelSlot;
 		this.suggestionLimits = suggestionLimits;
 		this.staleness = staleness;
@@ -342,12 +342,12 @@ class DocumentsController {
 	 * 것을 준다. 물음의 글이 모델로 나간다. 조각의 글은 나가지 않는다 (벡터는 앞서 만들어 둔 것이다).
 	 */
 	private SearchResponse semantic(Documents documents, String pack, LocalDate date, String documentType, String text, PageRequest page) {
-		com.altumlab.tabnit.document.DocumentModel model = embeddingModel();
+		com.altumlab.tabnit.assist.AssistModel model = embeddingModel();
 		float[] query;
 		try {
 			query = model.embed(List.of(text)).get(0);
 		}
-		catch (com.altumlab.tabnit.document.ModelUnavailableException e) {
+		catch (com.altumlab.tabnit.assist.ModelUnavailableException e) {
 			AuditTrail.detail("modelFailure", e.reason().name());
 			throw modelUnavailable(e.getMessage());
 		}
@@ -388,8 +388,8 @@ class DocumentsController {
 	}
 
 	/** 켜져 있고 임베딩의 모델이 정해진 모델 자리. 아니면 409 다. */
-	private com.altumlab.tabnit.document.DocumentModel embeddingModel() {
-		com.altumlab.tabnit.document.DocumentModel model = this.modelSlot.required();
+	private com.altumlab.tabnit.assist.AssistModel embeddingModel() {
+		com.altumlab.tabnit.assist.AssistModel model = this.modelSlot.required();
 		if (model.embeddingModel() == null) {
 			throw new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_MODEL_DISABLED", null,
 					"이 서버에는 임베딩의 모델이 정해져 있지 않습니다. 서버를 운영하는 사람이 설치 설정에 임베딩의 모델의 이름을 적어야 합니다."
@@ -442,7 +442,7 @@ class DocumentsController {
 	@Audited(action = "embedDocuments")
 	EmbeddingResult embed(@RequestBody Map<String, Object> request) {
 		Documents documents = this.integration.required();
-		com.altumlab.tabnit.document.DocumentModel model = embeddingModel();
+		com.altumlab.tabnit.assist.AssistModel model = embeddingModel();
 		String pack = packId(request.get("packId") instanceof String text ? text : null);
 		AuditTrail.target("packId", pack);
 		requireSendable(this.packs.find(pack).orElseThrow(), "packId");
@@ -457,7 +457,7 @@ class DocumentsController {
 				vectors.addAll(model.embed(texts));
 			}
 		}
-		catch (com.altumlab.tabnit.document.ModelUnavailableException e) {
+		catch (com.altumlab.tabnit.assist.ModelUnavailableException e) {
 			AuditTrail.detail("model", name);
 			AuditTrail.detail("modelFailure", e.reason().name());
 			throw modelUnavailable(e.getMessage());
@@ -737,7 +737,7 @@ class DocumentsController {
 	@Audited(action = "suggestDocumentLinks")
 	SuggestionResult suggest(@RequestBody Map<String, Object> request) {
 		Documents documents = this.integration.required();
-		com.altumlab.tabnit.document.DocumentModel model = this.modelSlot.required();
+		com.altumlab.tabnit.assist.AssistModel model = this.modelSlot.required();
 		if (model.chatModel() == null) {
 			throw new ApiProblemException(HttpStatus.CONFLICT, "DOCUMENT_MODEL_DISABLED", null,
 					"이 서버에는 대화의 모델이 정해져 있지 않습니다. 서버를 운영하는 사람이 설치 설정에 대화의 모델의 이름을 적어야 합니다.");
@@ -786,9 +786,17 @@ class DocumentsController {
 				malformed += picked.malformed();
 			}
 		}
-		catch (com.altumlab.tabnit.document.ModelUnavailableException e) {
+		catch (com.altumlab.tabnit.assist.ModelUnavailableException e) {
 			AuditTrail.detail("model", model.chatModel());
 			AuditTrail.detail("modelFailure", e.reason().name());
+			throw new ApiProblemException(HttpStatus.BAD_GATEWAY, "DOCUMENT_MODEL_UNAVAILABLE", null,
+					"모델이 답하지 않았거나 읽을 수 없는 답을 줬습니다 (" + e.getMessage() + "). 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 청하거나"
+							+ " 서버를 운영하는 사람에게 모델의 연결을 확인해 달라고 하세요.");
+		}
+		catch (com.altumlab.tabnit.document.UnreadableReplyException e) {
+			// 모델은 답했으나 연결의 제안으로 읽지 못했다: 모델이 읽을 수 없는 답을 준 것과 같이 알린다.
+			AuditTrail.detail("model", model.chatModel());
+			AuditTrail.detail("modelFailure", com.altumlab.tabnit.assist.ModelUnavailableException.Reason.UNREADABLE.name());
 			throw new ApiProblemException(HttpStatus.BAD_GATEWAY, "DOCUMENT_MODEL_UNAVAILABLE", null,
 					"모델이 답하지 않았거나 읽을 수 없는 답을 줬습니다 (" + e.getMessage() + "). 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 청하거나"
 							+ " 서버를 운영하는 사람에게 모델의 연결을 확인해 달라고 하세요.");

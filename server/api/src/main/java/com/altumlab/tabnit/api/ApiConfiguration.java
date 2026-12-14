@@ -559,23 +559,24 @@ class ApiConfiguration implements WebMvcConfigurer {
 	}
 
 	/**
-	 * 모델 자리 (문서 통합의 기능 6-8, 카드 M-14, D2 AD-608). 기본은 꺼짐이다: 꺼져 있으면 모델을 부르는 것을 만들지 않는다.
-	 * 접속 키는 설치 설정에만 둔다 (설치한 서버에서는 소스의 비밀 값의 파일: 환경 변수 TABNIT_DOCUMENTS_MODEL_API_KEY).
+	 * 모델 자리 (AI 기능의 7-1: 앞의 6-8. 카드 M-14, N-02, D2 AD-608, AD-619). 문서 통합과 따로 켠다. 기본은 꺼짐이다:
+	 * 꺼져 있으면 모델을 부르는 것을 만들지 않는다.
+	 * 접속 키는 설치 설정에만 둔다 (설치한 서버에서는 소스의 비밀 값의 파일: 환경 변수 TABNIT_MODEL_API_KEY).
 	 */
 	@Bean
-	DocumentModelSlot documentModelSlot(DocumentIntegration integration, @Value("${tabnit.documents.model.enabled:false}") boolean enabled,
-			@Value("${tabnit.documents.model.base-url:}") String baseUrl, @Value("${tabnit.documents.model.chat-model:}") String chatModel,
-			@Value("${tabnit.documents.model.embedding-model:}") String embeddingModel,
-			@Value("${tabnit.documents.model.api-key:}") String apiKey,
-			@Value("${tabnit.documents.model.timeout:60s}") java.time.Duration timeout,
-			@Value("${tabnit.documents.model.allow-sensitive:false}") boolean allowSensitive) {
-		return DocumentModelSlot.of(enabled, integration.enabled(), baseUrl, chatModel, embeddingModel, apiKey, timeout, allowSensitive);
+	ModelSlot modelSlot(@Value("${tabnit.model.enabled:false}") boolean enabled,
+			@Value("${tabnit.model.base-url:}") String baseUrl, @Value("${tabnit.model.chat-model:}") String chatModel,
+			@Value("${tabnit.model.embedding-model:}") String embeddingModel,
+			@Value("${tabnit.model.api-key:}") String apiKey,
+			@Value("${tabnit.model.timeout:60s}") java.time.Duration timeout,
+			@Value("${tabnit.model.allow-sensitive:false}") boolean allowSensitive) {
+		return ModelSlot.of(enabled, baseUrl, chatModel, embeddingModel, apiKey, timeout, allowSensitive);
 	}
 
 	/** 모델의 연결 제안에서 모델에 보내는 글의 한도 (카드 M-15, D2 AD-611). */
 	@Bean
-	DocumentSuggestionLimits documentSuggestionLimits(@Value("${tabnit.documents.model.chunk-chars:12000}") int chunkChars,
-			@Value("${tabnit.documents.model.max-chars:400000}") int maxChars) {
+	DocumentSuggestionLimits documentSuggestionLimits(@Value("${tabnit.documents.suggestions.chunk-chars:12000}") int chunkChars,
+			@Value("${tabnit.documents.suggestions.max-chars:400000}") int maxChars) {
 		return new DocumentSuggestionLimits(chunkChars, maxChars);
 	}
 

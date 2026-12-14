@@ -1,5 +1,7 @@
 # 문서 통합을 실제 모델과 실제 MCP 클라이언트에 붙여 보는 차례
 
+> **2026-12-14 에 바뀐 것 (D2 AD-619, 카드 N-02).** (1) 설정의 이름이 `TABNIT_MODEL_*` 로 바뀌었다 (아래는 새 이름이다). 모델 자리는 문서 통합과 따로 켠다. (2) **4 와 5 의 화면의 단추 ("모델에게 연결 제안 받기", "찾는 방식", "벡터 만들기")는 화면에서 뺐다**: 그 차례는 이제 화면으로 따라 할 수 없다 (서버의 기능은 API 로 남아 있다). (3) **6 의 MCP 서버는 따로 열어야 한다**: 띄울 때 `TABNIT_MCP_ENABLED=true` 를 함께 준다. 대표가 뜻한 AI 기능 (챗봇 등)은 `docs/ai-features-design.md` 에 있다.
+
 문서 통합의 걸음 2 (모델 자리, LLM 연결 제안, 임베딩 검색, MCP 서버)는 **흉내 낸 모델과 규격의 꼴로 묻는 시험으로만** 확인했다. 실제 모델 서버와 실제 MCP 클라이언트에는 붙여 보지 않았다. 이 글은 개발 환경 (`bash tools/up.sh`)에서 사람이 그것을 해 보는 차례다.
 
 - 대상: 이 PC 의 개발 환경. 주소는 `http://localhost:8088` 이다.
@@ -22,14 +24,14 @@
 
 ```
 TABNIT_DOCUMENTS_ENABLED=true \
-TABNIT_DOCUMENTS_MODEL_ENABLED=true \
-TABNIT_DOCUMENTS_MODEL_BASE_URL='http://host.docker.internal:11434/v1' \
-TABNIT_DOCUMENTS_MODEL_CHAT_MODEL='대화의 모델의 이름' \
-TABNIT_DOCUMENTS_MODEL_EMBEDDING_MODEL='임베딩의 모델의 이름' \
+TABNIT_MODEL_ENABLED=true \
+TABNIT_MODEL_BASE_URL='http://host.docker.internal:11434/v1' \
+TABNIT_MODEL_CHAT_MODEL='대화의 모델의 이름' \
+TABNIT_MODEL_EMBEDDING_MODEL='임베딩의 모델의 이름' \
 bash tools/up.sh
 ```
 
-접속 키가 필요한 서버면 한 줄을 더한다. **키를 명령에 그대로 치지 않는다** (셸의 기록에 남는다): 먼저 `read -rs TABNIT_DOCUMENTS_MODEL_API_KEY && export TABNIT_DOCUMENTS_MODEL_API_KEY` 로 받아 둔 뒤 위의 명령을 돌린다.
+접속 키가 필요한 서버면 한 줄을 더한다. **키를 명령에 그대로 치지 않는다** (셸의 기록에 남는다): 먼저 `read -rs TABNIT_MODEL_API_KEY && export TABNIT_MODEL_API_KEY` 로 받아 둔 뒤 위의 명령을 돌린다.
 
 볼 것:
 

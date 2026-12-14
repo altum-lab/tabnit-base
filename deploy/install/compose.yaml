@@ -70,6 +70,16 @@ services:
       TABNIT_SOURCES_SCHEDULE_TICK: ${TABNIT_SOURCES_SCHEDULE_TICK:-30s}
       # 메일의 모의 발송 (D7 7절 "모의 발송함", D2 AD-508). true 면 알림마다 보낸 것으로 적는다. 실제로 보내지 않는다.
       TABNIT_MAIL_MOCK_DELIVERY: ${TABNIT_MAIL_MOCK_DELIVERY:-false}
+      # 모델 자리 (AI 기능, D2 AD-608, AD-610, AD-619. 기본은 꺼짐. 문서 통합과 따로 켠다): .env 에 TABNIT_MODEL_ENABLED=true 와
+      # 모델의 주소 (OpenAI 규격), 모델의 이름을 적으면 켜진다. 켜면 사람이 청할 때 제품의 자료의 글이 그 주소로 나간다.
+      # 접속 키는 여기와 .env 에 적지 않는다: source-secrets.env 에 TABNIT_MODEL_API_KEY=값 한 줄로 적는다.
+      TABNIT_MODEL_ENABLED: ${TABNIT_MODEL_ENABLED:-false}
+      TABNIT_MODEL_BASE_URL: ${TABNIT_MODEL_BASE_URL:-}
+      TABNIT_MODEL_CHAT_MODEL: ${TABNIT_MODEL_CHAT_MODEL:-}
+      TABNIT_MODEL_EMBEDDING_MODEL: ${TABNIT_MODEL_EMBEDDING_MODEL:-}
+      TABNIT_MODEL_TIMEOUT: ${TABNIT_MODEL_TIMEOUT:-60s}
+      # 가릴 속성이 있는 Pack 의 글도 모델에 보내는가. 기본은 보내지 않는다 (모델이 망 안에 있을 때 알고 연다).
+      TABNIT_MODEL_ALLOW_SENSITIVE: ${TABNIT_MODEL_ALLOW_SENSITIVE:-false}
     # HTTPS 로 여는 설정. install.sh 가 인증서의 종류에 맞춰 .env 에 적는다 (자체 서명 또는 받은 인증서).
     command: ${TABNIT_APP_ARGS:?HTTPS 의 설정이 없습니다. bash install.sh 로 설치하세요}
     ports:

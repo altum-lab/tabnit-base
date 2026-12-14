@@ -47,11 +47,11 @@ class SessionController {
 	private final DocumentIntegration documents;
 
 	/** 모델 자리가 켜져 있는가를 답에 싣는다. */
-	private final DocumentModelSlot documentModel;
+	private final ModelSlot documentModel;
 
 	SessionController(AuthenticationManager authentications, SecurityContextRepository contexts, UserAccounts accounts,
 			java.time.ZoneId installationZone, java.time.Clock clock, LoginAttempts attempts, DocumentIntegration documents,
-			DocumentModelSlot documentModel) {
+			ModelSlot documentModel) {
 		this.documentModel = documentModel;
 		this.documents = documents;
 		this.attempts = attempts;

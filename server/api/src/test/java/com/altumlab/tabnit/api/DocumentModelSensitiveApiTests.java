@@ -55,12 +55,12 @@ class DocumentModelSensitiveApiTests {
 	static void enable(DynamicPropertyRegistry registry) {
 		registry.add("tabnit.documents.enabled", () -> "true");
 		registry.add("tabnit.documents.volume-dir", ORIGINALS::toString);
-		registry.add("tabnit.documents.model.enabled", () -> "true");
-		registry.add("tabnit.documents.model.base-url", () -> "http://127.0.0.1:9/v1");
-		registry.add("tabnit.documents.model.chat-model", () -> "made-up-chat");
-		registry.add("tabnit.documents.model.embedding-model", () -> "made-up-embedding");
-		registry.add("tabnit.documents.model.timeout", () -> "3s");
-		registry.add("tabnit.documents.model.allow-sensitive", () -> "true");
+		registry.add("tabnit.model.enabled", () -> "true");
+		registry.add("tabnit.model.base-url", () -> "http://127.0.0.1:9/v1");
+		registry.add("tabnit.model.chat-model", () -> "made-up-chat");
+		registry.add("tabnit.model.embedding-model", () -> "made-up-embedding");
+		registry.add("tabnit.model.timeout", () -> "3s");
+		registry.add("tabnit.model.allow-sensitive", () -> "true");
 	}
 
 	@Autowired

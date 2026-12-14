@@ -1,7 +1,7 @@
-package com.altumlab.tabnit.document;
+package com.altumlab.tabnit.assist;
 
 /**
- * 모델이 답하지 않았거나 읽을 수 없는 답을 줬다 (기능 6-8). 까닭의 코드를 담는다. 문서의 글과 접속 키는 싣지 않는다.
+ * 모델이 답하지 않았거나 읽을 수 없는 답을 줬다 (기능 7-1: 앞의 6-8). 까닭의 코드를 담는다. 보낸 글과 접속 키는 싣지 않는다.
  */
 public class ModelUnavailableException extends RuntimeException {
 

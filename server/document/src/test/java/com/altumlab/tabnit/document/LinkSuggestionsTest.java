@@ -92,8 +92,7 @@ class LinkSuggestionsTest {
                 CANDIDATES, CHUNK).malformed()).isEqualTo(1);
         for (String reply : new String[] { "가리키는 것이 없습니다 7731", "[]", "{\"links\":3}", "{}", "", "```\n```", null }) {
             assertThatThrownBy(() -> LinkSuggestions.pick(reply, CANDIDATES, CHUNK)).as(String.valueOf(reply))
-                .isInstanceOfSatisfying(ModelUnavailableException.class, e -> {
-                    assertThat(e.reason()).isEqualTo(ModelUnavailableException.Reason.UNREADABLE);
+                .isInstanceOfSatisfying(UnreadableReplyException.class, e -> {
                     // 모델의 답의 글을 문구에 옮기지 않는다.
                     assertThat(e.getMessage()).doesNotContain("7731");
                 });

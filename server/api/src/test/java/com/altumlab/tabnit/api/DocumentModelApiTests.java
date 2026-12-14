@@ -135,14 +135,14 @@ class DocumentModelApiTests {
 	static void enable(DynamicPropertyRegistry registry) {
 		registry.add("tabnit.documents.enabled", () -> "true");
 		registry.add("tabnit.documents.volume-dir", ORIGINALS::toString);
-		registry.add("tabnit.documents.model.enabled", () -> "true");
-		registry.add("tabnit.documents.model.base-url", () -> "http://127.0.0.1:" + MODEL.getAddress().getPort() + "/v1");
-		registry.add("tabnit.documents.model.chat-model", () -> "made-up-chat");
-		registry.add("tabnit.documents.model.embedding-model", () -> "made-up-embedding");
-		registry.add("tabnit.documents.model.api-key", () -> "made-up-key-5523");
+		registry.add("tabnit.model.enabled", () -> "true");
+		registry.add("tabnit.model.base-url", () -> "http://127.0.0.1:" + MODEL.getAddress().getPort() + "/v1");
+		registry.add("tabnit.model.chat-model", () -> "made-up-chat");
+		registry.add("tabnit.model.embedding-model", () -> "made-up-embedding");
+		registry.add("tabnit.model.api-key", () -> "made-up-key-5523");
 		// 조각 둘이 한 묶음에 들지 않게 한다: 여러 번 묻는 것을 본다.
-		registry.add("tabnit.documents.model.chunk-chars", () -> "40");
-		registry.add("tabnit.documents.model.max-chars", () -> "300");
+		registry.add("tabnit.documents.suggestions.chunk-chars", () -> "40");
+		registry.add("tabnit.documents.suggestions.max-chars", () -> "300");
 	}
 
 	@Autowired
@@ -428,7 +428,7 @@ class DocumentModelApiTests {
 		// 설정의 주소 하나만, 설정의 키로 불렀다. 보낸 글은 정해진 연결 시험의 글이다.
 		assertThat(ASKED).extracting(Asked::path).containsExactly("/v1/chat/completions", "/v1/embeddings");
 		assertThat(ASKED).extracting(Asked::authorization).containsOnly("Bearer made-up-key-5523");
-		assertThat(ASKED.get(1).body()).contains(DocumentModelController.PROBE);
+		assertThat(ASKED.get(1).body()).contains(ModelController.PROBE);
 
 		// 감사 기록에는 결과만 남는다.
 		assertThat(this.audit.page(new AuditFilter("model-operator", "testDocumentModel", null, null, null, null), 0, 20).records())
@@ -457,30 +457,37 @@ class DocumentModelApiTests {
 	}
 
 	@Test
+	void MCP_서버는_따로_열어야_열린다() throws Exception {
+		// 이 시험의 서버는 문서 통합과 모델 자리를 켰지만 MCP 서버는 열지 않았다 (기본. D2 AD-619).
+		this.mvc.perform(post("/api/v1/mcp").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")
+			.with(WRITER).with(csrf())).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("MCP_DISABLED"));
+		this.mvc.perform(get("/api/v1/mcp").with(WRITER)).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("MCP_DISABLED"));
+	}
+
+	@Test
 	void 틀린_설정은_받지_않고_그_문구에_주소와_키를_싣지_않는다() {
 		Duration wait = Duration.ofSeconds(5);
 		// 꺼져 있으면 (기본) 다른 값이 무엇이든 모델을 만들지 않는다.
-		DocumentModelSlot off = DocumentModelSlot.of(false, false, "주소가 아닌 것", "", "", "키", wait, true);
+		ModelSlot off = ModelSlot.of(false, "주소가 아닌 것", "", "", "키", wait, true);
 		assertThat(off.enabled()).isFalse();
 		assertThat(off.model()).isNull();
 		assertThat(off.allowSensitive()).isFalse();
-		// 문서 통합이 꺼져 있는데 켰다, 주소가 없다, 모델의 이름이 없다.
-		assertThatThrownBy(() -> DocumentModelSlot.of(true, false, "http://m.example/v1", "c", "", "", wait, false))
-			.isInstanceOf(IllegalStateException.class).hasMessageContaining("tabnit.documents.enabled");
-		assertThatThrownBy(() -> DocumentModelSlot.of(true, true, " ", "c", "", "", wait, false)).isInstanceOf(IllegalStateException.class)
+		// 주소가 없다, 모델의 이름이 없다. (문서 통합과는 따로 켠다: 문서 통합이 꺼져 있어도 켜진다. D2 AD-619)
+		assertThatThrownBy(() -> ModelSlot.of(true, " ", "c", "", "", wait, false)).isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("base-url");
-		assertThatThrownBy(() -> DocumentModelSlot.of(true, true, "http://m.example/v1", "", " ", "", wait, false))
+		assertThatThrownBy(() -> ModelSlot.of(true, "http://m.example/v1", "", " ", "", wait, false))
 			.isInstanceOf(IllegalStateException.class).hasMessageContaining("chat-model");
 		// 읽지 못하는 주소, 키를 실은 주소, 머리에 실을 수 없는 키.
 		for (String url : List.of("http://m.example/v1 a?key=secret-9931", "https://u:secret-9931@m.example/v1",
 				"ftp://m.example/secret-9931")) {
-			assertThatThrownBy(() -> DocumentModelSlot.of(true, true, url, "c", "", "", wait, false)).as(url)
+			assertThatThrownBy(() -> ModelSlot.of(true, url, "c", "", "", wait, false)).as(url)
 				.isInstanceOf(IllegalStateException.class).hasMessageNotContaining("9931");
 		}
-		assertThatThrownBy(() -> DocumentModelSlot.of(true, true, "http://m.example/v1", "c", "", "키 secret-9931", wait, false))
+		assertThatThrownBy(() -> ModelSlot.of(true, "http://m.example/v1", "c", "", "키 secret-9931", wait, false))
 			.isInstanceOf(IllegalStateException.class).hasMessageNotContaining("9931");
 		// 가릴 속성의 Pack 의 글은 알고 열어야 보낸다.
-		assertThat(DocumentModelSlot.of(true, true, "http://m.example/v1", "c", "", "", wait, false).allowSensitive()).isFalse();
-		assertThat(DocumentModelSlot.of(true, true, "http://m.example/v1", "c", "", "", wait, true).allowSensitive()).isTrue();
+		assertThat(ModelSlot.of(true, "http://m.example/v1", "c", "", "", wait, false).allowSensitive()).isFalse();
+		assertThat(ModelSlot.of(true, "http://m.example/v1", "c", "", "", wait, true).allowSensitive()).isTrue();
 	}
 }

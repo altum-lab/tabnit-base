@@ -106,17 +106,17 @@ compose() {
     -u TABNIT_PACK_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_SIGNATURE_REQUIRED \
     -u TABNIT_FEED_SIGNATURE_PUBLIC_KEYS -u TABNIT_PACK_LOAD_APPROVAL_REQUIRED -u TABNIT_SOURCES_SCHEDULE_TICK \
     -u TABNIT_MAIL_MOCK_DELIVERY -u TABNIT_BACKUPS_GID -u TABNIT_DOCUMENTS_ENABLED -u TABNIT_DOCUMENTS_VOLUME_DIR \
-    -u TABNIT_DOCUMENTS_MODEL_ENABLED -u TABNIT_DOCUMENTS_MODEL_BASE_URL -u TABNIT_DOCUMENTS_MODEL_CHAT_MODEL \
-    -u TABNIT_DOCUMENTS_MODEL_EMBEDDING_MODEL -u TABNIT_DOCUMENTS_MODEL_TIMEOUT -u TABNIT_DOCUMENTS_MODEL_ALLOW_SENSITIVE \
-    -u TABNIT_DOCUMENTS_MODEL_CHUNK_CHARS -u TABNIT_DOCUMENTS_MODEL_MAX_CHARS \
+    -u TABNIT_MODEL_ENABLED -u TABNIT_MODEL_BASE_URL -u TABNIT_MODEL_CHAT_MODEL \
+    -u TABNIT_MODEL_EMBEDDING_MODEL -u TABNIT_MODEL_TIMEOUT -u TABNIT_MODEL_ALLOW_SENSITIVE \
+    -u TABNIT_DOCUMENTS_SUGGESTIONS_CHUNK_CHARS -u TABNIT_DOCUMENTS_SUGGESTIONS_MAX_CHARS -u TABNIT_MCP_ENABLED \
     docker compose --project-directory "$here" "${files[@]}" --env-file "$env_file" "$@"
 }
 
-# 모델 자리 (D2 AD-610)는 문서 통합의 것이다: 문서 통합을 켜지 않고 모델 자리만 켜면 그 설정이 앱에 가지 않아 조용히 꺼진
-# 채로 뜬다. 그렇게 두지 않고 멈춘다.
-if [ -f "$env_file" ] && [ "$(sed -n 's/^TABNIT_DOCUMENTS_MODEL_ENABLED=//p' "$env_file" | head -n 1)" = "true" ] \
+# MCP 서버 (D2 AD-619)의 도구는 문서를 읽는 것이다: 문서 통합을 켜지 않고 MCP 서버만 열면 그 설정이 앱에 가지 않아 조용히
+# 닫힌 채로 뜬다. 그렇게 두지 않고 멈춘다. (모델 자리는 문서 통합과 따로 켠다.)
+if [ -f "$env_file" ] && [ "$(sed -n 's/^TABNIT_MCP_ENABLED=//p' "$env_file" | head -n 1)" = "true" ] \
     && ! documents_enabled; then
-  fail ".env 에서 모델 자리를 켰는데 (TABNIT_DOCUMENTS_MODEL_ENABLED=true) 문서 통합이 꺼져 있습니다. TABNIT_DOCUMENTS_ENABLED=true 를 함께 적거나 모델 자리의 줄을 지우세요."
+  fail ".env 에서 MCP 서버를 열었는데 (TABNIT_MCP_ENABLED=true) 문서 통합이 꺼져 있습니다. TABNIT_DOCUMENTS_ENABLED=true 를 함께 적거나 MCP 서버의 줄을 지우세요."
 fi
 
 # 소스의 비밀 값을 적는 파일. 설치 구성이 이 파일을 앱에 넘긴다: 없으면 docker compose 가 어느 명령도 돌리지 못하므로
@@ -135,7 +135,7 @@ ensure_secrets_file() {
 #   TABNIT_SOURCE_SECRET_이름_TARGET=보낼 곳      그 값을 보낼 수 있는 곳. 반드시 함께 적는다
 #                                               데이터베이스: postgresql://호스트:포트 (Oracle 은 oracle://호스트:포트)    REST API: https://호스트
 #
-#   TABNIT_DOCUMENTS_MODEL_API_KEY=값            문서 통합의 모델 자리를 켰고 모델의 주소가 접속 키를 받을 때만 적는다
+#   TABNIT_MODEL_API_KEY=값            모델 자리를 켰고 모델의 주소가 접속 키를 받을 때만 적는다
 #
 # 적은 뒤 bash install.sh 로 다시 띄운다. 이 파일은 이 사용자만 읽게 둔다. 백업에 들어가지 않는다: 따로 옮긴다.
 SECRETS

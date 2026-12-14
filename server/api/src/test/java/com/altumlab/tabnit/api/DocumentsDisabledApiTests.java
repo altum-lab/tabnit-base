@@ -80,9 +80,10 @@ class DocumentsDisabledApiTests {
 		this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON).content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")
 			.with(ADMIN).with(csrf())).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
 		this.mvc.perform(get("/api/v1/mcp").with(ADMIN)).andExpect(status().isNotFound());
-		// 모델 자리의 연결 시험도 문서 통합의 주소다 (카드 M-14).
-		this.mvc.perform(post("/api/v1/document-model-tests").with(ADMIN).with(csrf())).andExpect(status().isNotFound())
-			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		// 모델 자리는 문서 통합과 따로 켠다 (D2 AD-619): 그 연결 시험은 문서 통합이 꺼져 있어도 답하고, 모델 자리가 꺼져 있으면
+		// (기본) 409 다.
+		this.mvc.perform(post("/api/v1/document-model-tests").with(ADMIN).with(csrf())).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_DISABLED"));
 		// 꺼져 있는 것은 내 정보의 답에도 그렇게 실린다: 화면이 메뉴를 가린다.
 		this.mvc.perform(get("/api/v1/session").with(ADMIN)).andExpect(status().isOk()).andExpect(jsonPath("$.documentsEnabled").value(false))
 			.andExpect(jsonPath("$.documentModelEnabled").value(false));

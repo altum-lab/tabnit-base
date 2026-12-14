@@ -26,7 +26,7 @@ Tabnit Base v1.0. 문서나 규정이 바뀌면(변동) 그 영향이 닿는 대
 ```
 docs/      설계 문서 D1~D9, API 규격 (docs/api/openapi.yaml)
 packs/     Pack (제조 안전, 퇴직연금, 시험용). 가상 데이터만
-server/    Gradle 다중 모듈: common, core, pack, link, rules, connect, document, api, verify-core
+server/    Gradle 다중 모듈: common, core, pack, link, rules, connect, document, assist, api, verify-core
 web/       관리 화면 (Vite, React, TypeScript)
 verify/    검증 질문 실행기
 deploy/    컨테이너, 설치 스크립트
@@ -72,12 +72,14 @@ tools/     점검 스크립트, 개발 보드
 | rules | 규칙 실행, 조치 생성, 확정 이력 | G | common, pack, core |
 | connect | 밖의 시스템에 붙는 코드: 소스의 등록, 연결 테스트, 커넥터, 예약 수집 (AD-489). 엔진 밖이다: 엔진을 모르고 엔진도 이 모듈을 모른다 | C, H | common |
 | document | 문서 통합 (30 기능 밖의 여섯째 묶음, 기본은 꺼짐): 문서와 개정, 원문 보관 (AD-593, AD-594). 엔진 밖이다: 엔진을 모르고 엔진도 이 모듈을 모른다 | K | common |
+| assist | AI 기능 (30 기능 밖의 일곱째 묶음, 기본은 꺼짐): AI 모델을 부르는 자리 (AD-619). 엔진 밖이다: 엔진을 모르고 엔진도 이 모듈을 모른다 | 정하지 않음 | common |
 | api | 화면과 외부가 부르는 API | I | 전부 (verify-core 포함) |
 | web | 관리 화면 | D, I | api (HTTP로만) |
 | verify-core | 검증 질문 파일을 읽고 정답과 견준다 (AD-422) | J, I | 없음 |
 | verify | 일반 시험, 검증 질문 실행 | J | verify-core, api 또는 각 모듈의 공개 API |
 
 - **문서 통합의 모듈 document** (D2 AD-593, AD-600): 엔진 밖의 모듈이다. common 에만 기대고, 엔진 (pack, core, link, rules)을 모르고 엔진도 그 모듈을 모른다. 둘을 잇는 일은 api 가 한다 (connect 와 같은 규칙). **문서 통합은 기본이 꺼짐이다: 꺼져 있으면 이 모듈의 코드는 돌지 않는다.** 주인 자리 K 는 이 묶음을 위해 새로 만든 자리다.
+- **AI 기능의 모듈 assist** (D2 AD-616 ~ AD-622. 설계는 `docs/ai-features-design.md`): 엔진 밖의 모듈이다. common 에만 기대고, 엔진을 모르고 엔진도 그 모듈을 모른다. 잇는 일은 api 가 한다. **AI 모델을 부르는 코드는 이 모듈에만 둔다. 기본은 꺼짐이고 문서 통합과 따로 켠다.** 주인 자리는 아직 정하지 않았다 (개발 보드에 새로 만들 자리다).
 - 주인은 사람이 아니라 개발 보드의 **자리**(A~K)다. 지금 누가 그 자리인지는 보드의 "자리와 사람"에서 본다. 담당자가 바뀌어도 이 파일은 고치지 않는다.
 - **core는 link와 rules를 모른다.** 반대 방향 의존이 필요해 보이면 설계가 틀린 것이다. 멈추고 묻는다.
 - 다른 모듈은 그 모듈이 공개한 API로만 쓴다. 남의 모듈 내부 클래스나 테이블을 직접 건드리지 않는다.
@@ -98,6 +100,7 @@ tools/     점검 스크립트, 개발 보드
 | api, web | D7 |
 | connect | D2, D5, D7 |
 | document | D3 (8-1절), D5 (6-2절), D6 (9-1절), D7 (10-1절), D4 |
+| assist | `docs/ai-features-design.md`, D2, D7 (10-1절) |
 | common | D2, D9 개발 규약 |
 | verify, verify-core | D4 검증 질문 세트 |
 

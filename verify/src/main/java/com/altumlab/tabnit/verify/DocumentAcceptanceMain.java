@@ -265,10 +265,12 @@ public final class DocumentAcceptanceMain {
             settings.put("tabnit.documents.enabled", "true");
             settings.put("tabnit.documents.volume-dir", originals.toString());
             // 모델 자리를 켠다 (기본은 꺼짐이다). 모델은 이 실행기가 띄운 흉내 낸 모델이다: 실제 모델을 부르지 않는다 (D4 3절).
-            settings.put("tabnit.documents.model.enabled", "true");
-            settings.put("tabnit.documents.model.base-url", model.baseUrl());
-            settings.put("tabnit.documents.model.chat-model", FakeModel.CHAT_MODEL);
-            settings.put("tabnit.documents.model.embedding-model", FakeModel.EMBEDDING_MODEL);
+            // MCP 서버는 따로 연다 (D2 AD-619). 6-7 이 묻는다.
+            settings.put("tabnit.mcp.enabled", "true");
+            settings.put("tabnit.model.enabled", "true");
+            settings.put("tabnit.model.base-url", model.baseUrl());
+            settings.put("tabnit.model.chat-model", FakeModel.CHAT_MODEL);
+            settings.put("tabnit.model.embedding-model", FakeModel.EMBEDDING_MODEL);
             // 흉내 낸 임베딩의 규칙은 시나리오의 파일에 있다 (modelVectors). 없으면 정해진 벡터 하나다.
             vectors(pack.resolve("questions/documents/scenario.yaml"), model);
             settings.put("spring.main.banner-mode", "off");

@@ -1,31 +1,31 @@
 package com.altumlab.tabnit.api;
 
-import com.altumlab.tabnit.document.DocumentModel;
-import com.altumlab.tabnit.document.ModelUnavailableException;
+import com.altumlab.tabnit.assist.AssistModel;
+import com.altumlab.tabnit.assist.ModelUnavailableException;
 import java.util.List;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 모델 자리의 연결 시험 (규격의 testDocumentModel. 문서 통합의 기능 6-8, D7 10-1절, D2 AD-608, 카드 M-14).
+ * 모델 자리의 연결 시험 (규격의 testDocumentModel. AI 기능의 7-1: 앞의 6-8. D7 10-1절, D2 AD-608, AD-619, 카드 M-14, N-02).
+ *
+ * <p>주소와 규격의 이름에 document 가 남아 있다 (문서 통합의 것으로 만들었다): 문서 통합이 꺼져 있어도 답한다 (AD-619).
  *
  * <p>설치 설정에 적은 모델의 주소에 정해진 짧은 글로 한 번씩 물어 본다 (대화, 임베딩). <b>문서의 글을 보내지 않는다.</b>
  * 서버를 운영하는 사람이 주소와 모델의 이름과 접속 키가 맞는지 보는 데 쓴다 (소스의 연결 테스트와 같은 자리다).
  */
 @RestController
-class DocumentModelController {
+class ModelController {
 
 	static final String TESTS_PATH = "/api/v1/document-model-tests";
 
 	/** 연결 시험에 보내는 글. 문서의 글이 아니다. */
 	static final String PROBE = "연결 시험입니다.";
 
-	private final DocumentIntegration integration;
 
-	private final DocumentModelSlot slot;
+	private final ModelSlot slot;
 
-	DocumentModelController(DocumentIntegration integration, DocumentModelSlot slot) {
-		this.integration = integration;
+	ModelController(ModelSlot slot) {
 		this.slot = slot;
 	}
 
@@ -55,9 +55,8 @@ class DocumentModelController {
 	@PostMapping(TESTS_PATH)
 	@Audited(action = "testDocumentModel")
 	Result test() {
-		// 문서 통합이 꺼져 있으면 404, 모델 자리가 꺼져 있으면 409 다.
-		this.integration.required();
-		DocumentModel model = this.slot.required();
+		// 모델 자리가 꺼져 있으면 409 다. 문서 통합과는 따로 켠다 (D2 AD-619).
+		AssistModel model = this.slot.required();
 		Check chat = Check.notConfigured();
 		if (model.chatModel() != null) {
 			try {

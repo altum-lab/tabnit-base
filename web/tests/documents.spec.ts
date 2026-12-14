@@ -202,39 +202,6 @@ async function documents(page: Page, list: (url: URL) => { status?: number; json
   await page.route("**/api/v1/document-search?*", async (route) => {
     const url = new URL(route.request().url());
     calls.search.push(url);
-    if (url.searchParams.get("mode") === "semantic") {
-      // 뜻으로 찾기의 답: 가까운 차례, 가까움의 수, 견주지 못한 조각의 수. 맞은 자리는 없다.
-      const hit = (documentNo: string, fragmentSeq: number, snippet: string, score: number) => ({
-        documentId: `${PACK_ID}|절차서|${documentNo}`,
-        documentType: "절차서",
-        documentNo,
-        title: "지어낸 절차서",
-        revisionNo: "1",
-        fragmentSeq,
-        kind: "TEXT",
-        pageNo: null,
-        locator: `줄 ${fragmentSeq}`,
-        snippet,
-        snippetStart: 0,
-        matchStart: 0,
-        matchEnd: 0,
-        score,
-      });
-      return route.fulfill({
-        json: {
-          packId: PACK_ID,
-          asOf: "2026-03-15",
-          q: url.searchParams.get("q"),
-          mode: "semantic",
-          modelName: "지어낸-임베딩",
-          total: 41,
-          notEmbeddedCount: 7,
-          offset: Number(url.searchParams.get("offset")),
-          limit: 20,
-          hits: [hit("PR-02", 3, "현장을 돌아보는 일을 다룬다", 0.912345), hit("PR-01", 1, "둘째로 가까운 글", 0.5)],
-        },
-      });
-    }
     await route.fulfill({
       json: {
         packId: PACK_ID,
@@ -341,7 +308,8 @@ test("켜져 있으면 메뉴에 문서가 있고, 목록은 서버가 준 조�
 });
 
 test("문서를 열면 낡았다는 근거와 가리키는 개체와 개정이 보이고, 초안의 연결을 확인하고 개정을 확정한다", async ({ page }) => {
-  await enabled(page);
+  // 서버의 모델 자리가 켜져 있다고 답해도 화면에는 AI 의 단추가 없다 (D2 AD-619: 사용자에게 보이는 AI 는 챗봇 하나다).
+  await enabled(page, undefined, true);
   const calls = await documents(page, () => listOf([document("PR-01", true, 1, true)]));
   await page.goto("/documents");
   await page.getByLabel("Pack").selectOption(PACK_ID);
@@ -391,7 +359,7 @@ test("문서를 열면 낡았다는 근거와 가리키는 개체와 개정이 �
   await revisions.nth(1).getByRole("button", { name: "개정 2 의 연결과 글" }).click();
   const linkRows = detail.getByRole("table", { name: "연결" }).locator("tbody tr");
   await expect(linkRows).toHaveCount(2);
-  // 모델 자리가 꺼져 있으면 (기본) 모델에게 청하는 단추가 없다.
+  // 모델 자리가 켜져 있어도 모델에게 청하는 단추가 없다 (D2 AD-619).
   await expect(detail.getByTestId("links-suggest")).toHaveCount(0);
   await expect(linkRows.nth(0)).toContainText("식별자의 일치");
   await expect(linkRows.nth(1)).toContainText("이름의 일치 (사업명)");
@@ -439,87 +407,6 @@ test("문서를 열면 낡았다는 근거와 가리키는 개체와 개정이 �
   await expect(detail.getByText("이 개정은 초안이 아니어서 연결을 고치지 못합니다.")).toBeVisible();
 });
 
-test("모델 자리가 켜져 있으면 초안의 개정에서 모델에게 연결을 제안받고, 서버가 센 수와 모델의 이름과 신뢰도를 그대로 보인다", async ({ page }) => {
-  await enabled(page, undefined, true);
-  await documents(page, () => listOf([document("PR-01", true, 1, true)]));
-  const asked: unknown[] = [];
-  let fail = true;
-  await page.route("**/api/v1/document-link-suggestions", async (route) => {
-    asked.push(route.request().postDataJSON());
-    if (fail) {
-      // 처음에는 모델이 답하지 않는다: 서버가 준 까닭을 그대로 보인다.
-      fail = false;
-      return route.fulfill({
-        status: 502,
-        json: { status: 502, title: "모델이 답하지 않음", code: "DOCUMENT_MODEL_UNAVAILABLE", detail: "모델이 답하지 않았습니다. 아무것도 바뀌지 않았습니다." },
-      });
-    }
-    const base = links("PROPOSED", null);
-    return route.fulfill({
-      json: {
-        ...base,
-        modelName: "지어낸-모델",
-        requestCount: 2,
-        acceptedCount: 1,
-        discardedUnknownEntity: 1,
-        discardedMissingEvidence: 0,
-        discardedExisting: 2,
-        discardedMalformed: 0,
-        links: [
-          ...base.links,
-          {
-            ...base.links[0],
-            proposalNo: 3,
-            entityId: `${PACK_ID}|의료사업|P-05`,
-            fragmentSeq: 2,
-            start: 0,
-            end: 8,
-            matchedText: "검진을 돕는 일",
-            method: "MODEL",
-            confidence: 0.813,
-            modelName: "지어낸-모델",
-            status: "PROPOSED",
-            decidedAt: null,
-          },
-        ],
-      },
-    });
-  });
-  await page.goto("/documents");
-  await page.getByLabel("Pack").selectOption(PACK_ID);
-  await page.getByRole("button", { name: "PR-01 열기" }).click();
-  await page.getByRole("button", { name: "개정 2 의 연결과 글" }).click();
-  const section = page.getByRole("region", { name: "개정 2 의 연결" });
-  const button = section.getByRole("button", { name: "모델에게 연결 제안 받기" });
-  await expect(button).toBeVisible();
-  await expect(section).toContainText("AI 모델에 보냅니다");
-
-  await button.click();
-  await expect(section.getByRole("alert")).toContainText("모델이 답하지 않았습니다");
-  await expect(section.locator("tbody tr[data-proposal-no]")).toHaveCount(2);
-
-  await button.click();
-  expect(asked).toEqual([
-    { documentId: DOC, revisionNo: "2" },
-    { documentId: DOC, revisionNo: "2" },
-  ]);
-  // 수는 서버가 센 것이다. 0 인 까닭은 적지 않는다.
-  const outcome = section.getByTestId("links-outcome");
-  await expect(outcome).toContainText("모델 지어낸-모델 에게 2번 물어 제안 1개를 받았습니다");
-  await expect(outcome).toContainText("이미 있는 개체 2, 후보에 없는 개체 1.");
-  await expect(outcome).not.toContainText("글에 없는 근거");
-  await expect(outcome).toContainText("확인하기 전에는 확정되지 않습니다");
-  const row = section.locator('tbody tr[data-proposal-no="3"]');
-  await expect(row).toHaveAttribute("data-status", "PROPOSED");
-  await expect(row).toContainText("모델의 제안");
-  await expect(row.getByTestId("link-model")).toHaveText("(모델 지어낸-모델, 신뢰도 0.813)");
-  await expect(row).toContainText("조각 2: 검진을 돕는 일");
-  await expect(row).toContainText("확인을 기다림");
-  // 모델의 제안도 사람이 확인하거나 물리친다.
-  await expect(row.getByRole("button", { name: "제안 3 확인" })).toBeVisible();
-  await expect(row.getByRole("button", { name: "제안 3 물리침" })).toBeVisible();
-});
-
 test("초안인 개정을 거두면 서버가 답한 상태로 다시 보인다", async ({ page }) => {
   await enabled(page);
   const calls = await documents(page, () => listOf([document("PR-01", true, 1, true)]));
@@ -539,12 +426,12 @@ test("초안인 개정을 거두면 서버가 답한 상태로 다시 보인다"
 });
 
 test("글에서 찾으면 서버가 준 앞뒤 글과 맞은 자리를 보이고, 찾은 문서를 연다", async ({ page }) => {
-  await enabled(page);
+  await enabled(page, undefined, true);
   const calls = await documents(page, () => listOf([document("PR-01", false, 1, true)]));
   await page.goto("/documents");
   await page.getByLabel("Pack").selectOption(PACK_ID);
   await expect(page.getByRole("button", { name: "글에서 찾기" })).toBeDisabled();
-  // 모델 자리가 꺼져 있으면 (기본) 찾는 방식을 고르는 칸과 벡터를 만드는 단추가 없다.
+  // 모델 자리가 켜져 있어도 찾는 방식을 고르는 칸과 벡터를 만드는 단추가 없다 (D2 AD-619).
   await expect(page.getByLabel("찾는 방식")).toHaveCount(0);
   await expect(page.getByTestId("documents-embed")).toHaveCount(0);
   await page.getByLabel("찾을 글자").fill("점검");
@@ -566,60 +453,6 @@ test("글에서 찾으면 서버가 준 앞뒤 글과 맞은 자리를 보이고
   await expect(found.getByTestId("search-as-of")).toContainText("2026-03-15");
   await hit.getByRole("button", { name: "PR-01 지어낸 점검 절차서" }).click();
   await expect(page.getByRole("region", { name: "문서의 상세" }).getByTestId("detail-head")).toContainText("PR-01");
-});
-
-test("모델 자리가 켜져 있으면 뜻으로 찾아 서버가 준 가까운 차례와 가까움을 그대로 보이고, 벡터를 만든다", async ({ page }) => {
-  await enabled(page, undefined, true);
-  const calls = await documents(page, () => listOf([document("PR-01", false, 1, true)]));
-  const embedded: unknown[] = [];
-  let remaining = 300;
-  await page.route("**/api/v1/document-embeddings", async (route) => {
-    embedded.push(route.request().postDataJSON());
-    remaining = Math.max(0, remaining - 256);
-    await route.fulfill({
-      json: { packId: PACK_ID, modelName: "지어낸-임베딩", embeddedCount: remaining === 0 ? 44 : 256, remainingCount: remaining, dimensions: 4 },
-    });
-  });
-  await page.goto("/documents");
-  await page.getByLabel("Pack").selectOption(PACK_ID);
-
-  // 벡터 만들기: 서버가 센 만든 수와 남은 수를 그대로 알린다.
-  const embed = page.getByRole("button", { name: "벡터 만들기" });
-  await embed.click();
-  await expect(page.getByTestId("documents-embed-outcome")).toHaveText(
-    "모델 지어낸-임베딩 (으)로 조각 256개의 벡터를 만들었습니다. 아직 44개가 남았습니다: 한 번 더 누르세요.",
-  );
-  await embed.click();
-  await expect(page.getByTestId("documents-embed-outcome")).toHaveText(
-    "모델 지어낸-임베딩 (으)로 조각 44개의 벡터를 만들었습니다. 남은 조각이 없습니다.",
-  );
-  expect(embedded).toEqual([{ packId: PACK_ID }, { packId: PACK_ID }]);
-
-  // 뜻으로 찾기: 서버가 준 차례 그대로다 (화면이 가까움으로 다시 줄 세우지 않는다).
-  await page.getByLabel("찾는 방식").selectOption("semantic");
-  await page.getByLabel("찾을 글자").fill("순회 점검");
-  await page.getByRole("button", { name: "글에서 찾기" }).click();
-  const found = page.getByRole("region", { name: "찾은 글" });
-  const hits = found.getByRole("list", { name: "맞은 조각" }).getByRole("listitem");
-  await expect(hits).toHaveCount(2);
-  expect(calls.search.at(-1)!.searchParams.get("mode")).toBe("semantic");
-  expect(calls.search.at(-1)!.searchParams.get("asOf")).toBe("2026-03-15");
-  await expect(found.getByTestId("search-as-of")).toContainText("모델 지어낸-임베딩 의 벡터로 견줘, 뜻이 가까운 차례입니다");
-  await expect(found.getByTestId("search-not-embedded")).toContainText("견주지 못한 조각이 7개");
-  await expect(hits.nth(0)).toContainText("PR-02");
-  await expect(hits.nth(0).getByTestId("search-score")).toHaveText("가까움 0.912345");
-  await expect(hits.nth(0).getByTestId("search-snippet")).toHaveText("현장을 돌아보는 일을 다룬다");
-  // 맞은 글자가 없다: 굵게 보이는 자리가 없다.
-  await expect(hits.nth(0).getByTestId("search-snippet").locator("mark")).toHaveCount(0);
-  await expect(hits.nth(1)).toContainText("PR-01");
-  await expect(hits.nth(1).getByTestId("search-score")).toHaveText("가까움 0.5");
-  // 다음 쪽도 뜻으로 찾는다 (칸의 방식을 그 사이에 바꿔도 그 결과를 찾은 방식으로 옮긴다).
-  await page.getByLabel("찾는 방식").selectOption("text");
-  await page.getByLabel("찾을 글자").fill("고쳐 적은 글");
-  await found.getByRole("button", { name: "다음" }).click();
-  await expect.poll(() => calls.search.at(-1)!.searchParams.get("offset")).toBe("20");
-  expect(calls.search.at(-1)!.searchParams.get("mode")).toBe("semantic");
-  expect(calls.search.at(-1)!.searchParams.get("q")).toBe("순회 점검");
 });
 
 test("판 올리기 권한이 없으면 올리는 칸과 확정의 단추가 없고 까닭을 알리며, 목록과 글은 그대로 본다", async ({ page }) => {

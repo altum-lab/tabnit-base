@@ -444,10 +444,6 @@
           "path": "/api/v1/document"
         },
         {
-          "method": "POST",
-          "path": "/api/v1/document-embeddings"
-        },
-        {
           "method": "GET",
           "path": "/api/v1/document-file"
         },
@@ -458,10 +454,6 @@
         {
           "method": "POST",
           "path": "/api/v1/document-link-decisions"
-        },
-        {
-          "method": "POST",
-          "path": "/api/v1/document-link-suggestions"
         },
         {
           "method": "GET",

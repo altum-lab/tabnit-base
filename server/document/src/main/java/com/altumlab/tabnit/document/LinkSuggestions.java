@@ -16,7 +16,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 모델의 연결 제안 (기능 6-11, D3 8-1절 "모델의 제안", D2 AD-608, AD-611): 모델에게 보낼 물음을 만들고, 모델의 답에서 받을
- * 것을 고른다. 모델을 부르지 않는다 (부르는 것은 {@link DocumentModel} 이다): 같은 조각과 후보와 답에는 같은 결과다.
+ * 것을 고른다. 모델을 부르지 않는다 (부르는 것은 모듈 assist 의 모델 자리다: api 가 잇는다): 같은 조각과 후보와 답에는 같은 결과다.
  *
  * <p>받는 규칙: 모델이 가리킨 개체가 후보 가운데 하나이고, 모델이 든 근거의 글이 그 조각의 글에 글자 그대로 있을 때만 받는다.
  * 근거 위치는 모델이 준 수가 아니라 여기서 그 글자를 조각에서 찾아 적는다. 나머지는 버리고 까닭별로 센다.
@@ -146,7 +146,7 @@ public final class LinkSuggestions {
      * 모델의 답에서 받을 것을 고른다. 순서는 답에 적힌 차례다.
      *
      * @param reply 모델의 답의 글. JSON 하나다 (앞뒤에 ``` 의 울타리가 있으면 뗀다)
-     * @throws ModelUnavailableException 답이 JSON 이 아니거나 links 의 목록이 없을 때 (읽지 못한 답)
+     * @throws UnreadableReplyException 답이 JSON 이 아니거나 links 의 목록이 없을 때 (읽지 못한 답)
      */
     public static Picked pick(String reply, List<Entity> candidates, Chunk chunk) {
         JsonNode links = parsed(reply).path("links");
@@ -217,7 +217,7 @@ public final class LinkSuggestions {
         }
     }
 
-    private static ModelUnavailableException unreadable(String message) {
-        return new ModelUnavailableException(ModelUnavailableException.Reason.UNREADABLE, 200, message, null);
+    private static UnreadableReplyException unreadable(String message) {
+        return new UnreadableReplyException(message);
     }
 }

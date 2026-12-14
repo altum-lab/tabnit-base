@@ -98,6 +98,9 @@ class McpController {
 
 	private final DocumentIntegration integration;
 
+	/** MCP 서버를 열었는가 (설치 설정 tabnit.mcp.enabled. 기본은 닫힘: D2 AD-619). */
+	private final boolean open;
+
 	private final ObjectMapper json;
 
 	private final String version;
@@ -105,8 +108,13 @@ class McpController {
 	private final List<Tool> tools;
 
 	McpController(DocumentIntegration integration, DocumentsController documents, ImpactController impact, ObjectMapper json,
-			@Value("${tabnit.version:}") String version) {
+			@Value("${tabnit.version:}") String version, @Value("${tabnit.mcp.enabled:false}") boolean open) {
+		if (open && !integration.enabled()) {
+			throw new IllegalStateException("MCP 서버를 열었는데 (tabnit.mcp.enabled) 문서 통합이 꺼져 있습니다. MCP 서버의 도구는 문서를"
+					+ " 읽는 것입니다: 문서 통합을 켜거나 (tabnit.documents.enabled) MCP 서버를 닫으세요.");
+		}
 		this.integration = integration;
+		this.open = open;
 		this.json = json;
 		this.version = version == null || version.isBlank() ? "0" : version;
 		String asOf = "조회 시점 (YYYY-MM-DD). 빼면 서버의 오늘";
@@ -152,11 +160,24 @@ class McpController {
 		return map;
 	}
 
+	/**
+	 * 열려 있을 때만 지나간다.
+	 *
+	 * @throws ApiProblemException 문서 통합이 꺼져 있거나 (404 DOCUMENTS_DISABLED) MCP 서버를 열지 않았을 때 (404 MCP_DISABLED)
+	 */
+	private void required() {
+		this.integration.required();
+		if (!this.open) {
+			throw new ApiProblemException(HttpStatus.NOT_FOUND, "MCP_DISABLED", null,
+					"이 서버는 MCP 서버를 열지 않았습니다. 쓰려면 서버를 운영하는 사람이 설치 설정에서 MCP 서버를 열어야 합니다.");
+		}
+	}
+
 	/** 서버가 먼저 보내는 것이 없고 세션이 없다: 읽는 길 (GET)과 세션을 끝내는 길 (DELETE)은 받지 않는다 (규격의 405). */
 	@RequestMapping(path = PATH, method = { RequestMethod.GET, RequestMethod.DELETE })
 	@NotAudited(reason = "아무것도 읽지도 바꾸지도 않고 405 로 답한다 (MCP 의 규격: 서버가 먼저 보내는 것이 없다)")
 	ResponseEntity<Void> notOffered() {
-		this.integration.required();
+		required();
 		return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).header(HttpHeaders.ALLOW, "POST").build();
 	}
 
@@ -168,8 +189,8 @@ class McpController {
 			@RequestHeader(name = "Mcp-Name", required = false) String nameHeader,
 			@RequestHeader(name = HttpHeaders.ORIGIN, required = false) String origin,
 			@RequestHeader(name = HttpHeaders.HOST, required = false) String host) {
-		// 문서 통합이 꺼져 있으면 (기본) 이 주소는 404 다.
-		this.integration.required();
+		// MCP 서버를 열지 않았으면 (기본) 이 주소는 404 다.
+		required();
 		// 브라우저의 다른 곳의 화면이 이 주소를 부르지 못하게 한다 (규격: Origin 이 있고 틀리면 403).
 		if (origin != null && !sameHost(origin, host)) {
 			AuditTrail.detail("refused", "origin");

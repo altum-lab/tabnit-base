@@ -1,4 +1,4 @@
-package com.altumlab.tabnit.document;
+package com.altumlab.tabnit.assist;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,7 +26,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * 모델 자리 (기능 6-8, D2 AD-596, AD-608): AI 모델을 부르는 한 곳. <b>제품이 모델을 부르는 곳은 여기뿐이다.</b>
+ * 모델 자리 (기능 7-1: 앞의 6-8, D2 AD-596, AD-608, AD-619): AI 모델을 부르는 한 곳. <b>제품이 모델을 부르는 곳은 여기뿐이다.</b>
  *
  * <p>OpenAI 규격의 HTTP 주소 하나를 부른다 (대화: {@code /chat/completions}, 임베딩: {@code /embeddings}). 주소와 모델의
  * 이름과 접속 키는 설치 설정이다: 고객의 망 안에 둔 모델 서버와 밖의 서비스 둘 다 이 규격으로 붙는다. JDK 의 HTTP
@@ -35,13 +35,13 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>지키는 것:
  * <ul>
  * <li>설정에 적은 주소 하나만 부른다. 다른 주소로 넘겨 보내는 답 (리다이렉트)은 따르지 않는다.
- * <li>보내는 글 (문서의 글, 물음)과 접속 키를 기록 (로그)이나 오류의 문구에 옮기지 않는다.
+ * <li>보내는 글 (자료의 글, 물음)과 접속 키를 기록 (로그)이나 오류의 문구에 옮기지 않는다.
  * <li>모델이 답하지 않거나 읽을 수 없는 답을 주면 {@link ModelUnavailableException} 으로 알린다. 조용히 빈 답으로 바꾸지 않는다.
  * <li>대화는 온도 0 으로 청한다. 그래도 같은 글에 같은 답이 온다고 약속하지 못한다 (모델의 답이다): 모델의 답은 제안으로만
  * 저장되고 사람이 확인해야 엔진으로 넘어간다.
  * </ul>
  */
-public final class DocumentModel {
+public final class AssistModel {
 
     /** 모델의 답의 크기의 한도 (바이트). 넘으면 읽지 못한 답이다. */
     static final int MAX_REPLY_BYTES = 8 * 1024 * 1024;
@@ -103,7 +103,7 @@ public final class DocumentModel {
 
     private final ObjectMapper json = new ObjectMapper();
 
-    public DocumentModel(Settings settings) {
+    public AssistModel(Settings settings) {
         this.settings = Objects.requireNonNull(settings, "모델 자리의 설정은 반드시 있어야 합니다");
         // 다른 주소로 넘겨 보내는 답은 따르지 않는다: 적은 주소 하나만 부른다.
         this.client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(settings.timeout()).build();
@@ -130,7 +130,7 @@ public final class DocumentModel {
      */
     public String chat(String system, String user) {
         if (this.settings.chatModel() == null) {
-            throw new IllegalStateException("대화의 모델의 이름을 정하지 않았습니다 (설치 설정 tabnit.documents.model.chat-model).");
+            throw new IllegalStateException("대화의 모델의 이름을 정하지 않았습니다 (설치 설정 tabnit.model.chat-model).");
         }
         ObjectNode body = this.json.createObjectNode();
         body.put("model", this.settings.chatModel());
@@ -157,7 +157,7 @@ public final class DocumentModel {
      */
     public List<float[]> embed(List<String> inputs) {
         if (this.settings.embeddingModel() == null) {
-            throw new IllegalStateException("임베딩의 모델의 이름을 정하지 않았습니다 (설치 설정 tabnit.documents.model.embedding-model).");
+            throw new IllegalStateException("임베딩의 모델의 이름을 정하지 않았습니다 (설치 설정 tabnit.model.embedding-model).");
         }
         if (inputs.isEmpty()) {
             throw new IllegalArgumentException("바꿀 글이 없습니다.");

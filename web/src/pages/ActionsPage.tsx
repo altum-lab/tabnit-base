@@ -1,3 +1,4 @@
+import { announceFocus } from "../Assistant";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
@@ -115,6 +116,10 @@ export function ActionsPage() {
   const [list, setList] = useState<List>({ kind: "idle" });
   // 펼쳐 둔 조치. 목록을 다시 받아도 그대로 둔다.
   const [opened, setOpened] = useState<string[]>([]);
+  // AI 도우미에게 지금 근거와 이력을 열어 둔 조치를 알린다 (여럿이면 마지막에 연 것). "이 조치"가 그것이다.
+  useEffect(() => {
+    announceFocus(opened[opened.length - 1] ?? null);
+  }, [opened]);
   const latestList = useRef(0);
   // 목록을 받은 뒤에 이 화면에서 상태가 바뀐 조치가 있는가.
   const [changedSinceLoad, setChangedSinceLoad] = useState(false);

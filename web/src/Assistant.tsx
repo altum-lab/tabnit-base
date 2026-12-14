@@ -6,12 +6,14 @@ import type { components } from "./api/schema";
 
 // AI 도우미 (기능 7-2 ~ 7-4, D2 AD-618, AD-622, AD-623, 카드 N-03): 화면의 오른쪽에 여닫는 칸.
 //
-// 보던 화면은 그대로 두고 옆에서 묻는다. 화면은 물음과 앞의 대화를 서버에 보내고, 서버가 준 답과 근거를 그대로 보인다:
-// 화면은 답을 고치지도, 근거를 세거나 줄 세우지도 않는다. 대화는 이 칸이 들고 있는 동안만 있다 (서버는 저장하지 않는다).
+// 보던 화면은 그대로 두고 옆에서 묻는다. 화면은 물음과 앞의 대화를 서버에 보내고, 서버가 준 답을 그대로 보인다.
+// 답은 둘이다 (D2 AD-624): 자료 (서버가 데이터베이스에서 읽어 그대로 실은 것)와 설명 (AI 가 그 자료를 말로 푼 글. 서버가
+// 자료와 대조해 지난 것만 온다). 자료를 설명의 위에 둔다. 화면은 답을 고치지도, 자료를 세거나 줄 세우지도 않는다. 대화는 이 칸이 들고 있는 동안만 있다 (서버는 저장하지 않는다).
 // 서버가 AI 도우미를 켜지 않았으면 (기본) 이 칸과 단추는 없다.
 
 type Event = components["schemas"]["AssistantEvent"];
-type Source = components["schemas"]["AssistantSource"];
+type Fact = components["schemas"]["AssistantFact"];
+type QuestionId = NonNullable<components["schemas"]["AssistantQuestion"]["questionId"]>;
 type ScreenName = components["schemas"]["AssistantQuestion"]["screen"];
 
 // 조치 화면이 근거와 이력을 연 조치를 알리는 신호. "이 조치"가 무엇인지를 칸이 안다.
@@ -22,22 +24,27 @@ export function announceFocus(id: string | null) {
 }
 
 // 답하는 화면과 그 화면의 물음의 보기 (D2 AD-618: 대표가 화면마다 고른 것의 앞의 셋). 서버가 답하는 화면과 같아야 한다.
-const SCREENS: Record<string, { name: ScreenName; label: string; examples: string[] }> = {
+// 보기의 물음은 정해진 물음이다: 무엇을 읽을지를 서버가 정해 두었다 (id 를 함께 보낸다).
+const SCREENS: Record<string, { name: ScreenName; label: string; examples: { id: QuestionId; text: string }[] }> = {
   "/actions": {
     name: "actions",
     label: "조치",
-    examples: ["이 조치는 왜 생겼나요?", "이 조치의 기한과 우선순위는 어떻게 정해졌나요?", "내가 먼저 처리할 조치는 무엇인가요?"],
+    examples: [
+      { id: "actions.why", text: "이 조치는 왜 생겼나요?" },
+      { id: "actions.due", text: "이 조치의 기한과 우선순위는 어떻게 정해졌나요?" },
+      { id: "actions.mine", text: "내가 먼저 처리할 조치는 무엇인가요?" },
+    ],
   },
 };
 
 type Said =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; answer: Event };
+  | { role: "assistant"; text: string | null; answer: Event };
 
 type Status = { kind: "idle" } | { kind: "running"; reading: string[] } | { kind: "failed"; message: string };
 
 // 근거가 가리키는 화면으로 가는 길. 그 화면이 주소에서 읽는 값만 싣는다.
-function linkOf(source: Source): string {
+function linkOf(source: Fact): string {
   const pack = `packId=${encodeURIComponent(source.packId)}`;
   switch (source.kind) {
     case "action":
@@ -76,11 +83,15 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
     return null;
   }
 
-  async function ask(question: string) {
+  async function ask(question: string, questionId?: QuestionId) {
     if (!screen || !packId || question.trim() === "" || status.kind === "running") {
       return;
     }
-    const history = said.slice(-20).map((one) => ({ role: one.role, content: one.text.slice(0, 8000) }));
+    // 설명이 없는 답 (자료만 온 답)은 앞의 대화로 보내지 않는다.
+    const history = said
+      .filter((one) => one.text !== null && one.text !== "")
+      .slice(-20)
+      .map((one) => ({ role: one.role, content: (one.text ?? "").slice(0, 8000) }));
     setSaid((current) => [...current, { role: "user", text: question.trim() }]);
     setDraft("");
     setStatus({ kind: "running", reading: [] });
@@ -88,7 +99,14 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
     running.current = controller;
     try {
       const { data, error, response } = await api.POST("/api/v1/assistant-answers", {
-        body: { screen: screen.name, packId, ...(focus ? { focusId: focus } : {}), history, question: question.trim() },
+        body: {
+          screen: screen.name,
+          packId,
+          ...(focus ? { focusId: focus } : {}),
+          history,
+          question: question.trim(),
+          ...(questionId ? { questionId } : {}),
+        },
         parseAs: "stream",
         signal: controller.signal,
       });
@@ -110,7 +128,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
           setStatus((current) => (current.kind === "running" ? { kind: "running", reading: [...current.reading, event.label ?? ""] } : current));
         } else if (event.type === "answer") {
           finished = true;
-          setSaid((current) => [...current, { role: "assistant", text: event.text ?? "", answer: event }]);
+          setSaid((current) => [...current, { role: "assistant", text: event.text ?? null, answer: event }]);
           setStatus({ kind: "idle" });
         } else {
           finished = true;
@@ -151,7 +169,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
         </button>
       </div>
       <p className="assistant-note">
-        <small>AI 의 답입니다. 근거를 확인하세요. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
+        <small>자료는 데이터베이스에서 읽은 그대로이고, 설명은 AI 의 글입니다. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
       </p>
       {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다. 조치 화면에서 물어 주세요.</p>}
       {screen && !packId && <p data-testid="assistant-no-pack">먼저 화면에서 Pack 을 고르세요.</p>}
@@ -167,9 +185,9 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
             {said.length === 0 && status.kind === "idle" && (
               <ul className="assistant-examples" aria-label="물음의 보기">
                 {screen.examples.map((example) => (
-                  <li key={example}>
-                    <button type="button" onClick={() => void ask(example)}>
-                      {example}
+                  <li key={example.id}>
+                    <button type="button" onClick={() => void ask(example.text, example.id)}>
+                      {example.text}
                     </button>
                   </li>
                 ))}
@@ -182,24 +200,51 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
                 </p>
               ) : (
                 <div key={index} className="assistant-answer" data-testid="assistant-answer">
-                  <p className="assistant-text">{one.text}</p>
+                  {(one.answer.facts ?? []).length > 0 && (
+                    <section aria-label="자료" className="assistant-facts">
+                      <p>
+                        <small>
+                          자료 (데이터베이스에서 읽은 그대로. Pack {one.answer.basis?.packId} {one.answer.basis?.packVersion}
+                          {one.answer.basis?.asOf ? `, 조회 시점 ${one.answer.basis.asOf}` : ""})
+                        </small>
+                      </p>
+                      {(one.answer.facts ?? []).map((fact, at) => (
+                        <div key={at} className="assistant-fact" data-testid="assistant-fact">
+                          <p>
+                            <Link to={linkOf(fact)}>{fact.title}</Link>
+                            {fact.refused && <small> (읽지 못함)</small>}
+                          </p>
+                          {fact.fields.length > 0 && (
+                            <dl>
+                              {fact.fields.map((field, row) => (
+                                <div key={row}>
+                                  <dt>{field.label}</dt>
+                                  <dd>{field.value}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
+                          {fact.lines.length > 0 && (
+                            <ul>
+                              {fact.lines.map((line, row) => (
+                                <li key={row}>{line}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </section>
+                  )}
+                  {one.text !== null && (
+                    <section aria-label="설명">
+                      <p>
+                        <small>설명 (AI {one.answer.modelName} 의 글. 위의 자료와 대조했습니다)</small>
+                      </p>
+                      <p className="assistant-text">{one.text}</p>
+                    </section>
+                  )}
                   {one.answer.notice && <p role="note">{one.answer.notice}</p>}
                   {one.answer.cutShort && <p role="note">한도를 넘어 더 읽지 못했습니다. 읽은 데까지의 답입니다.</p>}
-                  {(one.answer.sources ?? []).length > 0 && (
-                    <>
-                      <p>
-                        <small>읽은 것 (모델 {one.answer.modelName})</small>
-                      </p>
-                      <ul aria-label="읽은 것">
-                        {(one.answer.sources ?? []).map((source, at) => (
-                          <li key={at}>
-                            <Link to={linkOf(source)}>{source.label}</Link>
-                            {source.refused && <small> (읽지 못함)</small>}
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
                 </div>
               ),
             )}

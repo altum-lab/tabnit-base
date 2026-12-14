@@ -2,6 +2,7 @@ package com.altumlab.tabnit.api;
 
 import com.altumlab.tabnit.assist.AssistModel;
 import com.altumlab.tabnit.assist.Assistant;
+import com.altumlab.tabnit.assist.Grounding;
 import com.altumlab.tabnit.assist.ModelUnavailableException;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -22,6 +23,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -32,6 +34,11 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>화면에서 받은 물음 하나를 설치 설정의 모델에 묻는다. 모델이 청한 자료는 <b>묻는 사람의 권한으로, 화면이 부르는 조회와
  * 같은 코드로</b> 읽어 건넨다: 그 사람이 화면에서 볼 수 없는 것은 모델도 받지 못한다. <b>읽기만 한다</b>: 바꾸는 도구가 없다.
  * 가릴 속성의 값은 그 권한이 있는 사람의 물음에서도 가린 채로 건넨다 (설치 설정으로 연 설치만 그대로 건넨다).
+ *
+ * <p><b>답은 데이터베이스의 자료에 묶는다</b> (D2 AD-624). 답은 둘이다: 자료 (이 서버가 읽은 것을 정해진 꼴로 그대로 싣는다.
+ * 모델을 거치지 않는다)와 설명 (모델이 그 자료를 말로 푼 글). 설명은 내보내기 전에 읽은 자료와 대조한다: 자료에 없는 값
+ * (식별자, 수, 날짜, 따옴표의 글)이 있으면 설명을 버리고 자료만 준다. 화면마다 정해진 물음은 이 서버가 정한 대로 읽고 (모델이
+ * 고르지 않는다), 직접 적은 물음만 모델이 읽을 도구를 고른다.
  *
  * <p>답은 줄마다 JSON 하나인 흐름이다 (application/x-ndjson): 읽는 동안 무엇을 읽는지를 한 줄씩 보내고, 마지막 줄이 답이거나
  * 실패다. 대화를 저장하지 않는다. 감사 기록에는 어느 화면에서 물었고 무엇을 읽었는지만 남긴다: 물음과 답의 글은 남기지 않는다.
@@ -55,17 +62,22 @@ class AssistantController {
 
 	private static final int MAX_FOLLOW_UPS = 3;
 
-	/** 읽은 것이 없는 답에 붙이는 알림. 모델의 글을 고치지 않고 곁에 싣는다. */
-	static final String NOTHING_READ = "제품의 자료를 읽지 않고 한 답입니다. 자료에 근거한 답이 아닙니다.";
+	/** 읽은 자료가 없을 때의 알림. 설명을 싣지 않는다: 자료에 근거하지 않은 글을 내보내지 않는다 (D2 AD-624). */
+	static final String NOTHING_READ = "제품의 자료에서 읽은 것이 없어 답하지 않습니다. 화면의 자료에 대해 물어 주세요.";
+
+	/** 설명이 대조에서 걸렸을 때의 알림. */
+	static final String TEXT_WITHHELD = "설명을 자료로 확인하지 못해 자료만 보입니다.";
 
 	/**
 	 * 규격의 AssistantQuestion.
 	 *
 	 * @param screen 묻는 화면의 이름 (화면의 주소의 이름)
+	 * @param questionId 정해진 물음의 이름. 있으면 이 서버가 정한 대로 읽는다. 직접 적은 물음이면 null
 	 * @param focusId 그 화면에서 열어 둔 것의 식별자 (조치 화면이면 조치). 없으면 null
 	 * @param history 앞의 대화. 화면이 들고 있다가 함께 보낸다 (서버는 저장하지 않는다)
 	 */
-	record Question(String screen, String packId, String asOf, String focusId, List<Said> history, String question) {
+	record Question(String screen, String packId, String asOf, String focusId, List<Said> history, String question,
+			String questionId) {
 	}
 
 	/** 앞의 대화의 한 마디. role 은 user (사람)이거나 assistant (AI 도우미)다. */
@@ -79,9 +91,32 @@ class AssistantController {
 	 * @param kind 근거의 갈래. 화면이 그 화면으로 가는 길을 만든다
 	 * @param idArgument 근거의 식별자가 되는 인자의 이름. 목록을 읽는 도구면 null
 	 * @param call 인자로 부르는 것. 화면이 부르는 API 와 같은 코드다
+	 * @param card 읽은 답을 자료의 카드로 옮기는 것. 값과 차례는 답에 있는 그대로다
 	 */
 	private record Tool(AssistModel.ToolSpec spec, String reading, String kind, String idArgument,
-			Function<Map<String, String>, Object> call) {
+			Function<Map<String, String>, Object> call, java.util.function.BiFunction<JsonNode, ObjectNode, Void> card) {
+	}
+
+	/**
+	 * 읽은 것 하나.
+	 *
+	 * @param data 읽은 답. 읽지 못했으면 null
+	 */
+	private record Read(Tool tool, Map<String, String> arguments, JsonNode data) {
+	}
+
+	/** 정해진 물음 하나가 읽을 것을 차례로 읽는다. 앞에 읽은 것에서 다음에 읽을 것을 정한다. */
+	private interface Steps {
+
+		void run(Question asked, String loginId, java.util.function.BiFunction<String, Map<String, String>, JsonNode> read);
+	}
+
+	/**
+	 * 정해진 물음 (D2 AD-618 에서 대표가 화면마다 고른 것).
+	 *
+	 * @param needsFocus 화면에서 열어 둔 것이 있어야 답하는가
+	 */
+	private record Plan(boolean needsFocus, Steps steps) {
 	}
 
 	private final AssistantSlot slot;
@@ -96,6 +131,12 @@ class AssistantController {
 	/** 화면의 이름마다 모델에게 알려 주는 그 화면의 설명. */
 	private final Map<String, String> screens;
 
+	/** 화면의 이름마다 정해진 물음들. */
+	private final Map<String, Map<String, Plan>> plans;
+
+	/** 답의 기준 (Pack 의 버전)을 읽는다. */
+	private final PacksController packs;
+
 	AssistantController(AssistantSlot slot, ObjectMapper json, Clock clock, ActionsController actions, ActionDecisionsController decisions,
 			ChangeEventsController changes, PacksController packs) {
 		this.slot = slot;
@@ -106,33 +147,59 @@ class AssistantController {
 		List<Tool> actionTools = List.of(
 				new Tool(new AssistModel.ToolSpec("get_action", "조치 하나: 할 일의 글, 기한, 우선순위, 상태, 담당자, 대상 개체, 근거 (어느 변동, 어느"
 						+ " 규칙, 따라간 경로), 확정과 배정의 이력.", ordered("actionId", "조치의 식별자"), List.of("actionId")), "조치를 읽는 중", "action",
-						"actionId", a -> decisions.get(a.get("actionId"))),
+						"actionId", a -> decisions.get(a.get("actionId")), AssistantController::actionCard),
 				new Tool(new AssistModel.ToolSpec("list_actions", "Pack 의 조치의 목록. 순서는 서버가 정한 것이다 (우선순위와 기한): 다시 줄 세우지"
 						+ " 않는다. total 이 거른 전체의 수다.",
 						ordered("packId", "Pack 의 식별자", "status", "상태로 거른다 (조치의 status 에 나오는 값)", "assignee", "담당자의 로그인 이름으로 거른다",
 								"changeEventId", "변동 이벤트로 거른다", "ruleNo", "규칙의 번호로 거른다", "offset", paging, "limit", limit),
 						List.of("packId")), "조치의 목록을 읽는 중", "actions", null,
 						a -> actions.list(a.get("packId"), a.get("status"), a.get("changeEventId"), a.get("assignee"), null, a.get("ruleNo"),
-								a.get("offset"), a.get("limit"))),
+								a.get("offset"), a.get("limit")), AssistantController::actionsCard),
 				new Tool(new AssistModel.ToolSpec("get_impact_scope", "변동 이벤트 하나의 영향 범위: 엔진이 계산한 영향 대상과, 대상마다 따라간"
 						+ " 경로. entityId 를 주면 그 대상 하나만 본다.",
 						ordered("changeEventId", "변동 이벤트의 식별자", "entityId", "영향 대상의 개체의 식별자", "offset", paging, "limit", limit),
 						List.of("changeEventId")), "영향 범위를 읽는 중", "impactScope", "changeEventId",
-						a -> actions.impactScope(a.get("changeEventId"), a.get("entityId"), a.get("offset"), a.get("limit"))),
+						a -> actions.impactScope(a.get("changeEventId"), a.get("entityId"), a.get("offset"), a.get("limit")),
+						AssistantController::impactScopeCard),
 				new Tool(new AssistModel.ToolSpec("list_change_events", "Pack 의 변동 이벤트의 목록 (어느 판에서 무엇이 바뀌었는가).",
 						ordered("packId", "Pack 의 식별자", "status", "처리 상태로 거른다", "offset", paging, "limit", limit), List.of("packId")),
 						"변동을 읽는 중", "changeEvents", null,
-						a -> changes.list(a.get("packId"), a.get("status"), a.get("offset"), a.get("limit"))),
+						a -> changes.list(a.get("packId"), a.get("status"), a.get("offset"), a.get("limit")), AssistantController::changeEventsCard),
 				new Tool(new AssistModel.ToolSpec("get_rule", "Pack 의 규칙 하나의 정의: 언제 (변동의 종류, 조건) 누구에게 (대상) 무엇을 (할 일)"
 						+ " 만드는가, 우선순위, 기한의 셈 (dueInDays 와 기준).",
 						ordered("packId", "Pack 의 식별자", "ruleNo", "규칙의 번호"), List.of("packId", "ruleNo")), "규칙을 읽는 중", "rule", "ruleNo",
 						a -> packs.definition(a.get("packId")).rules().stream().filter(rule -> rule.ruleNo().equals(a.get("ruleNo")))
 							.findFirst()
 							.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_NOT_FOUND", "ruleNo",
-									"그 번호의 규칙이 이 Pack 에 없습니다."))));
+									"그 번호의 규칙이 이 Pack 에 없습니다.")), AssistantController::ruleCard));
 		Map<String, List<Tool>> byScreen = new LinkedHashMap<>();
 		byScreen.put("actions", actionTools);
 		this.tools = Map.copyOf(byScreen);
+		this.packs = packs;
+		// 정해진 물음마다 읽을 것과 차례. 모델이 고르지 않는다: 같은 물음이면 늘 같은 것을 읽는다.
+		Map<String, Plan> plans = new LinkedHashMap<>();
+		plans.put("actions.why", new Plan(true, (asked, loginId, read) -> {
+			JsonNode action = read.apply("get_action", ordered("actionId", asked.focusId()));
+			if (action == null) {
+				return;
+			}
+			read.apply("get_rule", ordered("packId", asked.packId(), "ruleNo", action.path("action").path("ruleNo").asString("")));
+			// 대상이 변동된 개체 자신이면 따라간 경로가 없다 (영향 범위에 그 개체가 없다): 조치와 규칙이 까닭의 전부다.
+			if (com.altumlab.tabnit.pack.RuleSubject.CHANGE_TARGET.name().equals(action.path("action").path("appliesTo").asString(""))) {
+				return;
+			}
+			read.apply("get_impact_scope", ordered("changeEventId", action.path("action").path("changeEventId").asString(""), "entityId",
+					action.path("action").path("target").path("entityId").asString("")));
+		}));
+		plans.put("actions.due", new Plan(true, (asked, loginId, read) -> {
+			JsonNode action = read.apply("get_action", ordered("actionId", asked.focusId()));
+			if (action != null) {
+				read.apply("get_rule", ordered("packId", asked.packId(), "ruleNo", action.path("action").path("ruleNo").asString("")));
+			}
+		}));
+		plans.put("actions.mine", new Plan(false,
+				(asked, loginId, read) -> read.apply("list_actions", ordered("packId", asked.packId(), "assignee", loginId, "limit", "20"))));
+		this.plans = Map.of("actions", java.util.Collections.unmodifiableMap(plans));
 		this.screens = Map.of("actions", "조치 화면: 변동에서 규칙이 만든 조치 (해야 할 일)의 목록과, 조치 하나의 근거와 이력을 보고 확정, 완료, 반려를 하는"
 				+ " 화면이다.");
 	}
@@ -155,7 +222,19 @@ class AssistantController {
 		List<Tool> offered = this.tools.get(asked.screen());
 		Map<String, Tool> byName = new LinkedHashMap<>();
 		offered.forEach(tool -> byName.put(tool.spec().name(), tool));
+		Plan plan = asked.questionId() == null ? null : this.plans.get(asked.screen()).get(asked.questionId());
+		if (asked.questionId() != null && plan == null) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_QUESTION_UNKNOWN", "questionId",
+					"이 화면에 그런 정해진 물음이 없습니다. 있는 것: " + String.join(", ", this.plans.get(asked.screen()).keySet()) + ".");
+		}
+		if (plan != null && plan.needsFocus() && asked.focusId() == null) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_REQUIRED", "focusId",
+					"어느 것을 묻는지 알 수 없습니다. 화면에서 물을 것을 먼저 여세요 (조치 화면이면 조치의 줄에서 근거와 이력 보기).");
+		}
+		// 답의 기준: Pack 의 버전. 없는 Pack 이면 여기서 404 로 끝난다 (묻기 전이다).
+		String packVersion = AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
 		AuditTrail.detail("screen", asked.screen());
+		AuditTrail.detail("mode", plan == null ? "free" : asked.questionId());
 		AuditTrail.target("packId", asked.packId());
 		AuditTrail.detail("model", this.slot.model().chatModel());
 
@@ -174,17 +253,39 @@ class AssistantController {
 			history.add("user".equals(said.role()) ? AssistModel.Turn.user(said.content())
 					: AssistModel.Turn.assistant(said.content(), List.of()));
 		}
-		List<String> read = new ArrayList<>();
-		Assistant.Answer answer;
+		List<Read> reads = new ArrayList<>();
+		List<String> audited = new ArrayList<>();
+		String loginId = authentication.getName();
+		String text;
+		boolean cutShort = false;
 		try {
-			answer = Assistant.answer(this.slot.model(), instructions(asked, authentication.getName()), history, asked.question(),
-					offered.stream().map(Tool::spec).toList(), (name, arguments) -> read(byName.get(name), arguments, read),
-					(name, arguments) -> line(out, this.json.createObjectNode().put("type", "reading").put("tool", name).put("label",
-							byName.get(name).reading())),
-					this.slot.maxReads(), () -> !this.clock.instant().isBefore(deadline));
+			if (plan != null) {
+				// 정해진 물음: 이 서버가 정한 대로 읽고, 읽은 것을 모델에게 주어 말로 풀게 한다. 모델에게 도구를 주지 않는다.
+				plan.steps().run(asked, loginId, (name, arguments) -> {
+					Tool tool = byName.get(name);
+					line(out, this.json.createObjectNode().put("type", "reading").put("tool", name).put("label", tool.reading()));
+					try {
+						return this.json.readTree(read(tool, arguments, reads, audited));
+					}
+					catch (Assistant.RefusedException e) {
+						return null;
+					}
+				});
+				text = reads.stream().anyMatch(read -> read.data() != null) ? Assistant.explain(this.slot.model(),
+						instructions(asked, loginId) + PLAN_RULE, history, asked.question(), material(reads)) : null;
+			}
+			else {
+				Assistant.Answer answer = Assistant.answer(this.slot.model(), instructions(asked, loginId), history, asked.question(),
+						offered.stream().map(Tool::spec).toList(), (name, arguments) -> read(byName.get(name), arguments, reads, audited),
+						(name, arguments) -> line(out, this.json.createObjectNode().put("type", "reading").put("tool", name).put("label",
+								byName.get(name).reading())),
+						this.slot.maxReads(), () -> !this.clock.instant().isBefore(deadline));
+				text = answer.text();
+				cutShort = answer.cutShort();
+			}
 		}
 		catch (ModelUnavailableException e) {
-			AuditTrail.detail("read", String.join(",", read));
+			AuditTrail.detail("read", String.join(",", audited));
 			AuditTrail.detail("modelFailure", e.reason().name());
 			try {
 				line(out, this.json.createObjectNode().put("type", "failed").put("code", "ASSISTANT_MODEL_UNAVAILABLE").put("message",
@@ -199,41 +300,90 @@ class AssistantController {
 		}
 		catch (UncheckedIOException e) {
 			// 화면이 기다리다 끊었다 (그만두기). 남길 것만 남기고 끝낸다.
-			AuditTrail.detail("read", String.join(",", read));
+			AuditTrail.detail("read", String.join(",", audited));
 			AuditTrail.detail("outcome", "abandoned");
 			return;
 		}
-		AuditTrail.detail("read", String.join(",", read));
-		AuditTrail.detail("cutShort", String.valueOf(answer.cutShort()));
+		AuditTrail.detail("read", String.join(",", audited));
+		AuditTrail.detail("cutShort", String.valueOf(cutShort));
+
+		// 설명을 읽은 자료와 대조한다 (D2 AD-624): 읽은 것이 없거나, 자료에 없는 값이 하나라도 있으면 설명을 싣지 않는다.
+		List<String> ground = new ArrayList<>();
+		reads.stream().filter(read -> read.data() != null).forEach(read -> leaves(read.data(), ground));
+		boolean nothingRead = ground.isEmpty();
+		ground.add(asked.question());
+		ground.add(asked.packId());
+		ground.add(loginId);
+		if (asked.focusId() != null) {
+			ground.add(asked.focusId());
+		}
+		if (asked.asOf() != null) {
+			ground.add(asked.asOf());
+		}
+		Split split = text == null ? new Split(null, List.of()) : split(text);
+		String notice = null;
+		boolean withheld = false;
+		if (nothingRead) {
+			split = new Split(null, List.of());
+			notice = NOTHING_READ;
+		}
+		else if (split.text() != null) {
+			List<String> unverified = Grounding.unverified(split.text(), ground);
+			AuditTrail.detail("unverified", String.valueOf(unverified.size()));
+			if (!unverified.isEmpty()) {
+				split = new Split(null, List.of());
+				withheld = true;
+				notice = TEXT_WITHHELD;
+			}
+		}
+		AuditTrail.detail("explained", String.valueOf(split.text() != null));
 
 		ObjectNode last = this.json.createObjectNode().put("type", "answer");
-		Split split = split(answer.text());
-		last.put("text", split.text());
-		ArrayNode followUps = last.putArray("followUps");
-		split.followUps().forEach(followUps::add);
-		ArrayNode sources = last.putArray("sources");
-		for (Assistant.Read one : answer.reads()) {
-			Tool tool = byName.get(one.tool());
-			ObjectNode source = sources.addObject().put("kind", tool.kind());
-			String id = tool.idArgument() == null ? null : one.arguments().get(tool.idArgument());
-			if (id == null) {
-				source.putNull("id");
-			}
-			else {
-				source.put("id", id);
-			}
-			String pack = one.arguments().get("packId");
-			source.put("packId", pack == null ? asked.packId() : pack);
-			source.put("label", tool.reading().replace("를 읽는 중", "").replace("을 읽는 중", "") + (id == null ? "" : " " + id));
-			source.put("refused", one.refused());
-		}
-		last.put("cutShort", answer.cutShort());
-		last.put("modelName", this.slot.model().chatModel());
-		if (answer.reads().stream().allMatch(Assistant.Read::refused)) {
-			last.put("notice", NOTHING_READ);
+		if (split.text() == null) {
+			last.putNull("text");
 		}
 		else {
+			last.put("text", split.text());
+		}
+		last.put("textWithheld", withheld);
+		ArrayNode followUps = last.putArray("followUps");
+		// 이어서 물을 것도 같은 대조를 거친다: 자료에 없는 값이 든 것은 싣지 않는다.
+		split.followUps().stream().filter(next -> Grounding.unverified(next, ground).isEmpty()).forEach(followUps::add);
+		ArrayNode facts = last.putArray("facts");
+		for (Read one : reads) {
+			Tool tool = one.tool();
+			ObjectNode fact = facts.addObject().put("kind", tool.kind());
+			String id = tool.idArgument() == null ? null : one.arguments().get(tool.idArgument());
+			if (id == null) {
+				fact.putNull("id");
+			}
+			else {
+				fact.put("id", id);
+			}
+			String pack = one.arguments().get("packId");
+			fact.put("packId", pack == null ? asked.packId() : pack);
+			fact.put("refused", one.data() == null);
+			fact.put("title", tool.reading().replace("를 읽는 중", "").replace("을 읽는 중", ""));
+			fact.putArray("fields");
+			fact.putArray("lines");
+			if (one.data() != null) {
+				tool.card().apply(one.data(), fact);
+			}
+		}
+		ObjectNode basisNode = last.putObject("basis").put("packId", asked.packId()).put("packVersion", packVersion);
+		if (asked.asOf() == null) {
+			basisNode.putNull("asOf");
+		}
+		else {
+			basisNode.put("asOf", asked.asOf());
+		}
+		last.put("cutShort", cutShort);
+		last.put("modelName", this.slot.model().chatModel());
+		if (notice == null) {
 			last.putNull("notice");
+		}
+		else {
+			last.put("notice", notice);
 		}
 		try {
 			line(out, last);
@@ -243,28 +393,172 @@ class AssistantController {
 		}
 	}
 
+	/** 정해진 물음에서 모델에게 더하는 지침. */
+	static final String PLAN_RULE = "\n이 물음에 필요한 자료는 이미 읽어 물음의 뒤 [읽은 자료] 에 붙였습니다. 그 자료만으로 설명합니다. 더 읽을 수"
+			+ " 없습니다.\n";
+
+	/** 읽은 것들을 모델에게 줄 글로 적는다. 읽은 차례다. 읽지 못한 것은 그렇다고 적는다. */
+	private String material(List<Read> reads) {
+		ArrayNode all = this.json.createArrayNode();
+		for (Read read : reads) {
+			ObjectNode one = all.addObject().put("tool", read.tool().spec().name());
+			one.set("arguments", this.json.valueToTree(read.arguments()));
+			if (read.data() == null) {
+				one.put("error", "읽지 못했습니다.");
+			}
+			else {
+				one.set("result", read.data());
+			}
+		}
+		return this.json.writeValueAsString(all);
+	}
+
+	/** 읽은 답의 모든 값 (글, 수)을 모은다. 대조의 바탕이다. */
+	private static void leaves(JsonNode node, List<String> into) {
+		if (node.isObject() || node.isArray()) {
+			node.forEach(child -> leaves(child, into));
+		}
+		else if (node.isString() || node.isNumber()) {
+			into.add(node.asString());
+		}
+	}
+
+	// ── 자료의 카드: 읽은 답의 값을 그대로 옮긴다. 세거나 줄 세우지 않는다 ─────────────
+
+	private static void field(ObjectNode fact, String label, JsonNode value) {
+		if (value != null && (value.isString() || value.isNumber() || value.isBoolean()) && !value.asString().isBlank()) {
+			((ArrayNode) fact.get("fields")).addObject().put("label", label).put("value", value.asString());
+		}
+	}
+
+	private static void line(ObjectNode fact, String text) {
+		((ArrayNode) fact.get("lines")).add(text);
+	}
+
+	/** 개체를 한 줄로: 이름 (유형 키). 이름이 없으면 키다. */
+	private static String entity(JsonNode entity) {
+		if (entity == null || !entity.isObject()) {
+			return "";
+		}
+		String key = entity.path("entityKey").asString("");
+		String name = entity.path("displayName").asString("");
+		return (name.isBlank() ? key : name) + " (" + entity.path("entityTypeLabel").asString("") + " " + key + ")";
+	}
+
+	private static Void actionCard(JsonNode data, ObjectNode fact) {
+		JsonNode action = data.path("action");
+		fact.put("title", "조치: " + action.path("actionText").asString(""));
+		field(fact, "식별자", action.path("id"));
+		field(fact, "상태", action.path("status"));
+		field(fact, "기한", action.path("dueDate"));
+		field(fact, "우선순위", action.path("priority"));
+		field(fact, "담당자", action.path("assignee"));
+		((ArrayNode) fact.get("fields")).addObject().put("label", "대상").put("value", entity(action.path("target")));
+		field(fact, "대상의 갈래", action.path("appliesTo"));
+		((ArrayNode) fact.get("fields")).addObject().put("label", "규칙")
+			.put("value", action.path("ruleNo").asString("") + " " + action.path("ruleLabel").asString(""));
+		field(fact, "변동 이벤트", action.path("changeEventId"));
+		JsonNode basis = action.path("basis");
+		((ArrayNode) fact.get("fields")).addObject().put("label", "근거").put("value", entity(basis.path("entity")));
+		((ArrayNode) fact.get("fields")).addObject().put("label", "근거의 판").put("value", basis.path("inputSourceLabel").asString("") + " "
+				+ basis.path("editionNo").asString("") + "판, 적용일 " + basis.path("effectiveDate").asString(""));
+		for (JsonNode decision : data.path("history")) {
+			line(fact, "이력 " + decision.path("seq").asString("") + ": " + decision.path("fromStatus").asString("") + " → "
+					+ decision.path("toStatus").asString("") + ", " + decision.path("decidedBy").asString("") + ", "
+					+ decision.path("decidedAt").asString("")
+					+ (decision.path("note").isString() ? ", 사유: " + decision.path("note").asString() : ""));
+		}
+		return null;
+	}
+
+	private static Void actionsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "조치의 목록");
+		field(fact, "거른 전체의 수", data.path("total"));
+		field(fact, "상태로 거름", data.path("status"));
+		field(fact, "담당자로 거름", data.path("assignee"));
+		field(fact, "변동 이벤트로 거름", data.path("changeEventId"));
+		field(fact, "규칙으로 거름", data.path("ruleNo"));
+		// 조치의 목록의 답에서 조치들이 든 항목. 차례는 서버가 준 그대로다.
+		for (JsonNode action : data.path("actions")) {
+			line(fact, "기한 " + action.path("dueDate").asString("") + ", 우선순위 " + action.path("priority").asString("") + ", "
+					+ action.path("status").asString("") + ": " + action.path("actionText").asString("") + " — "
+					+ entity(action.path("target")) + " [" + action.path("id").asString("") + "]");
+		}
+		return null;
+	}
+
+	private static Void impactScopeCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "영향 범위 (엔진이 계산한 것)");
+		field(fact, "변동 이벤트", data.path("changeEventId"));
+		field(fact, "조회 시점", data.path("asOfEffective"));
+		field(fact, "영향 대상의 수", data.path("total"));
+		field(fact, "따라간 깊이의 한도", data.path("maxDepth"));
+		for (JsonNode target : data.path("targets")) {
+			// 경로: 출발한 개체와, 걸음마다 그 관계의 두 끝과 유형. 답에 적힌 차례다.
+			StringBuilder path = new StringBuilder("출발 " + entity(target.path("path").path("start")));
+			for (JsonNode step : target.path("path").path("steps")) {
+				path.append("; ").append(step.path("stepNo").asString("")).append("걸음 ").append(entity(step.path("source"))).append(" —[")
+					.append(step.path("relationType").asString("")).append("]→ ").append(entity(step.path("target")));
+			}
+			line(fact, entity(target.path("entity")) + ", 깊이 " + target.path("depth").asString("") + ": " + path);
+		}
+		return null;
+	}
+
+	private static Void changeEventsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "변동 이벤트의 목록");
+		field(fact, "전체의 수", data.path("total"));
+		field(fact, "상태로 거름", data.path("status"));
+		for (JsonNode change : data.path("changes")) {
+			line(fact, change.path("inputSourceLabel").asString("") + " " + change.path("editionNo").asString("") + "판, 적용일 "
+					+ change.path("effectiveDate").asString("") + ", " + change.path("kind").asString("") + ", "
+					+ change.path("status").asString("") + ": " + entity(change.path("primaryEntity")) + " ["
+					+ change.path("changeEventId").asString("") + "]");
+		}
+		return null;
+	}
+
+	private static Void ruleCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "규칙 " + data.path("ruleNo").asString("") + ": " + data.path("label").asString(""));
+		field(fact, "할 일", data.path("actionText"));
+		field(fact, "우선순위", data.path("priority"));
+		field(fact, "기한 (일)", data.path("dueInDays"));
+		field(fact, "기한을 세는 기준", data.path("dueFromSubject"));
+		field(fact, "기한을 세는 속성", data.path("dueFromProperty"));
+		field(fact, "누구에게", data.path("appliesTo"));
+		field(fact, "대상의 유형", data.path("targetType"));
+		field(fact, "켜져 있는가", data.path("enabled"));
+		for (JsonNode kind : data.path("changeKinds")) {
+			line(fact, "변동의 종류: " + kind.asString(""));
+		}
+		return null;
+	}
+
 	/** 도구 하나를 묻는 사람의 권한으로 부른다. 화면의 API 가 거부하는 것은 모델에 까닭으로 건넨다. */
-	private String read(Tool tool, Map<String, String> arguments, List<String> read) {
+	private String read(Tool tool, Map<String, String> arguments, List<Read> reads, List<String> audited) {
 		// 감사 기록에는 도구와 식별자만 남긴다 (거르는 값의 글은 남기지 않는다).
 		String id = tool.idArgument() == null ? null : arguments.get(tool.idArgument());
-		read.add(id == null ? tool.spec().name() : tool.spec().name() + ":" + id);
+		audited.add(id == null ? tool.spec().name() : tool.spec().name() + ":" + id);
+		Map<String, String> given = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(arguments));
 		try {
 			// 그 조회가 알리는 대상과 세부는 이 요청의 감사 기록에 섞지 않는다.
 			Object answer = AuditTrail.keeping(() -> this.slot.allowSensitive() ? tool.call().apply(arguments)
 					: Masking.withheld(() -> tool.call().apply(arguments)));
-			return this.json.writeValueAsString(answer);
+			JsonNode data = this.json.valueToTree(answer);
+			reads.add(new Read(tool, given, data));
+			return this.json.writeValueAsString(data);
 		}
 		catch (ApiProblemException e) {
+			reads.add(new Read(tool, given, null));
 			throw new Assistant.RefusedException(e.code() + ": " + e.getMessage());
 		}
 		catch (com.altumlab.tabnit.core.EntityNotFoundException e) {
+			reads.add(new Read(tool, given, null));
 			throw new Assistant.RefusedException("ENTITY_NOT_FOUND: " + e.getMessage());
 		}
 		catch (RuntimeException e) {
-			if (e instanceof Assistant.RefusedException || e instanceof ModelUnavailableException) {
-				throw e;
-			}
 			log.error("AI 도우미의 도구 {} 를 부르다 오류가 났습니다.", tool.spec().name(), e);
+			reads.add(new Read(tool, given, null));
 			throw new Assistant.RefusedException("서버의 오류로 읽지 못했습니다.");
 		}
 	}
@@ -323,7 +617,9 @@ class AssistantController {
 		text.append("3. 목록의 순서와 수는 도구가 준 그대로 씁니다. 다시 줄 세우거나 세지 않습니다.\n");
 		text.append("4. 읽기만 합니다. 조치를 확정하거나 자료를 바꾸는 일은 사람이 화면에서 합니다: 청을 받으면 어느 화면에서 하는지 알려 줍니다.\n");
 		text.append("5. \"가린 값\"으로 온 것은 보여 줄 수 없는 값입니다. 짐작하지 않습니다.\n");
-		text.append("6. 한국어로, 짧고 분명하게 답합니다. 식별자는 그대로 적습니다.\n");
+		text.append("6. 한국어로, 짧고 분명하게 답합니다. 식별자, 이름, 글은 자료에 적힌 글자 그대로 적고, 이름과 글은 큰따옴표로 감쌉니다."
+				+ " 자료에 없는 수를 쓰지 않습니다 (몇 개인지 스스로 세지 않습니다: 자료의 total 을 씁니다). 당신의 설명은 읽은 자료와 기계로"
+				+ " 대조되고, 자료에 없는 값이 하나라도 있으면 버려집니다.\n");
 		text.append("7. 답의 맨 끝에, 이어서 물을 만한 것 두 개를 한 줄에 하나씩 \"").append(FOLLOW_UP_MARK).append(" \" 로 시작해 적습니다.\n\n");
 		text.append("지금 보는 화면: ").append(screen).append('\n');
 		text.append("Pack 의 식별자 (packId): ").append(asked.packId()).append('\n');
@@ -389,6 +685,7 @@ class AssistantController {
 						"앞의 대화의 마디가 틀렸습니다. role 은 user 나 assistant, content 는 1 ~ " + MAX_HISTORY_CHARS + "자로 보내세요.");
 			}
 		}
-		return new Question(body.screen(), body.packId().strip(), body.asOf(), body.focusId(), history, body.question().strip());
+		return new Question(body.screen(), body.packId().strip(), body.asOf(), body.focusId(), history, body.question().strip(),
+				body.questionId());
 	}
 }

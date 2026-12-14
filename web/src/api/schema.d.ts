@@ -3211,8 +3211,13 @@ export interface components {
                 content: string;
             }[];
             question: string;
+            /**
+             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why 와 actions.due 는 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED)
+             * @enum {string|null}
+             */
+            questionId?: "actions.why" | "actions.due" | "actions.mine" | null;
         };
-        /** @description AI 도우미의 답의 한 줄. type 이 reading 이면 tool 과 label 이 있다 (무엇을 읽는 중인가). answer 면 text, followUps, sources, cutShort, modelName, notice 가 있다. failed 면 code 와 message 가 있다 */
+        /** @description AI 도우미의 답의 한 줄. type 이 reading 이면 tool 과 label 이 있다 (무엇을 읽는 중인가). answer 면 facts, text, textWithheld, followUps, basis, cutShort, modelName, notice 가 있다. failed 면 code 와 message 가 있다 */
         AssistantEvent: {
             /** @enum {string} */
             type: "reading" | "answer" | "failed";
@@ -3220,29 +3225,48 @@ export interface components {
             tool?: string;
             /** @description 읽는 동안 보일 말 */
             label?: string;
-            /** @description 모델의 답의 글 */
-            text?: string;
-            /** @description 이어서 물을 만한 것. 모델이 답의 끝에 적은 것이다. 없을 수 있다 */
+            /** @description 자료. 서버가 데이터베이스에서 읽은 것을 정해진 꼴로 그대로 실은 것이다 (모델을 거치지 않는다). 읽은 차례다. 같은 물음과 같은 기준이면 같다 */
+            facts?: components["schemas"]["AssistantFact"][];
+            /** @description 설명. 모델이 자료를 말로 푼 글이다. 서버가 읽은 자료와 대조해, 자료에 없는 값 (식별자, 수, 날짜, 따옴표의 글)이 있거나 읽은 자료가 없으면 null 이다 */
+            text?: string | null;
+            /** @description 설명이 대조에서 걸려 싣지 않았는가 */
+            textWithheld?: boolean;
+            /** @description 이어서 물을 만한 것. 모델이 답의 끝에 적은 것 가운데 대조를 지난 것이다. 없을 수 있다 */
             followUps?: string[];
-            /** @description 답하려고 읽은 것. 읽은 차례다. 화면이 그 화면으로 가는 길을 만든다 */
-            sources?: components["schemas"]["AssistantSource"][];
+            /** @description 답의 기준. 어느 자료로 답했는가 */
+            basis?: {
+                packId: string;
+                packVersion: string;
+                /**
+                 * Format: date
+                 * @description 화면이 준 조회 시점. 주지 않았으면 null
+                 */
+                asOf: string | null;
+            };
             /** @description 한도 (읽는 횟수, 시간)를 넘어 더 읽지 못했는가 */
             cutShort?: boolean;
             modelName?: string;
-            /** @description 읽은 것이 없는 답에 붙는 알림. 그 밖에는 null */
+            /** @description 설명을 싣지 않은 까닭 (읽은 자료가 없다, 대조에서 걸렸다). 그 밖에는 null */
             notice?: string | null;
             /** @enum {string} */
             code?: "ASSISTANT_MODEL_UNAVAILABLE";
             message?: string;
         };
-        /** @description AI 도우미가 답하려고 읽은 것 하나 */
-        AssistantSource: {
+        /** @description AI 도우미가 읽은 것 하나를 자료의 카드로 옮긴 것. 값과 차례는 조회가 준 그대로다 */
+        AssistantFact: {
             /** @enum {string} */
             kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule";
             /** @description 읽은 것의 식별자. 목록을 읽은 것이면 null */
             id: string | null;
             packId: string;
-            label: string;
+            title: string;
+            /** @description 이름과 값의 줄들 */
+            fields: {
+                label: string;
+                value: string;
+            }[];
+            /** @description 목록의 줄들 (조치의 목록의 조치, 영향 대상과 그 경로, 이력). 조회가 준 차례다 */
+            lines: string[];
             /** @description 읽지 못했는가 (없는 것, 틀린 값, 권한) */
             refused: boolean;
         };
@@ -5397,7 +5421,7 @@ export interface components {
              * @description 오류의 종류. 화면이 이것으로 가른다. 바뀌지 않는 값이다
              * @enum {string}
              */
-            code: "DOCUMENTS_DISABLED" | "MCP_DISABLED" | "ASSISTANT_DISABLED" | "ASSISTANT_SCREEN_UNSUPPORTED" | "INVALID_ASSISTANT_QUESTION" | "DOCUMENT_MODEL_DISABLED" | "DOCUMENT_MODEL_UNAVAILABLE" | "DOCUMENT_MODEL_INPUT_TOO_LARGE" | "DOCUMENT_MODEL_SENSITIVE_BLOCKED" | "DOCUMENT_REVISION_OUT_OF_ORDER" | "DOCUMENT_LINKS_PENDING" | "DOCUMENT_BINDING_MISSING" | "INVALID_DOCUMENT_LINK" | "DOCUMENT_LINK_NOT_FOUND" | "DOCUMENT_LINK_EXISTS" | "INVALID_DOCUMENT" | "DOCUMENT_NOT_FOUND" | "DOCUMENT_REVISION_EXISTS" | "DOCUMENT_REVISION_NOT_FOUND" | "DOCUMENT_REVISION_NOT_DRAFT" | "DOCUMENT_FILE_MISSING" | "RESTORE_BUSY" | "LOGIN_RATE_LIMITED" | "RULE_DRAFT_UNREADABLE" | "INVALID_DEFINITION_EDIT" | "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
+            code: "DOCUMENTS_DISABLED" | "MCP_DISABLED" | "MISSING_BODY" | "ASSISTANT_DISABLED" | "ASSISTANT_SCREEN_UNSUPPORTED" | "ASSISTANT_QUESTION_UNKNOWN" | "ASSISTANT_FOCUS_REQUIRED" | "INVALID_ASSISTANT_QUESTION" | "DOCUMENT_MODEL_DISABLED" | "DOCUMENT_MODEL_UNAVAILABLE" | "DOCUMENT_MODEL_INPUT_TOO_LARGE" | "DOCUMENT_MODEL_SENSITIVE_BLOCKED" | "DOCUMENT_REVISION_OUT_OF_ORDER" | "DOCUMENT_LINKS_PENDING" | "DOCUMENT_BINDING_MISSING" | "INVALID_DOCUMENT_LINK" | "DOCUMENT_LINK_NOT_FOUND" | "DOCUMENT_LINK_EXISTS" | "INVALID_DOCUMENT" | "DOCUMENT_NOT_FOUND" | "DOCUMENT_REVISION_EXISTS" | "DOCUMENT_REVISION_NOT_FOUND" | "DOCUMENT_REVISION_NOT_DRAFT" | "DOCUMENT_FILE_MISSING" | "RESTORE_BUSY" | "LOGIN_RATE_LIMITED" | "RULE_DRAFT_UNREADABLE" | "INVALID_DEFINITION_EDIT" | "INVALID_API_CONTRACT" | "SENSITIVE_READ_REQUIRED" | "MISSING_ENTITY_ID" | "INVALID_AS_OF" | "ENTITY_NOT_FOUND" | "MISSING_LOGIN_ID" | "MISSING_PASSWORD" | "LOGIN_FAILED" | "MISSING_PACK_ID" | "MISSING_INPUT_SOURCE_ID" | "MISSING_EFFECTIVE_DATE" | "INVALID_EFFECTIVE_DATE" | "MISSING_FILE" | "INVALID_EDITION" | "PACK_NOT_FOUND" | "INPUT_SOURCE_NOT_FOUND" | "FILE_TOO_LARGE" | "EDITION_REJECTED" | "INVALID_STATUS" | "MISSING_ACTION_ID" | "INVALID_ACTION_ID" | "ACTION_NOT_FOUND" | "INVALID_BODY" | "MISSING_DECISION" | "MISSING_EXPECTED_REVISION" | "INVALID_EXPECTED_REVISION" | "INVALID_ASSIGNEE" | "INVALID_UNASSIGNED" | "MISSING_ASSIGNEE" | "MISSING_EXPECTED_ASSIGNMENT_REVISION" | "INVALID_EXPECTED_ASSIGNMENT_REVISION" | "UNKNOWN_ASSIGNEE" | "ACTION_ASSIGNMENT_CONFLICT" | "INVALID_UNREAD_ONLY" | "INVALID_NOTIFICATION_IDS" | "INVALID_DECISION" | "INVALID_NOTE" | "ACTION_DECISION_CONFLICT" | "INVALID_RULE_NO" | "INVALID_ITEMS" | "ACTION_BULK_DECISION_CONFLICT" | "INVALID_SEQ" | "PACK_LOAD_NOT_FOUND" | "PASSWORD_CHANGE_REQUIRED" | "PASSWORD_CHANGE_REJECTED" | "INVALID_ROLE" | "INVALID_CHANGE" | "USER_REJECTED" | "USER_EXISTS" | "USER_NOT_FOUND" | "USER_CHANGE_REJECTED" | "CHANGE_EVENT_WITHDRAWAL_REJECTED" | "MISSING_CHANGE_EVENT_ID" | "INVALID_CHANGE_EVENT_ID" | "IMPACT_SCOPE_NOT_FOUND" | "UNAUTHENTICATED" | "FORBIDDEN" | "INTERNAL" | "INVALID_PACK_ID" | "PACK_FOLDER_NOT_FOUND" | "PACK_INVALID" | "PACK_CHANGE_REJECTED" | "INVALID_OFFSET" | "INVALID_LIMIT" | "INVALID_ENTITY_ID" | "MISSING_ENTITY_TYPE" | "UNKNOWN_ENTITY_TYPE" | "MISSING_KEY" | "INVALID_KEY" | "INVALID_VALUES" | "UNKNOWN_ATTRIBUTE" | "MISSING_ATTRIBUTE" | "MISSING_ATTRIBUTE_VALUE" | "INVALID_ATTRIBUTE" | "INVALID_ATTRIBUTE_VALUE" | "INVALID_VALUE" | "CONSTRAINT_VIOLATION" | "ENTITY_EXISTS" | "MISSING_QUARANTINED_ROW_ID" | "QUARANTINED_ROW_NOT_FOUND" | "MISSING_UNREADABLE_ROW_ID" | "UNREADABLE_ROW_NOT_FOUND" | "UNREADABLE_ROW_ALREADY_CLOSED" | "BACKUP_NOT_CONFIGURED" | "BACKUP_BUSY" | "BACKUP_FAILED" | "INVALID_BACKUP_NAME" | "INVALID_BACKUP_PART" | "BACKUP_EXISTS" | "INVALID_BACKUP_SUMMARY" | "BACKUP_SUMMARY_MISSING" | "BACKUP_TOO_LARGE" | "BACKUP_FILE_MISMATCH" | "BACKUP_FILE_UNREADABLE" | "BACKUP_NOT_FOUND" | "RESTORE_NOT_CONFIRMED" | "BACKUP_NOT_RESTORABLE" | "RESTORE_FAILED" | "RESTORING" | "QUARANTINE_ALREADY_DECIDED" | "INVALID_REMEMBER" | "INVALID_RELATION" | "INVALID_RELATIONS" | "MISSING_RELATION_TYPE" | "INVALID_RELATION_END" | "INVALID_REPLACE_EXISTING" | "UNKNOWN_RELATION_TYPE" | "RELATION_TYPE_MISMATCH" | "SELF_RELATION" | "RELATION_END_NOT_FOUND" | "RELATION_NOT_ENDABLE" | "RELATION_NOT_FOUND" | "NOTHING_TO_RELEASE" | "PACK_LOAD_ARCHIVE_NOT_FOUND" | "RELATION_NOT_OF_ENTITY" | "INVALID_RULE_ID" | "INVALID_ACTIVE" | "QUARANTINE_RULE_NOT_FOUND" | "QUARANTINE_RULE_ALREADY_DISABLED" | "QUARANTINE_RELEASE_REJECTED" | "MISSING_MANIFEST" | "MISSING_SIGNATURE" | "RULE_DRAFT_EXISTS" | "RULE_DRAFT_NOT_FOUND" | "RULE_DRAFT_NO_ARCHIVE" | "RULE_DRAFT_NOT_EDITABLE" | "RULE_NOT_FOUND" | "RULE_DRAFT_NOTHING_CHANGED" | "RULE_DRAFT_NOT_IN_REVIEW" | "RULE_DRAFT_SAME_PERSON" | "RULE_DRAFT_NOT_APPROVED" | "RULE_DRAFT_PACK_CHANGED" | "RULE_DRAFT_CHECK_FAILED" | "RULE_DRAFT_NEEDS_LOGIN" | "RULE_DRAFT_NOT_SHADOW" | "RULE_IN_DECISION_TABLE" | "INVALID_RULE" | "INVALID_RULE_DSL" | "INVALID_SOURCE";
             /** @description 틀린 항목의 이름. 입력 오류일 때만 있다 */
             field?: string;
             /** @description code 가 PACK_INVALID 일 때만 있다. Pack 에서 찾은 문제 전부. pack 이 준 순서 그대로다 */

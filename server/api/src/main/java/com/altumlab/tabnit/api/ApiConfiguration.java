@@ -573,6 +573,15 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return ModelSlot.of(enabled, baseUrl, chatModel, embeddingModel, apiKey, timeout, allowSensitive);
 	}
 
+	/**
+	 * 관계의 제안의 저장 (AI 기능의 7-5, 카드 N-06). 모듈 assist 의 테이블이다. 모델 자리가 꺼져 있으면 (기본) 이것을 부르는
+	 * 주소가 모두 409 로 답해 읽지도 쓰지도 않는다.
+	 */
+	@Bean
+	com.altumlab.tabnit.assist.RelationSuggestions relationSuggestions(DataSource dataSource) {
+		return new com.altumlab.tabnit.assist.RelationSuggestions(dataSource);
+	}
+
 	/** 모델의 연결 제안에서 모델에 보내는 글의 한도 (카드 M-15, D2 AD-611). */
 	@Bean
 	DocumentSuggestionLimits documentSuggestionLimits(@Value("${tabnit.documents.suggestions.chunk-chars:12000}") int chunkChars,

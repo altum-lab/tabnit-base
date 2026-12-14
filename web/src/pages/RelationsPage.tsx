@@ -11,6 +11,7 @@ import { PackMapOverview } from "./PackMapOverview";
 import { TimeBar } from "./TimeBar";
 import { RelationEditing } from "./RelationEditing";
 import { RelationPathFinder } from "./RelationPathFinder";
+import { RelationSuggestionsPanel } from "./RelationSuggestionsPanel";
 import { Pager } from "./Pager";
 import { type MapFilter, type MapView, RelationMapView } from "./RelationMapView";
 
@@ -315,6 +316,9 @@ export function RelationsPage() {
           />
         </>
       )}
+
+      {/* 관계의 제안 (AI 기능. 모델 자리를 켰을 때만 보인다). 카드 N-06. */}
+      <RelationSuggestionsPanel asOf={asOf} />
 
       {/* 전체 보기는 화면의 맨 아래에 둔다: 위의 지도와 목록의 자리를 밀지 않는다. */}
       <PackMapOverview asOf={asOf} onAsOf={moveAsOf} onPick={pick} onPickType={setTypeFilter} />

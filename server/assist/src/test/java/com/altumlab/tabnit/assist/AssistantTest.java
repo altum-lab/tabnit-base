@@ -213,4 +213,22 @@ class AssistantTest {
                 8, () -> false)).isInstanceOfSatisfying(ModelUnavailableException.class,
                         e -> assertThat(e.reason()).isEqualTo(ModelUnavailableException.Reason.UNREADABLE));
     }
+
+    @Test
+    void 읽어_둔_자료를_주고_풀게_할_때는_도구를_주지_않고_물음의_뒤에_자료를_붙인다() {
+        this.replies.add("{\"content\":\"자료를 푼 글\"}");
+        String text = Assistant.explain(model(), "지침", List.of(AssistModel.Turn.user("앞의 물음"), AssistModel.Turn.assistant("앞의 답", List.of())),
+                "지금의 물음", "{\"thing\":\"T-1\"}");
+        assertThat(text).isEqualTo("자료를 푼 글");
+        JsonNode body = this.asked.get(0);
+        assertThat(body.has("tools")).isFalse();
+        assertThat(body.path("temperature").asInt(-1)).isZero();
+        assertThat(body.path("seed").asInt(-1)).isZero();
+        assertThat(body.path("messages").findValuesAsString("role")).containsExactly("system", "user", "assistant", "user");
+        assertThat(body.path("messages").get(3).path("content").asString()).startsWith("지금의 물음").contains("[읽은 자료]").endsWith("{\"thing\":\"T-1\"}");
+
+        // 도구를 주지 않았는데 도구만 청한 답은 읽지 못한 답이다.
+        this.replies.add("{\"tool_calls\":[" + call("c1", "list_things", "{}") + "]}");
+        assertThatThrownBy(() -> Assistant.explain(model(), "지침", List.of(), "물음", "{}")).isInstanceOf(ModelUnavailableException.class);
+    }
 }

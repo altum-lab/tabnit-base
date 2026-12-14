@@ -127,6 +127,27 @@ public final class Assistant {
         return new Answer(last.content(), List.copyOf(reads), true);
     }
 
+    /**
+     * 부른 쪽이 이미 읽어 둔 자료를 모델에게 주고 말로 풀게 한다 (정해진 물음: D2 AD-624). 도구를 주지 않는다: 모델은 무엇을
+     * 읽을지 고르지 않는다.
+     *
+     * @param material 읽은 자료의 글 (보통 JSON). 물음의 뒤에 붙여 준다
+     * @throws ModelUnavailableException 모델이 답하지 않았거나 글이 없는 답을 줬을 때
+     */
+    public static String explain(AssistModel model, String instructions, List<AssistModel.Turn> history, String question,
+            String material) {
+        Objects.requireNonNull(model, "모델은 반드시 있어야 합니다");
+        List<AssistModel.Turn> turns = new ArrayList<>();
+        turns.add(AssistModel.Turn.system(instructions));
+        turns.addAll(history);
+        turns.add(AssistModel.Turn.user(question + "\n\n[읽은 자료]\n" + material));
+        AssistModel.Reply reply = model.converse(turns, List.of());
+        if (reply.content() == null) {
+            throw new ModelUnavailableException(ModelUnavailableException.Reason.UNREADABLE, 200, "모델의 답에 글이 없습니다.", null);
+        }
+        return reply.content();
+    }
+
     private static String read(AssistModel.ToolCall call, Map<String, AssistModel.ToolSpec> known, Reader reader, Progress progress,
             List<Read> reads) {
         AssistModel.ToolSpec tool = known.get(call.name());

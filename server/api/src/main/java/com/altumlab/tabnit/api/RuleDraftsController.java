@@ -50,7 +50,8 @@ class RuleDraftsController {
 			"/api/v1/rule-draft-table-removals", "/api/v1/rule-draft-shadows", "/api/v1/rule-draft-shadow-stops",
 			"/api/v1/rule-draft-shadow-evaluations", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
 			"/api/v1/rule-drl-exports", "/api/v1/rule-draft-attributes", "/api/v1/rule-draft-labels",
-			"/api/v1/rule-draft-attribute-removals" };
+			"/api/v1/rule-draft-attribute-removals", "/api/v1/rule-draft-entity-types", "/api/v1/rule-draft-entity-type-removals",
+			"/api/v1/rule-draft-relation-types", "/api/v1/rule-draft-relation-type-removals" };
 
 	/** 사전 점검에서 다시 평가하는 저장된 변동의 한도. 가장 최근의 것부터 이만큼이다. */
 	static final int MAX_REPLAYED = 500;
@@ -99,7 +100,12 @@ class RuleDraftsController {
 	record Ontology(boolean changed, List<Labeled> entityTypes, List<Labeled> relationTypes, List<DraftAttribute> attributes) {
 	}
 
-	record Labeled(String name, String label, String state) {
+	/**
+	 * 규격의 RuleDraftLabeled. 개체 유형이면 상위 유형이, 관계 유형이면 출발과 도착의 유형과 영향의 방향이 실린다 (카드 N-07):
+	 * 더한 것이 무엇인지 검토하는 사람이 본다. 제 것이 아닌 항목은 null 이다.
+	 */
+	record Labeled(String name, String label, String state, List<String> parents, String sourceType, String targetType,
+			String impactDirection) {
 	}
 
 	record DraftAttribute(String name, String label, String entityType, String valueFormat, boolean sensitive, String state,
@@ -272,6 +278,94 @@ class RuleDraftsController {
 		AuditTrail.target("name", name);
 		RuleDraft draft = guarded(() -> this.drafts.saveLabel(packId, kind, name, label, actor, this.clock.instant()));
 		return state(stored(packId), Optional.of(draft));
+	}
+
+	/**
+	 * 개체 유형 하나를 작업 사본의 정의에 더한다 (규격의 addRuleDraftEntityType, 카드 N-07). 모양만 보고 pack 에 넘긴다:
+	 * 이름이 겹치는지, 상위 유형이 있는지, 그 정의로 Pack 이 읽히는지는 pack 이 본다.
+	 */
+	@PostMapping("/api/v1/rule-draft-entity-types")
+	@Audited(action = "addRuleDraftEntityType")
+	State addEntityType(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		String name = identifier(request, "name");
+		String label = text(request, "label", 200);
+		List<String> parents = new ArrayList<>();
+		Object given = request.get("parents");
+		if (given != null) {
+			if (!(given instanceof List<?> list) || list.size() > 20) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "parents",
+						"상위 유형 (parents)은 개체 유형의 이름의 목록이어야 합니다 (스무 개까지). 목록으로 다시 보내세요.");
+			}
+			for (Object one : list) {
+				if (!(one instanceof String parent) || parent.isBlank() || parent.codePointCount(0, parent.length()) > 200) {
+					throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "parents",
+							"상위 유형 (parents)의 항목은 비어 있지 않은 200자까지의 개체 유형의 이름이어야 합니다.");
+				}
+				parents.add(parent);
+			}
+		}
+		AuditTrail.target("entityType", name);
+		RuleDraft draft = guarded(() -> this.drafts.addEntityType(packId, name, label, parents, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/** 이 작업 사본에서 더한 개체 유형을 지운다 (규격의 removeRuleDraftEntityType, 카드 N-07). 적재된 유형은 지우지 못한다. */
+	@PostMapping("/api/v1/rule-draft-entity-type-removals")
+	@Audited(action = "removeRuleDraftEntityType")
+	State removeEntityType(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		String name = text(request, "name", 200);
+		AuditTrail.target("entityType", name);
+		RuleDraft draft = guarded(() -> this.drafts.removeEntityType(packId, name, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/** 관계 유형 하나를 작업 사본의 정의에 더한다 (규격의 addRuleDraftRelationType, 카드 N-07). 모양만 보고 pack 에 넘긴다. */
+	@PostMapping("/api/v1/rule-draft-relation-types")
+	@Audited(action = "addRuleDraftRelationType")
+	State addRelationType(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		String name = identifier(request, "name");
+		String label = text(request, "label", 200);
+		String sourceType = text(request, "sourceType", 200);
+		String targetType = text(request, "targetType", 200);
+		com.altumlab.tabnit.pack.PackImpactDirection direction = java.util.Arrays
+			.stream(com.altumlab.tabnit.pack.PackImpactDirection.values())
+			.filter(one -> one.name().equals(request.get("impactDirection")))
+			.findFirst()
+			.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", "impactDirection",
+					"영향의 방향 (impactDirection)이 없거나 틀렸습니다. SOURCE_TO_TARGET, TARGET_TO_SOURCE, BOTH, NONE 가운데 하나를"
+							+ " 넣어 다시 보내세요."));
+		AuditTrail.target("relationType", name);
+		RuleDraft draft = guarded(() -> this.drafts.addRelationType(packId, name, label, sourceType, targetType, direction, actor,
+				this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/** 이 작업 사본에서 더한 관계 유형을 지운다 (규격의 removeRuleDraftRelationType, 카드 N-07). 적재된 것은 지우지 못한다. */
+	@PostMapping("/api/v1/rule-draft-relation-type-removals")
+	@Audited(action = "removeRuleDraftRelationType")
+	State removeRelationType(@RequestBody Map<String, Object> request, Authentication authentication) {
+		String packId = packId(request);
+		String actor = actor(authentication);
+		String name = text(request, "name", 200);
+		AuditTrail.target("relationType", name);
+		RuleDraft draft = guarded(() -> this.drafts.removeRelationType(packId, name, actor, this.clock.instant()));
+		return state(stored(packId), Optional.of(draft));
+	}
+
+	/** 새로 더할 이름 하나. 온톨로지의 주소의 끝이 된다: 주소에 쓸 수 없는 글자를 먼저 걸러 까닭을 알린다. */
+	private static String identifier(Map<String, Object> request, String field) {
+		String name = text(request, field, 200);
+		if (!name.equals(name.strip()) || name.codePoints().anyMatch(c -> c <= 0x20 || c == 0x7F || "<>\"{}|^`\\%".indexOf(c) >= 0)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_DEFINITION_EDIT", field,
+					"이름에 쓸 수 없는 글자가 있습니다 (빈칸, < > \" { } | ^ ` \\ %). 그런 글자 없이 다시 보내세요.");
+		}
+		return name;
 	}
 
 	/** 요청의 글자 항목 하나. 없거나 비었거나 너무 길거나 저장할 수 없는 글자가 들었으면 거부한다. */
@@ -764,11 +858,13 @@ class RuleDraftsController {
 		stored.attributes().forEach(attribute -> attributes.put(attribute.name(), attribute));
 		return new Ontology(draft.changed(),
 				draft.entityTypes().stream()
-					.map(type -> new Labeled(type.name(), type.label(), state(typeLabels.get(type.name()), type.label())))
+					.map(type -> new Labeled(type.name(), type.label(), state(typeLabels.get(type.name()), type.label()),
+							type.parents(), null, null, null))
 					.toList(),
 				draft.relationTypes().stream()
 					.map(relation -> new Labeled(relation.name(), relation.label(),
-							state(relationLabels.get(relation.name()), relation.label())))
+							state(relationLabels.get(relation.name()), relation.label()), null, relation.sourceType(),
+							relation.targetType(), relation.impactDirection().name()))
 					.toList(),
 				draft.attributes().stream().map(attribute -> {
 					com.altumlab.tabnit.pack.AttributeDefinition before = attributes.get(attribute.name());

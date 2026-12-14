@@ -298,3 +298,75 @@ test("속성 더하기는 있는 이름을 거부하고, 더한 속성은 지우
   await page.unroute("**/api/v1/rule-draft?*");
   await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
 });
+
+// 카드 N-07: 작업 사본에서 개체 유형과 관계 유형을 더하고, 이 작업 사본에서 더한 것을 지운다. 받을 수 없는 것은 서버가
+// 거부하고 화면은 그 까닭을 보인다. 꼴 (상위 유형, 출발과 도착, 영향의 방향)과 상태는 서버가 준 것 그대로다.
+test("작업 사본의 정의에 개체 유형과 관계 유형을 더하고, 쓰는 것부터 지운다", async ({ page, context, baseURL }) => {
+  const admin = await apiAs(baseURL, E2E_OTHER_USER);
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+  const definition = (await (await admin.get("/api/v1/pack-definition", { params: { packId: PACK_ID } })).json()) as {
+    entityTypes: { name: string }[];
+  };
+  const loaded = definition.entityTypes[0]!;
+
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/rule-workbench");
+  const screen = page.getByRole("region", { name: "규칙 워크벤치" });
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(PACK_ID);
+  await screen.getByRole("button", { name: "작업 사본 만들기" }).click();
+  const ontology = screen.getByRole("region", { name: "작업 사본의 정의" });
+  await expect(ontology).toHaveAttribute("data-changed", "false");
+  await ontology.getByText("개체 유형의 이름표").click();
+  await ontology.getByText("관계 유형의 이름표").click();
+  const types = ontology.getByRole("table", { name: "개체 유형의 이름표" });
+  const relations = ontology.getByRole("table", { name: "관계 유형의 이름표" });
+
+  // 있는 이름으로는 더하지 못한다.
+  const addType = ontology.getByRole("form", { name: "개체 유형 더하기" });
+  await addType.getByLabel("새 개체 유형의 이름").fill(loaded.name);
+  await addType.getByLabel("이름표").fill("겹치는 이름");
+  await addType.getByRole("button", { name: "개체 유형 더하기" }).click();
+  await expect(screen.getByRole("alert")).toContainText("이미");
+  await expect(ontology).toHaveAttribute("data-changed", "false");
+
+  // 개체 유형을 더한다: 적재된 유형을 상위 유형으로.
+  await addType.getByLabel("새 개체 유형의 이름").fill("화면에서더한유형");
+  await addType.getByLabel("이름표").fill("화면에서 더한 유형");
+  await addType.getByLabel("상위 유형").selectOption(loaded.name);
+  await addType.getByRole("button", { name: "개체 유형 더하기" }).click();
+  const addedType = types.locator('tr[data-name="화면에서더한유형"]');
+  await expect(addedType).toHaveAttribute("data-state", "ADDED");
+  await expect(addedType).toContainText(`상위 유형: ${loaded.name}`);
+  await expect(types.locator(`tr[data-name="${loaded.name}"]`).getByRole("button", { name: /지우기/ })).toHaveCount(0);
+
+  // 관계 유형을 더한다: 더한 유형에서 적재된 유형으로.
+  const addRelation = ontology.getByRole("form", { name: "관계 유형 더하기" });
+  await addRelation.getByLabel("새 관계 유형의 이름").fill("화면에서더한관계");
+  await addRelation.getByLabel("이름표").fill("화면에서 더한 관계");
+  await addRelation.getByLabel("출발 유형").selectOption("화면에서더한유형");
+  await addRelation.getByLabel("도착 유형").selectOption(loaded.name);
+  await addRelation.getByLabel("영향의 방향").selectOption("BOTH");
+  await addRelation.getByRole("button", { name: "관계 유형 더하기" }).click();
+  const addedRelation = relations.locator('tr[data-name="화면에서더한관계"]');
+  await expect(addedRelation).toHaveAttribute("data-state", "ADDED");
+  await expect(addedRelation).toContainText(`화면에서더한유형 → ${loaded.name} (영향: 양쪽)`);
+  await expect(screen.getByRole("list", { name: "바꾼 것의 기록" }).locator("li").last()).toContainText("화면에서더한관계");
+  await expect(screen.getByRole("list", { name: "바꾼 것의 기록" }).locator("li").last()).toContainText("관계 유형을 더함");
+
+  // 관계 유형이 쓰는 유형은 지우지 못한다: 서버가 무엇이 쓰는지 알린다.
+  page.once("dialog", (dialog) => dialog.accept());
+  await addedType.getByRole("button", { name: "화면에서더한유형 지우기" }).click();
+  await expect(screen.getByRole("alert")).toContainText("화면에서더한관계");
+  await expect(addedType).toHaveCount(1);
+
+  // 쓰는 것부터 지우면 고치지 않은 정의로 돌아간다.
+  page.once("dialog", (dialog) => dialog.accept());
+  await addedRelation.getByRole("button", { name: "화면에서더한관계 지우기" }).click();
+  await expect(addedRelation).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await addedType.getByRole("button", { name: "화면에서더한유형 지우기" }).click();
+  await expect(addedType).toHaveCount(0);
+  await expect(ontology).toHaveAttribute("data-changed", "false");
+
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+});

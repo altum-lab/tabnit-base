@@ -1213,6 +1213,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rule-draft-entity-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본의 정의에 개체 유형 하나를 더한다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 이름은 개체 유형, 관계 유형, 속성의 한 공간에서 겹치지 않아야 한다: 이미 있는 이름이면 400 (INVALID_DEFINITION_EDIT). 상위 유형은 작업 사본의 정의에 있는 개체 유형이어야 한다 (이 작업 사본에서 더한 유형도 된다. 없으면 400). 표시 이름의 속성은 적지 않는다: 상위 유형이 있으면 그 값을 받는다. 이름표는 saveRuleDraftLabel 로 고치고, 그 밖의 것은 지우고 다시 더한다. 매핑은 파일로만 고치므로 더한 유형에는 매핑을 더하기 전까지 개체가 들어오지 않는다. 그 정의로 Pack 이 읽히지 않으면 422 PACK_INVALID 에 문제를 모두 담는다 (D7 10절 "규칙 워크벤치", 카드 N-07)
+         */
+        post: operations["addRuleDraftEntityType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-entity-type-removals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 이 작업 사본에서 더한 개체 유형을 지운다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 지우는 것은 이 작업 사본에서 더한 개체 유형뿐이다: 적재된 것 (들어온 개체가 있을 수 있다)이나 없는 이름이면 400 (INVALID_DEFINITION_EDIT). 다른 것이 쓰고 있어도 400 이고 무엇이 쓰는지 알린다 (그것부터 지운다). 작업 사본의 규칙이 쓰고 있으면 422 PACK_INVALID 다 (D7 10절 "규칙 워크벤치", 카드 N-07)
+         */
+        post: operations["removeRuleDraftEntityType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-relation-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 작업 사본의 정의에 관계 유형 하나를 더한다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 이름은 개체 유형, 관계 유형, 속성의 한 공간에서 겹치지 않아야 한다: 이미 있는 이름이면 400 (INVALID_DEFINITION_EDIT). 출발과 도착의 유형은 작업 사본의 정의에 있는 개체 유형이어야 한다 (이 작업 사본에서 더한 유형도 된다. 없으면 400). 이름표는 saveRuleDraftLabel 로 고치고, 그 밖의 것은 지우고 다시 더한다. 매핑은 파일로만 고치므로 더한 관계 유형에는 매핑을 더하기 전까지 관계가 들어오지 않는다. 그 정의로 Pack 이 읽히지 않으면 422 PACK_INVALID 에 문제를 모두 담는다 (D7 10절 "규칙 워크벤치", 카드 N-07)
+         */
+        post: operations["addRuleDraftRelationType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rule-draft-relation-type-removals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 이 작업 사본에서 더한 관계 유형을 지운다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). 누가 했는지는 요청에서 받지 않는다. 지우는 것은 이 작업 사본에서 더한 관계 유형뿐이다: 적재된 것 (들어온 관계가 있을 수 있다)이나 없는 이름이면 400 (INVALID_DEFINITION_EDIT). 다른 것이 쓰고 있어도 400 이고 무엇이 쓰는지 알린다 (그것부터 지운다). 작업 사본의 규칙이 쓰고 있으면 422 PACK_INVALID 다 (D7 10절 "규칙 워크벤치", 카드 N-07)
+         */
+        post: operations["removeRuleDraftRelationType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rule-draft-labels": {
         parameters: {
             query?: never;
@@ -3629,7 +3709,7 @@ export interface components {
             packVersion: string;
             draft: components["schemas"]["RuleDraft"] | null;
         };
-        /** @description 작업 사본의 정의 (D2 AD-582). 화면에서 고칠 수 있는 것을 보인다: 속성을 더한다, 이름표를 고친다, 가릴 속성의 표시를 켜고 끈다. 저마다 적재된 정의와 견준 상태가 붙는다. 이름의 글자 코드 순이다 */
+        /** @description 작업 사본의 정의 (D2 AD-582). 화면에서 고칠 수 있는 것을 보인다: 속성을 더한다, 이름표를 고친다, 가릴 속성의 표시를 켜고 끈다, 개체 유형과 관계 유형을 더한다 (카드 N-07). 저마다 적재된 정의와 견준 상태가 붙는다. 이름의 글자 코드 순이다 */
         RuleDraftOntology: {
             /** @description 정의를 고쳤는가. false 면 적재된 정의 그대로다 */
             changed: boolean;
@@ -3656,6 +3736,17 @@ export interface components {
             label: string;
             /** @enum {string} */
             state: "SAME" | "CHANGED" | "ADDED";
+            /** @description 개체 유형의 상위 유형의 이름 (이름의 글자 코드 순). 관계 유형이면 null (카드 N-07) */
+            parents?: string[] | null;
+            /** @description 관계 유형의 출발 개체의 유형. 개체 유형이면 null */
+            sourceType?: string | null;
+            /** @description 관계 유형의 도착 개체의 유형. 개체 유형이면 null */
+            targetType?: string | null;
+            /**
+             * @description 관계 유형의 영향이 퍼지는 방향. 개체 유형이면 null
+             * @enum {string|null}
+             */
+            impactDirection?: "SOURCE_TO_TARGET" | "TARGET_TO_SOURCE" | "BOTH" | "NONE" | null;
         };
         /** @description 규칙의 작업 사본 (D2 AD-566). 정의의 변경도 함께 담는다 (D2 AD-582) */
         RuleDraft: {
@@ -3701,7 +3792,7 @@ export interface components {
                 changedAt: string;
                 changedBy: string;
                 /** @enum {string} */
-                kind: "ADDED" | "CHANGED" | "REMOVED" | "ENABLED" | "DISABLED" | "TABLE_SAVED" | "TABLE_REMOVED" | "ATTRIBUTE_SAVED" | "LABEL_CHANGED" | "ATTRIBUTE_REMOVED";
+                kind: "ADDED" | "CHANGED" | "REMOVED" | "ENABLED" | "DISABLED" | "TABLE_SAVED" | "TABLE_REMOVED" | "ATTRIBUTE_SAVED" | "LABEL_CHANGED" | "ATTRIBUTE_REMOVED" | "ENTITY_TYPE_ADDED" | "ENTITY_TYPE_REMOVED" | "RELATION_TYPE_ADDED" | "RELATION_TYPE_REMOVED";
                 /** @description 규칙 번호. 결정표를 넣거나 지운 것이면 표의 번호다 */
                 ruleNo: string;
                 label: string;
@@ -7763,6 +7854,159 @@ export interface operations {
         };
     };
     removeRuleDraftAttribute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 지웠다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addRuleDraftEntityType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @description 개체 유형의 이름 (식별자). 빈칸과 주소에 쓸 수 없는 글자는 받지 않는다 */
+                    name: string;
+                    /** @description 화면에 보일 이름표 */
+                    label: string;
+                    /** @description 상위 유형의 이름. 주지 않으면 상위 유형이 없다 */
+                    parents?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 더했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeRuleDraftEntityType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 지웠다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addRuleDraftRelationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @description 관계 유형의 이름 (식별자). 빈칸과 주소에 쓸 수 없는 글자는 받지 않는다 */
+                    name: string;
+                    /** @description 화면에 보일 이름표 */
+                    label: string;
+                    /** @description 출발 개체의 유형의 이름 */
+                    sourceType: string;
+                    /** @description 도착 개체의 유형의 이름 */
+                    targetType: string;
+                    /**
+                     * @description 영향이 퍼지는 방향 (D6 5절)
+                     * @enum {string}
+                     */
+                    impactDirection: "SOURCE_TO_TARGET" | "TARGET_TO_SOURCE" | "BOTH" | "NONE";
+                };
+            };
+        };
+        responses: {
+            /** @description 더했다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftState"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeRuleDraftRelationType: {
         parameters: {
             query?: never;
             header?: never;

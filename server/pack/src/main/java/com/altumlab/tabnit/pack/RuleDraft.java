@@ -67,7 +67,15 @@ public record RuleDraft(String packId, String baseVersion, Status status, String
         /** 개체 유형이나 관계 유형의 이름표를 고쳤다. 그때 ruleNo 는 그 이름이다. */
         LABEL_CHANGED,
         /** 이 작업 사본에서 더한 속성을 지웠다. 그때 ruleNo 는 속성의 이름이다 (D2 AD-587). */
-        ATTRIBUTE_REMOVED
+        ATTRIBUTE_REMOVED,
+        /** 개체 유형을 더했다. 그때 ruleNo 는 유형의 이름이다 (카드 N-07). */
+        ENTITY_TYPE_ADDED,
+        /** 이 작업 사본에서 더한 개체 유형을 지웠다. 그때 ruleNo 는 유형의 이름이다. */
+        ENTITY_TYPE_REMOVED,
+        /** 관계 유형을 더했다. 그때 ruleNo 는 관계 유형의 이름이다 (카드 N-07). */
+        RELATION_TYPE_ADDED,
+        /** 이 작업 사본에서 더한 관계 유형을 지웠다. 그때 ruleNo 는 관계 유형의 이름이다. */
+        RELATION_TYPE_REMOVED
     }
 
     /** 속성을 넣는 요청의 뜻 (D2 AD-587): 새로 더하는가, 있는 것을 고치는가. */

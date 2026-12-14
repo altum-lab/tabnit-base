@@ -355,7 +355,23 @@
         },
         {
           "method": null,
+          "path": "/api/v1/rule-draft-entity-type-removals"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-entity-types"
+        },
+        {
+          "method": null,
           "path": "/api/v1/rule-draft-labels"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-relation-type-removals"
+        },
+        {
+          "method": null,
+          "path": "/api/v1/rule-draft-relation-types"
         },
         {
           "method": null,

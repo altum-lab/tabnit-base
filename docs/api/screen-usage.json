@@ -198,6 +198,10 @@
       "label": "관계 지도",
       "calls": [
         {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
+        {
           "method": "GET",
           "path": "/api/v1/attribute-values"
         },

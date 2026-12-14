@@ -175,3 +175,60 @@ test("직접 적어 물으면 이름 없이 보내고, 설명이 대조에서 �
   await expect(panel.getByRole("alert")).toContainText("지어낸 문구");
   expect(sent[1]).toMatchObject({ question: "둘째 물음", history: [{ role: "user", content: "직접 적은 물음" }] });
 });
+
+test("관계 지도 화면에서는 가운데 개체와 서버가 답한 조회 시점을 보내고, Pack 을 고르지 않아도 묻는다", async ({ context, page, request }) => {
+  await enabled(page);
+  // 시험 자료의 조치 하나의 대상 개체를 가운데에 둔다.
+  const listed = await request.get("/api/v1/actions", { params: { packId: PACK, limit: "1" } });
+  expect(listed.ok()).toBe(true);
+  const entityId = (await listed.json()).actions[0].target.entityId as string;
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/assistant-answers", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: lines(
+        { type: "reading", tool: "get_relations", label: "관계를 읽는 중" },
+        {
+          type: "answer",
+          facts: [
+            {
+              kind: "relations",
+              id: entityId,
+              packId: PACK,
+              title: "관계 (조회 시점에 유효한 것)",
+              refused: false,
+              fields: [{ label: "전체의 수", value: "2" }],
+              lines: ["지어낸 개체 가 —[지어낸관계]→ 지어낸 개체 나"],
+            },
+          ],
+          text: "지어낸 설명입니다.",
+          textWithheld: false,
+          followUps: [],
+          basis: { packId: PACK, packVersion: "9.9.9", asOf: "2026-03-15" },
+          cutShort: false,
+          modelName: "지어낸-모델",
+          notice: null,
+        },
+      ),
+    });
+  });
+  await login(context);
+  await page.goto("/relations");
+  await page.getByTestId("assistant-toggle").click();
+  const panel = page.getByTestId("assistant");
+  // 개체를 열기 전에는 묻지 못한다.
+  await expect(panel.getByTestId("assistant-no-pack")).toHaveText("먼저 화면에서 개체를 여세요.");
+
+  await page.goto(`/relations?entityId=${encodeURIComponent(entityId)}&asOf=2026-03-15`);
+  await expect(page.getByTestId("answered-as-of").first()).toHaveText("2026-03-15");
+  await page.getByTestId("assistant-toggle").click();
+  await expect(panel.getByTestId("assistant-context")).toContainText(`관계 지도 화면 · 열어 둔 개체 ${entityId} · 조회 시점 2026-03-15`);
+  await panel.getByRole("list", { name: "물음의 보기" }).getByRole("button", { name: "이 개체는 무엇과 이어져 있나요?" }).click();
+  const card = panel.getByTestId("assistant-fact");
+  await expect(card.getByRole("link", { name: "관계 (조회 시점에 유효한 것)" })).toHaveAttribute("href", `/relations?entityId=${encodeURIComponent(entityId)}`);
+  await expect(card.getByRole("listitem")).toHaveText(["지어낸 개체 가 —[지어낸관계]→ 지어낸 개체 나"]);
+  await expect(panel.getByRole("region", { name: "자료" })).toContainText("조회 시점 2026-03-15");
+  // Pack 은 보내지 않는다 (서버가 개체의 Pack 으로 묻는다). 조회 시점은 화면이 보고 있는 날이다.
+  expect(sent[0]).toEqual({ screen: "relations", focusId: entityId, asOf: "2026-03-15", history: [], question: "이 개체는 무엇과 이어져 있나요?", questionId: "relations.neighbors" });
+});

@@ -400,6 +400,92 @@ class AssistantApiTests {
 		assertThat(unread.path("notice").asString()).isEqualTo(AssistantController.NOTHING_READ);
 	}
 
+	private static String graphQuestion(String focusId, String asOf, String question, String questionId) {
+		return JSON.createObjectNode().put("screen", "relations").put("focusId", focusId).put("asOf", asOf).put("question", question)
+			.put("questionId", questionId).toString();
+	}
+
+	@Test
+	void 관계_지도_화면의_정해진_물음은_지식그래프를_조회_시점으로_읽어_화면의_조회와_같은_자료를_싣는다() throws Exception {
+		List<Action> actions = prepare("ast-graph");
+		// 영향 대상인 개체 하나: 관계가 있다.
+		String entityId = actions.stream().filter(one -> one.appliesTo() == com.altumlab.tabnit.pack.RuleSubject.IMPACT_TARGET).findFirst()
+			.orElseThrow().targetEntityId();
+		String date = "2026-03-15";
+		// 화면이 부르는 조회의 답: AI 도우미의 자료가 이것과 같아야 한다.
+		JsonNode relations = JSON.readTree(this.mvc.perform(get("/api/v1/relations").param("entityId", entityId).param("asOf", date).with(OFFICER))
+			.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+		JsonNode impact = JSON.readTree(this.mvc.perform(get("/api/v1/impact").param("entityId", entityId).param("asOf", date).with(OFFICER))
+			.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+		assertThat(relations.path("total").asInt()).isPositive();
+
+		// 이 개체에 대해 알려 줘: 속성 값 → 관계. Pack 을 보내지 않아도 개체의 Pack 으로 묻는다.
+		reply("{\"content\":\"개체의 설명입니다.\"}");
+		List<JsonNode> lines = ask(OFFICER, graphQuestion(entityId, date, "이 개체에 대해 알려 주세요", "relations.about"));
+		assertThat(lines).extracting(line -> line.path("tool").asString("")).containsExactly("get_entity_attributes", "get_relations", "");
+		JsonNode answer = lines.get(2);
+		assertThat(answer.path("basis").path("packId").asString()).isEqualTo("ast-graph");
+		assertThat(answer.path("basis").path("asOf").asString()).isEqualTo(date);
+		JsonNode facts = answer.path("facts");
+		assertThat(facts).extracting(fact -> fact.path("kind").asString()).containsExactly("entityAttributes", "relations");
+		assertThat(facts.get(0).path("id").asString()).isEqualTo(entityId);
+		assertThat(fieldOf(facts.get(1), "조회 시점")).isEqualTo(date);
+		assertThat(fieldOf(facts.get(1), "전체의 수")).isEqualTo(relations.path("total").asString());
+		// 관계의 줄은 조회가 준 수와 차례 그대로다: 줄마다 그 관계의 유형이 있다.
+		assertThat(facts.get(1).path("lines")).hasSize(relations.path("relations").size());
+		for (int i = 0; i < relations.path("relations").size(); i++) {
+			assertThat(facts.get(1).path("lines").get(i).asString())
+				.contains("—[" + relations.path("relations").get(i).path("relationType").asString() + "]→")
+				.contains("유효 " + relations.path("relations").get(i).path("validFrom").asString());
+		}
+		assertThat(ASKED.get(0).has("tools")).isFalse();
+		assertThat(answer.path("text").asString()).isEqualTo("개체의 설명입니다.");
+
+		// 이 개체가 바뀌면: 엔진이 계산한 영향 범위. 수와 대상이 화면의 조회와 같다.
+		reply("{\"content\":\"영향 범위의 설명입니다.\"}");
+		List<JsonNode> scoped = ask(OFFICER, graphQuestion(entityId, date, "이 개체가 바뀌면 무엇이 영향을 받나요?", "relations.impact"));
+		JsonNode scope = scoped.get(scoped.size() - 1).path("facts").get(0);
+		assertThat(scope.path("kind").asString()).isEqualTo("impact");
+		assertThat(fieldOf(scope, "영향 대상의 수")).isEqualTo(impact.path("total").asString());
+		assertThat(scope.path("lines")).hasSize(impact.path("targets").size());
+
+		// 조회 시점을 주지 않으면 첫 조회가 답한 날로 잇고, 그 날을 기준에 싣는다.
+		reply("{\"content\":\"설명입니다.\"}");
+		List<JsonNode> undated = ask(OFFICER, graphQuestion(entityId, null, "이 개체에 대해 알려 주세요", "relations.about"));
+		JsonNode basis = undated.get(undated.size() - 1).path("basis");
+		assertThat(basis.path("asOf").asString()).matches("[0-9]{4}-[0-9]{2}-[0-9]{2}");
+		JsonNode undatedFacts = undated.get(undated.size() - 1).path("facts");
+		assertThat(fieldOf(undatedFacts.get(0), "조회 시점")).isEqualTo(basis.path("asOf").asString());
+		assertThat(fieldOf(undatedFacts.get(1), "조회 시점")).isEqualTo(basis.path("asOf").asString());
+
+		// 직접 적은 물음: 모델이 조회 시점을 적지 않아도 화면의 조회 시점으로 읽는다. 온톨로지도 읽는다.
+		reply("{\"tool_calls\":[" + call("c1", "get_relations", JSON.createObjectNode().put("entityId", entityId).toString()) + ","
+				+ call("c2", "get_ontology", "{\"packId\":\"ast-graph\"}") + "]}");
+		reply("{\"content\":\"읽은 것의 설명입니다.\"}");
+		List<JsonNode> free = ask(OFFICER, graphQuestion(entityId, date, "이 개체의 관계와 유형을 알려 주세요", null));
+		JsonNode freeFacts = free.get(free.size() - 1).path("facts");
+		assertThat(freeFacts).extracting(fact -> fact.path("kind").asString()).containsExactly("relations", "ontology");
+		assertThat(fieldOf(freeFacts.get(0), "조회 시점")).isEqualTo(date);
+		assertThat(freeFacts.get(1).path("lines")).isNotEmpty();
+		assertThat(ASKED.get(ASKED.size() - 2).path("tools").findValuesAsString("name")).containsExactly("search_entities", "get_entity_attributes",
+				"get_relations", "get_relation_path", "get_impact_from_entity", "get_ontology");
+
+		// 없는 개체를 열어 둔 물음, 개체도 Pack 도 없는 물음, 다른 Pack 이라고 한 물음은 묻기 전에 거부한다.
+		int before = ASKED.size();
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(graphQuestion("ast-graph|없는유형|없는키", date, "물음", "relations.about"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_MISMATCH"));
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(graphQuestion(null, date, "물음", null))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("MISSING_PACK_ID"));
+		prepare("ast-graph-other");
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(JSON.createObjectNode().put("screen", "relations").put("packId", "ast-graph-other").put("focusId", entityId)
+				.put("question", "물음").toString())).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_MISMATCH"));
+		assertThat(ASKED).hasSize(before);
+	}
+
 	@Test
 	void 모델이_답하지_않으면_마지막_줄로_까닭을_알리고_틀린_물음은_묻기_전에_거부한다() throws Exception {
 		prepare("ast-down");

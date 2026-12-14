@@ -608,7 +608,7 @@ export interface paths {
         put?: never;
         /**
          * AI 도우미에게 묻는다 (AI 기능)
-         * @description 로그인한 사람은 누구나 부른다. AI 도우미가 꺼져 있으면 (기본) 404 (ASSISTANT_DISABLED). 화면에서 받은 물음 하나를 설치 설정의 모델에 묻는다 (D2 AD-618, AD-622, AD-623). 모델이 청한 자료는 **묻는 사람의 권한으로, 화면이 부르는 조회와 같은 코드로** 읽어 건넨다. **읽기만 한다: 바꾸는 도구가 없다.** 가릴 속성의 값은 그 권한이 있는 사람의 물음에서도 가린 채로 건넨다 (설치 설정 tabnit.model.allow-sensitive 로 연 설치만 그대로 건넨다). 물음 하나에 읽는 횟수와 시간의 한도가 있다 (설치 설정. 기본 8번, 2분): 넘으면 그때까지 읽은 것으로 답하고 cutShort 가 참이다. **대화를 저장하지 않는다**: 앞의 대화는 화면이 history 로 함께 보낸다. 감사 기록에는 화면, Pack, 읽은 도구와 식별자만 남는다 (물음과 답의 글은 남기지 않는다). 답은 **줄마다 JSON 하나인 흐름**이다 (application/x-ndjson): 읽는 동안 reading 의 줄이 오고, 마지막 줄이 answer 이거나 failed 다 (흐름이 시작된 뒤의 실패는 상태 코드가 아니라 마지막 줄로 알린다). 지금 답하는 화면은 actions (조치)다
+         * @description 로그인한 사람은 누구나 부른다. AI 도우미가 꺼져 있으면 (기본) 404 (ASSISTANT_DISABLED). 화면에서 받은 물음 하나를 설치 설정의 모델에 묻는다 (D2 AD-618, AD-622, AD-623). 모델이 청한 자료는 **묻는 사람의 권한으로, 화면이 부르는 조회와 같은 코드로** 읽어 건넨다. **읽기만 한다: 바꾸는 도구가 없다.** 가릴 속성의 값은 그 권한이 있는 사람의 물음에서도 가린 채로 건넨다 (설치 설정 tabnit.model.allow-sensitive 로 연 설치만 그대로 건넨다). 물음 하나에 읽는 횟수와 시간의 한도가 있다 (설치 설정. 기본 8번, 2분): 넘으면 그때까지 읽은 것으로 답하고 cutShort 가 참이다. **대화를 저장하지 않는다**: 앞의 대화는 화면이 history 로 함께 보낸다. 감사 기록에는 화면, Pack, 읽은 도구와 식별자만 남는다 (물음과 답의 글은 남기지 않는다). 답은 **줄마다 JSON 하나인 흐름**이다 (application/x-ndjson): 읽는 동안 reading 의 줄이 오고, 마지막 줄이 answer 이거나 failed 다 (흐름이 시작된 뒤의 실패는 상태 코드가 아니라 마지막 줄로 알린다). 지금 답하는 화면은 actions (조치)와 relations (관계 지도)다. 관계 지도 화면에서는 지식그래프를 읽는다: 개체, 속성 값, 관계, 경로, 엔진이 계산한 영향 범위, 온톨로지 (모두 조회 시점으로)
          */
         post: operations["askAssistant"];
         delete?: never;
@@ -3235,18 +3235,18 @@ export interface components {
         /** @description AI 도우미에게 하는 물음 하나 */
         AssistantQuestion: {
             /**
-             * @description 묻는 화면. 지금은 조치 화면만 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED)
+             * @description 묻는 화면. 조치 화면과 관계 지도 화면이 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED)
              * @enum {string}
              */
-            screen: "actions";
-            /** @description 화면에서 고른 Pack */
-            packId: string;
+            screen: "actions" | "relations";
+            /** @description 화면에서 고른 Pack. 관계 지도 화면은 Pack 을 고르지 않는다: 빼면 focusId 의 개체의 Pack 으로 묻는다. 그 밖에는 있어야 한다 (없으면 400 MISSING_PACK_ID) */
+            packId?: string | null;
             /**
              * Format: date
              * @description 화면의 조회 시점. 없으면 뺀다
              */
             asOf?: string | null;
-            /** @description 그 화면에서 열어 둔 것의 식별자 (조치 화면이면 조치). 없으면 뺀다 */
+            /** @description 그 화면에서 열어 둔 것의 식별자 (조치 화면이면 조치, 관계 지도 화면이면 가운데 개체). 없으면 뺀다 */
             focusId?: string | null;
             /** @description 앞의 대화. 서버는 저장하지 않는다 */
             history?: {
@@ -3256,10 +3256,10 @@ export interface components {
             }[];
             question: string;
             /**
-             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why 와 actions.due 는 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED)
+             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.mine 말고는 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED)
              * @enum {string|null}
              */
-            questionId?: "actions.why" | "actions.due" | "actions.mine" | null;
+            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | null;
         };
         /** @description AI 도우미의 답의 한 줄. type 이 reading 이면 tool 과 label 이 있다 (무엇을 읽는 중인가). answer 면 facts, text, textWithheld, followUps, basis, cutShort, modelName, notice 가 있다. failed 면 code 와 message 가 있다 */
         AssistantEvent: {
@@ -3299,8 +3299,8 @@ export interface components {
         /** @description AI 도우미가 읽은 것 하나를 자료의 카드로 옮긴 것. 값과 차례는 조회가 준 그대로다 */
         AssistantFact: {
             /** @enum {string} */
-            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule";
-            /** @description 읽은 것의 식별자. 목록을 읽은 것이면 null */
+            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology";
+            /** @description 읽은 것의 식별자 (개체를 읽은 것이면 그 개체. 경로면 출발 개체). 목록을 읽은 것이면 null */
             id: string | null;
             packId: string;
             title: string;

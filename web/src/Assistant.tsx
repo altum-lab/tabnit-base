@@ -19,20 +19,40 @@ type ScreenName = components["schemas"]["AssistantQuestion"]["screen"];
 // 조치 화면이 근거와 이력을 연 조치를 알리는 신호. "이 조치"가 무엇인지를 칸이 안다.
 export const ASSISTANT_FOCUS = "tabnit:assistant-focus";
 
-export function announceFocus(id: string | null) {
-  window.dispatchEvent(new CustomEvent<string | null>(ASSISTANT_FOCUS, { detail: id }));
+// asOf: 그 화면이 보고 있는 조회 시점 (서버가 답한 날). 주면 AI 도우미가 같은 날의 자료를 읽는다.
+type Focus = { id: string; asOf?: string };
+
+export function announceFocus(id: string | null, asOf?: string) {
+  window.dispatchEvent(new CustomEvent<Focus | null>(ASSISTANT_FOCUS, { detail: id === null ? null : { id, ...(asOf ? { asOf } : {}) } }));
 }
 
 // 답하는 화면과 그 화면의 물음의 보기 (D2 AD-618: 대표가 화면마다 고른 것의 앞의 셋). 서버가 답하는 화면과 같아야 한다.
 // 보기의 물음은 정해진 물음이다: 무엇을 읽을지를 서버가 정해 두었다 (id 를 함께 보낸다).
-const SCREENS: Record<string, { name: ScreenName; label: string; examples: { id: QuestionId; text: string }[] }> = {
+// focus: 그 화면에서 열어 둔 것을 부르는 말. needsPack: 화면에서 Pack 을 골라야 묻는가 (관계 지도는 개체의 Pack 으로 묻는다).
+const SCREENS: Record<
+  string,
+  { name: ScreenName; label: string; focus: string; needsPack: boolean; examples: { id: QuestionId; text: string }[] }
+> = {
   "/actions": {
     name: "actions",
     label: "조치",
+    focus: "조치",
+    needsPack: true,
     examples: [
       { id: "actions.why", text: "이 조치는 왜 생겼나요?" },
       { id: "actions.due", text: "이 조치의 기한과 우선순위는 어떻게 정해졌나요?" },
       { id: "actions.mine", text: "내가 먼저 처리할 조치는 무엇인가요?" },
+    ],
+  },
+  "/relations": {
+    name: "relations",
+    label: "관계 지도",
+    focus: "개체",
+    needsPack: false,
+    examples: [
+      { id: "relations.neighbors", text: "이 개체는 무엇과 이어져 있나요?" },
+      { id: "relations.about", text: "이 개체에 대해 알려 주세요" },
+      { id: "relations.impact", text: "이 개체가 바뀌면 무엇이 영향을 받나요?" },
     ],
   },
 };
@@ -54,6 +74,14 @@ function linkOf(source: Fact): string {
       return source.id ? `/impact?changeEventId=${encodeURIComponent(source.id)}` : "/impact";
     case "changeEvents":
       return `/changes?${pack}`;
+    case "entities":
+    case "ontology":
+      return `/pack-definition?${pack}`;
+    case "entityAttributes":
+    case "relations":
+    case "relationPath":
+    case "impact":
+      return source.id ? `/relations?entityId=${encodeURIComponent(source.id)}` : "/relations";
     case "rule":
       return `/pack-definition?${pack}`;
   }
@@ -63,14 +91,14 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
   const location = useLocation();
   const screen = SCREENS[location.pathname] ?? null;
   const packId = new URLSearchParams(location.search).get("packId") ?? "";
-  const [focus, setFocus] = useState<string | null>(null);
+  const [focus, setFocus] = useState<Focus | null>(null);
   const [said, setSaid] = useState<Said[]>([]);
   const [draft, setDraft] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const running = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const heard = (event: globalThis.Event) => setFocus((event as CustomEvent<string | null>).detail);
+    const heard = (event: globalThis.Event) => setFocus((event as CustomEvent<Focus | null>).detail);
     window.addEventListener(ASSISTANT_FOCUS, heard);
     return () => window.removeEventListener(ASSISTANT_FOCUS, heard);
   }, []);
@@ -82,9 +110,11 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
   if (!open) {
     return null;
   }
+  // 물을 수 있는가: Pack 을 고르는 화면이면 Pack 이, 아니면 열어 둔 것이 있어야 한다.
+  const ready = screen !== null && (screen.needsPack ? packId !== "" : focus !== null);
 
   async function ask(question: string, questionId?: QuestionId) {
-    if (!screen || !packId || question.trim() === "" || status.kind === "running") {
+    if (!screen || !ready || question.trim() === "" || status.kind === "running") {
       return;
     }
     // 설명이 없는 답 (자료만 온 답)은 앞의 대화로 보내지 않는다.
@@ -101,8 +131,9 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
       const { data, error, response } = await api.POST("/api/v1/assistant-answers", {
         body: {
           screen: screen.name,
-          packId,
-          ...(focus ? { focusId: focus } : {}),
+          ...(packId ? { packId } : {}),
+          ...(focus ? { focusId: focus.id } : {}),
+          ...(focus?.asOf ? { asOf: focus.asOf } : {}),
           history,
           question: question.trim(),
           ...(questionId ? { questionId } : {}),
@@ -171,14 +202,18 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
       <p className="assistant-note">
         <small>자료는 데이터베이스에서 읽은 그대로이고, 설명은 AI 의 글입니다. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
       </p>
-      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다. 조치 화면에서 물어 주세요.</p>}
-      {screen && !packId && <p data-testid="assistant-no-pack">먼저 화면에서 Pack 을 고르세요.</p>}
-      {screen && packId && (
+      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다. 조치 화면이나 관계 지도 화면에서 물어 주세요.</p>}
+      {screen && !ready && (
+        <p data-testid="assistant-no-pack">{screen.needsPack ? "먼저 화면에서 Pack 을 고르세요." : `먼저 화면에서 ${screen.focus}를 여세요.`}</p>
+      )}
+      {screen && ready && (
         <>
           <p className="assistant-context" data-testid="assistant-context">
             <small>
-              {screen.label} 화면 · Pack {packId}
-              {focus ? ` · 열어 둔 조치 ${focus}` : ""}
+              {screen.label} 화면
+              {packId ? ` · Pack ${packId}` : ""}
+              {focus ? ` · 열어 둔 ${screen.focus} ${focus.id}` : ""}
+              {focus?.asOf ? ` · 조회 시점 ${focus.asOf}` : ""}
             </small>
           </p>
           <div className="assistant-talk" aria-live="polite">

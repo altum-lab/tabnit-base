@@ -781,6 +781,11 @@ class AssistantApiTests {
 				.content(wrong[0])).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(wrong[1]));
 		}
 		assertThat(ASKED).hasSize(before);
+		// 문서 통합을 켜지 않은 설치 (기본)에는 문서 화면이 없다: 그 화면의 물음은 404 다. 모델을 부르지 않는다.
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content("{\"screen\":\"documents\",\"packId\":\"ast-down\",\"question\":\"q\"}")).andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("DOCUMENTS_DISABLED"));
+		assertThat(ASKED).hasSize(before);
 		// 로그인하지 않으면 401 이다.
 		this.mvc.perform(post("/api/v1/assistant-answers").with(csrf()).contentType(MediaType.APPLICATION_JSON)
 			.content(question("p", null, "q"))).andExpect(status().isUnauthorized());

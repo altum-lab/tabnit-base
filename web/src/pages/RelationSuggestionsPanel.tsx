@@ -5,12 +5,15 @@ import { CONNECTION_FAILED, messageOf } from "../api/problem";
 import { can } from "../roles";
 import { SessionContext } from "../session";
 import { formatInstant } from "../time";
+import { DocumentLinkSuggestions } from "./DocumentLinkSuggestions";
 import { EntityName } from "./EntityName";
 
 // 관계의 제안 (카드 N-06, AI 기능의 7-5. D7 10-3절, D2 AD-626). 관계 지도 화면의 한 칸이다.
 // 서버의 suggestRelations, listRelationSuggestions, decideRelationSuggestion (docs/api/openapi.yaml) 을 부른다.
 //
 // AI 가 관계로 보이는 개체의 쌍을 찾아 제안하고, 사람이 확인한 것만 관계로 등록된다. 제안은 관계가 아니다.
+// 찾는 바탕은 셋이다 (설계 문서 4절): 개체의 글, 사람이 붙여 넣은 글 (같은 주소에 text 를 실어 보낸다. 서버도 화면도
+// 그 글을 저장하지 않는다), 문서의 글 (문서 통합이 켜져 있을 때만. 문서와 개체의 연결의 제안이다: DocumentLinkSuggestions).
 //
 // 이 화면은 계산하지 않는다.
 // - 무엇을 받고 무엇을 버리는지, 무엇이 이미 있는 쌍인지는 서버가 정한다. 화면은 서버가 준 제안과 수를 그대로 보인다.
@@ -31,6 +34,12 @@ type List =
 
 type Outcome = { kind: "idle" } | { kind: "running" } | { kind: "done"; message: string } | { kind: "failed"; message: string };
 
+// 찾는 바탕. 문서의 글은 서버의 다른 주소 (문서의 연결의 제안)를 쓴다.
+type Basis = "ENTITY_TEXT" | "PASTED_TEXT" | "DOCUMENT_TEXT";
+
+// 붙여 넣은 글의 한도 (규격의 suggestRelations 의 text). 넘는 글은 서버가 받지 않는다.
+const MAX_PASTED_CHARS = 20000;
+
 const STATUS: Record<string, string> = { PENDING: "확인을 기다림", CONFIRMED: "확인함", REJECTED: "물리침" };
 
 export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
@@ -42,6 +51,8 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
   const [packId, setPackId] = useState("");
   const [definition, setDefinition] = useState<PackDefinition | null>(null);
   const [relationType, setRelationType] = useState("");
+  const [basis, setBasis] = useState<Basis>("ENTITY_TEXT");
+  const [pasted, setPasted] = useState("");
   const [list, setList] = useState<List>({ kind: "idle" });
   const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -74,6 +85,10 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
   if (!enabled) {
     return null;
   }
+
+  // 붙여 넣은 글의 글자 수 (서버와 같이 코드 포인트로 센다). 넘는 글은 잘라 보내지 않고 청하지 못하게 한다.
+  const pastedChars = Array.from(pasted).length;
+  const pastedOver = pastedChars > MAX_PASTED_CHARS;
 
   // Pack 을 고르면 그 Pack 의 관계 유형과 제안을 받는다.
   async function choose(next: string) {
@@ -122,7 +137,8 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
 
   async function suggest(event: FormEvent) {
     event.preventDefault();
-    if (!packId || !relationType) {
+    // 문서의 글은 이 주소로 청하지 않는다 (아래의 칸이 청한다). 붙여 넣은 글은 비었거나 한도를 넘으면 보내지 않는다.
+    if (!packId || !relationType || basis === "DOCUMENT_TEXT" || (basis === "PASTED_TEXT" && (!pasted.trim() || pastedOver))) {
       return;
     }
     const turn = ++latest.current;
@@ -130,7 +146,8 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
     try {
       const { data, error, response } = await api.POST("/api/v1/relation-suggestions", {
         // 조회 시점을 비웠으면 보내지 않는다: 서버가 오늘로 정하고 답에 그 날을 싣는다.
-        body: { packId, relationType, ...(asOf ? { asOf } : {}) },
+        // 붙여 넣은 글은 적은 그대로 보낸다 (서버가 근거의 구절을 그 글에서 글자 그대로 찾는다).
+        body: { packId, relationType, ...(asOf ? { asOf } : {}), ...(basis === "PASTED_TEXT" ? { text: pasted } : {}) },
       });
       if (turn !== latest.current) {
         return;
@@ -204,8 +221,9 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
     <section aria-labelledby="relation-suggestions-title" data-testid="relation-suggestions">
       <h2 id="relation-suggestions-title">관계의 제안</h2>
       <p>
-        AI 가 개체의 글 (이름과 글자로 된 속성의 값)을 읽어 관계로 보이는 쌍을 찾아 제안합니다. <strong>제안은 관계가 아닙니다</strong>:
-        사람이 확인한 것만 관계로 등록되고, 그 뒤의 영향 범위와 조치는 지금처럼 계산됩니다. 가릴 속성의 값은 모델에 보내지 않습니다.
+        AI 가 개체의 글 (이름과 글자로 된 속성의 값)이나 붙여 넣은 글을 읽어 관계로 보이는 쌍을 찾아 제안합니다.{" "}
+        <strong>제안은 관계가 아닙니다</strong>: 사람이 확인한 것만 관계로 등록되고, 그 뒤의 영향 범위와 조치는 지금처럼 계산됩니다.
+        가릴 속성의 값은 모델에 보내지 않습니다.
       </p>
 
       {packs.kind === "loading" && <p role="status">Pack 의 목록을 불러오는 중입니다…</p>}
@@ -223,7 +241,7 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
                 </option>
               ))}
             </select>{" "}
-            {canWrite && definition && (
+            {canWrite && definition && basis !== "DOCUMENT_TEXT" && (
               <>
                 <label htmlFor="suggestion-relation-type">제안받을 관계 유형</label>{" "}
                 <select
@@ -239,7 +257,7 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
                     </option>
                   ))}
                 </select>{" "}
-                <button type="submit" disabled={busy || !relationType}>
+                <button type="submit" disabled={busy || !relationType || (basis === "PASTED_TEXT" && (!pasted.trim() || pastedOver))}>
                   제안 받기
                 </button>{" "}
                 <small>
@@ -249,7 +267,67 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
               </>
             )}
           </p>
+          {canWrite && definition && (
+            <fieldset disabled={busy}>
+              <legend>찾을 바탕</legend>
+              <label>
+                <input type="radio" name="suggestion-basis" checked={basis === "ENTITY_TEXT"} onChange={() => setBasis("ENTITY_TEXT")} />{" "}
+                개체의 글
+              </label>{" "}
+              <label>
+                <input type="radio" name="suggestion-basis" checked={basis === "PASTED_TEXT"} onChange={() => setBasis("PASTED_TEXT")} />{" "}
+                붙여 넣은 글
+              </label>{" "}
+              {session?.documentsEnabled && (
+                <label>
+                  <input
+                    type="radio"
+                    name="suggestion-basis"
+                    checked={basis === "DOCUMENT_TEXT"}
+                    onChange={() => setBasis("DOCUMENT_TEXT")}
+                  />{" "}
+                  문서의 글
+                </label>
+              )}
+            </fieldset>
+          )}
+          {canWrite && definition && basis === "PASTED_TEXT" && (
+            <p>
+              <label htmlFor="suggestion-pasted">붙여 넣은 글</label>
+              <br />
+              <textarea
+                id="suggestion-pasted"
+                value={pasted}
+                onChange={(e) => setPasted(e.target.value)}
+                rows={8}
+                cols={80}
+                disabled={busy}
+                aria-describedby="suggestion-pasted-note"
+              />
+              <br />
+              <small id="suggestion-pasted-note">
+                회의록이나 공문 같은 글을 {MAX_PASTED_CHARS.toLocaleString("ko-KR")}자까지 붙여 넣습니다. 이 글은 설치 설정에 적은 모델로
+                그대로 가고, 저장하지 않습니다: 받은 제안마다 근거의 구절만 남습니다. 구절 하나에 두 개체의 이름이나 키가 모두 든 것만
+                제안이 됩니다.
+              </small>{" "}
+              <small data-testid="suggestion-pasted-count">
+                {pastedChars.toLocaleString("ko-KR")}자 / {MAX_PASTED_CHARS.toLocaleString("ko-KR")}자
+              </small>
+              {pastedOver && (
+                <>
+                  <br />
+                  <span role="alert" data-testid="suggestion-pasted-over">
+                    글이 한도를 넘었습니다. 글을 줄이거나 나눠서 청하세요: 넘는 글은 잘라 보내지 않습니다.
+                  </span>
+                </>
+              )}
+            </p>
+          )}
         </form>
+      )}
+
+      {basis === "DOCUMENT_TEXT" && packId && session?.documentsEnabled && (
+        <DocumentLinkSuggestions key={packId} packId={packId} asOf={asOf} canWrite={canWrite} />
       )}
 
       {outcome.kind === "running" && <p role="status">모델에 묻거나 서버에 보내는 중입니다…</p>}
@@ -300,10 +378,14 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
                   ) : (
                     <q>{suggestion.evidence.text}</q>
                   )}{" "}
-                  <small>
-                    {suggestion.evidence.entityId === suggestion.from.entityId ? "출발" : "도착"} 개체의 {suggestion.evidence.attributeLabel}{" "}
-                    ({suggestion.asOf} 의 값)
-                  </small>
+                  {suggestion.evidence.basis === "PASTED_TEXT" ? (
+                    <small>붙여 넣은 글의 구절 (그 글은 저장하지 않았습니다)</small>
+                  ) : (
+                    <small>
+                      {suggestion.evidence.entityId === suggestion.from.entityId ? "출발" : "도착"} 개체의{" "}
+                      {suggestion.evidence.attributeLabel} ({suggestion.asOf} 의 값)
+                    </small>
+                  )}
                 </td>
                 <td>
                   {suggestion.confidence} <small>({suggestion.modelName})</small>

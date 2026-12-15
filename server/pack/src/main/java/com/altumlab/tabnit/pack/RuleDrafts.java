@@ -325,6 +325,147 @@ public class RuleDrafts {
     }
 
     /**
+     * 개체 유형 하나를 작업 사본의 정의에 더한다 (카드 N-07). 표시 이름의 속성은 적지 않는다: 상위 유형이 있으면 그 값을
+     * 받는다. 이름표는 {@link #saveLabel} 로 고친다. 그 밖의 것을 고치려면 지우고 다시 더한다.
+     *
+     * @param parents 상위 유형의 이름. 작업 사본의 정의에 있는 유형이어야 한다. 없으면 빈 목록
+     * @throws RuleDraftRejectedException 이름이나 이름표가 비었거나, 이름이 이미 있거나 (유형, 관계 유형, 속성의 이름은 한
+     *         공간이다), 상위 유형이 없거나, 작업 사본이 없거나 고칠 수 없는 상태일 때
+     * @throws PackInvalidException 그 유형을 넣으면 Pack 이 읽히지 않을 때. 작업 사본은 그대로다
+     */
+    public RuleDraft addEntityType(String packId, String name, String label, List<String> parents, String changedBy,
+            Instant changedAt) {
+        Objects.requireNonNull(name, "개체 유형의 이름은 반드시 있어야 합니다");
+        Objects.requireNonNull(label, "이름표는 반드시 있어야 합니다");
+        Objects.requireNonNull(parents, "상위 유형의 목록은 반드시 있어야 합니다");
+        return change(packId, changedBy, changedAt, current -> {
+            requireNewName(current, "개체 유형", name, label);
+            List<String> above = parents.stream().distinct().sorted(PackOrder.STRINGS).toList();
+            for (String parent : above) {
+                if (parent.equals(name) || current.entityTypes().stream().noneMatch(type -> type.name().equals(parent))) {
+                    throw notEditable("상위 유형 " + parent + " 이(가) 작업 사본의 정의에 없습니다. 있는 개체 유형의 이름을 적으세요.");
+                }
+            }
+            List<EntityTypeDefinition> next = new ArrayList<>(current.entityTypes());
+            next.add(new EntityTypeDefinition(name, label, above, null));
+            return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.ENTITY_TYPE_ADDED, name, label,
+                    OntologyWriter.write(packId, next, current.relationTypes(), current.attributes(), current.localizedLabels()));
+        });
+    }
+
+    /**
+     * 이 작업 사본에서 더한 개체 유형을 지운다 (카드 N-07). 적재된 유형은 지우지 못한다 (들어온 개체가 있을 수 있다).
+     *
+     * @throws RuleDraftRejectedException 그런 유형이 없거나, 적재된 유형이거나, 다른 유형의 상위 유형이거나 관계 유형의
+     *         출발이나 도착이거나 속성이 걸려 있거나, 작업 사본이 없거나 고칠 수 없는 상태일 때
+     * @throws PackInvalidException 그 유형을 작업 사본의 규칙이 쓰고 있을 때 (지우면 Pack 이 읽히지 않는다)
+     */
+    public RuleDraft removeEntityType(String packId, String name, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(name, "개체 유형의 이름은 반드시 있어야 합니다");
+        return change(packId, changedBy, changedAt, current -> {
+            EntityTypeDefinition before = current.entityTypes().stream().filter(one -> one.name().equals(name)).findFirst()
+                .orElseThrow(() -> notEditable("개체 유형 " + name + " 이(가) 작업 사본의 정의에 없습니다. 이름을 확인하세요."));
+            PackDefinition loaded = tables.read(packId).orElseThrow(() -> noPack(packId));
+            if (loaded.entityTypes().stream().anyMatch(one -> one.name().equals(name))) {
+                throw notEditable("개체 유형 " + name + " 은(는) 적재된 유형이라 지울 수 없습니다 (이미 들어온 개체가 있을 수"
+                        + " 있습니다). 지우는 것은 이 작업 사본에서 더한 유형뿐입니다.");
+            }
+            List<String> users = new ArrayList<>();
+            current.entityTypes().stream().filter(one -> one.parents().contains(name))
+                .forEach(one -> users.add("개체 유형 " + one.name()));
+            current.relationTypes().stream().filter(one -> one.sourceType().equals(name) || one.targetType().equals(name))
+                .forEach(one -> users.add("관계 유형 " + one.name()));
+            current.attributes().stream().filter(one -> one.entityType().equals(name))
+                .forEach(one -> users.add("속성 " + one.name()));
+            if (!users.isEmpty()) {
+                throw notEditable("개체 유형 " + name + " 을(를) 쓰는 것이 있어 지울 수 없습니다: " + String.join(", ", users)
+                        + ". 그것부터 지운 뒤에 지우세요.");
+            }
+            List<EntityTypeDefinition> next = new ArrayList<>(current.entityTypes());
+            next.remove(before);
+            return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.ENTITY_TYPE_REMOVED, name,
+                    before.label(),
+                    OntologyWriter.write(packId, next, current.relationTypes(), current.attributes(), current.localizedLabels()));
+        });
+    }
+
+    /**
+     * 관계 유형 하나를 작업 사본의 정의에 더한다 (카드 N-07). 이름표는 {@link #saveLabel} 로 고친다. 그 밖의 것을 고치려면
+     * 지우고 다시 더한다.
+     *
+     * @param sourceType 출발 개체의 유형. 작업 사본의 정의에 있는 유형이어야 한다 (이 작업 사본에서 더한 유형도 된다)
+     * @param targetType 도착 개체의 유형. 위와 같다
+     * @throws RuleDraftRejectedException 이름이나 이름표가 비었거나, 이름이 이미 있거나, 출발이나 도착의 유형이 없거나, 작업
+     *         사본이 없거나 고칠 수 없는 상태일 때
+     * @throws PackInvalidException 그 관계 유형을 넣으면 Pack 이 읽히지 않을 때. 작업 사본은 그대로다
+     */
+    public RuleDraft addRelationType(String packId, String name, String label, String sourceType, String targetType,
+            PackImpactDirection impactDirection, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(name, "관계 유형의 이름은 반드시 있어야 합니다");
+        Objects.requireNonNull(label, "이름표는 반드시 있어야 합니다");
+        Objects.requireNonNull(sourceType, "출발 개체의 유형은 반드시 있어야 합니다");
+        Objects.requireNonNull(targetType, "도착 개체의 유형은 반드시 있어야 합니다");
+        Objects.requireNonNull(impactDirection, "영향의 방향은 반드시 있어야 합니다");
+        return change(packId, changedBy, changedAt, current -> {
+            requireNewName(current, "관계 유형", name, label);
+            for (String end : List.of(sourceType, targetType)) {
+                if (current.entityTypes().stream().noneMatch(type -> type.name().equals(end))) {
+                    throw notEditable("개체 유형 " + end + " 이(가) 작업 사본의 정의에 없습니다. 출발과 도착에는 있는 개체 유형의"
+                            + " 이름을 적으세요.");
+                }
+            }
+            List<RelationTypeDefinition> next = new ArrayList<>(current.relationTypes());
+            next.add(new RelationTypeDefinition(name, label, sourceType, targetType, impactDirection));
+            return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.RELATION_TYPE_ADDED, name, label,
+                    OntologyWriter.write(packId, current.entityTypes(), next, current.attributes(), current.localizedLabels()));
+        });
+    }
+
+    /**
+     * 이 작업 사본에서 더한 관계 유형을 지운다 (카드 N-07). 적재된 관계 유형은 지우지 못한다 (들어온 관계가 있을 수 있다).
+     *
+     * @throws RuleDraftRejectedException 그런 관계 유형이 없거나, 적재된 것이거나, 작업 사본이 없거나 고칠 수 없는 상태일 때
+     * @throws PackInvalidException 그 관계 유형을 작업 사본의 규칙이 쓰고 있을 때 (지우면 Pack 이 읽히지 않는다)
+     */
+    public RuleDraft removeRelationType(String packId, String name, String changedBy, Instant changedAt) {
+        Objects.requireNonNull(name, "관계 유형의 이름은 반드시 있어야 합니다");
+        return change(packId, changedBy, changedAt, current -> {
+            RelationTypeDefinition before = current.relationTypes().stream().filter(one -> one.name().equals(name)).findFirst()
+                .orElseThrow(() -> notEditable("관계 유형 " + name + " 이(가) 작업 사본의 정의에 없습니다. 이름을 확인하세요."));
+            PackDefinition loaded = tables.read(packId).orElseThrow(() -> noPack(packId));
+            if (loaded.relationTypes().stream().anyMatch(one -> one.name().equals(name))) {
+                throw notEditable("관계 유형 " + name + " 은(는) 적재된 관계 유형이라 지울 수 없습니다 (이미 들어온 관계가 있을 수"
+                        + " 있습니다). 지우는 것은 이 작업 사본에서 더한 관계 유형뿐입니다.");
+            }
+            List<RelationTypeDefinition> next = new ArrayList<>(current.relationTypes());
+            next.remove(before);
+            return new Edit(current.rules(), current.decisionTables(), RuleDraft.ChangeKind.RELATION_TYPE_REMOVED, name,
+                    before.label(),
+                    OntologyWriter.write(packId, current.entityTypes(), next, current.attributes(), current.localizedLabels()));
+        });
+    }
+
+    /** 새로 더할 이름과 이름표를 본다: 비지 않아야 하고, 온톨로지의 이름 (유형, 관계 유형, 속성)과 겹치지 않아야 한다. */
+    private static void requireNewName(PackDefinition current, String what, String name, String label) {
+        if (name.isBlank() || label.isBlank()) {
+            throw notEditable(what + "의 이름과 이름표는 비울 수 없습니다. 둘 다 적으세요.");
+        }
+        // 이름은 온톨로지의 주소의 끝이 된다: 빈칸과 주소에 쓸 수 없는 글자는 받지 않는다 (부르는 쪽이 걸렀더라도 여기서 본다).
+        if (name.codePoints().anyMatch(c -> c <= 0x20 || c == 0x7F || "<>\"{}|^`\\%".indexOf(c) >= 0)) {
+            throw notEditable(what + "의 이름에 쓸 수 없는 글자가 있습니다 (빈칸, < > \" { } | ^ ` \\ %). 그런 글자 없이 적으세요.");
+        }
+        if (current.entityTypes().stream().anyMatch(one -> one.name().equals(name))
+                || current.relationTypes().stream().anyMatch(one -> one.name().equals(name))
+                || current.attributes().stream().anyMatch(one -> one.name().equals(name))) {
+            throw notEditable("이름 " + name + " 은(는) 이미 개체 유형이나 관계 유형, 속성의 이름입니다. 다른 이름으로 더하세요.");
+        }
+    }
+
+    private static RuleDraftRejectedException notEditable(String message) {
+        return new RuleDraftRejectedException(RuleDraftRejectedException.Reason.DEFINITION_NOT_EDITABLE, message);
+    }
+
+    /**
      * 규칙 하나를 작업 사본에서 지운다.
      *
      * @throws RuleDraftRejectedException 그런 번호의 규칙이 없거나, 작업 사본이 없거나 고칠 수 없는 상태일 때

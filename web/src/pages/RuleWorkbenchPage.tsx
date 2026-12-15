@@ -1,4 +1,5 @@
 import { DraftOntology } from "./DraftOntology";
+import { OntologySuggestions } from "./OntologySuggestions";
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   api,
@@ -41,6 +42,10 @@ const KIND: Record<string, string> = {
   LABEL_CHANGED: "이름표를 고침",
   ATTRIBUTE_REMOVED: "속성을 지움",
   TABLE_REMOVED: "결정표를 지움",
+  ENTITY_TYPE_ADDED: "개체 유형을 더함",
+  ENTITY_TYPE_REMOVED: "개체 유형을 지움",
+  RELATION_TYPE_ADDED: "관계 유형을 더함",
+  RELATION_TYPE_REMOVED: "관계 유형을 지움",
 };
 const SUBJECT: Record<string, string> = { CHANGE_TARGET: "변동 대상", IMPACT_TARGET: "영향 대상", LINKED_TARGET: "이어진 대상" };
 const CHANGE_KINDS: [string, string][] = [
@@ -236,7 +241,11 @@ export function RuleWorkbenchPage() {
       | "/api/v1/rule-draft-discards"
       | "/api/v1/rule-draft-attributes"
       | "/api/v1/rule-draft-labels"
-      | "/api/v1/rule-draft-attribute-removals",
+      | "/api/v1/rule-draft-attribute-removals"
+      | "/api/v1/rule-draft-entity-types"
+      | "/api/v1/rule-draft-entity-type-removals"
+      | "/api/v1/rule-draft-relation-types"
+      | "/api/v1/rule-draft-relation-type-removals",
     body: Record<string, unknown>,
     done: string,
   ): Promise<boolean> {
@@ -289,13 +298,19 @@ export function RuleWorkbenchPage() {
     setNotice(null);
     // 속성을 더한 배포는 앞의 적재로 되돌리지 못한다 (속성이 없어지는 되돌리기는 받지 않는다): 서버가 준 상태로 가른다.
     const addsAttribute = state?.draft?.ontology.attributes.some((attribute) => attribute.state === "ADDED") ?? false;
+    // 유형이나 관계 유형을 더한 배포도 같다 (카드 N-07).
+    const addsType =
+      (state?.draft?.ontology.entityTypes.some((type) => type.state === "ADDED") ?? false) ||
+      (state?.draft?.ontology.relationTypes.some((relation) => relation.state === "ADDED") ?? false);
     try {
       const { data, error, response } = await api.POST("/api/v1/rule-draft-deployments", { body: { packId } });
       if (data) {
         await load(packId);
         setNotice({
           ok: true,
-          message: addsAttribute
+          message: addsType
+            ? "배포했습니다. Pack 의 새 버전으로 적재됐고, 다음 변동부터 새 규칙이 걸립니다. 유형이나 관계 유형을 더한 배포라 앞의 적재로 되돌릴 수 없습니다 (더한 것은 지우지 못합니다)."
+            : addsAttribute
             ? "배포했습니다. Pack 의 새 버전으로 적재됐고, 다음 변동부터 새 규칙이 걸립니다. 속성을 더한 배포라 앞의 적재로 되돌릴 수 없습니다 (더한 속성은 지우지 못합니다)."
             : "배포했습니다. Pack 의 새 버전으로 적재됐고, 다음 변동부터 새 규칙이 걸립니다. 적재 이력에서 되돌릴 수 있습니다.",
         });
@@ -693,7 +708,35 @@ export function RuleWorkbenchPage() {
                 onSaveLabel={(kind, name, label) =>
                   send("/api/v1/rule-draft-labels", { kind, name, label }, `${name} 의 이름표를 작업 사본에서 고쳤습니다.`)
                 }
+                onAddEntityType={(type) =>
+                  send("/api/v1/rule-draft-entity-types", type, `개체 유형 ${type.name} 을(를) 작업 사본의 정의에 더했습니다.`)
+                }
+                onRemoveEntityType={(name) =>
+                  send("/api/v1/rule-draft-entity-type-removals", { name }, `개체 유형 ${name} 을(를) 작업 사본의 정의에서 지웠습니다.`)
+                }
+                onAddRelationType={(relation) =>
+                  send("/api/v1/rule-draft-relation-types", relation, `관계 유형 ${relation.name} 을(를) 작업 사본의 정의에 더했습니다.`)
+                }
+                onRemoveRelationType={(name) =>
+                  send("/api/v1/rule-draft-relation-type-removals", { name }, `관계 유형 ${name} 을(를) 작업 사본의 정의에서 지웠습니다.`)
+                }
               />
+              {/* 온톨로지의 초안 (기능 7-6): 모델 자리를 켠 설치에서, 고칠 수 있는 작업 사본에만 보인다. */}
+              {editable && session?.documentModelEnabled && (
+                <OntologySuggestions
+                  packId={packId}
+                  busy={busy}
+                  onAddEntityType={(type) =>
+                    send("/api/v1/rule-draft-entity-types", type, `개체 유형 ${type.name} 을(를) 작업 사본의 정의에 더했습니다.`)
+                  }
+                  onAddRelationType={(relation) =>
+                    send("/api/v1/rule-draft-relation-types", relation, `관계 유형 ${relation.name} 을(를) 작업 사본의 정의에 더했습니다.`)
+                  }
+                  onAddAttribute={(attribute) =>
+                    send("/api/v1/rule-draft-attributes", attribute, `속성 ${attribute.name} 을(를) 작업 사본의 정의에 넣었습니다.`)
+                  }
+                />
+              )}
               <h3>바꾼 것의 기록</h3>
               {draft.changes.length === 0 ? (
                 <p data-testid="workbench-no-changes">아직 바꾼 것이 없습니다.</p>
@@ -705,7 +748,7 @@ export function RuleWorkbenchPage() {
                         ? "결정표"
                         : change.kind.startsWith("ATTRIBUTE_")
                           ? "속성"
-                          : change.kind === "LABEL_CHANGED"
+                          : change.kind === "LABEL_CHANGED" || change.kind.startsWith("ENTITY_TYPE_") || change.kind.startsWith("RELATION_TYPE_")
                             ? "유형·관계 유형"
                             : "규칙"}{" "}
                       {change.ruleNo} ({change.label}){" "}

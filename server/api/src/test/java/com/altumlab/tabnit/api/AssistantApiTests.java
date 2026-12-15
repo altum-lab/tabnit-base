@@ -570,6 +570,140 @@ class AssistantApiTests {
 		assertThat(ASKED).hasSize(before);
 	}
 
+	@Autowired
+	com.altumlab.tabnit.common.UserAccounts accounts;
+
+	@Autowired
+	com.altumlab.tabnit.rules.ActionNotifications notifications;
+
+	private JsonNode inboxOf(RequestPostProcessor who, String... params) throws Exception {
+		org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request = get("/api/v1/notifications").with(who);
+		for (int i = 0; i < params.length; i += 2) {
+			request = request.param(params[i], params[i + 1]);
+		}
+		return JSON.readTree(this.mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse()
+			.getContentAsString(StandardCharsets.UTF_8));
+	}
+
+	@Test
+	void 수신함_화면의_정해진_물음은_묻는_사람의_알림을_화면의_조회와_같게_싣고_Pack_없이_묻는다() throws Exception {
+		// 받는 사람을 만든다 (조치의 담당자는 등록된 사용자여야 한다). 비밀번호는 시험용으로 지어낸 것이다.
+		if (this.accounts.find("ast-inbox-me").isEmpty()) {
+			this.accounts.create("ast-inbox-me", "지어낸-비밀번호-0001!", TestRoles.OFFICER, java.time.Instant.parse("2026-07-01T00:00:00Z"));
+		}
+		RequestPostProcessor me = user("ast-inbox-me").roles(TestRoles.OFFICER_NAMES);
+		List<Action> actions = prepare("ast-inbox");
+		// 다른 사람이 조치 하나를 이 사람에게 맡긴다: 배정의 알림이 생긴다.
+		Action action = actions.get(0);
+		this.mvc.perform(post("/api/v1/action-assignments").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(JSON.createObjectNode().put("actionId", action.id()).put("assignee", "ast-inbox-me")
+				.put("expectedAssignmentRevision", action.assignmentRevision()).put("note", "지어낸 사유").toString()))
+			.andExpect(status().isOk());
+		// 판의 알림 (변동 감지)도 하나 만든다: 이 시험은 판을 API 밖에서 올려 그 알림이 생기지 않는다. 판은 실제로 받은 것이다.
+		JsonNode latest = read("/api/v1/editions", "packId", "ast-inbox", "limit", "1").path("editions").get(0);
+		this.notifications.changeDetected(new com.altumlab.tabnit.rules.ChangeNotice("ast-inbox", latest.path("inputSourceId").asString(),
+				latest.path("editionId").asString(), latest.path("editionNo").asInt(), LocalDate.parse(latest.path("effectiveDate").asString()),
+				0, 1, 0, null), List.of("ast-inbox-me"), java.time.Instant.parse("2026-07-02T00:00:00Z"));
+		JsonNode unread = inboxOf(me, "unreadOnly", "true", "limit", "20");
+		assertThat(unread.path("notifications")).isNotEmpty();
+
+		// 안 읽은 알림을 요약해 줘: 안 읽은 것만 거른 목록. 수와 줄의 수와 차례가 화면의 조회와 같다. Pack 없이 묻는다.
+		reply("{\"content\":\"알림의 설명입니다.\"}");
+		List<JsonNode> summary = ask(me, screenQuestion("inbox", null, null, "안 읽은 알림을 요약해 줘", "inbox.unread"));
+		assertThat(summary).extracting(line -> line.path("tool").asString("")).containsExactly("list_notifications", "");
+		JsonNode answer = summary.get(1);
+		assertThat(answer.path("basis").path("packId").isNull()).isTrue();
+		assertThat(answer.path("basis").path("packVersion").isNull()).isTrue();
+		assertThat(answer.path("text").asString()).isEqualTo("알림의 설명입니다.");
+		JsonNode listed = answer.path("facts").get(0);
+		assertThat(listed.path("kind").asString()).isEqualTo("notifications");
+		assertThat(listed.path("packId").isNull()).isTrue();
+		assertThat(fieldOf(listed, "안 읽은 알림의 수")).isEqualTo(unread.path("unread").asString());
+		assertThat(fieldOf(listed, "거른 전체의 수")).isEqualTo(unread.path("total").asString());
+		assertThat(listed.path("lines")).hasSize(unread.path("notifications").size());
+		for (int i = 0; i < listed.path("lines").size(); i++) {
+			assertThat(listed.path("lines").get(i).asString())
+				.endsWith("[" + unread.path("notifications").get(i).path("id").asString() + "]");
+		}
+		assertThat(ASKED.get(0).has("tools")).isFalse();
+		// 보낸 Pack 은 쓰지 않는다: 없는 Pack 을 보내도 같은 자료다.
+		reply("{\"content\":\"알림의 설명입니다.\"}");
+		List<JsonNode> again = ask(me, screenQuestion("inbox", "없는 Pack 7719", null, "안 읽은 알림을 요약해 줘", "inbox.unread"));
+		assertThat(again.get(1).path("facts")).isEqualTo(answer.path("facts"));
+		assertThat(again.get(1).path("basis")).isEqualTo(answer.path("basis"));
+
+		// 이 알림은 왜 왔나 (조치의 알림): 그 알림 → 그 조치와 이력. 이 알림으로 내가 할 일은: 그 규칙까지.
+		JsonNode assigned = null;
+		JsonNode detected = null;
+		for (JsonNode one : unread.path("notifications")) {
+			if (assigned == null && "ASSIGNED".equals(one.path("kind").asString())) {
+				assigned = one;
+			}
+			if (detected == null && "CHANGE_DETECTED".equals(one.path("kind").asString())) {
+				detected = one;
+			}
+		}
+		assertThat(assigned).isNotNull();
+		assertThat(detected).isNotNull();
+		reply("{\"content\":\"까닭의 설명입니다.\"}");
+		List<JsonNode> why = ask(me, screenQuestion("inbox", null, assigned.path("id").asString(), "이 알림은 왜 왔나요?", "inbox.why"));
+		assertThat(why).extracting(line -> line.path("tool").asString("")).containsExactly("get_notification", "get_action", "");
+		JsonNode whyFacts = why.get(2).path("facts");
+		assertThat(whyFacts).extracting(fact -> fact.path("kind").asString()).containsExactly("notification", "action");
+		assertThat(whyFacts.get(0).path("id").asString()).isEqualTo(assigned.path("id").asString());
+		assertThat(whyFacts.get(0).path("title").asString()).isEqualTo("알림: " + assigned.path("title").asString());
+		assertThat(fieldOf(whyFacts.get(0), "무엇")).isEqualTo("ASSIGNED");
+		assertThat(fieldOf(whyFacts.get(0), "누가")).isEqualTo("ast-officer");
+		assertThat(whyFacts.get(1).path("id").asString()).isEqualTo(action.id());
+		assertThat(whyFacts.get(1).path("packId").asString()).isEqualTo("ast-inbox");
+		reply("{\"content\":\"할 일의 설명입니다.\"}");
+		List<JsonNode> todo = ask(me, screenQuestion("inbox", null, assigned.path("id").asString(), "이 알림으로 내가 할 일은?", "inbox.todo"));
+		assertThat(todo).extracting(line -> line.path("tool").asString("")).containsExactly("get_notification", "get_action", "get_rule", "");
+		assertThat(todo.get(3).path("facts").get(2).path("id").asString()).isEqualTo(action.ruleNo());
+
+		// 판의 알림 (변동 감지): 그 알림 → 그 판의 바뀐 항목.
+		reply("{\"content\":\"판의 설명입니다.\"}");
+		List<JsonNode> edition = ask(me, screenQuestion("inbox", null, detected.path("id").asString(), "이 알림은 왜 왔나요?", "inbox.why"));
+		assertThat(edition).extracting(line -> line.path("tool").asString("")).containsExactly("get_notification", "get_edition", "");
+		assertThat(edition.get(2).path("facts").get(1).path("id").asString()).isEqualTo(detected.path("editionId").asString());
+
+		// 남의 알림은 읽지 못한다: 읽은 것이 없으면 모델을 부르지 않고 설명을 싣지 않는다. 없는 번호와 번호가 아닌 것도 같다.
+		int before = ASKED.size();
+		for (String id : List.of(assigned.path("id").asString(), "999999999", "번호가 아닌 것")) {
+			List<JsonNode> others = ask(OFFICER, screenQuestion("inbox", null, id, "이 알림은 왜 왔나요?", "inbox.why"));
+			JsonNode refused = others.get(others.size() - 1);
+			assertThat(refused.path("text").isNull()).isTrue();
+			assertThat(refused.path("notice").asString()).isEqualTo(AssistantController.NOTHING_READ);
+			assertThat(refused.path("facts")).hasSize(1);
+			assertThat(refused.path("facts").get(0).path("refused").asBoolean()).isTrue();
+			assertThat(refused.path("facts").get(0).path("lines")).isEmpty();
+		}
+		// 알림을 열어 두지 않고 "이 알림"을 물으면 묻기 전에 거부한다.
+		this.mvc.perform(post("/api/v1/assistant-answers").with(me).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(screenQuestion("inbox", null, null, "물음", "inbox.why"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_REQUIRED"));
+		assertThat(ASKED).hasSize(before);
+
+		// 직접 적은 물음: 모델이 수신함의 도구를 고른다. 누구의 수신함인지는 모델이 정하지 못한다 (묻는 사람의 것이다).
+		reply("{\"content\":null,\"tool_calls\":[" + call("c1", "list_notifications", "{}") + "]}");
+		reply("{\"content\":\"알림의 설명입니다.\"}");
+		List<JsonNode> free = ask(me, JSON.createObjectNode().put("screen", "inbox").put("question", "받은 알림을 보여 줘").toString());
+		JsonNode all = inboxOf(me);
+		JsonNode freeFact = free.get(free.size() - 1).path("facts").get(0);
+		assertThat(fieldOf(freeFact, "거른 전체의 수")).isEqualTo(all.path("total").asString());
+		assertThat(freeFact.path("lines")).hasSize(all.path("notifications").size());
+		// 모델이 고른 조회의 카드에도 그것의 Pack 이 실린다 (이 화면은 Pack 없이 묻는다): 조치와 판의 화면으로 가는 길이 된다.
+		reply("{\"content\":null,\"tool_calls\":[" + call("c2", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply("{\"content\":null,\"tool_calls\":["
+				+ call("c3", "get_edition", JSON.createObjectNode().put("editionId", detected.path("editionId").asString()).toString()) + "]}");
+		reply("{\"content\":\"조치의 설명입니다.\"}");
+		List<JsonNode> picked = ask(me, JSON.createObjectNode().put("screen", "inbox").put("question", "그 조치와 판을 보여 줘").toString());
+		assertThat(picked.get(picked.size() - 1).path("facts")).extracting(fact -> fact.path("packId").asString(""))
+			.containsExactly("ast-inbox", "ast-inbox");
+		// 읽어도 읽음이 되지 않는다.
+		assertThat(inboxOf(me).path("unread").asInt()).isEqualTo(unread.path("unread").asInt());
+	}
+
 	@Test
 	void Pack_정의와_용어_사전_화면의_정해진_물음은_Pack_의_정의를_화면의_조회와_같게_싣는다() throws Exception {
 		prepare("ast-pack");

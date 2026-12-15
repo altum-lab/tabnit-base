@@ -275,6 +275,93 @@ test("영향 범위 화면에서는 보고 있는 변동을, 변동 감지 화�
   expect(sent[1]).toEqual({ screen: "changes", packId: PACK, history: [], question: "최근에 들어온 판에서 무엇이 바뀌었나요?", questionId: "changes.recent" });
 });
 
+test("수신함 화면에서는 Pack 없이 묻고, 내용을 열어 둔 알림을 보낸다", async ({ context, page }) => {
+  await enabled(page);
+  // 수신함의 답을 지어낸 것으로 바꾼다: 알림 둘 (가장 최근 것부터).
+  const notification = (id: number, title: string) => ({
+    id,
+    kind: "ASSIGNED",
+    actionId: `지어낸-조치-${id}`,
+    packId: PACK,
+    changeEventId: `지어낸-변동-${id}`,
+    inputSourceId: null,
+    editionId: null,
+    actor: "지어낸-사람",
+    createdAt: "2026-03-02T00:00:00Z",
+    readAt: null,
+    title,
+    body: "지어낸 본문",
+    mailStatus: "NOT_SENT",
+    mailSentAt: null,
+  });
+  // 안 읽은 것만 거르면 알림 하나만 온다 (71 은 읽은 것으로 친다).
+  await page.route("**/api/v1/notifications**", (route) => {
+    const all = [notification(72, "지어낸 알림 나"), notification(71, "지어낸 알림 가")];
+    const unreadOnly = new URL(route.request().url()).searchParams.get("unreadOnly") === "true";
+    const notifications = unreadOnly ? all.slice(0, 1) : all;
+    return route.fulfill({ json: { unreadOnly, total: notifications.length, unread: 1, offset: 0, limit: 50, notifications } });
+  });
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/assistant-answers", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: lines({
+        type: "answer",
+        facts: [
+          { kind: "notifications", id: null, packId: null, title: "알림의 목록 (최근 것부터)", refused: false, fields: [{ label: "안 읽은 알림의 수", value: "2" }], lines: ["지어낸 줄 나", "지어낸 줄 가"] },
+          { kind: "action", id: "지어낸-조치-71", packId: PACK, title: "조치: 지어낸 할 일", refused: false, fields: [], lines: [] },
+        ],
+        text: "지어낸 설명입니다.",
+        textWithheld: false,
+        followUps: [],
+        basis: { packId: null, packVersion: null, asOf: null },
+        cutShort: false,
+        modelName: "지어낸-모델",
+        notice: null,
+      }),
+    });
+  });
+  await login(context);
+  await page.goto("/inbox");
+  await page.getByTestId("assistant-toggle").click();
+  const panel = page.getByTestId("assistant");
+  // Pack 을 고르지 않아도, 알림을 열지 않아도 묻는다.
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면");
+  await panel.getByRole("list", { name: "물음의 보기" }).getByRole("button", { name: "안 읽은 알림을 요약해 주세요" }).click();
+  const cards = panel.getByTestId("assistant-fact");
+  await expect(cards).toHaveCount(2);
+  // 서버가 준 줄을 준 차례대로 보인다. 알림의 카드는 수신함으로, 조치의 카드는 그 알림의 Pack 의 조치 화면으로 간다.
+  await expect(cards.nth(0).getByRole("listitem")).toHaveText(["지어낸 줄 나", "지어낸 줄 가"]);
+  await expect(cards.nth(0).getByRole("link", { name: "알림의 목록 (최근 것부터)" })).toHaveAttribute("href", "/inbox");
+  await expect(cards.nth(1).getByRole("link", { name: "조치: 지어낸 할 일" })).toHaveAttribute("href", `/actions?packId=${PACK}`);
+  // 기준에 Pack 이 없으면 Pack 을 적지 않는다.
+  await expect(panel.getByRole("region", { name: "자료" })).toContainText("자료 (데이터베이스에서 읽은 그대로)");
+  expect(sent[0]).toEqual({ screen: "inbox", history: [], question: "안 읽은 알림을 요약해 주세요", questionId: "inbox.unread" });
+
+  // 알림의 내용을 열면 그 알림이 "이 알림"이다. 여럿을 열면 마지막에 연 것, 접으면 남은 것이다.
+  const row = (id: number) => page.locator(`tr[data-notification-id="${id}"]`);
+  await row(71).getByRole("button", { name: "내용 보기" }).click();
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면 · 열어 둔 알림 71");
+  await row(72).getByRole("button", { name: "내용 보기" }).click();
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면 · 열어 둔 알림 72");
+  await row(72).getByRole("button", { name: "내용 접기" }).click();
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면 · 열어 둔 알림 71");
+  await panel.getByRole("textbox", { name: "물음" }).fill("이 알림은 왜 왔나요?");
+  await panel.getByRole("button", { name: "묻기" }).click();
+  await expect(panel.getByTestId("assistant-answer")).toHaveCount(2);
+  expect(sent[1]).toMatchObject({ screen: "inbox", focusId: "71", question: "이 알림은 왜 왔나요?" });
+  expect(sent[1]).not.toHaveProperty("packId");
+  // 걸러서 화면에 보이지 않게 된 알림은 "이 알림"이 아니다. 다시 보이면 다시 그 알림이다.
+  await page.getByLabel("안 읽은 것만").check();
+  await expect(row(71)).toHaveCount(0);
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면");
+  await page.getByLabel("안 읽은 것만").uncheck();
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면 · 열어 둔 알림 71");
+  await row(71).getByRole("button", { name: "내용 접기" }).click();
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면");
+});
+
 test("용어 사전과 Pack 정의 화면에서는 그 화면에서 고른 Pack 을 보낸다 (주소에 Pack 이 없어도)", async ({ context, page }) => {
   await enabled(page);
   const sent: Record<string, unknown>[] = [];

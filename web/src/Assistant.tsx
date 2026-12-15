@@ -22,7 +22,15 @@ export const ASSISTANT_FOCUS = "tabnit:assistant-focus";
 // asOf: 그 화면이 보고 있는 조회 시점 (서버가 답한 날). 주면 AI 도우미가 같은 날의 자료를 읽는다.
 type Focus = { id: string; asOf?: string };
 
+// 마지막으로 알린 것과 그것을 알린 화면의 주소. 칸이 아직 듣고 있지 않을 때 (화면이 먼저 뜬다) 알린 것도 놓치지 않는다.
+let announced: { path: string; focus: Focus | null } = { path: "", focus: null };
+
+function announcedFor(path: string): Focus | null {
+  return announced.path === path ? announced.focus : null;
+}
+
 export function announceFocus(id: string | null, asOf?: string) {
+  announced = { path: window.location.pathname, focus: id === null ? null : { id, ...(asOf ? { asOf } : {}) } };
   window.dispatchEvent(new CustomEvent<Focus | null>(ASSISTANT_FOCUS, { detail: id === null ? null : { id, ...(asOf ? { asOf } : {}) } }));
 }
 
@@ -42,6 +50,27 @@ const SCREENS: Record<
       { id: "actions.why", text: "이 조치는 왜 생겼나요?" },
       { id: "actions.due", text: "이 조치의 기한과 우선순위는 어떻게 정해졌나요?" },
       { id: "actions.mine", text: "내가 먼저 처리할 조치는 무엇인가요?" },
+    ],
+  },
+  "/changes": {
+    name: "changes",
+    label: "변동 감지",
+    focus: "판",
+    needsPack: true,
+    examples: [
+      { id: "changes.recent", text: "최근에 들어온 판에서 무엇이 바뀌었나요?" },
+      { id: "changes.failed", text: "처리에 실패한 변동이 있나요? 왜 실패했나요?" },
+      { id: "changes.events", text: "어떤 변동에서 조치가 생겼나요?" },
+    ],
+  },
+  "/impact": {
+    name: "impact",
+    label: "영향 범위",
+    focus: "변동",
+    needsPack: false,
+    examples: [
+      { id: "impact.scope", text: "영향 대상은 어떤 길로 영향을 받나요?" },
+      { id: "impact.actions", text: "이 변동으로 어떤 조치가 생겼나요?" },
     ],
   },
   "/relations": {
@@ -72,6 +101,9 @@ function linkOf(source: Fact): string {
       return `/actions?${pack}`;
     case "impactScope":
       return source.id ? `/impact?changeEventId=${encodeURIComponent(source.id)}` : "/impact";
+    case "editions":
+    case "edition":
+    case "unprocessedChanges":
     case "changeEvents":
       return `/changes?${pack}`;
     case "entities":
@@ -91,7 +123,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
   const location = useLocation();
   const screen = SCREENS[location.pathname] ?? null;
   const packId = new URLSearchParams(location.search).get("packId") ?? "";
-  const [focus, setFocus] = useState<Focus | null>(null);
+  const [focus, setFocus] = useState<Focus | null>(() => announcedFor(location.pathname));
   const [said, setSaid] = useState<Said[]>([]);
   const [draft, setDraft] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -103,7 +135,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
     return () => window.removeEventListener(ASSISTANT_FOCUS, heard);
   }, []);
   // 다른 화면으로 옮기면 열어 둔 것은 그 화면의 것이 아니다. 대화는 이어진다.
-  useEffect(() => setFocus(null), [location.pathname]);
+  useEffect(() => setFocus(announcedFor(location.pathname)), [location.pathname]);
   // 칸이 사라질 때 기다리던 물음을 그만둔다.
   useEffect(() => () => running.current?.abort(), []);
 
@@ -202,9 +234,9 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
       <p className="assistant-note">
         <small>자료는 데이터베이스에서 읽은 그대로이고, 설명은 AI 의 글입니다. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
       </p>
-      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다. 조치 화면이나 관계 지도 화면에서 물어 주세요.</p>}
+      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다. 변동 감지, 영향 범위, 조치, 관계 지도 화면에서 물어 주세요.</p>}
       {screen && !ready && (
-        <p data-testid="assistant-no-pack">{screen.needsPack ? "먼저 화면에서 Pack 을 고르세요." : `먼저 화면에서 ${screen.focus}를 여세요.`}</p>
+        <p data-testid="assistant-no-pack">{screen.needsPack ? "먼저 화면에서 Pack 을 고르세요." : `먼저 화면에서 ${screen.focus}${screen.focus === "변동" ? "을" : "를"} 여세요.`}</p>
       )}
       {screen && ready && (
         <>

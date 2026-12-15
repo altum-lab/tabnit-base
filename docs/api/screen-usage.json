@@ -130,6 +130,10 @@
       "label": "영향 범위",
       "calls": [
         {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
+        {
           "method": "GET",
           "path": "/api/v1/impact"
         },

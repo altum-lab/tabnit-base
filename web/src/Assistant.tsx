@@ -109,6 +109,20 @@ const SCREENS: Record<
       { id: "impact.usage", text: USAGE },
     ],
   },
+  // 수신함은 Pack 도 열어 둔 것도 없이 묻는다 (needs 가 none 이다): 묻는 사람의 알림을 읽는다. "이 알림"의 물음은 알림의 내용을
+  // 열어야 답한다 (열지 않았으면 서버가 무엇을 하면 되는지 알린다).
+  "/inbox": {
+    name: "inbox",
+    label: "수신함",
+    focus: "알림",
+    needs: "none",
+    examples: [
+      { id: "inbox.unread", text: "안 읽은 알림을 요약해 주세요" },
+      { id: "inbox.why", text: "이 알림은 왜 왔나요?" },
+      { id: "inbox.todo", text: "이 알림으로 내가 할 일은 무엇인가요?" },
+      { id: "inbox.usage", text: USAGE },
+    ],
+  },
   "/pack-definition": {
     name: "definition",
     label: "Pack 정의",
@@ -147,6 +161,7 @@ const SCREENS: Record<
   },
 };
 
+
 type Said =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string | null; answer: Event };
@@ -160,6 +175,9 @@ function linkOf(source: Fact): string {
     case "action":
     case "actions":
       return `/actions?${pack}`;
+    case "notifications":
+    case "notification":
+      return "/inbox";
     case "impactScope":
       return source.id ? `/impact?changeEventId=${encodeURIComponent(source.id)}` : "/impact";
     case "editions":
@@ -344,9 +362,10 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
                     <section aria-label="자료" className="assistant-facts">
                       <p>
                         <small>
-                          {one.answer.basis?.packId
-                            ? `자료 (읽은 그대로. Pack ${one.answer.basis.packId} ${one.answer.basis.packVersion ?? ""}`
-                            : "자료 (읽은 그대로. 사용 설명서"}
+                          {(one.answer.facts ?? []).every((fact) => fact.kind === "manual")
+                            ? "자료 (사용 설명서에서 읽은 그대로"
+                            : "자료 (데이터베이스에서 읽은 그대로"}
+                          {one.answer.basis?.packId ? `. Pack ${one.answer.basis.packId} ${one.answer.basis.packVersion ?? ""}` : ""}
                           {one.answer.basis?.asOf ? `, 조회 시점 ${one.answer.basis.asOf}` : ""})
                         </small>
                       </p>

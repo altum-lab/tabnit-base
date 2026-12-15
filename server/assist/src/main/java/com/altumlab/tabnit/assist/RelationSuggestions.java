@@ -52,7 +52,9 @@ public class RelationSuggestions {
     /**
      * 넣을 제안 하나.
      *
-     * @param evidenceEntityId 근거의 글이 있는 개체. 쌍의 한쪽이어야 한다
+     * @param evidenceEntityId 근거의 글이 있는 개체. 쌍의 한쪽이어야 한다. 붙여 넣은 글에서 찾은 것이면 null
+     * @param evidenceAttribute 근거의 글이 있는 속성. 근거의 개체가 없으면 이것도 null 이다 (둘 다 있거나 둘 다 없다)
+     * @param evidence 근거의 구절. 붙여 넣은 글에서 찾은 것은 이것만 남는다 (그 글은 저장하지 않는다)
      */
     public record New(String sourceEntityId, String targetEntityId, String evidenceEntityId, String evidenceAttribute,
             String evidence, BigDecimal confidence) {
@@ -62,6 +64,7 @@ public class RelationSuggestions {
      * 저장된 제안 하나.
      *
      * @param asOf 제안을 청한 조회 시점
+     * @param evidenceEntityId 근거의 글이 있는 개체. 붙여 넣은 글에서 찾은 것이면 null (그때는 속성도 null 이다)
      * @param editionId 확인했을 때 그 관계를 등록한 판. 그 밖에는 null
      */
     public record Suggestion(long id, String packId, String relationType, String sourceEntityId, String targetEntityId,
@@ -104,8 +107,8 @@ public class RelationSuggestions {
      * @param asOf 제안을 청한 조회 시점
      * @param at 청한 때. 밖에서 받는다
      * @return 넣은 수
-     * @throws IllegalArgumentException 청한 사람이 비었거나, 쌍의 양 끝이 같거나, 근거의 개체가 쌍의 한쪽이 아닐 때.
-     *         그때는 아무것도 넣지 않는다
+     * @throws IllegalArgumentException 청한 사람이 비었거나, 쌍의 양 끝이 같거나, 근거의 개체가 쌍의 한쪽이 아니거나,
+     *         근거의 개체와 속성 가운데 하나만 있을 때. 그때는 아무것도 넣지 않는다
      */
     public int add(String packId, String relationType, LocalDate asOf, List<New> suggestions, String modelName, String by,
             Instant at) {
@@ -115,7 +118,11 @@ public class RelationSuggestions {
             if (one.sourceEntityId().equals(one.targetEntityId())) {
                 throw new IllegalArgumentException("쌍의 양 끝이 같은 개체입니다: " + one.sourceEntityId());
             }
-            if (!one.evidenceEntityId().equals(one.sourceEntityId()) && !one.evidenceEntityId().equals(one.targetEntityId())) {
+            if ((one.evidenceEntityId() == null) != (one.evidenceAttribute() == null)) {
+                throw new IllegalArgumentException("근거의 개체와 속성은 둘 다 있거나 둘 다 없어야 합니다: " + one.sourceEntityId());
+            }
+            if (one.evidenceEntityId() != null && !one.evidenceEntityId().equals(one.sourceEntityId())
+                    && !one.evidenceEntityId().equals(one.targetEntityId())) {
                 throw new IllegalArgumentException("근거의 개체가 쌍의 한쪽이 아닙니다: " + one.evidenceEntityId());
             }
         }

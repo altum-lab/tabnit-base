@@ -124,7 +124,7 @@ test("조치 화면에서 물음의 보기를 누르면 화면과 Pack 과 열�
   });
 
   // 다른 화면으로 옮겨도 칸과 대화는 그대로이고, 아직 답하지 않는 화면이라고 알린다.
-  await page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "용어 사전" }).click();
+  await page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "대시보드" }).click();
   await expect(panel.getByTestId("assistant-unsupported")).toBeVisible();
   await panel.getByRole("button", { name: "닫기" }).click();
   await expect(page.getByTestId("assistant")).toHaveCount(0);
@@ -273,4 +273,44 @@ test("영향 범위 화면에서는 보고 있는 변동을, 변동 감지 화�
   await panel.getByRole("list", { name: "물음의 보기" }).getByRole("button", { name: "최근에 들어온 판에서 무엇이 바뀌었나요?" }).click();
   await expect(panel.getByTestId("assistant-fact").getByRole("link", { name: "판: 지어낸 입력 자료 2판" })).toHaveAttribute("href", `/changes?packId=${PACK}`);
   expect(sent[1]).toEqual({ screen: "changes", packId: PACK, history: [], question: "최근에 들어온 판에서 무엇이 바뀌었나요?", questionId: "changes.recent" });
+});
+
+test("용어 사전과 Pack 정의 화면에서는 그 화면에서 고른 Pack 을 보낸다 (주소에 Pack 이 없어도)", async ({ context, page }) => {
+  await enabled(page);
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/assistant-answers", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: lines({
+        type: "answer",
+        facts: [{ kind: "ontology", id: null, packId: PACK, title: "온톨로지: 지어낸 Pack", refused: false, fields: [], lines: ["유형 지어낸 유형 (madeUpType)"] }],
+        text: "지어낸 설명입니다.",
+        textWithheld: false,
+        followUps: [],
+        basis: { packId: PACK, packVersion: "9.9.9", asOf: null },
+        cutShort: false,
+        modelName: "지어낸-모델",
+        notice: null,
+      }),
+    });
+  });
+  await login(context);
+  await page.goto("/glossary");
+  await page.getByLabel("Pack").selectOption(PACK);
+  await page.getByTestId("assistant-toggle").click();
+  const panel = page.getByTestId("assistant");
+  await expect(panel.getByTestId("assistant-context")).toHaveText(`용어 사전 화면 · Pack ${PACK}`);
+  await panel.getByRole("list", { name: "물음의 보기" }).getByRole("button", { name: "이 Pack 의 용어를 설명해 주세요" }).click();
+  await expect(panel.getByTestId("assistant-fact").getByRole("listitem")).toHaveText(["유형 지어낸 유형 (madeUpType)"]);
+  expect(sent[0]).toEqual({ screen: "glossary", packId: PACK, history: [], question: "이 Pack 의 용어를 설명해 주세요", questionId: "glossary.terms" });
+
+  // Pack 정의 화면으로 옮겨 Pack 을 고르면 그 Pack 으로 묻는다. 칸과 대화는 그대로다.
+  await page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "Pack 정의" }).click();
+  await page.getByLabel("Pack").first().selectOption(PACK);
+  await expect(panel.getByTestId("assistant-context")).toHaveText(`Pack 정의 화면 · Pack ${PACK}`);
+  await panel.getByRole("textbox", { name: "물음" }).fill("이 Pack 의 규칙을 알려 주세요");
+  await panel.getByRole("button", { name: "묻기" }).click();
+  await expect(panel.getByTestId("assistant-answer")).toHaveCount(2);
+  expect(sent[1]).toMatchObject({ screen: "definition", packId: PACK, question: "이 Pack 의 규칙을 알려 주세요" });
 });

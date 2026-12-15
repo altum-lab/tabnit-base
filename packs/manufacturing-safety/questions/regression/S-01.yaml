@@ -1,0 +1,5367 @@
+# 회귀 질문 (D4 3절 "회귀 질문"). "달라지지 않았는가"를 본다: 정답의 자리 (expect)는 고정할 때 엔진이 낸 답이다.
+# 대표가 확정한 정답이 아니다. 검증 질문의 수에 넣지 않는다.
+# 손으로 고치지 않는다. 뜻한 변경으로 답이 달라졌으면 bash verify/regression-fix.sh <Pack> --again 으로 다시 고정하고,
+# 달라진 것을 변경 검토에서 본다. 질문을 빼려면 그 항목을 지운다.
+
+scenario: S-01
+questions:
+- id: R-0001
+  kind: relations-as-of
+  title: 시점 조회 2025-12-31 공정설비 가-세정-01-E1
+  asOf: 2025-12-31
+  entity:
+    type: 공정설비
+    key: 가-세정-01-E1
+  expect:
+    relations: []
+- id: R-0002
+  kind: relations-as-of
+  title: 시점 조회 2026-01-01 공정설비 가-주입-01-E1
+  asOf: 2026-01-01
+  entity:
+    type: 공정설비
+    key: 가-주입-01-E1
+  expect:
+    relations:
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-주입-01
+      target:
+        type: 공정설비
+        key: 가-주입-01-E1
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0003
+  kind: relations-as-of
+  title: 시점 조회 2026-09-01 공정설비 나-노광-01-E2
+  asOf: 2026-09-01
+  entity:
+    type: 공정설비
+    key: 나-노광-01-E2
+  expect:
+    relations:
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 나-노광-01
+      target:
+        type: 공정설비
+        key: 나-노광-01-E2
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0004
+  kind: relations-as-of
+  title: 시점 조회 2026-09-30 공정설비 다-세정-01-E3
+  asOf: 2026-09-30
+  entity:
+    type: 공정설비
+    key: 다-세정-01-E3
+  expect:
+    relations:
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 다-세정-01
+      target:
+        type: 공정설비
+        key: 다-세정-01-E3
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0005
+  kind: attribute-values-as-of
+  title: 속성 값 2026-01-01 공정설비 가-세정-01-E1
+  asOf: 2026-01-01
+  entity:
+    type: 공정설비
+    key: 가-세정-01-E1
+  expect:
+    values:
+    - attribute: 설비상태
+      value: 운영
+      validFrom: 2026-01-01
+      validTo: null
+    - attribute: 설비종류
+      value: 습식 세정기
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0006
+  kind: attribute-values-as-of
+  title: 속성 값 2025-12-31 공정설비 나-노광-01-E2
+  asOf: 2025-12-31
+  entity:
+    type: 공정설비
+    key: 나-노광-01-E2
+  expect:
+    values: []
+- id: R-0007
+  kind: attribute-values-as-of
+  title: 속성 값 2026-10-14 대기배출구 EMI-다-02
+  asOf: 2026-10-14
+  entity:
+    type: 대기배출구
+    key: EMI-다-02
+  expect:
+    values:
+    - attribute: 배출구명칭
+      value: 다동 배출구 2
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0008
+  kind: attribute-values-as-of
+  title: 속성 값 2026-11-20 안전법규 REG-06
+  asOf: 2026-11-20
+  entity:
+    type: 안전법규
+    key: REG-06
+  expect:
+    values:
+    - attribute: 법규명칭
+      value: 사내 배출 관리 기준 제9조
+      validFrom: 2026-01-01
+      validTo: null
+    - attribute: 시행일자
+      value: 2025-01-01
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0009
+  kind: relation-map
+  title: 관계 지도 2026-01-01 공정설비 가-세정-01-E1 깊이 2
+  asOf: 2026-01-01
+  entity:
+    type: 공정설비
+    key: 가-세정-01-E1
+  depth: 2
+  expect:
+    nodes:
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E1
+      depth: 0
+    - entity:
+        type: 법정요건
+        key: REQ-05
+      depth: 1
+    - entity:
+        type: 제조공정
+        key: 가-세정-01
+      depth: 1
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E2
+      depth: 2
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E3
+      depth: 2
+    - entity:
+        type: 공정설비
+        key: 가-세정-03-E1
+      depth: 2
+    - entity:
+        type: 대기배출구
+        key: EMI-가-03
+      depth: 2
+    - entity:
+        type: 안전법규
+        key: REG-05
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1001
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1002
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1003
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1004
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1005
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1006
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1007
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-01
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-02
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-03
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-04
+      depth: 2
+    edges:
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 배기연결
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 대기배출구
+        key: EMI-가-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 공정설비
+        key: 가-세정-01-E1
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 공정설비
+        key: 가-세정-01-E2
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 공정설비
+        key: 가-세정-01-E3
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건부과
+      source:
+        type: 안전법규
+        key: REG-05
+      target:
+        type: 법정요건
+        key: REQ-05
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-05
+      target:
+        type: 공정설비
+        key: 가-세정-01-E1
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-05
+      target:
+        type: 공정설비
+        key: 가-세정-03-E1
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-05
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-05
+      target:
+        type: 화학물질
+        key: MAT-04
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1001
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1002
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1003
+      validFrom: 2026-01-01
+      validTo: 2026-10-01
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1004
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1005
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1006
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1007
+      validFrom: 2026-01-01
+      validTo: null
+    totalNodes: 19
+    truncated: false
+    reachedDepth: 2
+- id: R-0010
+  kind: relation-map
+  title: 관계 지도 2026-10-15 화학물질 MAT-04 깊이 3
+  asOf: 2026-10-15
+  entity:
+    type: 화학물질
+    key: MAT-04
+  depth: 3
+  expect:
+    nodes:
+    - entity:
+        type: 화학물질
+        key: MAT-04
+      depth: 0
+    - entity:
+        type: 물질안전자료
+        key: SDS-04
+      depth: 1
+    - entity:
+        type: 법정요건
+        key: REQ-01
+      depth: 1
+    - entity:
+        type: 법정요건
+        key: REQ-03
+      depth: 1
+    - entity:
+        type: 법정요건
+        key: REQ-05
+      depth: 1
+    - entity:
+        type: 제조공정
+        key: 가-세정-03
+      depth: 1
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E1
+      depth: 2
+    - entity:
+        type: 공정설비
+        key: 가-세정-03-E1
+      depth: 2
+    - entity:
+        type: 공정설비
+        key: 가-세정-03-E2
+      depth: 2
+    - entity:
+        type: 대기배출구
+        key: EMI-가-03
+      depth: 2
+    - entity:
+        type: 안전법규
+        key: REG-01
+      depth: 2
+    - entity:
+        type: 안전법규
+        key: REG-02
+      depth: 2
+    - entity:
+        type: 안전법규
+        key: REG-05
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1014
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1015
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1016
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1017
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1018
+      depth: 2
+    - entity:
+        type: 작업허가
+        key: PMT-0917-08
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-01
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-02
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-03
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-07
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-11
+      depth: 2
+    - entity:
+        type: 물질안전자료
+        key: SDS-01
+      depth: 3
+    - entity:
+        type: 물질안전자료
+        key: SDS-02
+      depth: 3
+    - entity:
+        type: 물질안전자료
+        key: SDS-03
+      depth: 3
+    - entity:
+        type: 물질안전자료
+        key: SDS-07
+      depth: 3
+    - entity:
+        type: 물질안전자료
+        key: SDS-11
+      depth: 3
+    - entity:
+        type: 법정요건
+        key: REQ-02
+      depth: 3
+    - entity:
+        type: 법정요건
+        key: REQ-04
+      depth: 3
+    - entity:
+        type: 법정요건
+        key: REQ-06
+      depth: 3
+    - entity:
+        type: 법정요건
+        key: REQ-07
+      depth: 3
+    - entity:
+        type: 안전사고
+        key: INC-2023-077
+      depth: 3
+    - entity:
+        type: 안전사고
+        key: INC-2024-031
+      depth: 3
+    - entity:
+        type: 안전사고
+        key: INC-2025-012
+      depth: 3
+    - entity:
+        type: 안전사고
+        key: INC-2025-091
+      depth: 3
+    - entity:
+        type: 안전사고
+        key: INC-2025-117
+      depth: 3
+    - entity:
+        type: 약품보관소
+        key: STO-가-A
+      depth: 3
+    - entity:
+        type: 약품보관소
+        key: STO-나-B
+      depth: 3
+    - entity:
+        type: 약품보관소
+        key: STO-다-A
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 가-세정-01
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 가-세정-02
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 가-주입-01
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 가-확산-02
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 나-노광-01
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 나-세정-02
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 나-세정-03
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 다-노광-02
+      depth: 3
+    - entity:
+        type: 제조공정
+        key: 다-세정-01
+      depth: 3
+    edges:
+    - type: 물질보관
+      source:
+        type: 화학물질
+        key: MAT-01
+      target:
+        type: 약품보관소
+        key: STO-가-A
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질보관
+      source:
+        type: 화학물질
+        key: MAT-01
+      target:
+        type: 약품보관소
+        key: STO-나-B
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질보관
+      source:
+        type: 화학물질
+        key: MAT-01
+      target:
+        type: 약품보관소
+        key: STO-다-A
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질보관
+      source:
+        type: 화학물질
+        key: MAT-02
+      target:
+        type: 약품보관소
+        key: STO-가-A
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질보관
+      source:
+        type: 화학물질
+        key: MAT-02
+      target:
+        type: 약품보관소
+        key: STO-다-A
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질보관
+      source:
+        type: 화학물질
+        key: MAT-03
+      target:
+        type: 약품보관소
+        key: STO-가-A
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질보관
+      source:
+        type: 화학물질
+        key: MAT-03
+      target:
+        type: 약품보관소
+        key: STO-나-B
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-02
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 화학물질
+        key: MAT-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 화학물질
+        key: MAT-04
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-주입-01
+      target:
+        type: 화학물질
+        key: MAT-07
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-확산-02
+      target:
+        type: 화학물질
+        key: MAT-07
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 나-노광-01
+      target:
+        type: 화학물질
+        key: MAT-11
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 나-세정-02
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 나-세정-02
+      target:
+        type: 화학물질
+        key: MAT-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 나-세정-03
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 다-노광-02
+      target:
+        type: 화학물질
+        key: MAT-11
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 다-세정-01
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: 2026-11-20
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 다-세정-01
+      target:
+        type: 화학물질
+        key: MAT-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 배기연결
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 대기배출구
+        key: EMI-가-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 배기연결
+      source:
+        type: 제조공정
+        key: 가-세정-02
+      target:
+        type: 대기배출구
+        key: EMI-가-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 배기연결
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 대기배출구
+        key: EMI-가-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사고관련
+      source:
+        type: 안전사고
+        key: INC-2023-077
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사고관련
+      source:
+        type: 안전사고
+        key: INC-2024-031
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사고관련
+      source:
+        type: 안전사고
+        key: INC-2025-012
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사고관련
+      source:
+        type: 안전사고
+        key: INC-2025-091
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사고관련
+      source:
+        type: 안전사고
+        key: INC-2025-117
+      target:
+        type: 화학물질
+        key: MAT-07
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 공정설비
+        key: 가-세정-01-E1
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 공정설비
+        key: 가-세정-03-E1
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 공정설비
+        key: 가-세정-03-E2
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건부과
+      source:
+        type: 안전법규
+        key: REG-01
+      target:
+        type: 법정요건
+        key: REQ-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건부과
+      source:
+        type: 안전법규
+        key: REG-01
+      target:
+        type: 법정요건
+        key: REQ-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건부과
+      source:
+        type: 안전법규
+        key: REG-02
+      target:
+        type: 법정요건
+        key: REQ-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건부과
+      source:
+        type: 안전법규
+        key: REG-05
+      target:
+        type: 법정요건
+        key: REQ-05
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-01
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-01
+      target:
+        type: 화학물질
+        key: MAT-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-01
+      target:
+        type: 화학물질
+        key: MAT-04
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-01
+      target:
+        type: 화학물질
+        key: MAT-07
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 화학물질
+        key: MAT-07
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-03
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-03
+      target:
+        type: 화학물질
+        key: MAT-04
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-03
+      target:
+        type: 화학물질
+        key: MAT-11
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-04
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-04
+      target:
+        type: 화학물질
+        key: MAT-07
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-05
+      target:
+        type: 공정설비
+        key: 가-세정-01-E1
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-05
+      target:
+        type: 공정설비
+        key: 가-세정-03-E1
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-05
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-05
+      target:
+        type: 화학물질
+        key: MAT-04
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-06
+      target:
+        type: 약품보관소
+        key: STO-가-A
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-06
+      target:
+        type: 약품보관소
+        key: STO-나-B
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-06
+      target:
+        type: 약품보관소
+        key: STO-다-A
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-06
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-06
+      target:
+        type: 화학물질
+        key: MAT-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-06
+      target:
+        type: 화학물질
+        key: MAT-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-07
+      target:
+        type: 대기배출구
+        key: EMI-가-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-07
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1014
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1015
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1017
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1018
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 작업인원
+        key: W-1014
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 작업인원
+        key: W-1015
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 작업인원
+        key: W-1016
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 작업인원
+        key: W-1017
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-03
+      target:
+        type: 작업인원
+        key: W-1018
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 자료기술
+      source:
+        type: 화학물질
+        key: MAT-01
+      target:
+        type: 물질안전자료
+        key: SDS-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 자료기술
+      source:
+        type: 화학물질
+        key: MAT-02
+      target:
+        type: 물질안전자료
+        key: SDS-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 자료기술
+      source:
+        type: 화학물질
+        key: MAT-03
+      target:
+        type: 물질안전자료
+        key: SDS-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 자료기술
+      source:
+        type: 화학물질
+        key: MAT-04
+      target:
+        type: 물질안전자료
+        key: SDS-04
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 자료기술
+      source:
+        type: 화학물질
+        key: MAT-07
+      target:
+        type: 물질안전자료
+        key: SDS-07
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 자료기술
+      source:
+        type: 화학물질
+        key: MAT-11
+      target:
+        type: 물질안전자료
+        key: SDS-11
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 허가대상
+      source:
+        type: 작업허가
+        key: PMT-0917-08
+      target:
+        type: 제조공정
+        key: 가-세정-03
+      validFrom: 2026-01-01
+      validTo: null
+    totalNodes: 50
+    truncated: false
+    reachedDepth: 3
+- id: R-0011
+  kind: relation-map
+  title: 관계 지도 2026-10-20 작업인원 W-1002 깊이 2
+  asOf: 2026-10-20
+  entity:
+    type: 작업인원
+    key: W-1002
+  depth: 2
+  expect:
+    nodes:
+    - entity:
+        type: 작업인원
+        key: W-1002
+      depth: 0
+    - entity:
+        type: 법정요건
+        key: REQ-02
+      depth: 1
+    - entity:
+        type: 제조공정
+        key: 가-세정-01
+      depth: 1
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E1
+      depth: 2
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E2
+      depth: 2
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E3
+      depth: 2
+    - entity:
+        type: 대기배출구
+        key: EMI-가-03
+      depth: 2
+    - entity:
+        type: 안전법규
+        key: REG-01
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1001
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1003
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1004
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1005
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1006
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1007
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1009
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1010
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1011
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1013
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1014
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1015
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1017
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1018
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1019
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1021
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1022
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1023
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1025
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1026
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1027
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1029
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1030
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1031
+      depth: 2
+    - entity:
+        type: 작업인원
+        key: W-1033
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-01
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-02
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-03
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-07
+      depth: 2
+    - entity:
+        type: 화학물질
+        key: MAT-08
+      depth: 2
+    edges:
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 물질사용
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 화학물질
+        key: MAT-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 배기연결
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 대기배출구
+        key: EMI-가-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 공정설비
+        key: 가-세정-01-E1
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 공정설비
+        key: 가-세정-01-E2
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 설비구성
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 공정설비
+        key: 가-세정-01-E3
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건부과
+      source:
+        type: 안전법규
+        key: REG-01
+      target:
+        type: 법정요건
+        key: REQ-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 화학물질
+        key: MAT-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 화학물질
+        key: MAT-07
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 요건적용
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 화학물질
+        key: MAT-08
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1001
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1002
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1003
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1005
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1006
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1007
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1009
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1010
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1011
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1013
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1014
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1015
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1017
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1018
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1019
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1021
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1022
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1023
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1025
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1026
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1027
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1029
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1030
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1031
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 이행증빙
+      source:
+        type: 법정요건
+        key: REQ-02
+      target:
+        type: 작업인원
+        key: W-1033
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1001
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1002
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1004
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1005
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1006
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 인원배치
+      source:
+        type: 제조공정
+        key: 가-세정-01
+      target:
+        type: 작업인원
+        key: W-1007
+      validFrom: 2026-01-01
+      validTo: null
+    totalNodes: 38
+    truncated: false
+    reachedDepth: 2
+- id: R-0012
+  kind: changes
+  title: 변동 14단계
+  step: 14
+  expect:
+    changes: []
+- id: R-0013
+  kind: changes
+  title: 변동 23단계
+  step: 23
+  expect:
+    changes:
+    - itemKey:
+      - 나-세정-03
+      kind: CHANGED
+      changedValues:
+      - entity:
+          type: 제조공정
+          key: 나-세정-03
+        attribute: 공정상태
+        before: 계획
+        after: 운영
+- id: R-0014
+  kind: changes
+  title: 변동 19단계
+  step: 19
+  expect:
+    changes: []
+- id: R-0015
+  kind: changes
+  title: 변동 30단계
+  step: 30
+  expect:
+    changes:
+    - itemKey:
+      - 다-세정-02
+      kind: ADDED
+      changedValues:
+      - entity:
+          type: 제조공정
+          key: 다-세정-02
+        attribute: 공정구역
+        before: null
+        after: 세정
+      - entity:
+          type: 제조공정
+          key: 다-세정-02
+        attribute: 공정명칭
+        before: null
+        after: 신규 약액 세정
+      - entity:
+          type: 제조공정
+          key: 다-세정-02
+        attribute: 공정상태
+        before: null
+        after: 계획
+      - entity:
+          type: 제조공정
+          key: 다-세정-02
+        attribute: 소속동
+        before: null
+        after: 다동
+- id: R-0016
+  kind: impact
+  title: 영향 범위 21단계 SDS-01
+  change:
+    step: 21
+    itemKey:
+    - SDS-01
+  expect:
+    targets:
+    - entity:
+        type: 화학물질
+        key: MAT-01
+      depth: 1
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+    - entity:
+        type: 법정요건
+        key: REQ-01
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-01
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 법정요건
+        key: REQ-02
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-02
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 법정요건
+        key: REQ-03
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-03
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 법정요건
+        key: REQ-04
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-04
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 법정요건
+        key: REQ-05
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-05
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 법정요건
+        key: REQ-06
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-06
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 법정요건
+        key: REQ-07
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-07
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 약품보관소
+        key: STO-가-A
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질보관
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 약품보관소
+            key: STO-가-A
+    - entity:
+        type: 약품보관소
+        key: STO-나-B
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질보관
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 약품보관소
+            key: STO-나-B
+    - entity:
+        type: 약품보관소
+        key: STO-다-A
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질보관
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 약품보관소
+            key: STO-다-A
+    - entity:
+        type: 제조공정
+        key: 가-세정-01
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 제조공정
+        key: 가-세정-02
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 제조공정
+        key: 나-세정-02
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 제조공정
+        key: 나-세정-03
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 제조공정
+        key: 다-세정-01
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E1
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 공정설비
+            key: 가-세정-01-E1
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E2
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 공정설비
+            key: 가-세정-01-E2
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E3
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 공정설비
+            key: 가-세정-01-E3
+    - entity:
+        type: 공정설비
+        key: 가-세정-02-E1
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 공정설비
+            key: 가-세정-02-E1
+    - entity:
+        type: 공정설비
+        key: 가-세정-02-E2
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 공정설비
+            key: 가-세정-02-E2
+    - entity:
+        type: 공정설비
+        key: 가-세정-02-E3
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 공정설비
+            key: 가-세정-02-E3
+    - entity:
+        type: 공정설비
+        key: 나-세정-02-E1
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 공정설비
+            key: 나-세정-02-E1
+    - entity:
+        type: 공정설비
+        key: 나-세정-02-E2
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 공정설비
+            key: 나-세정-02-E2
+    - entity:
+        type: 공정설비
+        key: 나-세정-02-E3
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 공정설비
+            key: 나-세정-02-E3
+    - entity:
+        type: 공정설비
+        key: 나-세정-03-E1
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 공정설비
+            key: 나-세정-03-E1
+    - entity:
+        type: 공정설비
+        key: 나-세정-03-E2
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 공정설비
+            key: 나-세정-03-E2
+    - entity:
+        type: 공정설비
+        key: 나-세정-03-E3
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 공정설비
+            key: 나-세정-03-E3
+    - entity:
+        type: 공정설비
+        key: 나-세정-03-E4
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-03
+          target:
+            type: 공정설비
+            key: 나-세정-03-E4
+    - entity:
+        type: 공정설비
+        key: 다-세정-01-E1
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 공정설비
+            key: 다-세정-01-E1
+    - entity:
+        type: 공정설비
+        key: 다-세정-01-E2
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 공정설비
+            key: 다-세정-01-E2
+    - entity:
+        type: 공정설비
+        key: 다-세정-01-E3
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 공정설비
+            key: 다-세정-01-E3
+    - entity:
+        type: 작업인원
+        key: W-1001
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1001
+    - entity:
+        type: 작업인원
+        key: W-1002
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1002
+    - entity:
+        type: 작업인원
+        key: W-1003
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1003
+    - entity:
+        type: 작업인원
+        key: W-1004
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1004
+    - entity:
+        type: 작업인원
+        key: W-1005
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1005
+    - entity:
+        type: 작업인원
+        key: W-1006
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1006
+    - entity:
+        type: 작업인원
+        key: W-1007
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1007
+    - entity:
+        type: 작업인원
+        key: W-1008
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 작업인원
+            key: W-1008
+    - entity:
+        type: 작업인원
+        key: W-1009
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 작업인원
+            key: W-1009
+    - entity:
+        type: 작업인원
+        key: W-1010
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 작업인원
+            key: W-1010
+    - entity:
+        type: 작업인원
+        key: W-1011
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 작업인원
+            key: W-1011
+    - entity:
+        type: 작업인원
+        key: W-1012
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 작업인원
+            key: W-1012
+    - entity:
+        type: 작업인원
+        key: W-1013
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-02
+          target:
+            type: 작업인원
+            key: W-1013
+    - entity:
+        type: 작업인원
+        key: W-1032
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1032
+    - entity:
+        type: 작업인원
+        key: W-1033
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1033
+    - entity:
+        type: 작업인원
+        key: W-1034
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1034
+    - entity:
+        type: 작업인원
+        key: W-1035
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1035
+    - entity:
+        type: 작업인원
+        key: W-1036
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1036
+    - entity:
+        type: 작업인원
+        key: W-1037
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1037
+    - entity:
+        type: 작업인원
+        key: W-1052
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 작업인원
+            key: W-1052
+    - entity:
+        type: 작업인원
+        key: W-1053
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 작업인원
+            key: W-1053
+    - entity:
+        type: 작업인원
+        key: W-1054
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 작업인원
+            key: W-1054
+    - entity:
+        type: 작업인원
+        key: W-1055
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 작업인원
+            key: W-1055
+    - entity:
+        type: 작업인원
+        key: W-1056
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-01
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-01
+          target:
+            type: 물질안전자료
+            key: SDS-01
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 화학물질
+            key: MAT-01
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 다-세정-01
+          target:
+            type: 작업인원
+            key: W-1056
+    countsByType:
+      공정설비: 16
+      법정요건: 7
+      약품보관소: 3
+      작업인원: 24
+      제조공정: 5
+      화학물질: 1
+    countsByDepth:
+      1: 1
+      2: 15
+      3: 40
+    truncated: false
+- id: R-0017
+  kind: impact
+  title: 영향 범위 21단계 SDS-04
+  change:
+    step: 21
+    itemKey:
+    - SDS-04
+  expect:
+    targets:
+    - entity:
+        type: 화학물질
+        key: MAT-04
+      depth: 1
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+    - entity:
+        type: 법정요건
+        key: REQ-01
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-01
+          target:
+            type: 화학물질
+            key: MAT-04
+    - entity:
+        type: 법정요건
+        key: REQ-03
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-03
+          target:
+            type: 화학물질
+            key: MAT-04
+    - entity:
+        type: 법정요건
+        key: REQ-05
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-05
+          target:
+            type: 화학물질
+            key: MAT-04
+    - entity:
+        type: 제조공정
+        key: 가-세정-03
+      depth: 2
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 화학물질
+            key: MAT-04
+    - entity:
+        type: 공정설비
+        key: 가-세정-03-E1
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 화학물질
+            key: MAT-04
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 공정설비
+            key: 가-세정-03-E1
+    - entity:
+        type: 공정설비
+        key: 가-세정-03-E2
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 화학물질
+            key: MAT-04
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 공정설비
+            key: 가-세정-03-E2
+    - entity:
+        type: 작업인원
+        key: W-1014
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 화학물질
+            key: MAT-04
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 작업인원
+            key: W-1014
+    - entity:
+        type: 작업인원
+        key: W-1015
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 화학물질
+            key: MAT-04
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 작업인원
+            key: W-1015
+    - entity:
+        type: 작업인원
+        key: W-1016
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 화학물질
+            key: MAT-04
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 작업인원
+            key: W-1016
+    - entity:
+        type: 작업인원
+        key: W-1017
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 화학물질
+            key: MAT-04
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 작업인원
+            key: W-1017
+    - entity:
+        type: 작업인원
+        key: W-1018
+      depth: 3
+      path:
+        from:
+          type: 물질안전자료
+          key: SDS-04
+        asOf: 2026-09-02
+        relations:
+        - type: 자료기술
+          source:
+            type: 화학물질
+            key: MAT-04
+          target:
+            type: 물질안전자료
+            key: SDS-04
+        - type: 물질사용
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 화학물질
+            key: MAT-04
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-03
+          target:
+            type: 작업인원
+            key: W-1018
+    countsByType:
+      공정설비: 2
+      법정요건: 3
+      작업인원: 5
+      제조공정: 1
+      화학물질: 1
+    countsByDepth:
+      1: 1
+      2: 4
+      3: 7
+    truncated: false
+- id: R-0018
+  kind: impact
+  title: 영향 범위 22단계 W-1003
+  change:
+    step: 22
+    itemKey:
+    - W-1003
+  expect:
+    targets:
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E1
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 공정설비
+            key: 가-세정-01-E1
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E2
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 공정설비
+            key: 가-세정-01-E2
+    - entity:
+        type: 공정설비
+        key: 가-세정-01-E3
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 공정설비
+            key: 가-세정-01-E3
+    - entity:
+        type: 공정설비
+        key: 나-세정-02-E1
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 공정설비
+            key: 나-세정-02-E1
+    - entity:
+        type: 공정설비
+        key: 나-세정-02-E2
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 공정설비
+            key: 나-세정-02-E2
+    - entity:
+        type: 공정설비
+        key: 나-세정-02-E3
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 공정설비
+            key: 나-세정-02-E3
+    - entity:
+        type: 작업인원
+        key: W-1001
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1001
+    - entity:
+        type: 작업인원
+        key: W-1002
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1002
+    - entity:
+        type: 작업인원
+        key: W-1004
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1004
+    - entity:
+        type: 작업인원
+        key: W-1005
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1005
+    - entity:
+        type: 작업인원
+        key: W-1006
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1006
+    - entity:
+        type: 작업인원
+        key: W-1007
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 작업인원
+            key: W-1007
+    - entity:
+        type: 작업인원
+        key: W-1032
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1032
+    - entity:
+        type: 작업인원
+        key: W-1033
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1033
+    - entity:
+        type: 작업인원
+        key: W-1034
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1034
+    - entity:
+        type: 작업인원
+        key: W-1035
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1035
+    - entity:
+        type: 작업인원
+        key: W-1036
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1036
+    - entity:
+        type: 작업인원
+        key: W-1037
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 나-세정-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 나-세정-02
+          target:
+            type: 작업인원
+            key: W-1037
+    - entity:
+        type: 법정요건
+        key: REQ-05
+      depth: 2
+      path:
+        from:
+          type: 제조공정
+          key: 가-세정-01
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-세정-01
+          target:
+            type: 공정설비
+            key: 가-세정-01-E1
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-05
+          target:
+            type: 공정설비
+            key: 가-세정-01-E1
+    countsByType:
+      공정설비: 6
+      법정요건: 1
+      작업인원: 12
+    countsByDepth:
+      1: 18
+      2: 1
+    truncated: false
+- id: R-0019
+  kind: impact
+  title: 영향 범위 22단계 W-1024
+  change:
+    step: 22
+    itemKey:
+    - W-1024
+  expect:
+    targets:
+    - entity:
+        type: 공정설비
+        key: 가-확산-02-E1
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-확산-02
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-확산-02
+          target:
+            type: 공정설비
+            key: 가-확산-02-E1
+    - entity:
+        type: 공정설비
+        key: 가-확산-02-E2
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-확산-02
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-확산-02
+          target:
+            type: 공정설비
+            key: 가-확산-02-E2
+    - entity:
+        type: 작업인원
+        key: W-1025
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-확산-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-확산-02
+          target:
+            type: 작업인원
+            key: W-1025
+    - entity:
+        type: 작업인원
+        key: W-1026
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-확산-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-확산-02
+          target:
+            type: 작업인원
+            key: W-1026
+    - entity:
+        type: 작업인원
+        key: W-1027
+      depth: 1
+      path:
+        from:
+          type: 제조공정
+          key: 가-확산-02
+        asOf: 2026-10-01
+        relations:
+        - type: 인원배치
+          source:
+            type: 제조공정
+            key: 가-확산-02
+          target:
+            type: 작업인원
+            key: W-1027
+    - entity:
+        type: 법정요건
+        key: REQ-04
+      depth: 2
+      path:
+        from:
+          type: 제조공정
+          key: 가-확산-02
+        asOf: 2026-10-01
+        relations:
+        - type: 설비구성
+          source:
+            type: 제조공정
+            key: 가-확산-02
+          target:
+            type: 공정설비
+            key: 가-확산-02-E1
+        - type: 요건적용
+          source:
+            type: 법정요건
+            key: REQ-04
+          target:
+            type: 공정설비
+            key: 가-확산-02-E1
+    countsByType:
+      공정설비: 2
+      법정요건: 1
+      작업인원: 3
+    countsByDepth:
+      1: 5
+      2: 1
+    truncated: false
+- id: R-0020
+  kind: actions
+  title: 조치 21단계 SDS-01
+  change:
+    step: 21
+    itemKey:
+    - SDS-01
+  expect:
+    actions:
+    - rule: '0004'
+      priority: 1
+      target:
+        type: 물질안전자료
+        key: SDS-01
+      dueDate: 2026-09-05
+      assignee: ms-chemical
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 가-세정-01-E1
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 가-세정-01-E2
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 가-세정-01-E3
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 가-세정-02-E1
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 가-세정-02-E2
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 가-세정-02-E3
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 나-세정-02-E1
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 나-세정-02-E2
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 나-세정-02-E3
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 다-세정-01-E1
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 다-세정-01-E2
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 다-세정-01-E3
+      dueDate: 2026-09-09
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0003'
+      priority: 2
+      target:
+        type: 약품보관소
+        key: STO-가-A
+      dueDate: 2026-09-09
+      assignee: ms-chemical
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0003'
+      priority: 2
+      target:
+        type: 약품보관소
+        key: STO-나-B
+      dueDate: 2026-09-09
+      assignee: ms-chemical
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0003'
+      priority: 2
+      target:
+        type: 약품보관소
+        key: STO-다-A
+      dueDate: 2026-09-09
+      assignee: ms-chemical
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1001
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1002
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1003
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1004
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1005
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1006
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1007
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1008
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1009
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1010
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1011
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1012
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1013
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1032
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1033
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1034
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1035
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1036
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1037
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1052
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1053
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1054
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1055
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1056
+      dueDate: 2026-09-16
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1001
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1002
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1003
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1004
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1005
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1006
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1007
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1008
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1009
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1010
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1011
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1012
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1013
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1032
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1033
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1034
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1035
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1036
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1037
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1052
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1053
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1054
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1055
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+    - rule: '0005'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1056
+      dueDate: 2026-10-02
+      assignee: ms-health
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-01
+        inputSource: safety-sheet
+        edition: 2
+- id: R-0021
+  kind: actions
+  title: 조치 24단계 나-세정-03-E1
+  change:
+    step: 24
+    itemKey:
+    - 나-세정-03-E1
+  expect:
+    actions: []
+- id: R-0022
+  kind: actions
+  title: 조치 27단계 SDS-06
+  change:
+    step: 27
+    itemKey:
+    - SDS-06
+  expect:
+    actions:
+    - rule: '0004'
+      priority: 1
+      target:
+        type: 물질안전자료
+        key: SDS-06
+      dueDate: 2026-11-23
+      assignee: ms-chemical
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 가-확산-02-E1
+      dueDate: 2026-11-27
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 가-확산-02-E2
+      dueDate: 2026-11-27
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 나-증착-01-E1
+      dueDate: 2026-11-27
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 공정설비
+        key: 나-증착-01-E2
+      dueDate: 2026-11-27
+      assignee: ms-facility
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1025
+      dueDate: 2026-12-04
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1026
+      dueDate: 2026-12-04
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1027
+      dueDate: 2026-12-04
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1039
+      dueDate: 2026-12-04
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1040
+      dueDate: 2026-12-04
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1041
+      dueDate: 2026-12-04
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 작업인원
+        key: W-1042
+      dueDate: 2026-12-04
+      assignee: ms-training
+      basis:
+        entity:
+          type: 물질안전자료
+          key: SDS-06
+        inputSource: safety-sheet
+        edition: 3

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, login, test } from "./fixtures";
+import { E2E_OTHER_USER, apiAs, expect, login, test } from "./fixtures";
 
 // N-03 수용 기준 (D2 AD-618, AD-622, AD-623): AI 도우미의 칸.
 //
@@ -400,4 +400,104 @@ test("용어 사전과 Pack 정의 화면에서는 그 화면에서 고른 Pack 
   await panel.getByRole("button", { name: "묻기" }).click();
   await expect(panel.getByTestId("assistant-answer")).toHaveCount(2);
   expect(sent[1]).toMatchObject({ screen: "definition", packId: PACK, question: "이 Pack 의 규칙을 알려 주세요" });
+});
+
+test("규칙 워크벤치에서는 고른 Pack 과 고치려고 연 규칙을, 문서 화면에서는 고른 Pack 과 연 문서와 목록의 조회 시점을 보낸다", async ({ context, page, baseURL }) => {
+  // 규칙 워크벤치는 서버가 적재해 둔 Pack 의 작업 사본으로 본다 (끝에 버린다). 문서 화면은 문서 통합이 켜진 것으로 답을 끼워 넣는다.
+  const WORKBENCH_PACK = "e2e-compare";
+  const DOC = `${PACK}|절차서|PR-01`;
+  const admin = await apiAs(baseURL, E2E_OTHER_USER);
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: WORKBENCH_PACK } });
+  const definition = await (await admin.get("/api/v1/pack-definition", { params: { packId: WORKBENCH_PACK } })).json();
+  const ruleNo = (definition.rules[0] as { ruleNo: string }).ruleNo;
+  await page.route("**/api/v1/session", async (route) => {
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), assistantEnabled: true, documentsEnabled: true } });
+  });
+  const revision = {
+    revisionNo: "1",
+    title: "지어낸 절차서",
+    validFrom: "2026-02-01",
+    status: "CONFIRMED",
+    storeKind: "VOLUME",
+    sha256: "0".repeat(64),
+    sizeBytes: 10,
+    mediaType: "text/plain",
+    fileName: "PR-01-1.txt",
+    registeredAt: "2026-02-01T00:00:00Z",
+    registeredBy: "e2e-officer",
+    confirmedAt: "2026-02-02T00:00:00Z",
+    confirmedBy: "e2e-officer",
+    editionId: `${PACK}|procedure-links|1`,
+    extraction: "DONE",
+    extractionReason: null,
+    fragmentCount: 0,
+    originalMissing: null as boolean | null,
+  };
+  const listed = { documentId: DOC, packId: PACK, documentType: "절차서", documentNo: "PR-01", title: "지어낸 절차서", effectiveRevision: revision, revisionCount: 1, linkCount: 0, stale: false };
+  await page.route("**/api/v1/documents?*", (route) =>
+    route.fulfill({ json: { packId: PACK, asOf: "2026-03-15", total: 1, offset: 0, limit: 20, documents: [listed] } }),
+  );
+  await page.route("**/api/v1/document?*", (route) =>
+    route.fulfill({
+      json: { asOf: "2026-03-15", document: listed, revisions: [{ ...revision, originalMissing: false }], links: [], stale: false, staleReasonTotal: 0, staleReasons: [] },
+    }),
+  );
+  await page.route("**/api/v1/document-fragments?*", (route) =>
+    route.fulfill({ json: { documentId: DOC, revisionNo: "1", total: 0, offset: 0, limit: 20, fragments: [] } }),
+  );
+  await page.route("**/api/v1/document-links?*", (route) =>
+    route.fulfill({ json: { documentId: DOC, revisionNo: "1", revisionStatus: "CONFIRMED", links: [] } }),
+  );
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/assistant-answers", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: lines({
+        type: "answer",
+        facts: [{ kind: "workbenchRule", id: ruleNo, packId: WORKBENCH_PACK, title: "규칙: 지어낸 규칙", refused: false, fields: [{ label: "어디의 것", value: "작업 사본" }], lines: [] }],
+        text: "지어낸 설명입니다.",
+        textWithheld: false,
+        followUps: [],
+        basis: { packId: WORKBENCH_PACK, packVersion: "9.9.9", asOf: null },
+        cutShort: false,
+        modelName: "지어낸-모델",
+        notice: null,
+      }),
+    });
+  });
+
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/rule-workbench");
+  const screen = page.getByRole("region", { name: "규칙 워크벤치" });
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(WORKBENCH_PACK);
+  await screen.getByRole("button", { name: "작업 사본 만들기" }).click();
+  await page.getByTestId("assistant-toggle").click();
+  const panel = page.getByTestId("assistant");
+  // 규칙을 열기 전에는 Pack 만 안다.
+  await expect(panel.getByTestId("assistant-context")).toHaveText(`규칙 워크벤치 화면 · Pack ${WORKBENCH_PACK}`);
+  await screen.getByRole("table", { name: "작업 사본의 규칙" }).locator(`tr[data-rule-no="${ruleNo}"]`).getByRole("button", { name: "고치기" }).click();
+  await expect(panel.getByTestId("assistant-context")).toHaveText(`규칙 워크벤치 화면 · Pack ${WORKBENCH_PACK} · 열어 둔 규칙 ${ruleNo}`);
+  await panel.getByRole("list", { name: "물음의 보기" }).getByRole("button", { name: "이 규칙은 언제 무엇을 만드나요?" }).click();
+  const fact = panel.getByTestId("assistant-fact");
+  await expect(fact.getByRole("link", { name: "규칙: 지어낸 규칙" })).toHaveAttribute("href", "/rule-workbench");
+  await expect(fact.getByRole("definition")).toHaveText(["작업 사본"]);
+  expect(sent[0]).toEqual({ screen: "workbench", packId: WORKBENCH_PACK, focusId: ruleNo, history: [], question: "이 규칙은 언제 무엇을 만드나요?", questionId: "workbench.rule" });
+
+  // 문서 화면으로 옮겨 Pack 을 고르고 문서를 열면 그 문서와 목록이 답한 조회 시점으로 묻는다. 칸과 대화는 그대로다.
+  await page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "문서", exact: true }).click();
+  await page.getByLabel("Pack", { exact: true }).first().selectOption(PACK);
+  await expect(panel.getByTestId("assistant-context")).toHaveText(`문서 화면 · Pack ${PACK}`);
+  await page.getByRole("button", { name: "PR-01 열기" }).click();
+  await expect(panel.getByTestId("assistant-context")).toHaveText(`문서 화면 · Pack ${PACK} · 열어 둔 문서 ${DOC} · 조회 시점 2026-03-15`);
+  await panel.getByRole("textbox", { name: "물음" }).fill("이 문서는 무엇을 다루나요?");
+  await panel.getByRole("button", { name: "묻기" }).click();
+  await expect(panel.getByTestId("assistant-answer")).toHaveCount(2);
+  expect(sent[1]).toMatchObject({ screen: "documents", packId: PACK, focusId: DOC, asOf: "2026-03-15", question: "이 문서는 무엇을 다루나요?" });
+
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: WORKBENCH_PACK } });
 });

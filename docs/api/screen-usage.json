@@ -358,6 +358,10 @@
       "label": "규칙 워크벤치",
       "calls": [
         {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
+        {
           "method": "GET",
           "path": "/api/v1/pack-definition"
         },
@@ -511,6 +515,10 @@
       "path": "/documents",
       "label": "문서",
       "calls": [
+        {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
         {
           "method": "GET",
           "path": "/api/v1/document"

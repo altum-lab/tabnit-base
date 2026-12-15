@@ -254,6 +254,18 @@
           "path": "/api/v1/relation-releases"
         },
         {
+          "method": "POST",
+          "path": "/api/v1/relation-suggestion-decisions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relation-suggestions"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/relation-suggestions"
+        },
+        {
           "method": "GET",
           "path": "/api/v1/relations"
         },

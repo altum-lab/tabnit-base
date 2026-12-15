@@ -121,31 +121,52 @@ record QuestionFile(String fileName, String scenarioId, String title, List<Step>
      * @throws QuestionFileException 읽지 못하거나, 다른 시나리오의 것이거나, 대조가 없을 때
      */
     static QuestionFile readChecks(Path path, String shownName, QuestionFile parent) {
+        return readCompanion(path, shownName, parent, "대조", "checks", "checks 가 비어 있습니다. 대조할 것이 없으면 파일을 두지 않습니다.");
+    }
+
+    /**
+     * 회귀 질문의 파일을 읽는다 (D4 3절 "회귀 질문"). 시나리오의 단계는 짝이 되는 질문 파일의 것이다: 같은 자료에 묻는다.
+     * 질문의 모양은 검증 질문과 같고, 정답의 자리 (expect)에는 고정한 기준 (엔진이 그때 낸 답)이 있다.
+     *
+     * @param shownName 문제를 알릴 때 적는 이름 (questions/ 기준 경로)
+     * @param parent 짝이 되는 질문 파일
+     * @throws QuestionFileException 읽지 못하거나, 다른 시나리오의 것이거나, 질문이 없을 때
+     */
+    static QuestionFile readRegression(Path path, String shownName, QuestionFile parent) {
+        return readCompanion(path, shownName, parent, "회귀 질문", "questions",
+                "questions 가 비어 있습니다. 고정한 회귀 질문이 없으면 파일을 두지 않습니다.");
+    }
+
+    /** 질문 파일과 짝이 되는 파일 (전수 대조, 회귀 질문)을 읽는다. 시나리오의 단계는 짝이 되는 질문 파일의 것이다. */
+    private static QuestionFile readCompanion(Path path, String shownName, QuestionFile parent, String what, String listKey,
+            String emptyMessage) {
         Object loaded;
         try {
             loaded = yaml().load(Files.readString(path, StandardCharsets.UTF_8));
         }
         catch (IOException e) {
             // 예외의 문구에는 파일의 전체 경로가 들어 있다: 밖으로 내보내는 문구에 담지 않는다.
-            throw new QuestionFileException(shownName + ": 대조 파일을 읽지 못했습니다. 파일이 있는지와 읽기 권한을 확인하세요. ("
+            throw new QuestionFileException(shownName + ": " + what + " 파일을 읽지 못했습니다. 파일이 있는지와 읽기 권한을 확인하세요. ("
                     + e.getClass().getSimpleName() + ")", e);
         }
         catch (RuntimeException e) {
-            throw new QuestionFileException(shownName + ": 대조 파일을 읽지 못했습니다. YAML 형식인지 확인하세요. (" + e.getMessage() + ")", e);
+            throw new QuestionFileException(shownName + ": " + what + " 파일을 읽지 못했습니다. YAML 형식인지 확인하세요. (" + e.getMessage()
+                    + ")", e);
         }
         if (!(loaded instanceof Map<?, ?> root)) {
-            throw new QuestionFileException(shownName + ": 대조 파일이 비었거나 형식이 틀렸습니다. scenario 와 checks 를 적으세요.");
+            throw new QuestionFileException(shownName + ": " + what + " 파일이 비었거나 형식이 틀렸습니다. scenario 와 " + listKey
+                    + " 를 적으세요.");
         }
         String scenarioId = text(root.get("scenario"), shownName, "scenario (시나리오의 번호)");
         if (!scenarioId.equals(parent.scenarioId())) {
-            throw new QuestionFileException(shownName + ": 시나리오 " + scenarioId + " 의 대조인데, 이름이 같은 질문 파일 "
+            throw new QuestionFileException(shownName + ": 시나리오 " + scenarioId + " 의 " + what + "인데, 이름이 같은 질문 파일 "
                     + parent.fileName() + " 은 시나리오 " + parent.scenarioId() + " 입니다. 같은 시나리오의 것이어야 합니다.");
         }
-        List<Question> checks = questions(list(root.get("checks"), shownName, "checks"), shownName, "대조");
-        if (checks.isEmpty()) {
-            throw new QuestionFileException(shownName + ": checks 가 비어 있습니다. 대조할 것이 없으면 파일을 두지 않습니다.");
+        List<Question> items = questions(list(root.get(listKey), shownName, listKey), shownName, what);
+        if (items.isEmpty()) {
+            throw new QuestionFileException(shownName + ": " + emptyMessage);
         }
-        return new QuestionFile(shownName, parent.scenarioId(), parent.title(), parent.steps(), List.copyOf(checks));
+        return new QuestionFile(shownName, parent.scenarioId(), parent.title(), parent.steps(), List.copyOf(items));
     }
 
     /**

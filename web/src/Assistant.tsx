@@ -29,6 +29,20 @@ function announcedFor(path: string): Focus | null {
   return announced.path === path ? announced.focus : null;
 }
 
+// Pack 을 주소에 두지 않는 화면 (Pack 정의, 용어 사전)이 고른 Pack 을 칸에 알린다. 열어 둔 것과 같이 주소와 함께 들어 둔다.
+export const ASSISTANT_PACK = "tabnit:assistant-pack";
+
+let announcedPack: { path: string; packId: string } = { path: "", packId: "" };
+
+function announcedPackFor(path: string): string {
+  return announcedPack.path === path ? announcedPack.packId : "";
+}
+
+export function announcePack(packId: string) {
+  announcedPack = { path: window.location.pathname, packId };
+  window.dispatchEvent(new CustomEvent<string>(ASSISTANT_PACK, { detail: packId }));
+}
+
 export function announceFocus(id: string | null, asOf?: string) {
   announced = { path: window.location.pathname, focus: id === null ? null : { id, ...(asOf ? { asOf } : {}) } };
   window.dispatchEvent(new CustomEvent<Focus | null>(ASSISTANT_FOCUS, { detail: id === null ? null : { id, ...(asOf ? { asOf } : {}) } }));
@@ -73,6 +87,27 @@ const SCREENS: Record<
       { id: "impact.actions", text: "이 변동으로 어떤 조치가 생겼나요?" },
     ],
   },
+  "/pack-definition": {
+    name: "definition",
+    label: "Pack 정의",
+    focus: "Pack",
+    needsPack: true,
+    examples: [
+      { id: "definition.overview", text: "이 Pack 은 무엇을 다루나요?" },
+      { id: "definition.types", text: "이 Pack 의 유형과 관계는 무슨 뜻인가요?" },
+      { id: "definition.inputs", text: "입력 자료는 어떤 파일을 받나요?" },
+    ],
+  },
+  "/glossary": {
+    name: "glossary",
+    label: "용어 사전",
+    focus: "Pack",
+    needsPack: true,
+    examples: [
+      { id: "glossary.terms", text: "이 Pack 의 용어를 설명해 주세요" },
+      { id: "glossary.rules", text: "이 Pack 에는 어떤 규칙이 있나요?" },
+    ],
+  },
   "/relations": {
     name: "relations",
     label: "관계 지도",
@@ -107,6 +142,8 @@ function linkOf(source: Fact): string {
     case "changeEvents":
       return `/changes?${pack}`;
     case "entities":
+    case "rules":
+    case "inputSources":
     case "ontology":
       return `/pack-definition?${pack}`;
     case "entityAttributes":
@@ -122,7 +159,9 @@ function linkOf(source: Fact): string {
 export function Assistant({ open, onClose }: { open: boolean; onClose: () => void }) {
   const location = useLocation();
   const screen = SCREENS[location.pathname] ?? null;
-  const packId = new URLSearchParams(location.search).get("packId") ?? "";
+  // 고른 Pack: 주소에 있으면 그것, 없으면 그 화면이 알린 것.
+  const [told, setTold] = useState(() => announcedPackFor(location.pathname));
+  const packId = new URLSearchParams(location.search).get("packId") ?? told;
   const [focus, setFocus] = useState<Focus | null>(() => announcedFor(location.pathname));
   const [said, setSaid] = useState<Said[]>([]);
   const [draft, setDraft] = useState("");
@@ -136,6 +175,12 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
   }, []);
   // 다른 화면으로 옮기면 열어 둔 것은 그 화면의 것이 아니다. 대화는 이어진다.
   useEffect(() => setFocus(announcedFor(location.pathname)), [location.pathname]);
+  useEffect(() => {
+    const heard = (event: globalThis.Event) => setTold((event as CustomEvent<string>).detail);
+    window.addEventListener(ASSISTANT_PACK, heard);
+    return () => window.removeEventListener(ASSISTANT_PACK, heard);
+  }, []);
+  useEffect(() => setTold(announcedPackFor(location.pathname)), [location.pathname]);
   // 칸이 사라질 때 기다리던 물음을 그만둔다.
   useEffect(() => () => running.current?.abort(), []);
 
@@ -234,7 +279,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
       <p className="assistant-note">
         <small>자료는 데이터베이스에서 읽은 그대로이고, 설명은 AI 의 글입니다. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
       </p>
-      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다. 변동 감지, 영향 범위, 조치, 관계 지도 화면에서 물어 주세요.</p>}
+      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다. 변동 감지, 영향 범위, 조치, 관계 지도, Pack 정의, 용어 사전 화면에서 물어 주세요.</p>}
       {screen && !ready && (
         <p data-testid="assistant-no-pack">{screen.needsPack ? "먼저 화면에서 Pack 을 고르세요." : `먼저 화면에서 ${screen.focus}${screen.focus === "변동" ? "을" : "를"} 여세요.`}</p>
       )}

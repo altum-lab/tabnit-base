@@ -1,3 +1,4 @@
+import { announcePack } from "../Assistant";
 import { useContext, useEffect, useRef, useState } from "react";
 import { api, type PackDefinition, type PackSummary } from "../api/client";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
@@ -89,6 +90,10 @@ function termsOf(definition: PackDefinition): Term[] {
 export function GlossaryPage() {
   const [packs, setPacks] = useState<Packs>({ kind: "loading" });
   const [packId, setPackId] = useState("");
+  // AI 도우미에게 고른 Pack 을 알린다 (이 화면은 Pack 을 주소에 두지 않는다).
+  useEffect(() => {
+    announcePack(packId);
+  }, [packId]);
   const [view, setView] = useState<View>({ kind: "idle" });
   const [query, setQuery] = useState("");
   // 늦게 온 답이 새 답을 덮지 않게 한다.

@@ -486,6 +486,90 @@ class AssistantApiTests {
 		assertThat(ASKED).hasSize(before);
 	}
 
+	private JsonNode read(String path, String... params) throws Exception {
+		org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request = get(path).with(OFFICER);
+		for (int i = 0; i < params.length; i += 2) {
+			request = request.param(params[i], params[i + 1]);
+		}
+		return JSON.readTree(this.mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse()
+			.getContentAsString(StandardCharsets.UTF_8));
+	}
+
+	private static String screenQuestion(String screen, String packId, String focusId, String question, String questionId) {
+		return JSON.createObjectNode().put("screen", screen).put("packId", packId).put("focusId", focusId).put("question", question)
+			.put("questionId", questionId).toString();
+	}
+
+	@Test
+	void 변동_감지와_영향_범위_화면의_정해진_물음은_판과_변동과_영향_범위를_화면의_조회와_같게_싣는다() throws Exception {
+		List<Action> actions = prepare("ast-change");
+		JsonNode editions = read("/api/v1/editions", "packId", "ast-change", "limit", "5");
+		JsonNode events = read("/api/v1/change-events", "packId", "ast-change", "limit", "20");
+
+		// 최근에 무엇이 바뀌었나: 판의 목록 → 가장 최근에 받은 판의 바뀐 항목.
+		reply("{\"content\":\"판의 설명입니다.\"}");
+		List<JsonNode> recent = ask(OFFICER, screenQuestion("changes", "ast-change", null, "최근에 무엇이 바뀌었나요?", "changes.recent"));
+		assertThat(recent).extracting(line -> line.path("tool").asString("")).containsExactly("list_editions", "get_edition", "");
+		JsonNode facts = recent.get(2).path("facts");
+		assertThat(facts).extracting(fact -> fact.path("kind").asString()).containsExactly("editions", "edition");
+		assertThat(fieldOf(facts.get(0), "전체의 수")).isEqualTo(editions.path("total").asString());
+		assertThat(facts.get(0).path("lines")).hasSize(editions.path("editions").size());
+		String latest = editions.path("editions").get(0).path("editionId").asString();
+		assertThat(facts.get(1).path("id").asString()).isEqualTo(latest);
+		// 판 하나의 카드: 변동마다 한 줄이 있고 그 변동 이벤트의 식별자가 적혀 있다 (화면의 조회의 차례 그대로).
+		JsonNode edition = read("/api/v1/edition", "editionId", latest);
+		assertThat(edition.path("changes")).isNotEmpty();
+		List<String> changeLines = new ArrayList<>();
+		facts.get(1).path("lines").forEach(line -> {
+			if (line.asString().startsWith("변동 ")) {
+				changeLines.add(line.asString());
+			}
+		});
+		assertThat(changeLines).hasSize(edition.path("changes").size());
+		for (int i = 0; i < changeLines.size(); i++) {
+			assertThat(changeLines.get(i)).endsWith("[" + edition.path("changes").get(i).path("changeEventId").asString() + "]");
+		}
+		assertThat(ASKED.get(0).has("tools")).isFalse();
+
+		// 어떤 변동에서 조치가 생겼나: 변동 이벤트의 목록. 처리되지 않은 변동: 이 Pack 에는 없다 (줄이 없는 카드).
+		reply("{\"content\":\"변동의 설명입니다.\"}");
+		List<JsonNode> listed = ask(OFFICER, screenQuestion("changes", "ast-change", null, "어떤 변동이 있나요?", "changes.events"));
+		assertThat(listed.get(listed.size() - 1).path("facts").get(0).path("lines")).hasSize(events.path("changes").size());
+		reply("{\"content\":\"처리되지 않은 변동은 자료에 없습니다.\"}");
+		List<JsonNode> failed = ask(OFFICER, screenQuestion("changes", "ast-change", null, "처리에 실패한 변동이 있나요?", "changes.failed"));
+		JsonNode unprocessed = failed.get(failed.size() - 1).path("facts").get(0);
+		assertThat(unprocessed.path("kind").asString()).isEqualTo("unprocessedChanges");
+		assertThat(unprocessed.path("lines")).hasSize(read("/api/v1/unprocessed-changes", "packId", "ast-change").path("changes").size());
+
+		// 영향 범위 화면: 열어 둔 변동 이벤트의 Pack 으로 묻는다 (Pack 을 보내지 않는다).
+		Action action = actions.stream().filter(one -> one.appliesTo() == com.altumlab.tabnit.pack.RuleSubject.IMPACT_TARGET).findFirst()
+			.orElseThrow();
+		JsonNode scope = read("/api/v1/impact-scopes", "changeEventId", action.changeEventId());
+		reply("{\"content\":\"영향 범위의 설명입니다.\"}");
+		List<JsonNode> scoped = ask(OFFICER, screenQuestion("impact", null, action.changeEventId(), "영향 대상은 어떤 길로 영향을 받나요?", "impact.scope"));
+		JsonNode scopeAnswer = scoped.get(scoped.size() - 1);
+		assertThat(scopeAnswer.path("basis").path("packId").asString()).isEqualTo("ast-change");
+		assertThat(fieldOf(scopeAnswer.path("facts").get(0), "영향 대상의 수")).isEqualTo(scope.path("total").asString());
+		assertThat(scopeAnswer.path("facts").get(0).path("lines")).hasSize(scope.path("targets").size());
+		reply("{\"content\":\"조치의 설명입니다.\"}");
+		List<JsonNode> made = ask(OFFICER, screenQuestion("impact", null, action.changeEventId(), "이 변동으로 어떤 조치가 생겼나요?", "impact.actions"));
+		assertThat(fieldOf(made.get(made.size() - 1).path("facts").get(0), "변동 이벤트로 거름")).isEqualTo(action.changeEventId());
+
+		// 없는 변동을 열어 둔 물음, 다른 Pack 이라고 한 물음은 묻기 전에 거부한다. 열어 둔 것이 없으면 Pack 이 없다.
+		int before = ASKED.size();
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(screenQuestion("impact", null, "없는 변동 5519", "물음", "impact.scope"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_MISMATCH"));
+		prepare("ast-change-other");
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(screenQuestion("impact", "ast-change-other", action.changeEventId(), "물음", "impact.scope")))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_MISMATCH"));
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(screenQuestion("impact", null, null, "물음", null))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("MISSING_PACK_ID"));
+		assertThat(ASKED).hasSize(before);
+	}
+
 	@Test
 	void 모델이_답하지_않으면_마지막_줄로_까닭을_알리고_틀린_물음은_묻기_전에_거부한다() throws Exception {
 		prepare("ast-down");

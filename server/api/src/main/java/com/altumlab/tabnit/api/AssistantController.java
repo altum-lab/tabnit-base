@@ -137,6 +137,9 @@ class AssistantController {
 	/** 답의 기준 (Pack 의 버전)을 읽는다. */
 	private final PacksController packs;
 
+	/** 열어 둔 변동 이벤트가 어느 Pack 의 것인지 본다 (영향 범위의 조회로). */
+	private final ActionsController actions;
+
 	/** 열어 둔 개체가 있는지와 어느 Pack 의 것인지 본다. */
 	private final com.altumlab.tabnit.core.EntityQuery entityQuery;
 
@@ -146,8 +149,10 @@ class AssistantController {
 	AssistantController(AssistantSlot slot, ObjectMapper json, Clock clock, ActionsController actions, ActionDecisionsController decisions,
 			ChangeEventsController changes, PacksController packs, com.altumlab.tabnit.rules.ActionRecords actionRecords,
 			EntitiesController entities, AttributeValuesController attributeValues, RelationsController relations,
-			RelationPathController relationPath, ImpactController impact, com.altumlab.tabnit.core.EntityQuery entityQuery) {
+			RelationPathController relationPath, ImpactController impact, com.altumlab.tabnit.core.EntityQuery entityQuery,
+			EditionsController editions, UnprocessedChangesController unprocessed) {
 		this.entityQuery = entityQuery;
+		this.actions = actions;
 		this.actionRecords = actionRecords;
 		this.slot = slot;
 		this.json = json;
@@ -227,6 +232,26 @@ class AssistantController {
 							return ontology;
 						}, AssistantController::ontologyCard));
 		byScreen.put("relations", graphTools);
+		// 변동 감지 화면: 판, 판 하나의 바뀐 항목, 변동 이벤트, 처리되지 않은 변동, 그 변동에서 나온 조치.
+		List<Tool> changeTools = new ArrayList<>(List.of(
+				new Tool(new AssistModel.ToolSpec("list_editions", "Pack 에 받아들인 판의 목록. 최근에 받은 것부터다 (순서는 서버가 정한 것이다)."
+						+ " 판마다 입력 자료, 판 번호, 적용일, 항목의 수, 변동의 수, 알림의 수가 있다.",
+						ordered("packId", "Pack 의 식별자", "offset", paging, "limit", limit), List.of("packId")), "판의 목록을 읽는 중", "editions",
+						null, a -> editions.list(a.get("packId"), a.get("offset"), a.get("limit")), AssistantController::editionsCard),
+				new Tool(new AssistModel.ToolSpec("get_edition", "판 하나에서 바뀐 항목: 추가, 변경, 삭제와 바뀐 속성 값의 앞뒤, 항목마다의 처리"
+						+ " 상태와 조치의 수, 그리고 그 판을 받을 때의 알림.", ordered("editionId", "판의 식별자"), List.of("editionId")),
+						"판을 읽는 중", "edition", "editionId", a -> editions.stored(a.get("editionId")), AssistantController::editionCard),
+				new Tool(new AssistModel.ToolSpec("list_unprocessed_changes", "Pack 의 처리되지 않은 변동 (실패, 대기): 어느 단계에서 왜 멈췄는가.",
+						ordered("packId", "Pack 의 식별자"), List.of("packId")), "처리되지 않은 변동을 읽는 중", "unprocessedChanges", null,
+						a -> unprocessed.list(a.get("packId")), AssistantController::unprocessedCard)));
+		changeTools.add(named(actionTools, "list_change_events"));
+		changeTools.add(named(actionTools, "list_actions"));
+		byScreen.put("changes", List.copyOf(changeTools));
+		// 영향 범위 화면: 변동 하나의 영향 범위와 그 조치, 그리고 지식그래프 (왜 닿았는지, 왜 닿지 않았는지를 관계로 본다).
+		List<Tool> impactTools = new ArrayList<>(List.of(named(actionTools, "get_impact_scope"), named(actionTools, "list_actions"),
+				named(actionTools, "get_rule"), named(actionTools, "list_change_events")));
+		impactTools.addAll(graphTools);
+		byScreen.put("impact", List.copyOf(impactTools));
 		this.tools = Map.copyOf(byScreen);
 		this.packs = packs;
 		// 정해진 물음마다 읽을 것과 차례. 모델이 고르지 않는다: 같은 물음이면 늘 같은 것을 읽는다.
@@ -265,10 +290,37 @@ class AssistantController {
 		Map<String, Map<String, Plan>> allPlans = new LinkedHashMap<>();
 		allPlans.put("actions", java.util.Collections.unmodifiableMap(plans));
 		allPlans.put("relations", java.util.Collections.unmodifiableMap(graphPlans));
+		// 변동 감지 화면: 열어 둔 것이 없다. Pack 으로 묻는다.
+		Map<String, Plan> changePlans = new LinkedHashMap<>();
+		changePlans.put("changes.recent", new Plan(false, (asked, loginId, read) -> {
+			JsonNode listed = read.apply("list_editions", ordered("packId", asked.packId(), "limit", "5"));
+			// 가장 최근에 받은 판 (목록의 처음)의 바뀐 항목을 읽는다.
+			if (listed != null && listed.path("editions").path(0).path("editionId").isString()) {
+				read.apply("get_edition", ordered("editionId", listed.path("editions").path(0).path("editionId").asString()));
+			}
+		}));
+		changePlans.put("changes.failed",
+				new Plan(false, (asked, loginId, read) -> read.apply("list_unprocessed_changes", ordered("packId", asked.packId()))));
+		changePlans.put("changes.events", new Plan(false,
+				(asked, loginId, read) -> read.apply("list_change_events", ordered("packId", asked.packId(), "limit", "20"))));
+		allPlans.put("changes", java.util.Collections.unmodifiableMap(changePlans));
+		// 영향 범위 화면: 열어 둔 것은 변동 이벤트다.
+		Map<String, Plan> impactPlans = new LinkedHashMap<>();
+		impactPlans.put("impact.scope", new Plan(true,
+				(asked, loginId, read) -> read.apply("get_impact_scope", ordered("changeEventId", asked.focusId()))));
+		impactPlans.put("impact.actions", new Plan(true, (asked, loginId, read) -> read.apply("list_actions",
+				ordered("packId", asked.packId(), "changeEventId", asked.focusId(), "limit", "20"))));
+		allPlans.put("impact", java.util.Collections.unmodifiableMap(impactPlans));
 		this.plans = java.util.Collections.unmodifiableMap(allPlans);
-		this.screens = Map.of("relations", "관계 지도 화면: 개체 하나를 가운데 두고 조회 시점에 유효한 관계로 이어진 개체를 지도와 목록으로 보고, 두 개체"
+		this.screens = Map.of("changes", "변동 감지 화면: 입력 자료의 새 판을 올리고, 지난 판과 그 판에서 바뀐 항목 (변동), 처리되지 않은 변동을 보는"
+				+ " 화면이다.", "impact", "영향 범위 화면: 변동 이벤트 하나의 영향 범위 (엔진이 관계를 따라 계산한 영향 대상과 그 경로)를 보는 화면이다."
+				+ " 열어 둔 것은 변동 이벤트다.", "relations", "관계 지도 화면: 개체 하나를 가운데 두고 조회 시점에 유효한 관계로 이어진 개체를 지도와 목록으로 보고, 두 개체"
 				+ " 사이의 경로를 찾는 화면이다. 열어 둔 것은 가운데 개체다.", "actions", "조치 화면: 변동에서 규칙이 만든 조치 (해야 할 일)의 목록과, 조치 하나의 근거와 이력을 보고 확정, 완료, 반려를 하는"
 				+ " 화면이다.");
+	}
+
+	private static Tool named(List<Tool> tools, String name) {
+		return tools.stream().filter(tool -> tool.spec().name().equals(name)).findFirst().orElseThrow();
 	}
 
 	/**
@@ -318,6 +370,10 @@ class AssistantController {
 				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
 						"열어 둔 조치가 이 Pack 의 것이 아닙니다. 화면에서 조치를 다시 열고 물어 주세요.");
 			});
+		}
+		if (asked.focusId() != null && "impact".equals(asked.screen()) && !asked.packId().equals(packOfChange(asked.focusId()))) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
+					"열어 둔 변동이 없거나 이 Pack 의 것이 아닙니다. 화면에서 변동을 다시 열고 물어 주세요.");
 		}
 		if (asked.focusId() != null && "relations".equals(asked.screen())
 				&& !this.entityQuery.find(asked.focusId()).map(entity -> entity.packId().equals(asked.packId())).orElse(false)) {
@@ -736,6 +792,70 @@ class AssistantController {
 		return null;
 	}
 
+	private static Void editionsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "판의 목록 (최근에 받은 것부터)");
+		field(fact, "전체의 수", data.path("total"));
+		for (JsonNode edition : data.path("editions")) {
+			line(fact, edition.path("inputSourceLabel").asString("") + " " + edition.path("editionNo").asString("") + "판, 적용일 "
+					+ edition.path("effectiveDate").asString("") + ", 받은 때 " + edition.path("receivedAt").asString("") + ", 항목 "
+					+ edition.path("itemCount").asString("") + ", 변동 " + edition.path("changeCount").asString("") + ", 알림 "
+					+ edition.path("noticeCount").asString("") + " [" + edition.path("editionId").asString("") + "]");
+		}
+		return null;
+	}
+
+	/** 처리의 상태를 한 토막으로: 상태, 멈춘 단계와 까닭, 조치의 수. */
+	private static String processing(JsonNode processing) {
+		if (!processing.isObject()) {
+			return "";
+		}
+		return ", 처리 " + processing.path("status").asString("")
+				+ (processing.path("failedStage").isString() ? " (멈춘 단계 " + processing.path("failedStage").asString() + ", 까닭 "
+						+ processing.path("failureCode").asString("") + ")" : "")
+				+ ", 조치 " + processing.path("actionCount").asString("");
+	}
+
+	private static Void editionCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "판: " + data.path("inputSourceLabel").asString("") + " " + data.path("editionNo").asString("") + "판");
+		field(fact, "판의 식별자", data.path("editionId"));
+		field(fact, "적용일", data.path("effectiveDate"));
+		field(fact, "항목의 수", data.path("itemCount"));
+		for (JsonNode change : data.path("changes")) {
+			line(fact, "변동 " + change.path("kind").asString("") + ": " + change.path("itemKey").asString("") + " — "
+					+ entity(change.path("primaryEntity")) + processing(change.path("processing")) + " ["
+					+ change.path("changeEventId").asString("") + "]");
+			for (JsonNode value : change.path("changedValues")) {
+				boolean masked = value.path("masked").asBoolean(false);
+				line(fact, "　바뀐 값 " + value.path("attributeLabel").asString(value.path("attributeName").asString("")) + ": "
+						+ (masked ? "(가린 값)" : shown(value, "before") + " → " + shown(value, "after")));
+			}
+		}
+		for (JsonNode notice : data.path("notices")) {
+			line(fact, "알림 " + notice.path("code").asString("") + " (행 " + notice.path("rowNo").asString("") + "): "
+					+ (notice.path("masked").asBoolean(false) ? "(가린 값)" : notice.path("message").asString("")));
+		}
+		return null;
+	}
+
+	/** 바뀐 값의 한쪽: 보이는 꼴이 있으면 그것, 없으면 값. 값이 없으면 "(없음)". */
+	private static String shown(JsonNode value, String side) {
+		JsonNode display = value.path(side + "Display");
+		JsonNode raw = value.path(side);
+		return display.isString() ? display.asString() : raw.isString() ? raw.asString() : "(없음)";
+	}
+
+	private static Void unprocessedCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "처리되지 않은 변동");
+		field(fact, "Pack", data.path("packId"));
+		for (JsonNode change : data.path("changes")) {
+			line(fact, change.path("inputSourceLabel").asString("") + " " + change.path("editionNo").asString("") + "판, 적용일 "
+					+ change.path("effectiveDate").asString("") + ", " + change.path("kind").asString("") + " "
+					+ change.path("itemKey").asString("") + " — " + entity(change.path("primaryEntity"))
+					+ processing(change.path("processing")) + " [" + change.path("changeEventId").asString("") + "]");
+		}
+		return null;
+	}
+
 	private static Void ruleCard(JsonNode data, ObjectNode fact) {
 		fact.put("title", "규칙 " + data.path("ruleNo").asString("") + ": " + data.path("label").asString(""));
 		field(fact, "할 일", data.path("actionText"));
@@ -855,6 +975,16 @@ class AssistantController {
 		return instructions(asked, loginId, this.screens.get(asked.screen()));
 	}
 
+	/** 변동 이벤트의 Pack. 그 변동의 영향 범위의 조회가 답한 것이다 (묻는 사람의 권한으로). 없거나 볼 수 없으면 null. */
+	private String packOfChange(String changeEventId) {
+		try {
+			return AuditTrail.keeping(() -> this.actions.impactScope(changeEventId, null, "0", "1").packId());
+		}
+		catch (ApiProblemException e) {
+			return null;
+		}
+	}
+
 	/**
 	 * 물음을 확인한다. 틀리면 무엇이 틀렸는지 알린다.
 	 *
@@ -876,6 +1006,14 @@ class AssistantController {
 			packId = this.entityQuery.find(body.focusId()).map(com.altumlab.tabnit.core.EntityRef::packId)
 				.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
 						"열어 둔 개체가 없습니다. 화면에서 개체를 다시 열고 물어 주세요."));
+		}
+		if (packId == null && "impact".equals(body.screen()) && body.focusId() != null && !body.focusId().isBlank()) {
+			// 영향 범위 화면도 Pack 을 고르지 않는다: 열어 둔 변동 이벤트의 Pack 으로 묻는다.
+			packId = packOfChange(body.focusId());
+			if (packId == null) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
+						"열어 둔 변동이 없습니다. 화면에서 변동을 다시 열고 물어 주세요.");
+			}
 		}
 		if (packId == null) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",

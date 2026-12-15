@@ -32,7 +32,7 @@ import java.util.stream.Stream;
  * </ul>
  *
  * <p>검증 질문 ({@link VerifyMain})과 따로다: 읽는 폴더도 세는 수도 따로이고, 검증 질문과 합격 기준의 정답은 바꾸지 않는다.
- * 모델을 부르는 것은 만들기뿐이다. 모델의 글은 제목으로만 남고 기준에는 닿지 않는다.
+ * 모델을 부르는 것은 만들기뿐이다. 모델은 대상만 고른다: 모델의 글은 기준에도 제목에도 남지 않는다.
  */
 public final class RegressionMain {
 
@@ -294,15 +294,26 @@ public final class RegressionMain {
                             + catalog.steps().size() + ", 변동 " + catalog.changes().size());
                     if (catalog.entities().size() > RegressionProposals.MAX_LISTED
                             || catalog.changes().size() > RegressionProposals.MAX_LISTED) {
-                        // 뒤의 것은 모델이 고를 수 없다. 만드는 사람이 알게 한다.
-                        lines.add("  알림  개체와 변동은 앞의 " + RegressionProposals.MAX_LISTED + "개씩만 모델에 보냅니다: 그 뒤의 것은"
-                                + " 질문이 되지 않습니다.");
+                        // 보내지 않은 것은 모델이 고를 수 없다. 만드는 사람이 알게 한다.
+                        lines.add("  알림  개체와 변동은 목록에서 고르게 뽑은 " + RegressionProposals.MAX_LISTED + "개씩만 모델에 보냅니다:"
+                                + " 뽑히지 않은 것은 질문이 되지 않습니다.");
                     }
-                    RegressionProposals.Proposed proposed = RegressionProposals.read(
-                            chat.apply(RegressionProposals.system(), RegressionProposals.user(catalog, count)), catalog, count, fixed);
-                    proposed.dropped().forEach((reason, number) -> lines.add("  버림  " + reason + ": " + number + "건"));
+                    // 종류는 실행기가 정해 하나씩 청한다: 모델은 그 종류의 대상을 고른다.
+                    List<QuestionFile.Question> picked = new ArrayList<>();
+                    Map<String, Integer> dropped = new java.util.TreeMap<>(Evaluator.CODE_POINT_ORDER);
+                    for (Map.Entry<String, Integer> part : RegressionProposals.plan(catalog, count).entrySet()) {
+                        String kind = part.getKey();
+                        RegressionProposals.Proposed proposed = RegressionProposals.read(
+                                chat.apply(RegressionProposals.system(kind), RegressionProposals.user(catalog, part.getValue(), kind)),
+                                catalog, part.getValue(), fixed, kind, picked.size());
+                        lines.add("  " + Report.kindLabel(kind) + ": 청한 수 " + part.getValue() + ", 받은 물음 "
+                                + proposed.questions().size());
+                        proposed.dropped().forEach((reason, number) -> dropped.merge(reason, number, Integer::sum));
+                        picked.addAll(proposed.questions());
+                    }
+                    dropped.forEach((reason, number) -> lines.add("  버림  " + reason + ": " + number + "건"));
                     List<QuestionFile.Question> answered = new ArrayList<>();
-                    for (QuestionFile.Question question : proposed.questions()) {
+                    for (QuestionFile.Question question : picked) {
                         try {
                             QuestionFile.Question candidate = RegressionFile.withExpect(question,
                                     RegressionAnswers.expect(packId, http, question, steps));
@@ -403,7 +414,9 @@ public final class RegressionMain {
                     existing = read(target, "regression/" + parent.fileName(), parents).questions();
                 }
                 if (!again && Files.isRegularFile(candidate)) {
-                    added = read(candidate, "후보 " + parent.fileName(), parents).questions();
+                    // 후보에 적힌 제목은 쓰지 않는다: 제목은 물음에서 다시 만든다 (모델의 글이나 손으로 고친 글이 남지 않는다).
+                    added = read(candidate, "후보 " + parent.fileName(), parents).questions().stream()
+                        .map(RegressionProposals::retitled).toList();
                 }
             }
             catch (QuestionFileException e) {

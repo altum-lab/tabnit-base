@@ -54,4 +54,6 @@ ENV TABNIT_WEB_DIR=/app/web \
     TABNIT_PACKS_DIR=/app/packs
 USER 10001
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+# XML 을 읽는 코드가 밖의 DTD 와 스키마 (와 밖의 개체)를 읽지 않게 한다 (카드 M-21): 올린 원문 안의 XML 이 서버의 파일이나
+# 내부의 주소를 가리켜도 읽지 않는다. 원문을 읽는 코드가 먼저 막고, 이 옵션은 그 뒤에 남는 둘째 길이다.
+ENTRYPOINT ["java", "-Djavax.xml.accessExternalDTD=", "-Djavax.xml.accessExternalSchema=", "-jar", "/app/app.jar"]

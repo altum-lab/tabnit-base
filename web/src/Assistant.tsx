@@ -87,6 +87,17 @@ const SCREENS: Record<
       { id: "impact.actions", text: "이 변동으로 어떤 조치가 생겼나요?" },
     ],
   },
+  "/inbox": {
+    name: "inbox",
+    label: "수신함",
+    focus: "알림",
+    needsPack: false,
+    examples: [
+      { id: "inbox.unread", text: "안 읽은 알림을 요약해 주세요" },
+      { id: "inbox.why", text: "이 알림은 왜 왔나요?" },
+      { id: "inbox.todo", text: "이 알림으로 내가 할 일은 무엇인가요?" },
+    ],
+  },
   "/pack-definition": {
     name: "definition",
     label: "Pack 정의",
@@ -121,6 +132,9 @@ const SCREENS: Record<
   },
 };
 
+// Pack 도 열어 둔 것도 없이 묻는 화면: 수신함은 묻는 사람의 알림을 읽는다 ("이 알림"의 물음은 알림의 내용을 열어야 답한다).
+const ASKS_WITHOUT_PACK_OR_FOCUS: ReadonlySet<string> = new Set<ScreenName>(["inbox"]);
+
 type Said =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string | null; answer: Event };
@@ -129,11 +143,14 @@ type Status = { kind: "idle" } | { kind: "running"; reading: string[] } | { kind
 
 // 근거가 가리키는 화면으로 가는 길. 그 화면이 주소에서 읽는 값만 싣는다.
 function linkOf(source: Fact): string {
-  const pack = `packId=${encodeURIComponent(source.packId)}`;
+  const pack = `packId=${encodeURIComponent(source.packId ?? "")}`;
   switch (source.kind) {
     case "action":
     case "actions":
       return `/actions?${pack}`;
+    case "notifications":
+    case "notification":
+      return "/inbox";
     case "impactScope":
       return source.id ? `/impact?changeEventId=${encodeURIComponent(source.id)}` : "/impact";
     case "editions":
@@ -188,7 +205,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
     return null;
   }
   // 물을 수 있는가: Pack 을 고르는 화면이면 Pack 이, 아니면 열어 둔 것이 있어야 한다.
-  const ready = screen !== null && (screen.needsPack ? packId !== "" : focus !== null);
+  const ready = screen !== null && (ASKS_WITHOUT_PACK_OR_FOCUS.has(screen.name) || (screen.needsPack ? packId !== "" : focus !== null));
 
   async function ask(question: string, questionId?: QuestionId) {
     if (!screen || !ready || question.trim() === "" || status.kind === "running") {
@@ -316,7 +333,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
                     <section aria-label="자료" className="assistant-facts">
                       <p>
                         <small>
-                          자료 (데이터베이스에서 읽은 그대로. Pack {one.answer.basis?.packId} {one.answer.basis?.packVersion}
+                          자료 (데이터베이스에서 읽은 그대로{one.answer.basis?.packId ? `. Pack ${one.answer.basis.packId} ${one.answer.basis.packVersion ?? ""}` : ""}
                           {one.answer.basis?.asOf ? `, 조회 시점 ${one.answer.basis.asOf}` : ""})
                         </small>
                       </p>

@@ -21,6 +21,8 @@ WORKDIR /src/server
 COPY server/ ./
 # 앱에 싣는 제품의 API 규격과 화면마다 부르는 주소의 표 (api 의 빌드가 ../../docs/api 에서 읽는다. D2 AD-578).
 COPY docs/api/openapi.yaml docs/api/screen-usage.json /src/docs/api/
+# 앱에 싣는 사용 설명서 (api 의 빌드가 ../../docs/manual 에서 읽는다. AI 도우미가 이 글에서 찾아 답한다. D2 AD-630).
+COPY docs/manual/user-guide.md /src/docs/manual/
 RUN ./gradlew :api:bootJar --no-daemon -x test \
     && cp "$(ls api/build/libs/*.jar | grep -v -- '-plain\.jar$')" /app.jar
 

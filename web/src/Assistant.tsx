@@ -159,6 +159,32 @@ const SCREENS: Record<
       { id: "relations.usage", text: USAGE },
     ],
   },
+  // 규칙 워크벤치: 열어 둔 것은 고치려고 연 규칙이다. 검토의 물음은 규칙을 열지 않아도 묻는다.
+  "/rule-workbench": {
+    name: "workbench",
+    label: "규칙 워크벤치",
+    focus: "규칙",
+    needs: "pack",
+    examples: [
+      { id: "workbench.rule", text: "이 규칙은 언제 무엇을 만드나요?" },
+      { id: "workbench.actions", text: "이 규칙으로 지금까지 어떤 조치가 나왔나요?" },
+      { id: "workbench.review", text: "이 검토에서 무엇이 걸렸나요?" },
+      { id: "workbench.usage", text: USAGE },
+    ],
+  },
+  // 문서 (문서 통합을 켠 설치에만 있는 화면): 열어 둔 것은 상세를 연 문서다.
+  "/documents": {
+    name: "documents",
+    label: "문서",
+    focus: "문서",
+    needs: "pack",
+    examples: [
+      { id: "documents.about", text: "이 문서는 무엇을 다루나요?" },
+      { id: "documents.stale", text: "이 문서는 왜 낡았다고 나오나요?" },
+      { id: "documents.revisions", text: "개정 사이에 무엇이 달라졌나요?" },
+      { id: "documents.usage", text: USAGE },
+    ],
+  },
 };
 
 
@@ -199,6 +225,14 @@ function linkOf(source: Fact): string {
       return source.id ? `/relations?entityId=${encodeURIComponent(source.id)}` : "/relations";
     case "rule":
       return `/pack-definition?${pack}`;
+    case "workbenchRule":
+    case "ruleDraft":
+      return "/rule-workbench";
+    case "documents":
+    case "document":
+    case "documentFragments":
+    case "documentSearch":
+      return "/documents";
   }
 }
 
@@ -325,7 +359,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
       <p className="assistant-note">
         <small>자료는 데이터베이스와 사용 설명서에서 읽은 그대로이고, 설명은 AI 의 글입니다. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
       </p>
-      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다 (규칙 워크벤치, 데이터 계약, 수신함, 문서). 다른 화면에서 물어 주세요.</p>}
+      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다 (데이터 계약 화면). 다른 화면에서 물어 주세요.</p>}
       {screen && !ready && (
         <p data-testid="assistant-no-pack">{screen.needs === "pack" ? "먼저 화면에서 Pack 을 고르세요." : `먼저 화면에서 ${screen.focus}${screen.focus === "변동" ? "을" : "를"} 여세요.`}</p>
       )}

@@ -1,3 +1,4 @@
+import { announceFocus, announcePack } from "../Assistant";
 import { DraftOntology } from "./DraftOntology";
 import { OntologySuggestions } from "./OntologySuggestions";
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -129,6 +130,15 @@ export function RuleWorkbenchPage() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<PackRule | null>(null);
   const [editingExisting, setEditingExisting] = useState(false);
+  // AI 도우미에게 고른 Pack 과 고치려고 연 규칙을 알린다 (이 화면은 Pack 을 주소에 두지 않는다). "이 규칙"이 그것이다.
+  // 새로 적고 있는 규칙은 알리지 않는다: 저장하기 전에는 서버에 없다.
+  useEffect(() => {
+    announcePack(packId);
+  }, [packId]);
+  const editingRuleNo = editing && editingExisting ? editing.ruleNo : null;
+  useEffect(() => {
+    announceFocus(editingRuleNo);
+  }, [editingRuleNo]);
   const [checks, setChecks] = useState<RuleDraftChecks | null>(null);
   const [note, setNote] = useState("");
   const [comment, setComment] = useState("");

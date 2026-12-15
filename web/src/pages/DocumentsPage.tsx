@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { announceFocus, announcePack } from "../Assistant";
 import { api, type PackSummary } from "../api/client";
 import type { components } from "../api/schema";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
@@ -61,6 +62,14 @@ function Documents() {
   const applied = useRef({ asOf: "", query: "", staleOnly: false });
   // 목록이 마지막으로 답한 조회 시점. 글에서 찾기와 상세도 이 날로 본다 (목록을 다시 읽는 동안에도 그대로 둔다).
   const [answered, setAnswered] = useState("");
+  // AI 도우미에게 고른 Pack 과 상세를 연 문서를 알린다 (이 화면은 Pack 을 주소에 두지 않는다). "이 문서"가 그것이고,
+  // 목록이 답한 조회 시점으로 묻는다.
+  useEffect(() => {
+    announcePack(packId);
+  }, [packId]);
+  useEffect(() => {
+    announceFocus(selected, answered || undefined);
+  }, [selected, answered]);
   // 늦게 온 답이 새 답을 덮지 않게 한다.
   const latest = useRef(0);
   const latestSearch = useRef(0);

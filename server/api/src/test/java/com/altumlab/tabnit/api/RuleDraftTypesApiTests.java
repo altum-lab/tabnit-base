@@ -198,6 +198,19 @@ class RuleDraftTypesApiTests {
 		}
 	}
 
+	@Test
+	void 모델_자리가_꺼져_있으면_초안의_제안은_409_이고_손으로_더하는_것은_그대로_된다() throws Exception {
+		String packId = "rt-off";
+		PackCopies.load(this.dataSource, this.temp, packId, text -> text);
+		body(call("/api/v1/rule-drafts", Map.of("packId", packId)), AUTHOR);
+
+		// 기본 설정이다: 모델 자리를 켜지 않았다.
+		send(call("/api/v1/rule-draft-ontology-suggestions", Map.of("packId", packId, "text", "지어낸 업무의 글")), AUTHOR)
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code", is("DOCUMENT_MODEL_DISABLED")));
+		body(call("/api/v1/rule-draft-entity-types", Map.of("packId", packId, "name", "지어낸유형", "label", "지어낸 유형")), AUTHOR);
+	}
+
 	private MockHttpServletRequestBuilder call(String path, Map<String, Object> body) {
 		return post(path).contentType(MediaType.APPLICATION_JSON).content(this.json.writeValueAsString(body));
 	}

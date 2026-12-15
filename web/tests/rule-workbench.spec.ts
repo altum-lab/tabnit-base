@@ -370,3 +370,76 @@ test("작업 사본의 정의에 개체 유형과 관계 유형을 더하고, �
 
   await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
 });
+
+// 카드 N-07 (둘째 조각, 기능 7-6): AI 의 초안. 모델 자리가 꺼진 설치 (기본)에는 칸이 없다. 켠 설치에서는 서버가 준 초안과
+// 거른 줄을 그대로 보이고, 사람이 이름표를 고쳐 넣은 줄만 손으로 더하는 길로 작업 사본에 들어간다. 시험용 서버에는 모델이
+// 없어, 켜진 것과 초안의 답은 서버의 답에 끼워 넣는다 (초안을 만드는 것은 서버의 시험 RuleDraftSuggestionsApiTests 가 본다).
+test("AI 의 초안은 켠 설치에서만 보이고, 고쳐서 넣은 줄만 작업 사본에 들어간다", async ({ page, context, baseURL }) => {
+  const admin = await apiAs(baseURL, E2E_OTHER_USER);
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+  const definition = (await (await admin.get("/api/v1/pack-definition", { params: { packId: PACK_ID } })).json()) as {
+    entityTypes: { name: string }[];
+  };
+  const loaded = definition.entityTypes[0]!;
+
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/rule-workbench");
+  const screen = page.getByRole("region", { name: "규칙 워크벤치" });
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(PACK_ID);
+  await screen.getByRole("button", { name: "작업 사본 만들기" }).click();
+  const ontology = screen.getByRole("region", { name: "작업 사본의 정의" });
+  await expect(ontology).toHaveAttribute("data-changed", "false");
+  // 기본 설정: 모델 자리가 꺼져 있어 칸이 없다.
+  await expect(screen.getByTestId("ontology-suggestions")).toHaveCount(0);
+
+  // 모델 자리를 켠 설치.
+  await page.route("**/api/v1/session", async (route) => {
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), documentModelEnabled: true } });
+  });
+  let asked: { packId: string; text: string } | null = null;
+  await page.route("**/api/v1/rule-draft-ontology-suggestions", async (route) => {
+    asked = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        entityTypes: [{ name: "제안된유형", label: "제안된 유형", parents: [loaded.name] }],
+        relationTypes: [],
+        attributes: [{ name: "제안된속성", label: "제안된 속성", entityType: "제안된유형", valueFormat: "DATE" }],
+        skipped: [{ kind: "RELATION_TYPE", name: "틀린관계", reason: "출발이나 도착의 유형이 없습니다." }],
+      },
+    });
+  });
+  await page.reload();
+  await screen.getByRole("combobox", { name: "Pack", exact: true }).selectOption(PACK_ID);
+  const suggestions = screen.getByTestId("ontology-suggestions");
+  await suggestions.getByText("AI 에게 초안 청하기").click();
+  await suggestions.getByLabel("업무 자료의 글").fill("지어낸 업무의 글");
+  await suggestions.getByRole("button", { name: "초안 청하기" }).click();
+
+  const proposedTypes = suggestions.getByRole("table", { name: "제안된 개체 유형" });
+  await expect(proposedTypes.locator('tr[data-name="제안된유형"]')).toContainText(loaded.name);
+  await expect(suggestions.getByRole("list", { name: "거른 줄" })).toContainText("틀린관계");
+  await expect(suggestions.getByRole("list", { name: "거른 줄" })).toContainText("출발이나 도착의 유형이 없습니다.");
+  expect(asked).toEqual({ packId: PACK_ID, text: "지어낸 업무의 글" });
+  // 초안은 아직 작업 사본에 없다.
+  await expect(ontology).toHaveAttribute("data-changed", "false");
+
+  // 이름표를 고쳐 넣는다: 손으로 더하는 길로 들어가 서버가 준 상태가 보인다.
+  await suggestions.getByLabel("제안된 제안된유형 의 이름표").fill("사람이 고친 이름표");
+  await suggestions.getByRole("button", { name: "제안된유형 넣기" }).click();
+  await expect(proposedTypes.locator('tr[data-name="제안된유형"]').getByTestId("suggestion-added")).toHaveText("넣음");
+  await expect(ontology).toHaveAttribute("data-changed", "true");
+  await ontology.getByText("개체 유형의 이름표").click();
+  const added = ontology.getByRole("table", { name: "개체 유형의 이름표" }).locator('tr[data-name="제안된유형"]');
+  await expect(added).toHaveAttribute("data-state", "ADDED");
+  await expect(added.getByLabel("제안된유형 의 이름표")).toHaveValue("사람이 고친 이름표");
+  // 넣지 않은 속성은 작업 사본에 없다.
+  await expect(ontology.getByRole("table", { name: "작업 사본의 속성" }).locator('tr[data-name="제안된속성"]')).toHaveCount(0);
+
+  await page.unroute("**/api/v1/session");
+  await page.unroute("**/api/v1/rule-draft-ontology-suggestions");
+  await admin.post("/api/v1/rule-draft-discards", { data: { packId: PACK_ID } });
+});

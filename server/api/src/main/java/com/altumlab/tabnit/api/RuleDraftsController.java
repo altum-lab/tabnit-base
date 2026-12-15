@@ -51,7 +51,8 @@ class RuleDraftsController {
 			"/api/v1/rule-draft-shadow-evaluations", "/api/v1/rule-dsl-texts", "/api/v1/rule-dsl-rules",
 			"/api/v1/rule-drl-exports", "/api/v1/rule-draft-attributes", "/api/v1/rule-draft-labels",
 			"/api/v1/rule-draft-attribute-removals", "/api/v1/rule-draft-entity-types", "/api/v1/rule-draft-entity-type-removals",
-			"/api/v1/rule-draft-relation-types", "/api/v1/rule-draft-relation-type-removals" };
+			"/api/v1/rule-draft-relation-types", "/api/v1/rule-draft-relation-type-removals",
+			RuleDraftSuggestionsController.PATH };
 
 	/** 사전 점검에서 다시 평가하는 저장된 변동의 한도. 가장 최근의 것부터 이만큼이다. */
 	static final int MAX_REPLAYED = 500;
@@ -929,7 +930,8 @@ class RuleDraftsController {
 	}
 
 	/** pack 의 거부를 응답의 모양으로 바꾼다. */
-	private static <T> T guarded(Supplier<T> work) {
+	/** pack 이 거부한 것을 작업 사본의 주소들이 쓰는 오류로 바꾼다. 초안을 청하는 주소도 같은 것을 쓴다 (카드 N-07). */
+	static <T> T guarded(Supplier<T> work) {
 		try {
 			return work.get();
 		}

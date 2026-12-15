@@ -1,4 +1,5 @@
 import { DraftOntology } from "./DraftOntology";
+import { OntologySuggestions } from "./OntologySuggestions";
 import { type FormEvent, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   api,
@@ -720,6 +721,22 @@ export function RuleWorkbenchPage() {
                   send("/api/v1/rule-draft-relation-type-removals", { name }, `관계 유형 ${name} 을(를) 작업 사본의 정의에서 지웠습니다.`)
                 }
               />
+              {/* 온톨로지의 초안 (기능 7-6): 모델 자리를 켠 설치에서, 고칠 수 있는 작업 사본에만 보인다. */}
+              {editable && session?.documentModelEnabled && (
+                <OntologySuggestions
+                  packId={packId}
+                  busy={busy}
+                  onAddEntityType={(type) =>
+                    send("/api/v1/rule-draft-entity-types", type, `개체 유형 ${type.name} 을(를) 작업 사본의 정의에 더했습니다.`)
+                  }
+                  onAddRelationType={(relation) =>
+                    send("/api/v1/rule-draft-relation-types", relation, `관계 유형 ${relation.name} 을(를) 작업 사본의 정의에 더했습니다.`)
+                  }
+                  onAddAttribute={(attribute) =>
+                    send("/api/v1/rule-draft-attributes", attribute, `속성 ${attribute.name} 을(를) 작업 사본의 정의에 넣었습니다.`)
+                  }
+                />
+              )}
               <h3>바꾼 것의 기록</h3>
               {draft.changes.length === 0 ? (
                 <p data-testid="workbench-no-changes">아직 바꾼 것이 없습니다.</p>

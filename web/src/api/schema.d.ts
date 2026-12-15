@@ -1293,6 +1293,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rule-draft-ontology-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 업무 자료의 글을 보고 AI 가 개체 유형, 관계 유형, 속성의 초안을 제안한다
+         * @description Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다. 로그인한 사용자만 부른다 (토큰은 403). AI 기능의 7-6 (D2 AD-620, 카드 N-07). 모델 자리가 꺼져 있으면 (기본) 409 DOCUMENT_MODEL_DISABLED 이고 모델을 부르지 않는다. **제안은 작업 사본에 들어가지 않는다**: 답으로 돌려줄 뿐이고, 사람이 고르고 고친 것을 addRuleDraftEntityType, addRuleDraftRelationType, saveRuleDraftAttribute 로 넣는다. 작업 사본이 있어야 한다 (없으면 404 RULE_DRAFT_NOT_FOUND. 만든 뒤에 Pack 이 다시 적재된 낡은 작업 사본이면 409 RULE_DRAFT_PACK_CHANGED): 그 정의의 이름과 겹치는 줄, 없는 유형을 가리키는 줄, 받을 수 없는 이름의 줄은 그 줄만 까닭과 함께 거른다 (skipped). 모델에게는 작업 사본의 정의의 이름과 이름표, 준 글만 간다 (개체와 속성 값은 가지 않는다). **준 글은 보관하지 않고 기록과 감사 기록에 옮기지 않는다** (감사 기록에는 글의 길이와 받은 줄, 거른 줄의 수만 남는다). 모델이 답하지 않았거나 답을 초안으로 읽지 못하면 502 DOCUMENT_MODEL_UNAVAILABLE 이다. 같은 글에도 모델의 답은 달라질 수 있다
+         */
+        post: operations["suggestRuleDraftOntology"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rule-draft-labels": {
         parameters: {
             query?: never;
@@ -3771,6 +3791,38 @@ export interface components {
              * @enum {string|null}
              */
             impactDirection?: "SOURCE_TO_TARGET" | "TARGET_TO_SOURCE" | "BOTH" | "NONE" | null;
+        };
+        /** @description AI 가 제안한 온톨로지의 초안 (기능 7-6, 카드 N-07). 작업 사본에 들어간 것이 아니다. 줄의 차례는 모델의 답의 차례다 */
+        RuleDraftOntologySuggestion: {
+            entityTypes: {
+                name: string;
+                label: string;
+                parents: string[];
+            }[];
+            relationTypes: {
+                name: string;
+                label: string;
+                sourceType: string;
+                targetType: string;
+                /** @enum {string} */
+                impactDirection: "SOURCE_TO_TARGET" | "TARGET_TO_SOURCE" | "BOTH" | "NONE";
+            }[];
+            attributes: {
+                name: string;
+                label: string;
+                entityType: string;
+                /** @enum {string} */
+                valueFormat: "STRING" | "INTEGER" | "DECIMAL" | "DATE" | "BOOLEAN";
+            }[];
+            /** @description 거른 줄. 종류의 차례 (개체 유형, 관계 유형, 속성), 그 안에서 모델의 답의 차례다 */
+            skipped: {
+                /** @enum {string} */
+                kind: "ENTITY_TYPE" | "RELATION_TYPE" | "ATTRIBUTE";
+                /** @description 모델이 적은 이름. 읽지 못했으면 빈 글자 */
+                name: string;
+                /** @description 거른 까닭 */
+                reason: string;
+            }[];
         };
         /** @description 규칙의 작업 사본 (D2 AD-566). 정의의 변경도 함께 담는다 (D2 AD-582) */
         RuleDraft: {
@@ -8062,6 +8114,41 @@ export interface operations {
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
+        };
+    };
+    suggestRuleDraftOntology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    packId: string;
+                    /** @description 업무 자료의 글 (규정의 글, 표의 열 이름과 앞의 몇 줄 따위). 비었거나 20000자를 넘으면 400 (INVALID_SUGGESTION_MATERIAL) */
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 초안. 받을 것이 없으면 목록이 비어 있다 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDraftOntologySuggestion"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
         };
     };
     saveRuleDraftLabel: {

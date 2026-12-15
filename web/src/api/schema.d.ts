@@ -3335,10 +3335,10 @@ export interface components {
         /** @description AI 도우미에게 하는 물음 하나 */
         AssistantQuestion: {
             /**
-             * @description 묻는 화면. 조치, 관계 지도, 변동 감지, 영향 범위, Pack 정의 (definition), 용어 사전 화면이 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED)
+             * @description 묻는 화면. 조치, 관계 지도, 변동 감지, 영향 범위, Pack 정의 (definition), 용어 사전 화면이 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED). 규칙 워크벤치 (workbench)는 Pack 관리 권한이 있는 사람에게만 답한다 (없으면 403). 문서 (documents)는 문서 통합을 켠 설치에서만 답한다 (꺼져 있으면 404 DOCUMENTS_DISABLED)
              * @enum {string}
              */
-            screen: "actions" | "relations" | "changes" | "impact" | "definition" | "glossary";
+            screen: "actions" | "relations" | "changes" | "impact" | "definition" | "glossary" | "workbench" | "documents";
             /** @description 화면에서 고른 Pack. 관계 지도 화면과 영향 범위 화면은 Pack 을 고르지 않는다: 빼면 focusId 의 것 (개체, 변동 이벤트)의 Pack 으로 묻는다. 그 밖에는 있어야 한다 (없으면 400 MISSING_PACK_ID) */
             packId?: string | null;
             /**
@@ -3346,7 +3346,7 @@ export interface components {
              * @description 화면의 조회 시점. 없으면 뺀다
              */
             asOf?: string | null;
-            /** @description 그 화면에서 열어 둔 것의 식별자 (조치 화면이면 조치, 관계 지도 화면이면 가운데 개체, 영향 범위 화면이면 변동 이벤트). 없으면 뺀다 */
+            /** @description 그 화면에서 열어 둔 것의 식별자 (조치 화면이면 조치, 관계 지도 화면이면 가운데 개체, 영향 범위 화면이면 변동 이벤트). 없으면 뺀다. 규칙 워크벤치 화면이면 고치려고 연 규칙의 번호, 문서 화면이면 연 문서다 */
             focusId?: string | null;
             /** @description 앞의 대화. 서버는 저장하지 않는다 */
             history?: {
@@ -3356,10 +3356,10 @@ export interface components {
             }[];
             question: string;
             /**
-             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why, actions.due, relations.*, impact.* 은 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED)
+             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why, actions.due, relations.*, impact.* 은 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED). workbench.rule, workbench.actions, documents.* 도 focusId 가 있어야 한다
              * @enum {string|null}
              */
-            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | "changes.recent" | "changes.failed" | "changes.events" | "impact.scope" | "impact.actions" | "definition.overview" | "definition.types" | "definition.inputs" | "glossary.terms" | "glossary.rules" | null;
+            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | "changes.recent" | "changes.failed" | "changes.events" | "impact.scope" | "impact.actions" | "definition.overview" | "definition.types" | "definition.inputs" | "glossary.terms" | "glossary.rules" | "workbench.rule" | "workbench.actions" | "workbench.review" | "documents.about" | "documents.stale" | "documents.revisions" | null;
         };
         /** @description AI 도우미의 답의 한 줄. type 이 reading 이면 tool 과 label 이 있다 (무엇을 읽는 중인가). answer 면 facts, text, textWithheld, followUps, basis, cutShort, modelName, notice 가 있다. failed 면 code 와 message 가 있다 */
         AssistantEvent: {
@@ -3399,7 +3399,7 @@ export interface components {
         /** @description AI 도우미가 읽은 것 하나를 자료의 카드로 옮긴 것. 값과 차례는 조회가 준 그대로다 */
         AssistantFact: {
             /** @enum {string} */
-            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology" | "editions" | "edition" | "unprocessedChanges" | "rules" | "inputSources";
+            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology" | "editions" | "edition" | "unprocessedChanges" | "rules" | "inputSources" | "workbenchRule" | "ruleDraft" | "documents" | "document" | "documentFragments" | "documentSearch";
             /** @description 읽은 것의 식별자 (개체를 읽은 것이면 그 개체. 경로면 출발 개체). 목록을 읽은 것이면 null */
             id: string | null;
             packId: string;

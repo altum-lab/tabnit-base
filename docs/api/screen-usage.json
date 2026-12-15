@@ -280,6 +280,10 @@
       "label": "Pack 정의",
       "calls": [
         {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
+        {
           "method": "GET",
           "path": "/api/v1/pack-definition"
         },
@@ -431,6 +435,10 @@
       "path": "/glossary",
       "label": "용어 사전",
       "calls": [
+        {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
         {
           "method": "GET",
           "path": "/api/v1/pack-definition"

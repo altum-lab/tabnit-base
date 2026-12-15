@@ -571,6 +571,61 @@ class AssistantApiTests {
 	}
 
 	@Test
+	void Pack_정의와_용어_사전_화면의_정해진_물음은_Pack_의_정의를_화면의_조회와_같게_싣는다() throws Exception {
+		prepare("ast-pack");
+		JsonNode definition = read("/api/v1/pack-definition", "packId", "ast-pack");
+
+		// 이 Pack 은 무엇을 다루나: 온톨로지 → 규칙 → 입력 자료.
+		reply("{\"content\":\"Pack 의 설명입니다.\"}");
+		List<JsonNode> overview = ask(OFFICER, screenQuestion("definition", "ast-pack", null, "이 Pack 은 무엇을 다루나요?", "definition.overview"));
+		assertThat(overview).extracting(line -> line.path("tool").asString("")).containsExactly("get_ontology", "list_rules",
+				"list_input_sources", "");
+		JsonNode answer = overview.get(3);
+		JsonNode facts = answer.path("facts");
+		assertThat(facts).extracting(fact -> fact.path("kind").asString()).containsExactly("ontology", "rules", "inputSources");
+		assertThat(answer.path("basis").path("packVersion").asString()).isEqualTo(definition.path("packVersion").asString());
+		// 온톨로지의 카드: 유형, 관계 유형, 속성마다 한 줄. 정의가 준 수와 차례 그대로다.
+		assertThat(facts.get(0).path("lines")).hasSize(definition.path("entityTypes").size() + definition.path("relationTypes").size()
+				+ definition.path("attributes").size());
+		assertThat(facts.get(0).path("lines").get(0).asString()).contains("(" + definition.path("entityTypes").get(0).path("name").asString() + ")");
+		// 규칙의 카드: 규칙마다 한 줄, 정의의 차례 그대로.
+		assertThat(facts.get(1).path("lines")).hasSize(definition.path("rules").size());
+		for (int i = 0; i < definition.path("rules").size(); i++) {
+			assertThat(facts.get(1).path("lines").get(i).asString())
+				.startsWith("규칙 " + definition.path("rules").get(i).path("ruleNo").asString() + " ");
+		}
+		// 입력 자료의 카드: 입력 자료마다 머리 한 줄이 있다 (그 아래에 만드는 개체와 관계의 줄).
+		List<String> heads = new ArrayList<>();
+		facts.get(2).path("lines").forEach(line -> {
+			if (!line.asString().startsWith("　")) {
+				heads.add(line.asString());
+			}
+		});
+		assertThat(heads).hasSize(definition.path("inputSources").size());
+		for (int i = 0; i < heads.size(); i++) {
+			assertThat(heads.get(i)).contains("(" + definition.path("inputSources").get(i).path("inputSourceId").asString() + ")");
+		}
+		assertThat(ASKED.get(0).has("tools")).isFalse();
+
+		// 용어 사전: 온톨로지 하나. 같은 물음에는 같은 자료다.
+		reply("{\"content\":\"용어의 설명입니다.\"}");
+		List<JsonNode> terms = ask(OFFICER, screenQuestion("glossary", "ast-pack", null, "이 Pack 의 용어를 설명해 주세요", "glossary.terms"));
+		assertThat(terms.get(terms.size() - 1).path("facts").get(0)).isEqualTo(facts.get(0));
+		// 직접 적은 물음에서는 Pack 의 정의를 읽는 도구 넷을 모델이 고른다.
+		reply("{\"content\":\"읽지 않은 답\"}");
+		ask(OFFICER, screenQuestion("glossary", "ast-pack", null, "용어가 궁금합니다", null));
+		assertThat(ASKED.get(ASKED.size() - 1).path("tools").findValuesAsString("name")).containsExactly("get_ontology", "list_rules",
+				"get_rule", "list_input_sources");
+		// 다른 화면의 정해진 물음은 이 화면의 것이 아니다. Pack 이 없으면 묻지 못한다.
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(screenQuestion("glossary", "ast-pack", null, "물음", "definition.overview"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_QUESTION_UNKNOWN"));
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(screenQuestion("definition", null, null, "물음", "definition.types"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("MISSING_PACK_ID"));
+	}
+
+	@Test
 	void 모델이_답하지_않으면_마지막_줄로_까닭을_알리고_틀린_물음은_묻기_전에_거부한다() throws Exception {
 		prepare("ast-down");
 		modelStatus = 503;

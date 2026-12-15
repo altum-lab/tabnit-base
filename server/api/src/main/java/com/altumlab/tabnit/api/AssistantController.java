@@ -252,6 +252,31 @@ class AssistantController {
 				named(actionTools, "get_rule"), named(actionTools, "list_change_events")));
 		impactTools.addAll(graphTools);
 		byScreen.put("impact", List.copyOf(impactTools));
+		// Pack 정의 화면과 용어 사전 화면: Pack 의 정의 (온톨로지, 규칙, 입력 자료)를 읽는다.
+		List<Tool> packTools = List.of(named(graphTools, "get_ontology"),
+				new Tool(new AssistModel.ToolSpec("list_rules", "Pack 의 규칙의 목록: 번호, 이름, 켜져 있는가, 우선순위, 기한 (일), 누구에게, 할 일."
+						+ " 차례는 Pack 의 정의가 준 그대로다.", ordered("packId", "Pack 의 식별자"), List.of("packId")), "규칙의 목록을 읽는 중",
+						"rules", null, a -> {
+							PackDefinitionResponse definition = packs.definition(a.get("packId"));
+							Map<String, Object> rules = new LinkedHashMap<>();
+							rules.put("packId", definition.packId());
+							rules.put("packVersion", definition.packVersion());
+							rules.put("rules", definition.rules());
+							return rules;
+						}, AssistantController::rulesCard),
+				named(actionTools, "get_rule"),
+				new Tool(new AssistModel.ToolSpec("list_input_sources", "Pack 의 입력 자료의 목록: 어떤 파일 (형식, 꼭 있어야 하는 열, 항목의 키가"
+						+ " 되는 열)을 받아 어느 유형의 개체와 어느 관계를 만드는가.", ordered("packId", "Pack 의 식별자"), List.of("packId")),
+						"입력 자료를 읽는 중", "inputSources", null, a -> {
+							PackDefinitionResponse definition = packs.definition(a.get("packId"));
+							Map<String, Object> sources = new LinkedHashMap<>();
+							sources.put("packId", definition.packId());
+							sources.put("packVersion", definition.packVersion());
+							sources.put("inputSources", definition.inputSources());
+							return sources;
+						}, AssistantController::inputSourcesCard));
+		byScreen.put("definition", packTools);
+		byScreen.put("glossary", packTools);
 		this.tools = Map.copyOf(byScreen);
 		this.packs = packs;
 		// 정해진 물음마다 읽을 것과 차례. 모델이 고르지 않는다: 같은 물음이면 늘 같은 것을 읽는다.
@@ -311,12 +336,33 @@ class AssistantController {
 		impactPlans.put("impact.actions", new Plan(true, (asked, loginId, read) -> read.apply("list_actions",
 				ordered("packId", asked.packId(), "changeEventId", asked.focusId(), "limit", "20"))));
 		allPlans.put("impact", java.util.Collections.unmodifiableMap(impactPlans));
+		// Pack 정의 화면과 용어 사전 화면: 열어 둔 것이 없다. 고른 Pack 의 정의를 읽는다.
+		Map<String, Plan> definitionPlans = new LinkedHashMap<>();
+		definitionPlans.put("definition.overview", new Plan(false, (asked, loginId, read) -> {
+			read.apply("get_ontology", ordered("packId", asked.packId()));
+			read.apply("list_rules", ordered("packId", asked.packId()));
+			read.apply("list_input_sources", ordered("packId", asked.packId()));
+		}));
+		definitionPlans.put("definition.types",
+				new Plan(false, (asked, loginId, read) -> read.apply("get_ontology", ordered("packId", asked.packId()))));
+		definitionPlans.put("definition.inputs",
+				new Plan(false, (asked, loginId, read) -> read.apply("list_input_sources", ordered("packId", asked.packId()))));
+		allPlans.put("definition", java.util.Collections.unmodifiableMap(definitionPlans));
+		Map<String, Plan> glossaryPlans = new LinkedHashMap<>();
+		glossaryPlans.put("glossary.terms",
+				new Plan(false, (asked, loginId, read) -> read.apply("get_ontology", ordered("packId", asked.packId()))));
+		glossaryPlans.put("glossary.rules",
+				new Plan(false, (asked, loginId, read) -> read.apply("list_rules", ordered("packId", asked.packId()))));
+		allPlans.put("glossary", java.util.Collections.unmodifiableMap(glossaryPlans));
 		this.plans = java.util.Collections.unmodifiableMap(allPlans);
-		this.screens = Map.of("changes", "변동 감지 화면: 입력 자료의 새 판을 올리고, 지난 판과 그 판에서 바뀐 항목 (변동), 처리되지 않은 변동을 보는"
+		Map<String, String> described = new LinkedHashMap<>(Map.of("changes", "변동 감지 화면: 입력 자료의 새 판을 올리고, 지난 판과 그 판에서 바뀐 항목 (변동), 처리되지 않은 변동을 보는"
 				+ " 화면이다.", "impact", "영향 범위 화면: 변동 이벤트 하나의 영향 범위 (엔진이 관계를 따라 계산한 영향 대상과 그 경로)를 보는 화면이다."
 				+ " 열어 둔 것은 변동 이벤트다.", "relations", "관계 지도 화면: 개체 하나를 가운데 두고 조회 시점에 유효한 관계로 이어진 개체를 지도와 목록으로 보고, 두 개체"
 				+ " 사이의 경로를 찾는 화면이다. 열어 둔 것은 가운데 개체다.", "actions", "조치 화면: 변동에서 규칙이 만든 조치 (해야 할 일)의 목록과, 조치 하나의 근거와 이력을 보고 확정, 완료, 반려를 하는"
-				+ " 화면이다.");
+				+ " 화면이다."));
+		described.put("definition", "Pack 정의 화면: 적재된 Pack 의 정의 (유형, 관계 유형, 속성, 입력 자료와 그 매핑, 규칙)를 보는 화면이다.");
+		described.put("glossary", "용어 사전 화면: Pack 이 정의한 유형, 관계 유형, 속성의 이름표와 뜻을 찾아보는 화면이다.");
+		this.screens = Map.copyOf(described);
 	}
 
 	private static Tool named(List<Tool> tools, String name) {
@@ -790,6 +836,45 @@ class AssistantController {
 					+ attribute.path("entityType").asString("") + (attribute.path("sensitive").asBoolean(false) ? ", 가릴 속성" : ""));
 		}
 		return null;
+	}
+
+	private static Void rulesCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "규칙의 목록");
+		field(fact, "Pack", data.path("packId"));
+		field(fact, "버전", data.path("packVersion"));
+		for (JsonNode rule : data.path("rules")) {
+			line(fact, "규칙 " + rule.path("ruleNo").asString("") + " " + rule.path("label").asString("") + ": "
+					+ (rule.path("enabled").asBoolean(true) ? "켜짐" : "꺼짐") + ", 우선순위 " + rule.path("priority").asString("") + ", 기한 "
+					+ rule.path("dueInDays").asString("") + "일, 누구에게 " + rule.path("appliesTo").asString("") + ", 할 일: "
+					+ rule.path("actionText").asString(""));
+		}
+		return null;
+	}
+
+	private static Void inputSourcesCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "입력 자료");
+		field(fact, "Pack", data.path("packId"));
+		field(fact, "버전", data.path("packVersion"));
+		for (JsonNode source : data.path("inputSources")) {
+			line(fact, source.path("label").asString("") + " (" + source.path("inputSourceId").asString("") + "): 파일의 형식 "
+					+ source.path("fileFormat").asString("") + ", 꼭 있어야 하는 열 " + joined(source.path("requiredColumns")) + ", 항목의 키 "
+					+ joined(source.path("itemKeyColumns")));
+			for (JsonNode mapped : source.path("entities")) {
+				line(fact, "　개체를 만든다: 유형 " + mapped.path("entityType").asString("") + ", 키의 열 " + mapped.path("keyColumn").asString(""));
+			}
+			for (JsonNode mapped : source.path("relations")) {
+				line(fact, "　관계를 만든다: " + mapped.path("source").path("entityType").asString("") + " —["
+						+ mapped.path("relationType").asString("") + "]→ " + mapped.path("target").path("entityType").asString(""));
+			}
+		}
+		return null;
+	}
+
+	/** 글의 목록을 쉼표로 잇는다. 차례는 답에 적힌 그대로다. 없으면 "(없음)". */
+	private static String joined(JsonNode list) {
+		List<String> parts = new ArrayList<>();
+		list.forEach(one -> parts.add(one.asString("")));
+		return parts.isEmpty() ? "(없음)" : String.join(", ", parts);
 	}
 
 	private static Void editionsCard(JsonNode data, ObjectNode fact) {

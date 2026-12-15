@@ -681,6 +681,23 @@ class AssistantApiTests {
 		reply("{\"content\":\"대시보드의 쓰는 법입니다.\"}");
 		List<JsonNode> dash = ask(OFFICER, screenQuestion("dashboard", "ast-dash", null, "이 화면에서 무엇을 하나요?", "dashboard.usage"));
 		assertThat(dash.get(dash.size() - 1).path("facts").get(0).path("kind").asString()).isEqualTo("manual");
+		// 모든 화면의 "이 화면에서 무엇을 하나": 사용 설명서에서 찾은 처음의 절이 그 화면의 절이다 (제목에 화면의 이름이 있다).
+		String[][] screens = { { "dashboard", "대시보드" }, { "changes", "변동 감지" }, { "impact", "영향 범위" }, { "actions", "조치" },
+				{ "relations", "관계 지도" }, { "definition", "Pack 정의" }, { "glossary", "용어 사전" }, { "audit", "감사 기록" },
+				{ "users", "사용자" }, { "sources", "소스" }, { "mockMails", "모의 발송함" }, { "backups", "백업" } };
+		String focusEntity = new ActionRecords(this.dataSource).packActions("ast-dash", null, null).get(0).targetEntityId();
+		String focusChange = new ActionRecords(this.dataSource).packActions("ast-dash", null, null).get(0).changeEventId();
+		for (String[] screen : screens) {
+			reply("{\"content\":\"쓰는 법의 설명입니다.\"}");
+			boolean operation = AssistantController.MANUAL_ONLY.contains(screen[0]);
+			String focus = "relations".equals(screen[0]) ? focusEntity : "impact".equals(screen[0]) ? focusChange : null;
+			List<JsonNode> lines = ask(OFFICER, screenQuestion(screen[0], operation || focus != null ? null : "ast-dash", focus,
+					"이 화면에서 무엇을 하나요?", screen[0] + ".usage"));
+			JsonNode found = lines.get(lines.size() - 1).path("facts").get(0);
+			assertThat(found.path("kind").asString()).as(screen[0]).isEqualTo("manual");
+			assertThat(found.path("refused").asBoolean()).as(screen[0]).isFalse();
+			assertThat(found.path("lines").get(0).asString()).as(screen[0]).startsWith("【").contains(screen[1]);
+		}
 		// 대시보드는 Pack 이 있어야 한다.
 		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
 			.content(screenQuestion("dashboard", null, null, "물음", "dashboard.first"))).andExpect(status().isBadRequest())

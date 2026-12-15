@@ -49,6 +49,9 @@ class ManualTest {
         assertThat(manual.search("을", 5)).isEmpty();
         assertThat(manual.search("없는말", 5)).isEmpty();
         assertThat(manual.search("", 5)).isEmpty();
+        // 찾을 말이 통째로 제목에 든 절이 먼저다: 낱말 하나 ("화면")가 글에 더 많이 나오는 절에 밀리지 않는다.
+        Manual crowded = new Manual("## 화면 화면 화면\n\n화면, 화면, 화면, 화면. 둘째도 있다.\n\n## 둘째 화면: 날짜를 바꾼다\n\n글.\n");
+        assertThat(crowded.search("둘째 화면", 5)).extracting(Manual.Section::title).containsExactly("둘째 화면: 날짜를 바꾼다", "화면 화면 화면");
         // 같은 물음에는 같은 답이다.
         assertThat(manual.search("목록 날짜", 5)).isEqualTo(manual.search("목록 날짜", 5));
     }

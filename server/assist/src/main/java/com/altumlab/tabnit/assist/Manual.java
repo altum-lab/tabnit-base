@@ -55,7 +55,8 @@ public final class Manual {
 
     /**
      * 찾을 말이 든 절. 찾을 말을 빈칸으로 가른 낱말 (두 글자 이상)마다, 제목에 있으면 크게, 글에 나온 수만큼 점수를 준다.
-     * 점수가 높은 것부터이고, 같으면 설명서에 적힌 차례다. 점수가 없는 절은 주지 않는다.
+     * <b>찾을 말이 통째로 제목에 든 절이 가장 먼저다</b> (화면의 이름으로 찾으면 그 화면의 절이 먼저 나온다: 낱말 하나가 글에
+     * 많이 나오는 다른 절에 밀리지 않는다). 점수가 높은 것부터이고, 같으면 설명서에 적힌 차례다. 점수가 없는 절은 주지 않는다.
      *
      * @param limit 줄 절의 수의 한도
      */
@@ -72,7 +73,9 @@ public final class Manual {
         for (Section section : this.sections) {
             String title = section.title().toLowerCase(Locale.ROOT);
             String text = section.text().toLowerCase(Locale.ROOT);
-            int score = 0;
+            // 찾을 말이 통째로 제목에 있으면 낱말의 점수가 어떻든 먼저다.
+            String phrase = String.join(" ", words);
+            int score = words.size() > 1 && title.contains(phrase) ? 1_000_000 : 0;
             for (String word : words) {
                 score += count(title, word) * 10 + count(text, word);
             }

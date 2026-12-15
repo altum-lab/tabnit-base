@@ -142,7 +142,7 @@ class AssistantController {
 
 	private static Map<String, String> usageQueries() {
 		Map<String, String> queries = new LinkedHashMap<>();
-		queries.put("dashboard", "대시보드 하루의 흐름");
+		queries.put("dashboard", "대시보드");
 		queries.put("changes", "변동 감지");
 		queries.put("impact", "영향 범위");
 		queries.put("actions", "조치");

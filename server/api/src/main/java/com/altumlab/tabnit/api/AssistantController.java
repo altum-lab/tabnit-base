@@ -134,6 +134,37 @@ class AssistantController {
 	/** 화면의 이름마다 정해진 물음들. */
 	private final Map<String, Map<String, Plan>> plans;
 
+	/** 운영 화면 다섯: 사용 설명서만 읽는다. Pack 을 고르지 않는다. */
+	static final List<String> MANUAL_ONLY = List.of("audit", "users", "sources", "mockMails", "backups");
+
+	/** 화면마다 "이 화면에서 무엇을 하나"에 사용 설명서에서 찾을 말. 적힌 차례다. */
+	private static final Map<String, String> USAGE_QUERIES = usageQueries();
+
+	private static Map<String, String> usageQueries() {
+		Map<String, String> queries = new LinkedHashMap<>();
+		queries.put("dashboard", "대시보드 하루의 흐름");
+		queries.put("changes", "변동 감지");
+		queries.put("impact", "영향 범위");
+		queries.put("actions", "조치");
+		queries.put("relations", "관계 지도");
+		queries.put("definition", "Pack 정의");
+		queries.put("glossary", "용어 사전");
+		queries.put("audit", "감사 기록");
+		queries.put("users", "사용자를 관리한다");
+		queries.put("sources", "소스를 등록한다");
+		queries.put("mockMails", "모의 발송함");
+		queries.put("backups", "백업하고 복원한다");
+		return java.util.Collections.unmodifiableMap(queries);
+	}
+
+	/** 한 번에 주는 사용 설명서의 절의 수와, 절 하나의 글의 한도 (글자). */
+	private static final int MANUAL_SECTIONS = 3;
+
+	private static final int MANUAL_SECTION_CHARS = 4000;
+
+	/** 앱에 실은 사용 설명서. */
+	private final com.altumlab.tabnit.assist.Manual manual;
+
 	/** 답의 기준 (Pack 의 버전)을 읽는다. */
 	private final PacksController packs;
 
@@ -277,6 +308,26 @@ class AssistantController {
 						}, AssistantController::inputSourcesCard));
 		byScreen.put("definition", packTools);
 		byScreen.put("glossary", packTools);
+		// 사용 설명서 (D2 AD-628): 화면의 쓰는 법과 제품의 용어를 설명서의 절에서 찾는다. 데이터베이스의 자료가 아니라 글이다.
+		this.manual = loadManual();
+		Tool manualTool = new Tool(new AssistModel.ToolSpec("search_manual", "제품의 사용 설명서에서 찾는다: 화면의 쓰는 법, 단추와 칸의 뜻, 제품의"
+				+ " 용어 (판, 변동, 영향 범위, 조치, 조회 시점). 찾을 말이 든 절을 설명서에 적힌 글 그대로 준다.",
+				ordered("q", "찾을 말 (화면의 이름이나 용어. 빈칸으로 여럿을 적을 수 있다)"), List.of("q")), "사용 설명서를 찾는 중", "manual",
+				null, a -> manualFound(a.get("q")), AssistantController::manualCard);
+		// 대시보드: 처리되지 않은 변동, 조치, 판, 변동 이벤트를 읽는다.
+		byScreen.put("dashboard", List.of(named(changeTools, "list_unprocessed_changes"), named(actionTools, "list_actions"),
+				named(changeTools, "list_editions"), named(actionTools, "list_change_events")));
+		// 운영 화면 다섯: 쓰는 법과 오류의 뜻만 답한다. 그 화면의 자료 (감사 기록의 줄, 사용자, 소스의 접속 정보, 발송함, 백업)를
+		// 읽는 도구를 두지 않는다: 모델에 보내지 않는다 (D2 AD-618).
+		for (String screen : MANUAL_ONLY) {
+			byScreen.put(screen, List.of());
+		}
+		// 모든 화면에서 사용 설명서를 찾을 수 있다.
+		byScreen.replaceAll((screen, offered) -> {
+			List<Tool> withManual = new ArrayList<>(offered);
+			withManual.add(manualTool);
+			return List.copyOf(withManual);
+		});
 		this.tools = Map.copyOf(byScreen);
 		this.packs = packs;
 		// 정해진 물음마다 읽을 것과 차례. 모델이 고르지 않는다: 같은 물음이면 늘 같은 것을 읽는다.
@@ -353,7 +404,27 @@ class AssistantController {
 				new Plan(false, (asked, loginId, read) -> read.apply("get_ontology", ordered("packId", asked.packId()))));
 		glossaryPlans.put("glossary.rules",
 				new Plan(false, (asked, loginId, read) -> read.apply("list_rules", ordered("packId", asked.packId()))));
+		// 용어 사전: 제품의 용어는 사용 설명서에서 찾는다.
+		glossaryPlans.put("glossary.product", new Plan(false,
+				(asked, loginId, read) -> read.apply("search_manual", ordered("q", "조회 시점 판 변동 영향 범위 조치"))));
 		allPlans.put("glossary", java.util.Collections.unmodifiableMap(glossaryPlans));
+		Map<String, Plan> dashboardPlans = new LinkedHashMap<>();
+		dashboardPlans.put("dashboard.first", new Plan(false, (asked, loginId, read) -> {
+			read.apply("list_unprocessed_changes", ordered("packId", asked.packId()));
+			read.apply("list_actions", ordered("packId", asked.packId(), "assignee", loginId, "limit", "20"));
+		}));
+		dashboardPlans.put("dashboard.recent",
+				new Plan(false, (asked, loginId, read) -> read.apply("list_editions", ordered("packId", asked.packId(), "limit", "5"))));
+		allPlans.put("dashboard", dashboardPlans);
+		for (String screen : MANUAL_ONLY) {
+			allPlans.put(screen, new LinkedHashMap<>());
+		}
+		// 모든 화면: 이 화면에서 무엇을 하나. 그 화면의 이름으로 사용 설명서를 찾는다.
+		USAGE_QUERIES.forEach((screen, query) -> {
+			Map<String, Plan> ofScreen = new LinkedHashMap<>(allPlans.get(screen));
+			ofScreen.put(screen + ".usage", new Plan(false, (asked, loginId, read) -> read.apply("search_manual", ordered("q", query))));
+			allPlans.put(screen, java.util.Collections.unmodifiableMap(ofScreen));
+		});
 		this.plans = java.util.Collections.unmodifiableMap(allPlans);
 		Map<String, String> described = new LinkedHashMap<>(Map.of("changes", "변동 감지 화면: 입력 자료의 새 판을 올리고, 지난 판과 그 판에서 바뀐 항목 (변동), 처리되지 않은 변동을 보는"
 				+ " 화면이다.", "impact", "영향 범위 화면: 변동 이벤트 하나의 영향 범위 (엔진이 관계를 따라 계산한 영향 대상과 그 경로)를 보는 화면이다."
@@ -362,7 +433,65 @@ class AssistantController {
 				+ " 화면이다."));
 		described.put("definition", "Pack 정의 화면: 적재된 Pack 의 정의 (유형, 관계 유형, 속성, 입력 자료와 그 매핑, 규칙)를 보는 화면이다.");
 		described.put("glossary", "용어 사전 화면: Pack 이 정의한 유형, 관계 유형, 속성의 이름표와 뜻을 찾아보는 화면이다.");
+		described.put("dashboard", "대시보드 화면: 고른 Pack 의 변동, 영향, 조치의 지금 상태를 한눈에 보는 첫 화면이다.");
+		described.put("audit", "감사 기록 화면: 누가 언제 무엇을 조회하고 바꿨는지를 보는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put("users", "사용자 화면: 사용자와 역할을 관리하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put("sources", "소스 화면: 밖의 시스템에서 읽어 올 소스를 등록하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put("mockMails", "모의 발송함 화면: 보낸 것으로 적은 알림의 메일을 보는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put("backups", "백업 화면: 백업을 뜨고 복원하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
 		this.screens = Map.copyOf(described);
+	}
+
+	/** 앱에 실은 사용 설명서를 읽는다 (빌드가 docs/manual/user-guide.md 를 넣는다). 없으면 앱이 뜨지 않는다. */
+	private static com.altumlab.tabnit.assist.Manual loadManual() {
+		try (java.io.InputStream in = AssistantController.class.getResourceAsStream("/manual/user-guide.md")) {
+			if (in == null) {
+				throw new IllegalStateException("앱에 사용 설명서 (manual/user-guide.md)가 실려 있지 않습니다. 빌드를 확인하세요.");
+			}
+			return new com.altumlab.tabnit.assist.Manual(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException("앱에 실은 사용 설명서를 읽지 못했습니다.", e);
+		}
+	}
+
+	/** 사용 설명서에서 찾은 절. 설명서에 적힌 글 그대로이고, 긴 절은 한도에서 자르고 그렇다고 적는다. */
+	private Map<String, Object> manualFound(String query) {
+		List<Map<String, Object>> sections = new ArrayList<>();
+		for (com.altumlab.tabnit.assist.Manual.Section section : this.manual.search(query, MANUAL_SECTIONS)) {
+			Map<String, Object> one = new LinkedHashMap<>();
+			one.put("no", section.no());
+			one.put("title", section.title());
+			String text = section.text();
+			boolean cut = text.codePointCount(0, text.length()) > MANUAL_SECTION_CHARS;
+			one.put("text", cut ? text.substring(0, text.offsetByCodePoints(0, MANUAL_SECTION_CHARS)) : text);
+			one.put("cut", cut);
+			sections.add(one);
+		}
+		if (sections.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.NOT_FOUND, "MANUAL_NOT_FOUND", "q", "사용 설명서에 그 말이 든 절이 없습니다.");
+		}
+		Map<String, Object> found = new LinkedHashMap<>();
+		found.put("q", query);
+		found.put("sections", sections);
+		return found;
+	}
+
+	private static Void manualCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "사용 설명서 (설명서에 적힌 글 그대로)");
+		field(fact, "찾은 말", data.path("q"));
+		for (JsonNode section : data.path("sections")) {
+			line(fact, "【" + section.path("title").asString("") + "】");
+			for (String text : section.path("text").asString("").split("\n")) {
+				if (!text.isBlank()) {
+					line(fact, text.strip());
+				}
+			}
+			if (section.path("cut").asBoolean(false)) {
+				line(fact, "(절이 길어 여기까지만 실었습니다.)");
+			}
+		}
+		return null;
 	}
 
 	private static Tool named(List<Tool> tools, String name) {
@@ -427,7 +556,8 @@ class AssistantController {
 					"열어 둔 개체가 없거나 이 Pack 의 것이 아닙니다. 화면에서 개체를 다시 열고 물어 주세요.");
 		}
 		// 답의 기준: Pack 의 버전. 없는 Pack 이면 여기서 404 로 끝난다 (묻기 전이다).
-		String packVersion = AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
+		String packVersion = asked.packId() == null ? null
+				: AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
 		AuditTrail.detail("screen", asked.screen());
 		AuditTrail.detail("mode", plan == null ? "free" : asked.questionId());
 		AuditTrail.target("packId", asked.packId());
@@ -560,6 +690,7 @@ class AssistantController {
 				tool.card().apply(one.data(), fact);
 			}
 		}
+		// 운영 화면의 물음에는 Pack 이 없다: 기준의 Pack 과 버전이 null 이다 (읽은 것은 사용 설명서뿐이다).
 		ObjectNode basisNode = last.putObject("basis").put("packId", asked.packId()).put("packVersion", packVersion);
 		// 조회 시점: 화면이 준 것. 주지 않았으면 조회가 답한 날 (읽은 것 가운데 처음의 것).
 		String answeredAsOf = asked.asOf() != null ? asked.asOf()
@@ -1100,7 +1231,11 @@ class AssistantController {
 						"열어 둔 변동이 없습니다. 화면에서 변동을 다시 열고 물어 주세요.");
 			}
 		}
-		if (packId == null) {
+		// 운영 화면은 Pack 을 고르지 않는다: 사용 설명서만 읽는다. 보내 온 Pack 은 쓰지 않는다.
+		if (MANUAL_ONLY.contains(body.screen())) {
+			packId = null;
+		}
+		else if (packId == null) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
 					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요 (관계 지도 화면이면 개체를 먼저 여세요).");
 		}

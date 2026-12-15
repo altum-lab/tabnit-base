@@ -3335,10 +3335,10 @@ export interface components {
         /** @description AI 도우미에게 하는 물음 하나 */
         AssistantQuestion: {
             /**
-             * @description 묻는 화면. 조치, 관계 지도, 변동 감지, 영향 범위, Pack 정의 (definition), 용어 사전 화면이 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED)
+             * @description 묻는 화면. 대시보드, 변동 감지, 영향 범위, 조치, 관계 지도, Pack 정의 (definition), 용어 사전, 그리고 운영 화면 다섯 (감사 기록, 사용자, 소스, 모의 발송함, 백업)이 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED). **운영 화면 다섯에서는 사용 설명서만 읽는다**: 그 화면의 자료를 읽는 도구가 없다 (D2 AD-618)
              * @enum {string}
              */
-            screen: "actions" | "relations" | "changes" | "impact" | "definition" | "glossary";
+            screen: "actions" | "relations" | "changes" | "impact" | "definition" | "glossary" | "dashboard" | "audit" | "users" | "sources" | "mockMails" | "backups";
             /** @description 화면에서 고른 Pack. 관계 지도 화면과 영향 범위 화면은 Pack 을 고르지 않는다: 빼면 focusId 의 것 (개체, 변동 이벤트)의 Pack 으로 묻는다. 그 밖에는 있어야 한다 (없으면 400 MISSING_PACK_ID) */
             packId?: string | null;
             /**
@@ -3359,7 +3359,7 @@ export interface components {
              * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why, actions.due, relations.*, impact.* 은 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED)
              * @enum {string|null}
              */
-            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | "changes.recent" | "changes.failed" | "changes.events" | "impact.scope" | "impact.actions" | "definition.overview" | "definition.types" | "definition.inputs" | "glossary.terms" | "glossary.rules" | null;
+            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | "changes.recent" | "changes.failed" | "changes.events" | "impact.scope" | "impact.actions" | "definition.overview" | "definition.types" | "definition.inputs" | "glossary.terms" | "glossary.rules" | "glossary.product" | "dashboard.first" | "dashboard.recent" | "dashboard.usage" | "changes.usage" | "impact.usage" | "actions.usage" | "relations.usage" | "definition.usage" | "glossary.usage" | "audit.usage" | "users.usage" | "sources.usage" | "mockMails.usage" | "backups.usage" | null;
         };
         /** @description AI 도우미의 답의 한 줄. type 이 reading 이면 tool 과 label 이 있다 (무엇을 읽는 중인가). answer 면 facts, text, textWithheld, followUps, basis, cutShort, modelName, notice 가 있다. failed 면 code 와 message 가 있다 */
         AssistantEvent: {
@@ -3377,10 +3377,10 @@ export interface components {
             textWithheld?: boolean;
             /** @description 이어서 물을 만한 것. 모델이 답의 끝에 적은 것 가운데 대조를 지난 것이다. 없을 수 있다 */
             followUps?: string[];
-            /** @description 답의 기준. 어느 자료로 답했는가 */
+            /** @description 답의 기준. 어느 자료로 답했는가. 운영 화면의 물음 (사용 설명서만 읽는다)에는 Pack 과 버전이 null 이다 */
             basis?: {
-                packId: string;
-                packVersion: string;
+                packId: string | null;
+                packVersion: string | null;
                 /**
                  * Format: date
                  * @description 화면이 준 조회 시점. 주지 않았으면 null
@@ -3399,10 +3399,11 @@ export interface components {
         /** @description AI 도우미가 읽은 것 하나를 자료의 카드로 옮긴 것. 값과 차례는 조회가 준 그대로다 */
         AssistantFact: {
             /** @enum {string} */
-            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology" | "editions" | "edition" | "unprocessedChanges" | "rules" | "inputSources";
+            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology" | "editions" | "edition" | "unprocessedChanges" | "rules" | "inputSources" | "manual";
             /** @description 읽은 것의 식별자 (개체를 읽은 것이면 그 개체. 경로면 출발 개체). 목록을 읽은 것이면 null */
             id: string | null;
-            packId: string;
+            /** @description 읽은 것의 Pack. 사용 설명서를 읽은 것이고 Pack 없이 물었으면 null */
+            packId: string | null;
             title: string;
             /** @description 이름과 값의 줄들 */
             fields: {

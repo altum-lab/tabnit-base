@@ -93,4 +93,15 @@ tasks.processResources {
 		include("openapi.yaml", "screen-usage.json")
 		into("contract")
 	}
+	// 사용 설명서를 앱에 싣는다 (카드 N-04, D2 AD-628): AI 도우미가 화면의 쓰는 법과 제품의 용어를 이 글에서 찾아 답한다.
+	// 설명서는 docs/manual/user-guide.md 하나다: 베껴 두지 않고 빌드할 때 그 파일을 넣는다.
+	doFirst {
+		if (!file("../../docs/manual/user-guide.md").isFile) {
+			throw GradleException("docs/manual/user-guide.md 가 없습니다. 앱에 싣는 파일입니다: 빌드하는 곳에 docs/manual 을 함께 두세요 (deploy/Dockerfile 의 COPY).")
+		}
+	}
+	from("../../docs/manual") {
+		include("user-guide.md")
+		into("manual")
+	}
 }

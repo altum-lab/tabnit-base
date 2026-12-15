@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, login, test } from "./fixtures";
+import { E2E_OTHER_USER, expect, login, test } from "./fixtures";
 
 // N-03 수용 기준 (D2 AD-618, AD-622, AD-623): AI 도우미의 칸.
 //
@@ -86,7 +86,7 @@ test("조치 화면에서 물음의 보기를 누르면 화면과 Pack 과 열�
   await page.getByTestId("assistant-toggle").click();
   const panel = page.getByTestId("assistant");
   await expect(panel.getByRole("heading", { name: "AI 도우미" })).toBeVisible();
-  await expect(panel).toContainText("자료는 데이터베이스에서 읽은 그대로이고, 설명은 AI 의 글입니다.");
+  await expect(panel).toContainText("자료는 데이터베이스와 사용 설명서에서 읽은 그대로이고, 설명은 AI 의 글입니다.");
   await expect(panel.getByTestId("assistant-context")).toContainText(`조치 화면 · Pack ${PACK} · 열어 둔 조치 ${actionId}`);
   // 본문은 그대로 있다: 칸은 옆에 선다.
   await expect(row).toBeVisible();
@@ -124,7 +124,7 @@ test("조치 화면에서 물음의 보기를 누르면 화면과 Pack 과 열�
   });
 
   // 다른 화면으로 옮겨도 칸과 대화는 그대로이고, 아직 답하지 않는 화면이라고 알린다.
-  await page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "대시보드" }).click();
+  await page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "데이터 계약" }).click();
   await expect(panel.getByTestId("assistant-unsupported")).toBeVisible();
   await panel.getByRole("button", { name: "닫기" }).click();
   await expect(page.getByTestId("assistant")).toHaveCount(0);
@@ -313,4 +313,52 @@ test("용어 사전과 Pack 정의 화면에서는 그 화면에서 고른 Pack 
   await panel.getByRole("button", { name: "묻기" }).click();
   await expect(panel.getByTestId("assistant-answer")).toHaveCount(2);
   expect(sent[1]).toMatchObject({ screen: "definition", packId: PACK, question: "이 Pack 의 규칙을 알려 주세요" });
+});
+
+test("운영 화면에서는 Pack 없이 쓰는 법을 묻고, 사용 설명서의 절을 그대로 보인다", async ({ context, page }) => {
+  await enabled(page);
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/assistant-answers", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: lines(
+        { type: "reading", tool: "search_manual", label: "사용 설명서를 찾는 중" },
+        {
+          type: "answer",
+          facts: [
+            {
+              kind: "manual",
+              id: null,
+              packId: null,
+              title: "사용 설명서 (설명서에 적힌 글 그대로)",
+              refused: false,
+              fields: [{ label: "찾은 말", value: "감사 기록" }],
+              lines: ["【지어낸 절의 제목】", "지어낸 설명서의 첫 줄.", "지어낸 설명서의 둘째 줄."],
+            },
+          ],
+          text: "지어낸 설명입니다.",
+          textWithheld: false,
+          followUps: [],
+          basis: { packId: null, packVersion: null, asOf: null },
+          cutShort: false,
+          modelName: "지어낸-모델",
+          notice: null,
+        },
+      ),
+    });
+  });
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/audit");
+  await page.getByTestId("assistant-toggle").click();
+  const panel = page.getByTestId("assistant");
+  // Pack 도 열어 둔 것도 없이 묻는다.
+  await expect(panel.getByTestId("assistant-context")).toHaveText("감사 기록 화면");
+  await panel.getByRole("list", { name: "물음의 보기" }).getByRole("button", { name: "이 화면에서 무엇을 하나요?" }).click();
+  const card = panel.getByTestId("assistant-fact");
+  // 설명서의 카드는 다른 화면으로 가는 길이 아니다: 글이 그대로 보인다.
+  await expect(card.getByRole("link")).toHaveCount(0);
+  await expect(card.getByRole("listitem")).toHaveText(["【지어낸 절의 제목】", "지어낸 설명서의 첫 줄.", "지어낸 설명서의 둘째 줄."]);
+  await expect(panel.getByRole("region", { name: "자료" })).toContainText("사용 설명서");
+  expect(sent[0]).toEqual({ screen: "audit", history: [], question: "이 화면에서 무엇을 하나요?", questionId: "audit.usage" });
 });

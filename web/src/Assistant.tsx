@@ -50,73 +50,99 @@ export function announceFocus(id: string | null, asOf?: string) {
 
 // 답하는 화면과 그 화면의 물음의 보기 (D2 AD-618: 대표가 화면마다 고른 것의 앞의 셋). 서버가 답하는 화면과 같아야 한다.
 // 보기의 물음은 정해진 물음이다: 무엇을 읽을지를 서버가 정해 두었다 (id 를 함께 보낸다).
-// focus: 그 화면에서 열어 둔 것을 부르는 말. needsPack: 화면에서 Pack 을 골라야 묻는가 (관계 지도는 개체의 Pack 으로 묻는다).
+// focus: 그 화면에서 열어 둔 것을 부르는 말. needs: 묻기 전에 화면에서 무엇이 있어야 하는가. pack 은 고른 Pack, focus 는
+// 열어 둔 것 (그것의 Pack 으로 묻는다), none 은 아무것도 (운영 화면: 사용 설명서만 읽는다).
+const USAGE = "이 화면에서 무엇을 하나요?";
+
 const SCREENS: Record<
   string,
-  { name: ScreenName; label: string; focus: string; needsPack: boolean; examples: { id: QuestionId; text: string }[] }
+  { name: ScreenName; label: string; focus: string; needs: "pack" | "focus" | "none"; examples: { id: QuestionId; text: string }[] }
 > = {
+  "/dashboard": {
+    name: "dashboard",
+    label: "대시보드",
+    focus: "Pack",
+    needs: "pack",
+    examples: [
+      { id: "dashboard.first", text: "지금 내가 먼저 봐야 할 것은 무엇인가요?" },
+      { id: "dashboard.recent", text: "최근에 어떤 판이 들어왔나요?" },
+      { id: "dashboard.usage", text: USAGE },
+    ],
+  },
+  "/audit": { name: "audit", label: "감사 기록", focus: "", needs: "none", examples: [{ id: "audit.usage", text: USAGE }] },
+  "/users": { name: "users", label: "사용자", focus: "", needs: "none", examples: [{ id: "users.usage", text: USAGE }] },
+  "/sources": { name: "sources", label: "소스", focus: "", needs: "none", examples: [{ id: "sources.usage", text: USAGE }] },
+  "/mock-mails": { name: "mockMails", label: "모의 발송함", focus: "", needs: "none", examples: [{ id: "mockMails.usage", text: USAGE }] },
+  "/backups": { name: "backups", label: "백업", focus: "", needs: "none", examples: [{ id: "backups.usage", text: USAGE }] },
   "/actions": {
     name: "actions",
     label: "조치",
     focus: "조치",
-    needsPack: true,
+    needs: "pack",
     examples: [
       { id: "actions.why", text: "이 조치는 왜 생겼나요?" },
       { id: "actions.due", text: "이 조치의 기한과 우선순위는 어떻게 정해졌나요?" },
       { id: "actions.mine", text: "내가 먼저 처리할 조치는 무엇인가요?" },
+      { id: "actions.usage", text: USAGE },
     ],
   },
   "/changes": {
     name: "changes",
     label: "변동 감지",
     focus: "판",
-    needsPack: true,
+    needs: "pack",
     examples: [
       { id: "changes.recent", text: "최근에 들어온 판에서 무엇이 바뀌었나요?" },
       { id: "changes.failed", text: "처리에 실패한 변동이 있나요? 왜 실패했나요?" },
       { id: "changes.events", text: "어떤 변동에서 조치가 생겼나요?" },
+      { id: "changes.usage", text: USAGE },
     ],
   },
   "/impact": {
     name: "impact",
     label: "영향 범위",
     focus: "변동",
-    needsPack: false,
+    needs: "focus",
     examples: [
       { id: "impact.scope", text: "영향 대상은 어떤 길로 영향을 받나요?" },
       { id: "impact.actions", text: "이 변동으로 어떤 조치가 생겼나요?" },
+      { id: "impact.usage", text: USAGE },
     ],
   },
   "/pack-definition": {
     name: "definition",
     label: "Pack 정의",
     focus: "Pack",
-    needsPack: true,
+    needs: "pack",
     examples: [
       { id: "definition.overview", text: "이 Pack 은 무엇을 다루나요?" },
       { id: "definition.types", text: "이 Pack 의 유형과 관계는 무슨 뜻인가요?" },
       { id: "definition.inputs", text: "입력 자료는 어떤 파일을 받나요?" },
+      { id: "definition.usage", text: USAGE },
     ],
   },
   "/glossary": {
     name: "glossary",
     label: "용어 사전",
     focus: "Pack",
-    needsPack: true,
+    needs: "pack",
     examples: [
       { id: "glossary.terms", text: "이 Pack 의 용어를 설명해 주세요" },
       { id: "glossary.rules", text: "이 Pack 에는 어떤 규칙이 있나요?" },
+      { id: "glossary.product", text: "제품의 용어 (판, 변동, 조회 시점)는 무슨 뜻인가요?" },
+      { id: "glossary.usage", text: USAGE },
     ],
   },
   "/relations": {
     name: "relations",
     label: "관계 지도",
     focus: "개체",
-    needsPack: false,
+    needs: "focus",
     examples: [
       { id: "relations.neighbors", text: "이 개체는 무엇과 이어져 있나요?" },
       { id: "relations.about", text: "이 개체에 대해 알려 주세요" },
       { id: "relations.impact", text: "이 개체가 바뀌면 무엇이 영향을 받나요?" },
+      { id: "relations.usage", text: USAGE },
     ],
   },
 };
@@ -129,7 +155,7 @@ type Status = { kind: "idle" } | { kind: "running"; reading: string[] } | { kind
 
 // 근거가 가리키는 화면으로 가는 길. 그 화면이 주소에서 읽는 값만 싣는다.
 function linkOf(source: Fact): string {
-  const pack = `packId=${encodeURIComponent(source.packId)}`;
+  const pack = `packId=${encodeURIComponent(source.packId ?? "")}`;
   switch (source.kind) {
     case "action":
     case "actions":
@@ -141,6 +167,8 @@ function linkOf(source: Fact): string {
     case "unprocessedChanges":
     case "changeEvents":
       return `/changes?${pack}`;
+    case "manual":
+      return "#";
     case "entities":
     case "rules":
     case "inputSources":
@@ -188,7 +216,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
     return null;
   }
   // 물을 수 있는가: Pack 을 고르는 화면이면 Pack 이, 아니면 열어 둔 것이 있어야 한다.
-  const ready = screen !== null && (screen.needsPack ? packId !== "" : focus !== null);
+  const ready = screen !== null && (screen.needs === "pack" ? packId !== "" : screen.needs === "focus" ? focus !== null : true);
 
   async function ask(question: string, questionId?: QuestionId) {
     if (!screen || !ready || question.trim() === "" || status.kind === "running") {
@@ -208,7 +236,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
       const { data, error, response } = await api.POST("/api/v1/assistant-answers", {
         body: {
           screen: screen.name,
-          ...(packId ? { packId } : {}),
+          ...(packId && screen.needs !== "none" ? { packId } : {}),
           ...(focus ? { focusId: focus.id } : {}),
           ...(focus?.asOf ? { asOf: focus.asOf } : {}),
           history,
@@ -277,18 +305,18 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
         </button>
       </div>
       <p className="assistant-note">
-        <small>자료는 데이터베이스에서 읽은 그대로이고, 설명은 AI 의 글입니다. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
+        <small>자료는 데이터베이스와 사용 설명서에서 읽은 그대로이고, 설명은 AI 의 글입니다. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
       </p>
-      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다. 변동 감지, 영향 범위, 조치, 관계 지도, Pack 정의, 용어 사전 화면에서 물어 주세요.</p>}
+      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다 (규칙 워크벤치, 데이터 계약, 수신함, 문서). 다른 화면에서 물어 주세요.</p>}
       {screen && !ready && (
-        <p data-testid="assistant-no-pack">{screen.needsPack ? "먼저 화면에서 Pack 을 고르세요." : `먼저 화면에서 ${screen.focus}${screen.focus === "변동" ? "을" : "를"} 여세요.`}</p>
+        <p data-testid="assistant-no-pack">{screen.needs === "pack" ? "먼저 화면에서 Pack 을 고르세요." : `먼저 화면에서 ${screen.focus}${screen.focus === "변동" ? "을" : "를"} 여세요.`}</p>
       )}
       {screen && ready && (
         <>
           <p className="assistant-context" data-testid="assistant-context">
             <small>
               {screen.label} 화면
-              {packId ? ` · Pack ${packId}` : ""}
+              {packId && screen.needs !== "none" ? ` · Pack ${packId}` : ""}
               {focus ? ` · 열어 둔 ${screen.focus} ${focus.id}` : ""}
               {focus?.asOf ? ` · 조회 시점 ${focus.asOf}` : ""}
             </small>
@@ -316,14 +344,16 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
                     <section aria-label="자료" className="assistant-facts">
                       <p>
                         <small>
-                          자료 (데이터베이스에서 읽은 그대로. Pack {one.answer.basis?.packId} {one.answer.basis?.packVersion}
+                          {one.answer.basis?.packId
+                            ? `자료 (읽은 그대로. Pack ${one.answer.basis.packId} ${one.answer.basis.packVersion ?? ""}`
+                            : "자료 (읽은 그대로. 사용 설명서"}
                           {one.answer.basis?.asOf ? `, 조회 시점 ${one.answer.basis.asOf}` : ""})
                         </small>
                       </p>
                       {(one.answer.facts ?? []).map((fact, at) => (
                         <div key={at} className="assistant-fact" data-testid="assistant-fact">
                           <p>
-                            <Link to={linkOf(fact)}>{fact.title}</Link>
+                            {fact.kind === "manual" ? <strong>{fact.title}</strong> : <Link to={linkOf(fact)}>{fact.title}</Link>}
                             {fact.refused && <small> (읽지 못함)</small>}
                           </p>
                           {fact.fields.length > 0 && (

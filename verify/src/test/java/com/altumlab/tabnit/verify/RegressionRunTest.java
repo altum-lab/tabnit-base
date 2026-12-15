@@ -37,13 +37,20 @@ class RegressionRunTest {
     @TempDir
     Path temp;
 
-    /** 저장소의 시험용 Pack 을 빈 폴더에 옮겨 둔다. 그 폴더가 이 시험의 packs/ 다. */
+    /**
+     * 저장소의 시험용 Pack 을 빈 폴더에 옮겨 둔다. 그 폴더가 이 시험의 packs/ 다. 저장소에 고정해 둔 회귀 질문
+     * (questions/regression/)은 옮기지 않는다: 이 시험은 고정한 것이 없는 Pack 에서 시작해 만들기부터 본다.
+     */
     private Path packs() throws IOException {
         Path source = Path.of("..", "packs", PACK).toRealPath();
+        Path fixed = source.resolve("questions").resolve("regression");
         Path packs = Files.createDirectories(this.temp.resolve("packs")).toRealPath();
         Path target = packs.resolve(PACK);
         try (Stream<Path> files = Files.walk(source)) {
             for (Path file : files.toList()) {
+                if (file.startsWith(fixed)) {
+                    continue;
+                }
                 Path copy = target.resolve(source.relativize(file).toString());
                 if (Files.isDirectory(file)) {
                     Files.createDirectories(copy);
@@ -116,6 +123,11 @@ class RegressionRunTest {
         assertThat(proposed).extracting(QuestionFile.Question::kind).contains(Evaluator.RELATIONS, Evaluator.ATTRIBUTE_VALUES,
                 Evaluator.RELATION_MAP, Evaluator.CHANGES, Evaluator.IMPACT, Evaluator.ACTIONS);
 
+        // 후보의 제목을 손으로 고쳐 둔다: 고정할 때 제목은 물음에서 다시 만들므로 이 글은 Pack 에 남지 않는다.
+        String edited = Files.readString(candidate);
+        assertThat(edited).contains("\n  title: ");
+        Files.writeString(candidate, edited.replaceAll("(?m)^  title: .*$", "  title: 손으로 고친 제목"), StandardCharsets.UTF_8);
+
         // 고정하기: 엔진의 답을 다시 받아 Pack 의 questions/regression/ 에 적는다. 번호는 R-0001 부터다.
         RegressionMain.Outcome fixed = RegressionMain.fix(packs, PACK, candidates, false);
 
@@ -124,7 +136,10 @@ class RegressionRunTest {
         List<QuestionFile.Question> questions = QuestionFile.readRegression(fixedFile, "regression/" + parent.fileName(), parent).questions();
         assertThat(questions).hasSameSizeAs(proposed);
         assertThat(questions.get(0).id()).isEqualTo("R-0001");
-        assertThat(questions.get(0).title()).startsWith("흉내 낸 모델이 고른 물음");
+        // 모델이 적은 제목은 Pack 에 남지 않는다: 제목은 실행기가 물음에서 만든다.
+        assertThat(questions).extracting(QuestionFile.Question::title).allSatisfy(title -> assertThat(title).isNotBlank()
+            .doesNotContain("흉내 낸 모델"));
+        assertThat(baseline).doesNotContain("흉내 낸 모델").doesNotContain("손으로 고친 제목");
         // 검증 질문의 파일은 바뀌지 않는다.
         assertThat(Files.readString(pack.resolve("questions").resolve(parent.fileName()))).isEqualTo(questionsBefore);
         // 같은 후보로 한 번 더 고정해도 더해지는 것이 없다.
@@ -185,10 +200,10 @@ class RegressionRunTest {
             RegressionMain.Outcome made = RegressionMain.make(packs, PACK, 5, candidates, chat);
 
             assertThat(made.failed()).as(made.text()).isFalse();
-            assertThat(fake.calls()).containsExactly("/v1/chat/completions");
+            // 종류마다 한 번씩 묻는다.
+            assertThat(fake.calls()).hasSizeGreaterThan(1).containsOnly("/v1/chat/completions");
             assertThat(made.lines()).contains("  버림  판을 올리지 못했거나 없는 단계: 1건");
-            assertThat(Files.readString(candidate)).contains("title: 첫 단계의 변동")
-                .contains("kind: changes");
+            assertThat(Files.readString(candidate)).contains("kind: changes").doesNotContain("첫 단계의 변동");
 
             // 질문의 목록이 아닌 답, 답하지 않는 모델: 후보를 쓰지 않고 실패로 알린다. 앞의 실행이 남긴 후보도 치운다
             // (사람이 보지 않은 옛 후보가 고정되지 않게).

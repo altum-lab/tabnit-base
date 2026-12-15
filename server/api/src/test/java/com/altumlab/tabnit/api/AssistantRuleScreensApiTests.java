@@ -429,4 +429,53 @@ class AssistantRuleScreensApiTests {
 			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_REQUIRED"));
 		assertThat(ASKED).hasSize(before);
 	}
+
+	@Test
+	void 가릴_속성이_있는_Pack_의_문서의_글은_가린_값_보기_권한이_있는_사람이_물어도_가린_채로_싣고_모델에_보내지_않는다() throws Exception {
+		String packId = "ars-masked";
+		String label = "    rdfs:label \"점검 주기 (일)\" ;";
+		Path pack = PackCopies.copyInto(this.temp.resolve("packs"), packId, text -> text.replace(label, label + "\n    tabnit:sensitive true ;"));
+		Instant at = Instant.parse("2026-07-01T00:00:00Z");
+		new com.altumlab.tabnit.pack.PackLoader(this.dataSource).load(pack, at);
+		assertThat(this.bindings.refresh(this.definitions.find(packId).orElseThrow(), pack, at)).isEmpty();
+		submit(pack, packId, "program", "program-v1.csv", "2026-01-01");
+		String id = packId + "|절차서|PR-01";
+		String secret = "숨겨야-하는-글-7731";
+		this.mvc.perform(multipart("/api/v1/documents")
+			.file(new MockMultipartFile("file", "PR-01.txt", "text/plain", ("사업 P-01 을 다룬다 " + secret).getBytes(StandardCharsets.UTF_8)))
+			.param("packId", packId).param("documentType", "절차서").param("documentNo", "PR-01").param("title", "가린 절차서")
+			.param("revisionNo", "1").param("validFrom", "2026-02-01").with(OFFICER).with(csrf())).andExpect(status().isCreated());
+		send(OFFICER, "/api/v1/document-revision-confirmations", JSON.createObjectNode().put("documentId", id).put("revisionNo", "1"));
+		// 이 사람은 가린 값 보기 권한이 있다: 화면의 조회에서는 조각의 글과 연결의 근거의 글을 본다.
+		JsonNode seen = read(OFFICER, "/api/v1/document-fragments", "documentId", id, "revisionNo", "1");
+		assertThat(seen.path("fragments").get(0).path("masked").asBoolean()).isFalse();
+		assertThat(seen.path("fragments").get(0).path("text").asString()).contains(secret);
+		JsonNode detail = read(OFFICER, "/api/v1/document", "documentId", id, "asOf", "2026-03-15");
+		assertThat(detail.path("links")).isNotEmpty();
+		assertThat(detail.path("links").get(0).path("masked").asBoolean()).isFalse();
+
+		// 같은 사람이 AI 도우미에게 물으면 가린 채다: 카드에도, 모델이 받은 글에도 그 글이 없다.
+		reply("{\"content\":\"가린 문서의 설명입니다.\"}");
+		List<JsonNode> about = ask(OFFICER, question("documents", packId, id, "2026-03-15", "이 문서는 무엇을 다루나요?", "documents.about"));
+		assertThat(tools(about)).containsExactly("get_document", "list_document_fragments", "");
+		JsonNode facts = about.get(2).path("facts");
+		List<String> links = linesOf(facts.get(0), "연결 ");
+		assertThat(links).hasSize(detail.path("links").size()).allSatisfy(line -> assertThat(line).endsWith("근거의 글 (가린 값)"));
+		assertThat(facts.get(1).path("lines")).hasSize(seen.path("fragments").size()).isNotEmpty();
+		facts.get(1).path("lines").forEach(line -> assertThat(line.asString()).endsWith(": (가린 값)"));
+		assertThat(about.toString()).doesNotContain(secret);
+		assertThat(ASKED).hasSize(1);
+		assertThat(ASKED.get(0).toString()).doesNotContain(secret);
+
+		// 글에서 찾기는 거부된다 (찾아지는가로 글을 알아낼 수 있다): 읽지 못한 카드가 온다.
+		reply("{\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"search_documents\",\"arguments\":"
+				+ JSON.valueToTree("{\"packId\":\"" + packId + "\",\"q\":\"7731\"}") + "}}]}");
+		reply("{\"content\":\"찾지 못했다는 설명입니다.\"}");
+		List<JsonNode> searched = ask(OFFICER, question("documents", packId, null, "2026-03-15", "7731 이 어느 문서에 있나요?", null));
+		JsonNode refused = searched.get(searched.size() - 1).path("facts").get(0);
+		assertThat(refused.path("kind").asString()).isEqualTo("documentSearch");
+		assertThat(refused.path("refused").asBoolean()).isTrue();
+		assertThat(refused.path("lines")).isEmpty();
+		assertThat(ASKED.toString()).doesNotContain(secret);
+	}
 }

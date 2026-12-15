@@ -44,6 +44,12 @@ jobs:
         if: hashFiles('verify/run.sh') != ''
         run: bash verify/run.sh
 
+      # 고정한 회귀 질문: 엔진의 답이 고정할 때와 달라졌는지 (N-08, AD-625). 검증 질문과 따로 센다.
+      - name: 회귀 질문 실행
+        id: regression
+        if: hashFiles('verify/regression.sh') != ''
+        run: bash verify/regression.sh
+
       - uses: actions/setup-node@v6
         if: hashFiles('web/package-lock.json') != ''
         with:
@@ -113,6 +119,10 @@ jobs:
             echo "- 시험 결과 파일: ${n}개"
             # 그 단계의 결과 그대로: success 통과, failure 실패 (이 실행의 첨부에 화면이 있다),
             # skipped 나 빈 값은 앞 단계가 실패해 돌지 않은 것이다.
+            echo "- 회귀 질문: ${{ steps.regression.outcome || '돌지 않았음' }}"
+            if [ -f verify/build/regression-report.txt ]; then
+              echo "- $(grep -m 1 '^회귀: 통과' verify/build/regression-report.txt || true)"
+            fi
             echo "- 화면 흐름 시험: ${{ steps.screen.outcome || '돌지 않았음' }}"
             echo "- 백업과 복원 (설치한 제품으로): ${{ steps.backup.outcome || '돌지 않았음' }}"
             echo "- 합격 기준의 시험 (야간의 결과와 함께): ${{ steps.acceptance.outcome || '돌지 않았음' }}"

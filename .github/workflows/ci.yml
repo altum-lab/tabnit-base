@@ -109,6 +109,23 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # 고정한 회귀 질문 (Pack 의 questions/regression/)을 돌려, 엔진의 답이 고정할 때와 달라졌는지 본다 (N-08, AD-625).
+      # 검증 질문과 따로 돌고 따로 센다. AI 모델을 부르지 않는다. 달라지면 실패한다: 뜻한 변경이면
+      # `bash verify/regression-fix.sh <Pack> --again` 으로 다시 고정해 그 변경을 같은 PR 에 올린다.
+      - name: 회귀 질문 실행
+        if: hashFiles('verify/regression.sh') != ''
+        run: bash verify/regression.sh
+
+      - name: 회귀 질문 보고
+        if: always() && hashFiles('verify/build/regression-report.txt') != ''
+        run: |
+          {
+            echo "## 회귀 질문"
+            echo '```'
+            cat verify/build/regression-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # GS 합격 기준(안)의 시험 (T-11, AD-461). 통과해야 하는 확인이 실패하거나, '아직 통과하지 않음'으로 표시한 확인이
       # 통과하면 실패한다: 표시를 떼라는 뜻이다.
       - name: 합격 기준의 시험

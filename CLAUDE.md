@@ -77,7 +77,7 @@ tools/     점검 스크립트, 개발 보드
 | api | 화면과 외부가 부르는 API | I | 전부 (verify-core 포함) |
 | web | 관리 화면 | D, I | api (HTTP로만) |
 | verify-core | 검증 질문 파일을 읽고 정답과 견준다 (AD-422) | J, I | 없음 |
-| verify | 일반 시험, 검증 질문 실행 | J | verify-core, api 또는 각 모듈의 공개 API |
+| verify | 일반 시험, 검증 질문 실행, 회귀 질문 만들기 | J | verify-core, api 또는 각 모듈의 공개 API (회귀 질문을 만들 때만 assist 의 모델 자리를 쓴다: AD-625) |
 
 - **문서 통합의 모듈 document** (D2 AD-593, AD-600): 엔진 밖의 모듈이다. common 에만 기대고, 엔진 (pack, core, link, rules)을 모르고 엔진도 그 모듈을 모른다. 둘을 잇는 일은 api 가 한다 (connect 와 같은 규칙). **문서 통합은 기본이 꺼짐이다: 꺼져 있으면 이 모듈의 코드는 돌지 않는다.** 주인 자리 K 는 이 묶음을 위해 새로 만든 자리다.
 - **AI 기능의 모듈 assist** (D2 AD-616 ~ AD-622. 설계는 `docs/ai-features-design.md`): 엔진 밖의 모듈이다. common 에만 기대고, 엔진을 모르고 엔진도 그 모듈을 모른다. 잇는 일은 api 가 한다. **AI 모델을 부르는 코드는 이 모듈에만 둔다. 기본은 꺼짐이고 문서 통합과 따로 켠다.** 주인 자리는 아직 정하지 않았다 (개발 보드에 새로 만들 자리다).

@@ -1,3 +1,4 @@
+import { announceFocus } from "../Assistant";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, type ChangeImpactScope } from "../api/client";
@@ -29,6 +30,10 @@ type View =
 export function ImpactPage() {
   const [params, setParams] = useSearchParams();
   const changeEventId = params.get("changeEventId");
+  // AI 도우미에게 지금 보는 변동 이벤트를 알린다. "이 변동"이 그것이다.
+  useEffect(() => {
+    announceFocus(changeEventId);
+  }, [changeEventId]);
   const offsetText = params.get("offset");
   const [view, setView] = useState<View>({ kind: "loading" });
   // 늦게 온 답이 새 답을 덮지 않게 한다.

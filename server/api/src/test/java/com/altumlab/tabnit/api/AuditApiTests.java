@@ -401,7 +401,9 @@ class AuditApiTests {
 					"decideAction", "getChangeImpactScope", "loadPack", "rollbackPack", "getRuleDraft", "createRuleDraft", "saveRuleDraftRule", "removeRuleDraftRule", "submitRuleDraft", "decideRuleDraft", "discardRuleDraft", "checkRuleDraft", "deployRuleDraft", "saveRuleDraftTable", "removeRuleDraftTable", "startRuleDraftShadow", "stopRuleDraftShadow", "listRuleDraftShadowEvaluations", "renderRuleDsl", "parseRuleDsl", "exportRuleDrl", "downloadPackLoadArchive", "login", "listUnprocessedChanges",
 					"reprocessChanges", "getRelationMap", "listEditions", "getEdition", "searchEntities",
 					"exportRelations", "exportRelationMapNodes", "exportActions", "exportImpactTargets", "getRelationPath", "listAuditRecords", "exportAuditRecords", "verifyAuditChain", "assignAction", "listAssignableUsers", "listNotifications", "markNotificationsRead", "listMockMails", "getPackDefinition", "listPackFolders", "listChangeEvents", "compareEditions", "getPackRelationMap", "getAttributeValuesAsOf", "getVerificationResults", "getImpactFromEntity",
-					"listConstraintViolations");
+					"listConstraintViolations",
+					// 관계의 제안 (카드 N-06).
+					"suggestRelations", "listRelationSuggestions", "decideRelationSuggestion");
 	}
 
 	private org.springframework.test.web.servlet.ResultActions login(String loginId, String password) throws Exception {

@@ -1,3 +1,4 @@
+import { announceFocus } from "../Assistant";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, type RelationMap, type RelationPath, type RelationsAsOf } from "../api/client";
@@ -11,6 +12,7 @@ import { PackMapOverview } from "./PackMapOverview";
 import { TimeBar } from "./TimeBar";
 import { RelationEditing } from "./RelationEditing";
 import { RelationPathFinder } from "./RelationPathFinder";
+import { RelationSuggestionsPanel } from "./RelationSuggestionsPanel";
 import { Pager } from "./Pager";
 import { type MapFilter, type MapView, RelationMapView } from "./RelationMapView";
 
@@ -69,6 +71,12 @@ export function RelationsPage() {
   const [paging, setPaging] = useState(false);
   // 늦게 온 답이 새 답을 덮지 않게 한다: 막대를 잇달아 옮기면 요청이 겹친다.
   const latest = useRef(0);
+  // AI 도우미에게 지금 가운데 둔 개체와 서버가 답한 조회 시점을 알린다. "이 개체"가 그것이고, 같은 날의 자료를 읽는다.
+  const shownEntityId = view.kind === "loaded" ? view.map.centerEntityId : null;
+  const shownAsOf = view.kind === "loaded" ? view.map.asOf : undefined;
+  useEffect(() => {
+    announceFocus(shownEntityId, shownAsOf);
+  }, [shownEntityId, shownAsOf]);
 
   // 지도를 먼저 받고, 서버가 답한 조회 시점으로 목록을 받는다. 조회 시점을 비워 서버가 정했더라도
   // 지도와 목록이 같은 날짜를 본다.
@@ -315,6 +323,9 @@ export function RelationsPage() {
           />
         </>
       )}
+
+      {/* 관계의 제안 (AI 기능. 모델 자리를 켰을 때만 보인다). 카드 N-06. */}
+      <RelationSuggestionsPanel asOf={asOf} />
 
       {/* 전체 보기는 화면의 맨 아래에 둔다: 위의 지도와 목록의 자리를 밀지 않는다. */}
       <PackMapOverview asOf={asOf} onAsOf={moveAsOf} onPick={pick} onPickType={setTypeFilter} />

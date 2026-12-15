@@ -130,6 +130,10 @@
       "label": "영향 범위",
       "calls": [
         {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
+        {
           "method": "GET",
           "path": "/api/v1/impact"
         },
@@ -198,6 +202,10 @@
       "label": "관계 지도",
       "calls": [
         {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
+        {
           "method": "GET",
           "path": "/api/v1/attribute-values"
         },
@@ -244,6 +252,18 @@
         {
           "method": "POST",
           "path": "/api/v1/relation-releases"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/relation-suggestion-decisions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/relation-suggestions"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/relation-suggestions"
         },
         {
           "method": "GET",

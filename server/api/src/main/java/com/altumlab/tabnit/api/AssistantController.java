@@ -137,11 +137,22 @@ class AssistantController {
 	/** 답의 기준 (Pack 의 버전)을 읽는다. */
 	private final PacksController packs;
 
+	/** 열어 둔 변동 이벤트가 어느 Pack 의 것인지 본다 (영향 범위의 조회로). */
+	private final ActionsController actions;
+
+	/** 열어 둔 개체가 있는지와 어느 Pack 의 것인지 본다. */
+	private final com.altumlab.tabnit.core.EntityQuery entityQuery;
+
 	/** 열어 둔 조치가 어느 Pack 의 것인지 본다. */
 	private final com.altumlab.tabnit.rules.ActionRecords actionRecords;
 
 	AssistantController(AssistantSlot slot, ObjectMapper json, Clock clock, ActionsController actions, ActionDecisionsController decisions,
-			ChangeEventsController changes, PacksController packs, com.altumlab.tabnit.rules.ActionRecords actionRecords) {
+			ChangeEventsController changes, PacksController packs, com.altumlab.tabnit.rules.ActionRecords actionRecords,
+			EntitiesController entities, AttributeValuesController attributeValues, RelationsController relations,
+			RelationPathController relationPath, ImpactController impact, com.altumlab.tabnit.core.EntityQuery entityQuery,
+			EditionsController editions, UnprocessedChangesController unprocessed) {
+		this.entityQuery = entityQuery;
+		this.actions = actions;
 		this.actionRecords = actionRecords;
 		this.slot = slot;
 		this.json = json;
@@ -178,6 +189,69 @@ class AssistantController {
 									"그 번호의 규칙이 이 Pack 에 없습니다.")), AssistantController::ruleCard));
 		Map<String, List<Tool>> byScreen = new LinkedHashMap<>();
 		byScreen.put("actions", actionTools);
+		// 지식그래프를 읽는 도구 (D2 AD-624): 개체, 속성 값, 관계, 경로, 엔진이 계산한 영향 범위, 온톨로지. 모두 조회 시점을 받는다.
+		String asOf = "조회 시점 (YYYY-MM-DD). 지침의 조회 시점을 그대로 넣는다";
+		List<Tool> graphTools = List.of(
+				new Tool(new AssistModel.ToolSpec("search_entities", "Pack 의 개체를 키와 이름의 글자로 찾는다. 개체의 식별자 (entityId)를 모를 때 먼저"
+						+ " 쓴다.", ordered("packId", "Pack 의 식별자", "q", "키나 이름에서 찾을 글자", "asOf", asOf, "offset", paging, "limit", limit),
+						List.of("packId", "q")), "개체를 찾는 중", "entities", null,
+						a -> entities.search(a.get("packId"), a.get("q"), a.get("asOf"), a.get("offset"), a.get("limit"),
+								((org.springframework.web.context.request.ServletRequestAttributes) org.springframework.web.context.request.RequestContextHolder
+									.currentRequestAttributes()).getRequest()),
+						AssistantController::entitiesCard),
+				new Tool(new AssistModel.ToolSpec("get_entity_attributes", "개체 하나의 속성 값 (조회 시점에 유효한 것)과 그 유효기간, 어느 판에서 왔는가.",
+						ordered("entityId", "개체의 식별자", "asOf", asOf), List.of("entityId")), "속성 값을 읽는 중", "entityAttributes", "entityId",
+						a -> attributeValues.valuesAsOf(a.get("entityId"), a.get("asOf")), AssistantController::attributesCard),
+				new Tool(new AssistModel.ToolSpec("get_relations", "개체 하나의 관계 가운데 조회 시점에 유효한 것: 관계의 유형, 두 끝, 유효기간, 어느 판에서"
+						+ " 왔는가. total 이 전체의 수다.",
+						ordered("entityId", "개체의 식별자", "asOf", asOf, "offset", paging, "limit", limit), List.of("entityId")),
+						"관계를 읽는 중", "relations", "entityId",
+						a -> relations.relationsAsOf(a.get("entityId"), a.get("asOf"), a.get("offset"), a.get("limit")),
+						AssistantController::relationsCard),
+				new Tool(new AssistModel.ToolSpec("get_relation_path", "두 개체 사이의 가장 짧은 경로를 조회 시점에 유효한 관계로 찾는다.",
+						ordered("fromEntityId", "출발 개체의 식별자", "toEntityId", "도착 개체의 식별자", "asOf", asOf),
+						List.of("fromEntityId", "toEntityId")), "경로를 찾는 중", "relationPath", "fromEntityId",
+						a -> relationPath.path(a.get("fromEntityId"), a.get("toEntityId"), a.get("asOf")), AssistantController::pathCard),
+				new Tool(new AssistModel.ToolSpec("get_impact_from_entity", "개체 하나가 바뀌면 영향이 닿는 대상 (영향 범위)을 엔진이 조회 시점의 관계를"
+						+ " 따라 계산한 것. 대상마다 따라간 경로가 있다. total 이 영향 대상의 수다.",
+						ordered("entityId", "출발 개체의 식별자", "asOf", asOf, "offset", paging, "limit", limit), List.of("entityId")),
+						"영향 범위를 계산하는 중", "impact", "entityId",
+						a -> impact.impact(a.get("entityId"), a.get("asOf"), null, null, a.get("offset"), a.get("limit")),
+						AssistantController::impactCard),
+				new Tool(new AssistModel.ToolSpec("get_ontology", "Pack 의 온톨로지: 개체의 유형, 관계의 유형 (어느 유형에서 어느 유형으로, 영향이 퍼지는"
+						+ " 방향), 속성. 이름표 (label)가 화면에 보이는 이름이다.", ordered("packId", "Pack 의 식별자"), List.of("packId")),
+						"온톨로지를 읽는 중", "ontology", null, a -> {
+							PackDefinitionResponse definition = packs.definition(a.get("packId"));
+							Map<String, Object> ontology = new LinkedHashMap<>();
+							ontology.put("packId", definition.packId());
+							ontology.put("label", definition.label());
+							ontology.put("packVersion", definition.packVersion());
+							ontology.put("entityTypes", definition.entityTypes());
+							ontology.put("relationTypes", definition.relationTypes());
+							ontology.put("attributes", definition.attributes());
+							return ontology;
+						}, AssistantController::ontologyCard));
+		byScreen.put("relations", graphTools);
+		// 변동 감지 화면: 판, 판 하나의 바뀐 항목, 변동 이벤트, 처리되지 않은 변동, 그 변동에서 나온 조치.
+		List<Tool> changeTools = new ArrayList<>(List.of(
+				new Tool(new AssistModel.ToolSpec("list_editions", "Pack 에 받아들인 판의 목록. 최근에 받은 것부터다 (순서는 서버가 정한 것이다)."
+						+ " 판마다 입력 자료, 판 번호, 적용일, 항목의 수, 변동의 수, 알림의 수가 있다.",
+						ordered("packId", "Pack 의 식별자", "offset", paging, "limit", limit), List.of("packId")), "판의 목록을 읽는 중", "editions",
+						null, a -> editions.list(a.get("packId"), a.get("offset"), a.get("limit")), AssistantController::editionsCard),
+				new Tool(new AssistModel.ToolSpec("get_edition", "판 하나에서 바뀐 항목: 추가, 변경, 삭제와 바뀐 속성 값의 앞뒤, 항목마다의 처리"
+						+ " 상태와 조치의 수, 그리고 그 판을 받을 때의 알림.", ordered("editionId", "판의 식별자"), List.of("editionId")),
+						"판을 읽는 중", "edition", "editionId", a -> editions.stored(a.get("editionId")), AssistantController::editionCard),
+				new Tool(new AssistModel.ToolSpec("list_unprocessed_changes", "Pack 의 처리되지 않은 변동 (실패, 대기): 어느 단계에서 왜 멈췄는가.",
+						ordered("packId", "Pack 의 식별자"), List.of("packId")), "처리되지 않은 변동을 읽는 중", "unprocessedChanges", null,
+						a -> unprocessed.list(a.get("packId")), AssistantController::unprocessedCard)));
+		changeTools.add(named(actionTools, "list_change_events"));
+		changeTools.add(named(actionTools, "list_actions"));
+		byScreen.put("changes", List.copyOf(changeTools));
+		// 영향 범위 화면: 변동 하나의 영향 범위와 그 조치, 그리고 지식그래프 (왜 닿았는지, 왜 닿지 않았는지를 관계로 본다).
+		List<Tool> impactTools = new ArrayList<>(List.of(named(actionTools, "get_impact_scope"), named(actionTools, "list_actions"),
+				named(actionTools, "get_rule"), named(actionTools, "list_change_events")));
+		impactTools.addAll(graphTools);
+		byScreen.put("impact", List.copyOf(impactTools));
 		this.tools = Map.copyOf(byScreen);
 		this.packs = packs;
 		// 정해진 물음마다 읽을 것과 차례. 모델이 고르지 않는다: 같은 물음이면 늘 같은 것을 읽는다.
@@ -203,9 +277,64 @@ class AssistantController {
 		}));
 		plans.put("actions.mine", new Plan(false,
 				(asked, loginId, read) -> read.apply("list_actions", ordered("packId", asked.packId(), "assignee", loginId, "limit", "20"))));
-		this.plans = Map.of("actions", java.util.Collections.unmodifiableMap(plans));
-		this.screens = Map.of("actions", "조치 화면: 변동에서 규칙이 만든 조치 (해야 할 일)의 목록과, 조치 하나의 근거와 이력을 보고 확정, 완료, 반려를 하는"
+		// 관계 지도 화면: 열어 둔 것은 가운데 개체다. 조회 시점은 화면이 준 것을 쓰고, 주지 않았으면 첫 조회가 답한 날로 잇는다.
+		Map<String, Plan> graphPlans = new LinkedHashMap<>();
+		graphPlans.put("relations.neighbors",
+				new Plan(true, (asked, loginId, read) -> read.apply("get_relations", dated(asked, null, "entityId", asked.focusId()))));
+		graphPlans.put("relations.about", new Plan(true, (asked, loginId, read) -> {
+			JsonNode values = read.apply("get_entity_attributes", dated(asked, null, "entityId", asked.focusId()));
+			read.apply("get_relations", dated(asked, values, "entityId", asked.focusId()));
+		}));
+		graphPlans.put("relations.impact",
+				new Plan(true, (asked, loginId, read) -> read.apply("get_impact_from_entity", dated(asked, null, "entityId", asked.focusId()))));
+		Map<String, Map<String, Plan>> allPlans = new LinkedHashMap<>();
+		allPlans.put("actions", java.util.Collections.unmodifiableMap(plans));
+		allPlans.put("relations", java.util.Collections.unmodifiableMap(graphPlans));
+		// 변동 감지 화면: 열어 둔 것이 없다. Pack 으로 묻는다.
+		Map<String, Plan> changePlans = new LinkedHashMap<>();
+		changePlans.put("changes.recent", new Plan(false, (asked, loginId, read) -> {
+			JsonNode listed = read.apply("list_editions", ordered("packId", asked.packId(), "limit", "5"));
+			// 가장 최근에 받은 판 (목록의 처음)의 바뀐 항목을 읽는다.
+			if (listed != null && listed.path("editions").path(0).path("editionId").isString()) {
+				read.apply("get_edition", ordered("editionId", listed.path("editions").path(0).path("editionId").asString()));
+			}
+		}));
+		changePlans.put("changes.failed",
+				new Plan(false, (asked, loginId, read) -> read.apply("list_unprocessed_changes", ordered("packId", asked.packId()))));
+		changePlans.put("changes.events", new Plan(false,
+				(asked, loginId, read) -> read.apply("list_change_events", ordered("packId", asked.packId(), "limit", "20"))));
+		allPlans.put("changes", java.util.Collections.unmodifiableMap(changePlans));
+		// 영향 범위 화면: 열어 둔 것은 변동 이벤트다.
+		Map<String, Plan> impactPlans = new LinkedHashMap<>();
+		impactPlans.put("impact.scope", new Plan(true,
+				(asked, loginId, read) -> read.apply("get_impact_scope", ordered("changeEventId", asked.focusId()))));
+		impactPlans.put("impact.actions", new Plan(true, (asked, loginId, read) -> read.apply("list_actions",
+				ordered("packId", asked.packId(), "changeEventId", asked.focusId(), "limit", "20"))));
+		allPlans.put("impact", java.util.Collections.unmodifiableMap(impactPlans));
+		this.plans = java.util.Collections.unmodifiableMap(allPlans);
+		this.screens = Map.of("changes", "변동 감지 화면: 입력 자료의 새 판을 올리고, 지난 판과 그 판에서 바뀐 항목 (변동), 처리되지 않은 변동을 보는"
+				+ " 화면이다.", "impact", "영향 범위 화면: 변동 이벤트 하나의 영향 범위 (엔진이 관계를 따라 계산한 영향 대상과 그 경로)를 보는 화면이다."
+				+ " 열어 둔 것은 변동 이벤트다.", "relations", "관계 지도 화면: 개체 하나를 가운데 두고 조회 시점에 유효한 관계로 이어진 개체를 지도와 목록으로 보고, 두 개체"
+				+ " 사이의 경로를 찾는 화면이다. 열어 둔 것은 가운데 개체다.", "actions", "조치 화면: 변동에서 규칙이 만든 조치 (해야 할 일)의 목록과, 조치 하나의 근거와 이력을 보고 확정, 완료, 반려를 하는"
 				+ " 화면이다.");
+	}
+
+	private static Tool named(List<Tool> tools, String name) {
+		return tools.stream().filter(tool -> tool.spec().name().equals(name)).findFirst().orElseThrow();
+	}
+
+	/**
+	 * 조회 시점을 붙인 인자. 화면이 준 조회 시점을 쓰고, 주지 않았으면 앞의 조회가 답한 날을 쓴다 (한 물음의 조회가 같은 날을
+	 * 본다). 둘 다 없으면 붙이지 않는다: 조회가 오늘로 정하고 답에 그 날을 싣는다.
+	 */
+	private static Map<String, String> dated(Question asked, JsonNode earlier, String... pairs) {
+		Map<String, String> arguments = ordered(pairs);
+		String date = asked.asOf() != null ? asked.asOf()
+				: earlier != null && earlier.path("asOf").isString() ? earlier.path("asOf").asString() : null;
+		if (date != null) {
+			arguments.put("asOf", date);
+		}
+		return arguments;
 	}
 
 	private static Map<String, String> ordered(String... pairs) {
@@ -235,12 +364,21 @@ class AssistantController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_REQUIRED", "focusId",
 					"어느 것을 묻는지 알 수 없습니다. 화면에서 물을 것을 먼저 여세요 (조치 화면이면 조치의 줄에서 근거와 이력 보기).");
 		}
-		// 열어 둔 조치가 물은 Pack 의 것이 아니면 거부한다: 다른 Pack 의 같은 번호의 규칙을 자료로 싣지 않는다.
-		if (asked.focusId() != null) {
+		// 열어 둔 것이 물은 Pack 의 것이 아니면 거부한다: 다른 Pack 의 자료를 이 Pack 의 답으로 싣지 않는다.
+		if (asked.focusId() != null && "actions".equals(asked.screen())) {
 			this.actionRecords.find(asked.focusId()).filter(action -> !action.packId().equals(asked.packId())).ifPresent(action -> {
 				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
 						"열어 둔 조치가 이 Pack 의 것이 아닙니다. 화면에서 조치를 다시 열고 물어 주세요.");
 			});
+		}
+		if (asked.focusId() != null && "impact".equals(asked.screen()) && !asked.packId().equals(packOfChange(asked.focusId()))) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
+					"열어 둔 변동이 없거나 이 Pack 의 것이 아닙니다. 화면에서 변동을 다시 열고 물어 주세요.");
+		}
+		if (asked.focusId() != null && "relations".equals(asked.screen())
+				&& !this.entityQuery.find(asked.focusId()).map(entity -> entity.packId().equals(asked.packId())).orElse(false)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
+					"열어 둔 개체가 없거나 이 Pack 의 것이 아닙니다. 화면에서 개체를 다시 열고 물어 주세요.");
 		}
 		// 답의 기준: Pack 의 버전. 없는 Pack 이면 여기서 404 로 끝난다 (묻기 전이다).
 		String packVersion = AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
@@ -287,7 +425,7 @@ class AssistantController {
 			}
 			else {
 				Assistant.Answer answer = Assistant.answer(this.slot.model(), instructions(asked, loginId), history, asked.question(),
-						offered.stream().map(Tool::spec).toList(), (name, arguments) -> read(byName.get(name), arguments, reads, audited),
+						offered.stream().map(Tool::spec).toList(), (name, arguments) -> read(byName.get(name), withAsOf(byName.get(name), arguments, asked), reads, audited),
 						(name, arguments) -> line(out, this.json.createObjectNode().put("type", "reading").put("tool", name).put("label",
 								byName.get(name).reading())),
 						this.slot.maxReads(), () -> !this.clock.instant().isBefore(deadline));
@@ -377,11 +515,15 @@ class AssistantController {
 			}
 		}
 		ObjectNode basisNode = last.putObject("basis").put("packId", asked.packId()).put("packVersion", packVersion);
-		if (asked.asOf() == null) {
+		// 조회 시점: 화면이 준 것. 주지 않았으면 조회가 답한 날 (읽은 것 가운데 처음의 것).
+		String answeredAsOf = asked.asOf() != null ? asked.asOf()
+				: reads.stream().filter(read -> read.data() != null && read.data().path("asOf").isString())
+					.map(read -> read.data().path("asOf").asString()).findFirst().orElse(null);
+		if (answeredAsOf == null) {
 			basisNode.putNull("asOf");
 		}
 		else {
-			basisNode.put("asOf", asked.asOf());
+			basisNode.put("asOf", answeredAsOf);
 		}
 		last.put("cutShort", cutShort);
 		last.put("modelName", this.slot.model().chatModel());
@@ -397,6 +539,16 @@ class AssistantController {
 		catch (UncheckedIOException e) {
 			AuditTrail.detail("outcome", "abandoned");
 		}
+	}
+
+	/** 모델이 조회 시점을 적지 않았으면 화면의 조회 시점을 넣는다: 화면과 같은 날의 자료를 읽는다. */
+	private static Map<String, String> withAsOf(Tool tool, Map<String, String> arguments, Question asked) {
+		if (asked.asOf() == null || !tool.spec().arguments().containsKey("asOf") || arguments.containsKey("asOf")) {
+			return arguments;
+		}
+		Map<String, String> dated = new LinkedHashMap<>(arguments);
+		dated.put("asOf", asked.asOf());
+		return dated;
 	}
 
 	/** 정해진 물음에서 모델에게 더하는 지침. */
@@ -517,15 +669,7 @@ class AssistantController {
 		field(fact, "조회 시점", data.path("asOfEffective"));
 		field(fact, "영향 대상의 수", data.path("total"));
 		field(fact, "따라간 깊이의 한도", data.path("maxDepth"));
-		for (JsonNode target : data.path("targets")) {
-			// 경로: 출발한 개체와, 걸음마다 그 관계의 두 끝과 유형. 답에 적힌 차례다.
-			StringBuilder path = new StringBuilder("출발 " + entity(target.path("path").path("start")));
-			for (JsonNode step : target.path("path").path("steps")) {
-				path.append("; ").append(step.path("stepNo").asString("")).append("걸음 ").append(entity(step.path("source"))).append(" —[")
-					.append(step.path("relationType").asString("")).append("]→ ").append(entity(step.path("target")));
-			}
-			line(fact, entity(target.path("entity")) + ", 깊이 " + target.path("depth").asString("") + ": " + path);
-		}
+		targets(data, fact);
 		return null;
 	}
 
@@ -538,6 +682,176 @@ class AssistantController {
 					+ change.path("effectiveDate").asString("") + ", " + change.path("kind").asString("") + ", "
 					+ change.path("status").asString("") + ": " + entity(change.path("primaryEntity")) + " ["
 					+ change.path("changeEventId").asString("") + "]");
+		}
+		return null;
+	}
+
+	private static Void entitiesCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "찾은 개체");
+		field(fact, "찾은 글자", data.path("q"));
+		field(fact, "조회 시점", data.path("asOf"));
+		field(fact, "전체의 수", data.path("total"));
+		for (JsonNode found : data.path("entities")) {
+			line(fact, entity(found) + " [" + found.path("entityId").asString("") + "]");
+		}
+		return null;
+	}
+
+	private static Void attributesCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "속성 값: " + entity(data.path("entity")));
+		field(fact, "개체의 식별자", data.path("entityId"));
+		field(fact, "조회 시점", data.path("asOf"));
+		for (JsonNode value : data.path("values")) {
+			String shown = value.path("masked").asBoolean(false) ? "(가린 값)"
+					: value.path("valueDisplay").isString() ? value.path("valueDisplay").asString() : value.path("value").asString("");
+			line(fact, value.path("attributeLabel").asString(value.path("attributeName").asString("")) + ": " + shown + " (유효 "
+					+ value.path("validFrom").asString("") + " ~ " + (value.path("validTo").isString() ? value.path("validTo").asString() : "계속")
+					+ ", " + provenance(value.path("provenance")) + ")");
+		}
+		return null;
+	}
+
+	/** 어느 입력 자료의 몇째 판에서 왔는가. */
+	private static String provenance(JsonNode provenance) {
+		return provenance.isObject()
+				? provenance.path("inputSourceLabel").asString("") + " " + provenance.path("editionNo").asString("") + "판" : "출처 없음";
+	}
+
+	/** 관계 하나를 한 줄로: 두 끝과 유형, 유효기간, 출처. 방향은 저장된 그대로다. */
+	private static String relation(JsonNode relation) {
+		return entity(relation.path("source")) + " —[" + relation.path("relationType").asString("") + "]→ " + entity(relation.path("target"))
+				+ " (유효 " + relation.path("validFrom").asString("") + " ~ "
+				+ (relation.path("validTo").isString() ? relation.path("validTo").asString() : "계속") + ", "
+				+ provenance(relation.path("provenance")) + ")";
+	}
+
+	private static Void relationsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "관계 (조회 시점에 유효한 것)");
+		field(fact, "개체의 식별자", data.path("entityId"));
+		field(fact, "조회 시점", data.path("asOf"));
+		field(fact, "전체의 수", data.path("total"));
+		for (JsonNode one : data.path("relations")) {
+			line(fact, relation(one));
+		}
+		return null;
+	}
+
+	private static Void pathCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "두 개체 사이의 가장 짧은 경로");
+		field(fact, "출발", data.path("fromEntityId"));
+		field(fact, "도착", data.path("toEntityId"));
+		field(fact, "조회 시점", data.path("asOf"));
+		field(fact, "찾았는가", data.path("found"));
+		field(fact, "경로의 길이", data.path("length"));
+		field(fact, "가장 짧은 경로의 수", data.path("shortestPathCount"));
+		for (JsonNode step : data.path("steps")) {
+			line(fact, step.path("stepNo").asString("") + "걸음: " + relation(step.path("relation")));
+		}
+		return null;
+	}
+
+	private static Void impactCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "영향 범위 (엔진이 계산한 것): " + entity(data.path("entity")));
+		field(fact, "출발 개체", data.path("entityId"));
+		field(fact, "조회 시점", data.path("asOf"));
+		field(fact, "영향 대상의 수", data.path("total"));
+		field(fact, "따라간 깊이의 한도", data.path("maxDepth"));
+		field(fact, "한도에서 끊겼는가", data.path("truncated"));
+		targets(data, fact);
+		return null;
+	}
+
+	/** 영향 대상마다 한 줄: 대상, 깊이, 따라간 경로. 답에 적힌 차례다. */
+	private static void targets(JsonNode data, ObjectNode fact) {
+		for (JsonNode target : data.path("targets")) {
+			StringBuilder path = new StringBuilder("출발 " + entity(target.path("path").path("start")));
+			for (JsonNode step : target.path("path").path("steps")) {
+				path.append("; ").append(step.path("stepNo").asString("")).append("걸음 ").append(entity(step.path("source"))).append(" —[")
+					.append(step.path("relationType").asString("")).append("]→ ").append(entity(step.path("target")));
+			}
+			line(fact, entity(target.path("entity")) + ", 깊이 " + target.path("depth").asString("") + ": " + path);
+		}
+	}
+
+	private static Void ontologyCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "온톨로지: " + data.path("label").asString(""));
+		field(fact, "Pack", data.path("packId"));
+		field(fact, "버전", data.path("packVersion"));
+		for (JsonNode type : data.path("entityTypes")) {
+			line(fact, "유형 " + type.path("label").asString("") + " (" + type.path("name").asString("") + ")");
+		}
+		for (JsonNode type : data.path("relationTypes")) {
+			line(fact, "관계 유형 " + type.path("label").asString("") + " (" + type.path("name").asString("") + "): "
+					+ type.path("sourceType").asString("") + " → " + type.path("targetType").asString("") + ", 영향의 방향 "
+					+ type.path("impactDirection").asString(""));
+		}
+		for (JsonNode attribute : data.path("attributes")) {
+			line(fact, "속성 " + attribute.path("label").asString("") + " (" + attribute.path("name").asString("") + "), 유형 "
+					+ attribute.path("entityType").asString("") + (attribute.path("sensitive").asBoolean(false) ? ", 가릴 속성" : ""));
+		}
+		return null;
+	}
+
+	private static Void editionsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "판의 목록 (최근에 받은 것부터)");
+		field(fact, "전체의 수", data.path("total"));
+		for (JsonNode edition : data.path("editions")) {
+			line(fact, edition.path("inputSourceLabel").asString("") + " " + edition.path("editionNo").asString("") + "판, 적용일 "
+					+ edition.path("effectiveDate").asString("") + ", 받은 때 " + edition.path("receivedAt").asString("") + ", 항목 "
+					+ edition.path("itemCount").asString("") + ", 변동 " + edition.path("changeCount").asString("") + ", 알림 "
+					+ edition.path("noticeCount").asString("") + " [" + edition.path("editionId").asString("") + "]");
+		}
+		return null;
+	}
+
+	/** 처리의 상태를 한 토막으로: 상태, 멈춘 단계와 까닭, 조치의 수. */
+	private static String processing(JsonNode processing) {
+		if (!processing.isObject()) {
+			return "";
+		}
+		return ", 처리 " + processing.path("status").asString("")
+				+ (processing.path("failedStage").isString() ? " (멈춘 단계 " + processing.path("failedStage").asString() + ", 까닭 "
+						+ processing.path("failureCode").asString("") + ")" : "")
+				+ ", 조치 " + processing.path("actionCount").asString("");
+	}
+
+	private static Void editionCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "판: " + data.path("inputSourceLabel").asString("") + " " + data.path("editionNo").asString("") + "판");
+		field(fact, "판의 식별자", data.path("editionId"));
+		field(fact, "적용일", data.path("effectiveDate"));
+		field(fact, "항목의 수", data.path("itemCount"));
+		for (JsonNode change : data.path("changes")) {
+			line(fact, "변동 " + change.path("kind").asString("") + ": " + change.path("itemKey").asString("") + " — "
+					+ entity(change.path("primaryEntity")) + processing(change.path("processing")) + " ["
+					+ change.path("changeEventId").asString("") + "]");
+			for (JsonNode value : change.path("changedValues")) {
+				boolean masked = value.path("masked").asBoolean(false);
+				line(fact, "　바뀐 값 " + value.path("attributeLabel").asString(value.path("attributeName").asString("")) + ": "
+						+ (masked ? "(가린 값)" : shown(value, "before") + " → " + shown(value, "after")));
+			}
+		}
+		for (JsonNode notice : data.path("notices")) {
+			line(fact, "알림 " + notice.path("code").asString("") + " (행 " + notice.path("rowNo").asString("") + "): "
+					+ (notice.path("masked").asBoolean(false) ? "(가린 값)" : notice.path("message").asString("")));
+		}
+		return null;
+	}
+
+	/** 바뀐 값의 한쪽: 보이는 꼴이 있으면 그것, 없으면 값. 값이 없으면 "(없음)". */
+	private static String shown(JsonNode value, String side) {
+		JsonNode display = value.path(side + "Display");
+		JsonNode raw = value.path(side);
+		return display.isString() ? display.asString() : raw.isString() ? raw.asString() : "(없음)";
+	}
+
+	private static Void unprocessedCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "처리되지 않은 변동");
+		field(fact, "Pack", data.path("packId"));
+		for (JsonNode change : data.path("changes")) {
+			line(fact, change.path("inputSourceLabel").asString("") + " " + change.path("editionNo").asString("") + "판, 적용일 "
+					+ change.path("effectiveDate").asString("") + ", " + change.path("kind").asString("") + " "
+					+ change.path("itemKey").asString("") + " — " + entity(change.path("primaryEntity"))
+					+ processing(change.path("processing")) + " [" + change.path("changeEventId").asString("") + "]");
 		}
 		return null;
 	}
@@ -651,7 +965,7 @@ class AssistantController {
 			text.append("조회 시점: ").append(asked.asOf()).append('\n');
 		}
 		if (asked.focusId() != null) {
-			text.append("화면에 열어 둔 것의 식별자: ").append(asked.focusId()).append(" (\"이 조치\" 같은 말은 이것을 가리킵니다)\n");
+			text.append("화면에 열어 둔 것의 식별자: ").append(asked.focusId()).append(" (\"이 조치\", \"이 개체\" 같은 말은 이것을 가리킵니다)\n");
 		}
 		text.append("묻는 사람의 로그인 이름: ").append(loginId).append(" (\"내\", \"나에게 맡겨진\"은 이 사람입니다)\n");
 		return text.toString();
@@ -659,6 +973,16 @@ class AssistantController {
 
 	private String instructions(Question asked, String loginId) {
 		return instructions(asked, loginId, this.screens.get(asked.screen()));
+	}
+
+	/** 변동 이벤트의 Pack. 그 변동의 영향 범위의 조회가 답한 것이다 (묻는 사람의 권한으로). 없거나 볼 수 없으면 null. */
+	private String packOfChange(String changeEventId) {
+		try {
+			return AuditTrail.keeping(() -> this.actions.impactScope(changeEventId, null, "0", "1").packId());
+		}
+		catch (ApiProblemException e) {
+			return null;
+		}
 	}
 
 	/**
@@ -676,9 +1000,24 @@ class AssistantController {
 					"AI 도우미가 아직 답하지 않는 화면입니다. 답하는 화면: " + String.join(", ", this.tools.keySet().stream().sorted().toList())
 							+ ".");
 		}
-		if (body.packId() == null || body.packId().isBlank()) {
+		String packId = body.packId() == null || body.packId().isBlank() ? null : body.packId().strip();
+		if (packId == null && "relations".equals(body.screen()) && body.focusId() != null && !body.focusId().isBlank()) {
+			// 관계 지도 화면은 Pack 을 고르지 않는다: 열어 둔 개체의 Pack 으로 묻는다.
+			packId = this.entityQuery.find(body.focusId()).map(com.altumlab.tabnit.core.EntityRef::packId)
+				.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
+						"열어 둔 개체가 없습니다. 화면에서 개체를 다시 열고 물어 주세요."));
+		}
+		if (packId == null && "impact".equals(body.screen()) && body.focusId() != null && !body.focusId().isBlank()) {
+			// 영향 범위 화면도 Pack 을 고르지 않는다: 열어 둔 변동 이벤트의 Pack 으로 묻는다.
+			packId = packOfChange(body.focusId());
+			if (packId == null) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
+						"열어 둔 변동이 없습니다. 화면에서 변동을 다시 열고 물어 주세요.");
+			}
+		}
+		if (packId == null) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
-					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요.");
+					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요 (관계 지도 화면이면 개체를 먼저 여세요).");
 		}
 		if (body.question() == null || body.question().isBlank() || body.question().length() > MAX_QUESTION_CHARS) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_ASSISTANT_QUESTION", "question",
@@ -709,7 +1048,7 @@ class AssistantController {
 						"앞의 대화의 마디가 틀렸습니다. role 은 user 나 assistant, content 는 1 ~ " + MAX_HISTORY_CHARS + "자로 보내세요.");
 			}
 		}
-		return new Question(body.screen(), body.packId().strip(), body.asOf(), body.focusId(), history, body.question().strip(),
+		return new Question(body.screen(), packId, body.asOf(), body.focusId(), history, body.question().strip(),
 				body.questionId());
 	}
 }

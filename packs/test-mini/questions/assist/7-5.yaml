@@ -1,0 +1,328 @@
+# 시험용 Pack 의 AI 기능 (30 기능 밖의 일곱째 묶음)의 합격 기준의 정답: 기능 7-5. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/assist.sh 가 읽는다.
+#
+# 이 파일의 확인은 저장된 것을 바꾼다 (판을 올리고, 제안을 넣고, 확인하고 물리친다): 일곱째 묶음의 맨 뒤에 돌고, 적힌
+# 차례가 정답에 닿는다. 앞의 기능 (7-1 ~ 7-4)의 정답은 이 확인들이 돌기 전의 자료의 것이다.
+#
+# 줄거리: 시나리오 (S-01)의 뒤에 운영지침의 넷째 판 (이 폴더의 data/guideline-v4.csv, 적용일 2026-06-15)을 올린다. 앞의 셋
+# (G-01, G-02, G-04)은 그대로이고 지침 둘이 더해진다. 지어낸 것이다:
+#   G-05 "검진 지원 사후 관리 기준": 제목에 사업 P-03 의 이름 "검진 지원"이 있다. 지침 적용의 관계는 없다.
+#   G-06 "방문 건강 관리 야간 운영 기준": 제목에 사업 P-01 의 이름 "방문 건강 관리"가 있다. 지침 적용의 관계는 없다.
+# 지침 적용 (운영지침 → 의료사업)의 제안을 2026-07-01 로 청한다. 두 갈래로 묻는다 (지침의 글이 사업을 가리키는가, 사업의 글이
+# 지침을 가리키는가): 흉내 낸 모델의 첫 답은 쌍 다섯, 둘째 답은 빈 목록이다.
+#   G-05 → P-03, 근거 "검진 지원 사후 관리 기준": 받는다.
+#   G-06 → P-01, 근거 "방문 건강 관리 야간 운영 기준": 받는다.
+#   G-02 → P-02, 근거 "감염병 대응 교육 운영 기준": 이미 그 관계로 이어져 있다 (data/guideline-program-v2.csv). 넣지 않는다.
+#   G-04 → P-01, 근거 "이동 검진 운영 기준": 근거에 P-01 의 이름도 키도 없다. 버린다.
+#   G-99 → P-01: 보낸 것 가운데 없는 개체다. 버린다.
+# 정답은 D7 10-3절과 D2 AD-626 의 규칙에서 손으로 따져 적었다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다 (D4 4절).
+{
+  "feature": "7-5",
+  "title": "관계의 제안",
+  "criterion": "AI 가 관계를 찾아 제안하고 사람이 확인하면 판으로 엔진에 넘긴다. 확인하기 전에는 엔진에 아무것도 생기지 않는다",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "assist-data-manager",
+      "roles": ["DATA_MANAGER"]
+    },
+    {
+      "loginId": "assist-officer",
+      "roles": ["FIELD_OFFICER"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "7-5-a",
+      "title": "기본 설정의 제품에서 관계의 제안의 주소는 409 이다",
+      "kind": "assist-get",
+      "status": "pass",
+      "product": "default",
+      "path": "/api/v1/relation-suggestions",
+      "query": {"packId": "{pack}"},
+      "expectStatus": 409,
+      "expect": {"code": "DOCUMENT_MODEL_DISABLED"},
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-3절: 모델 자리가 꺼져 있으면 (기본) 세 주소가 409 DOCUMENT_MODEL_DISABLED 로 답한다"
+      ]
+    },
+    {
+      "id": "7-5-b",
+      "title": "운영지침의 넷째 판을 올린다 (지침 둘이 더해진다)",
+      "kind": "assist-edition",
+      "status": "pass",
+      "edition": {"inputSource": "guideline", "file": "questions/assist/data/guideline-v4.csv", "effectiveDate": "2026-06-15"},
+      "expect": {"outcome": "ACCEPTED", "changes[#]": 2},
+      "expectModel": {"calls": 0},
+      "sources": [
+        "questions/assist/data/guideline-v4.csv 와 data/guideline-v3.csv: 앞의 세 행은 같고 G-05, G-06 이 더해졌다 (추가 둘)",
+        "판을 올리는 동안 모델을 부르지 않는다 (맨 위 지침 파일 8절)"
+      ]
+    },
+    {
+      "id": "7-5-c",
+      "title": "판 올리기 권한이 없는 사람은 제안을 청하지 못하고 모델에 호출이 가지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-officer",
+      "path": "/api/v1/relation-suggestions",
+      "json": {"packId": "{pack}", "relationType": "지침적용", "asOf": "2026-07-01"},
+      "expectStatus": 403,
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-3절: suggestRelations 는 판 올리기 권한이 있어야 한다. 현장 담당자에게는 그 권한이 없다 (D7 2절의 표)"
+      ]
+    },
+    {
+      "id": "7-5-d",
+      "title": "청하면 두 갈래로 묻고, 근거의 글이 읽은 개체의 글에 그대로 있고 가리킨 개체의 이름이 든 쌍만 제안으로 넣는다. 버린 것은 까닭별로 센다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "path": "/api/v1/relation-suggestions",
+      "json": {"packId": "{pack}", "relationType": "지침적용", "asOf": "2026-07-01"},
+      "modelReplies": [
+        {"json": {"pairs": [
+          {"reader": "{pack}|운영지침|G-05", "named": "{pack}|의료사업|P-03", "evidence": "검진 지원 사후 관리 기준", "confidence": 0.9},
+          {"reader": "{pack}|운영지침|G-06", "named": "{pack}|의료사업|P-01", "evidence": "방문 건강 관리 야간 운영 기준", "confidence": 0.8},
+          {"reader": "{pack}|운영지침|G-02", "named": "{pack}|의료사업|P-02", "evidence": "감염병 대응 교육 운영 기준", "confidence": 0.7},
+          {"reader": "{pack}|운영지침|G-04", "named": "{pack}|의료사업|P-01", "evidence": "이동 검진 운영 기준", "confidence": 0.6},
+          {"reader": "{pack}|운영지침|G-99", "named": "{pack}|의료사업|P-01", "evidence": "방문 건강 관리 운영 기준", "confidence": 0.5}
+        ]}},
+        {"json": {"pairs": []}}
+      ],
+      "expectStatus": 200,
+      "expect": {
+        "packId": "{pack}",
+        "relationType": "지침적용",
+        "asOf": "2026-07-01",
+        "modelName": "fake-chat",
+        "requestCount": 2,
+        "acceptedCount": 2,
+        "discardedExisting": 1,
+        "discardedMissingEvidence": 1,
+        "discardedUnknownEntity": 1,
+        "discardedMalformed": 0,
+        "suggestions[#]": 2,
+        "suggestions[*].status": ["PENDING", "PENDING"],
+        "suggestions[*].from.entityKey": ["G-05", "G-06"],
+        "suggestions[*].to.entityKey": ["P-03", "P-01"],
+        "suggestions[*].relationType": ["지침적용", "지침적용"],
+        "suggestions[*].evidence.attribute": ["지침제목", "지침제목"],
+        "suggestions[*].evidence.text": ["검진 지원 사후 관리 기준", "방문 건강 관리 야간 운영 기준"],
+        "suggestions[*].requestedBy": ["assist-data-manager", "assist-data-manager"],
+        "suggestions[*].editionId": [null, null]
+      },
+      "remember": {"s1": "suggestions[0].id", "s2": "suggestions[1].id"},
+      "expectModel": {"calls": 2, "contains": ["검진 지원 사후 관리 기준", "G-05", "P-03"]},
+      "sources": [
+        "이 파일의 머리의 줄거리: 쌍 다섯 가운데 둘을 받고, 하나는 이미 이어져 있고, 하나는 근거에 이름이 없고, 하나는 없는 개체다",
+        "D7 10-3절, D2 AD-626: 두 갈래로 묻는다 (requestCount 2). 받는 규칙과 버리는 까닭. 제안은 넣은 차례다. 관계의 방향은 관계 유형이 정한 대로다 (운영지침 → 의료사업)",
+        "ontology.ttl: 의료사업의 표시 이름은 사업명이다 (P-03 검진 지원, P-01 방문 건강 관리). 근거의 속성은 지침제목이다"
+      ]
+    },
+    {
+      "id": "7-5-e",
+      "title": "제안은 관계가 아니다: 확인하기 전에는 그 지침에 관계가 없다",
+      "kind": "assist-get",
+      "status": "pass",
+      "path": "/api/v1/relations",
+      "query": {"entityId": "{pack}|운영지침|G-05", "asOf": "2026-07-01"},
+      "expect": {"relations[#]": 0, "total": 0},
+      "sources": [
+        "questions/assist/data/guideline-v4.csv: G-05 는 지침의 목록에만 있다. data/guideline-program-v2.csv 에 G-05 의 행이 없다",
+        "D7 10-3절: 제안은 관계가 아니다. 확인하기 전에는 엔진에 아무것도 생기지 않는다"
+      ]
+    },
+    {
+      "id": "7-5-f",
+      "title": "확인을 기다리는 제안 둘이 근거와 함께 보인다",
+      "kind": "assist-get",
+      "status": "pass",
+      "as": "assist-officer",
+      "path": "/api/v1/relation-suggestions",
+      "query": {"packId": "{pack}", "status": "PENDING"},
+      "expect": {
+        "suggestions[#]": 2,
+        "suggestions[*].id": ["{s1}", "{s2}"],
+        "suggestions[*].evidence.entityId": ["{pack}|운영지침|G-05", "{pack}|운영지침|G-06"],
+        "suggestions[*].evidence.attributeLabel": ["지침 제목", "지침 제목"],
+        "suggestions[*].evidence.masked": [false, false]
+      },
+      "expectModel": {"calls": 0},
+      "sources": [
+        "7-5-d 가 넣은 둘이다. ontology.ttl: 지침제목의 이름표는 '지침 제목'이고 가릴 속성이 아니다",
+        "D7 10-3절: listRelationSuggestions 는 보기 권한이면 된다. 목록은 모델을 부르지 않는다"
+      ]
+    },
+    {
+      "id": "7-5-g",
+      "title": "확인하면 그 관계가 적용일부터 엔진에 생긴다. 누가 정했는지가 남는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "path": "/api/v1/relation-suggestion-decisions",
+      "json": {"suggestionId": "{s1}", "decision": "CONFIRM", "note": "제목이 그 사업을 가리킨다", "effectiveDate": "2026-07-01"},
+      "expectStatus": 200,
+      "expect": {
+        "suggestion.id": "{s1}",
+        "suggestion.status": "CONFIRMED",
+        "suggestion.decidedBy": "assist-data-manager",
+        "suggestion.decisionNote": "제목이 그 사업을 가리킨다"
+      },
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-3절: decideRelationSuggestion 의 CONFIRM 은 관계의 등록과 같은 길이다. 정한 사람과 사유가 제안에 남는다. 정하는 일은 모델을 부르지 않는다"
+      ]
+    },
+    {
+      "id": "7-5-h",
+      "title": "확인한 관계는 적용일에 유효하다 (시작일 포함)",
+      "kind": "assist-get",
+      "status": "pass",
+      "path": "/api/v1/relations",
+      "query": {"entityId": "{pack}|운영지침|G-05", "asOf": "2026-07-01"},
+      "expect": {
+        "relations[#]": 1,
+        "relations[0].relationType": "지침적용",
+        "relations[0].source.entityKey": "G-05",
+        "relations[0].target.entityKey": "P-03",
+        "relations[0].validFrom": "2026-07-01",
+        "relations[0].validTo": null
+      },
+      "sources": [
+        "7-5-g 가 2026-07-01 을 적용일로 확인했다. 맨 위 지침 파일 8절: 시작일은 포함한다",
+        "D2 AD-626: 관계의 방향은 관계 유형이 정한 대로 적는다 (운영지침 G-05 → 의료사업 P-03)"
+      ]
+    },
+    {
+      "id": "7-5-i",
+      "title": "확인한 관계는 적용일 전날에는 없다",
+      "kind": "assist-get",
+      "status": "pass",
+      "path": "/api/v1/relations",
+      "query": {"entityId": "{pack}|운영지침|G-05", "asOf": "2026-06-30"},
+      "expect": {"relations[#]": 0},
+      "sources": [
+        "7-5-g 의 적용일은 2026-07-01 이다. 그 전날에는 아직 유효하지 않다"
+      ]
+    },
+    {
+      "id": "7-5-j",
+      "title": "물리친 제안은 관계가 되지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "path": "/api/v1/relation-suggestion-decisions",
+      "json": {"suggestionId": "{s2}", "decision": "REJECT", "note": "야간 운영은 다른 사업의 것이다"},
+      "expectStatus": 200,
+      "expect": {
+        "suggestion.id": "{s2}",
+        "suggestion.status": "REJECTED",
+        "suggestion.decidedBy": "assist-data-manager",
+        "suggestion.editionId": null,
+        "relation": null
+      },
+      "sources": [
+        "D7 10-3절: REJECT 는 관계를 등록하지 않는다. 답의 relation 은 null 이다"
+      ]
+    },
+    {
+      "id": "7-5-k",
+      "title": "물리친 제안의 지침에는 관계가 없다",
+      "kind": "assist-get",
+      "status": "pass",
+      "path": "/api/v1/relations",
+      "query": {"entityId": "{pack}|운영지침|G-06", "asOf": "2026-07-01"},
+      "expect": {"relations[#]": 0},
+      "sources": [
+        "7-5-j 가 물리쳤다. G-06 의 지침 적용의 행은 어느 입력 파일에도 없다"
+      ]
+    },
+    {
+      "id": "7-5-l",
+      "title": "이미 정한 제안을 다시 정하면 409 이다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "path": "/api/v1/relation-suggestion-decisions",
+      "json": {"suggestionId": "{s1}", "decision": "REJECT"},
+      "expectStatus": 409,
+      "expect": {"code": "RELATION_SUGGESTION_DECIDED"},
+      "sources": [
+        "D7 10-3절: 이미 정한 제안은 409 RELATION_SUGGESTION_DECIDED 다"
+      ]
+    },
+    {
+      "id": "7-5-m",
+      "title": "다시 청해도 확인한 쌍과 물리친 쌍은 다시 제안되지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "path": "/api/v1/relation-suggestions",
+      "json": {"packId": "{pack}", "relationType": "지침적용", "asOf": "2026-07-01"},
+      "modelReplies": [
+        {"json": {"pairs": [
+          {"reader": "{pack}|운영지침|G-05", "named": "{pack}|의료사업|P-03", "evidence": "검진 지원 사후 관리 기준", "confidence": 0.9},
+          {"reader": "{pack}|운영지침|G-06", "named": "{pack}|의료사업|P-01", "evidence": "방문 건강 관리 야간 운영 기준", "confidence": 0.8}
+        ]}},
+        {"json": {"pairs": []}}
+      ],
+      "expectStatus": 200,
+      "expect": {
+        "requestCount": 2,
+        "acceptedCount": 0,
+        "discardedExisting": 2,
+        "suggestions[#]": 2,
+        "suggestions[*].status": ["CONFIRMED", "REJECTED"]
+      },
+      "sources": [
+        "D2 AD-626: 조회 시점에 이미 그 관계로 이어진 쌍 (G-05, P-03: 7-5-g)과 앞서 제안된 쌍 (물리친 것 포함: G-06, P-01)은 넣지 않는다"
+      ]
+    },
+    {
+      "id": "7-5-n",
+      "title": "모델이 답하지 않으면 502 이고 아무것도 저장하지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "model": "down",
+      "path": "/api/v1/relation-suggestions",
+      "json": {"packId": "{pack}", "relationType": "사업참여", "asOf": "2026-07-01"},
+      "expectStatus": 502,
+      "expect": {"code": "DOCUMENT_MODEL_UNAVAILABLE"},
+      "sources": [
+        "model: down 이면 흉내 낸 모델이 HTTP 503 으로 답한다",
+        "D7 10-3절: 모델이 답하지 않으면 502 DOCUMENT_MODEL_UNAVAILABLE 이고 아무것도 저장하지 않는다"
+      ]
+    },
+    {
+      "id": "7-5-o",
+      "title": "모델이 답하지 않은 청의 뒤에도 제안은 앞의 둘 그대로다",
+      "kind": "assist-get",
+      "status": "pass",
+      "path": "/api/v1/relation-suggestions",
+      "query": {"packId": "{pack}"},
+      "expect": {"suggestions[#]": 2, "suggestions[*].id": ["{s1}", "{s2}"]},
+      "sources": [
+        "7-5-n 은 아무것도 저장하지 않는다. 제안은 7-5-d 의 둘뿐이다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "문서의 글과 붙여 넣은 글에서 찾기",
+      "reason": "만들지 않았다. 만든 것은 첫 조각 (개체의 이름과 속성 값)이다 (카드 N-06, D2 AD-626)"
+    },
+    {
+      "part": "관계 지도 화면의 '관계의 제안' 칸",
+      "reason": "이 실행기는 HTTP 로 묻는다. 화면 시험이 본다 (web/tests/relation-suggestions.spec.ts)"
+    },
+    {
+      "part": "가릴 속성의 값을 모델에 보내지 않는 것",
+      "reason": "이 Pack 에는 가릴 속성이 없다. 서버의 시험이 본다 (RelationSuggestionsApiTests)"
+    }
+  ]
+}

@@ -55,6 +55,7 @@ tools/     점검 스크립트, 개발 보드
 | 합격 기준의 시험 (기능 30개 가운데 몇 개 통과) | `bash verify/acceptance.sh` (Docker가 켜져 있어야 한다. 보고는 `verify/build/acceptance-report.txt`) |
 | 문서 통합의 합격 기준의 시험 (여섯째 묶음 13개 가운데 몇 개 통과. 30 기능의 것과 따로 센다) | `bash verify/documents.sh` (Docker가 켜져 있어야 한다. 문서 통합을 켠 제품에 묻는다. 보고는 `verify/build/documents-acceptance-report.txt`) |
 | 회귀 질문 돌리기 (고정할 때의 엔진의 답과 달라졌는지. 검증 질문과 따로 센다) | `bash verify/regression.sh` (Docker가 켜져 있어야 한다. 만들기와 고정하기는 `verify/regression-make.sh`, `verify/regression-fix.sh`: D4 3절 "회귀 질문") |
+| AI 기능의 합격 기준의 시험 (일곱째 묶음 7개 가운데 몇 개 통과. 30 기능의 것, 문서 통합의 것과 따로 센다) | `bash verify/assist.sh` (Docker가 켜져 있어야 한다. 모델 자리와 AI 도우미를 켠 제품에 묻는다. 모델은 흉내 낸 것이다. 보고는 `verify/build/assist-acceptance-report.txt`) |
 | 백업과 복원을 설치한 제품으로 돌려 보기 | `bash tools/backup-restore-check.sh` (Docker가 켜져 있어야 한다. 십여 분 걸린다. 야간 실행이 돌린다. 이 PC 에 설치한 Tabnit Base 가 있으면 돌지 않는다) |
 
 - 화면 명령은 `cd web && npm ci` 를 한 번 한 뒤에 쓴다. 화면 시험은 개발 중인 서버와 부딪히지 않도록 전용 포트(서버 18080, 화면 15173)를 쓴다.

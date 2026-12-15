@@ -86,6 +86,17 @@ tasks.register<JavaExec>("documentsAcceptance") {
     args(rootProject.file("../packs").absolutePath, layout.buildDirectory.file("documents-acceptance-report.txt").get().asFile.absolutePath)
 }
 
+// AI 기능 (30 기능 밖의 일곱째 묶음)의 합격 기준의 시험을 돌린다 (카드 N-05, D2 AD-621). bash verify/assist.sh 가 부른다.
+// 30 기능의 것 (acceptance)과도 문서 통합의 것 (documentsAcceptance)과도 따로다: 읽는 폴더 (questions/assist/)도, 세는 수도
+// 따로다. Docker 가 켜져 있어야 한다. 모델은 실행기가 띄우는 흉내 낸 모델이다: 실제 모델을 부르지 않는다.
+tasks.register<JavaExec>("assistAcceptance") {
+    group = "verification"
+    description = "Pack 의 AI 기능의 합격 기준의 정답으로, 모델 자리와 AI 도우미를 켠 제품에 물어 기능별 통과를 낸다"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.altumlab.tabnit.verify.AssistAcceptanceMain")
+    args(rootProject.file("../packs").absolutePath, layout.buildDirectory.file("assist-acceptance-report.txt").get().asFile.absolutePath)
+}
+
 // 회귀 질문 (기능 7-7, 카드 N-08). 검증 질문과 따로다: 읽는 폴더 (questions/regression/)도, 세는 수도 따로다.
 // Docker 가 켜져 있어야 한다. 후보는 빌드 폴더 아래에 둔다: 고정하기 전에는 Pack 을 건드리지 않는다.
 tasks.register<JavaExec>("regression") {

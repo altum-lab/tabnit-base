@@ -1,0 +1,102 @@
+# 시험용 Pack 의 AI 기능 (30 기능 밖의 일곱째 묶음)의 합격 기준의 정답: 기능 7-2. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/assist.sh 가 읽는다.
+#
+# 이 실행기는 제품에 HTTP 로 묻는다: 화면의 칸 그 자체 (여닫기, 물음의 보기의 단추, 화면을 옮겨도 이어지는 대화)는 화면 시험
+# (web/tests/assistant.spec.ts)이 본다. 여기서는 칸이 기대는 서버의 약속을 본다: 켜져 있는지 알리는 것, 로그인한 사람은 누구나
+# 묻는 것, 화면의 이름과 정해진 물음의 이름을 가리는 것. 정답은 D7 10-2절에서 손으로 따져 적었다. 모두 초안이다 (D4 4절).
+{
+  "feature": "7-2",
+  "title": "AI 도우미의 칸",
+  "criterion": "모든 화면의 오른쪽에 여닫는 칸. 그 화면에 맞는 물음의 보기와 입력 칸. 켜지 않은 설치에는 단추와 칸이 없다",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "assist-officer",
+      "roles": ["FIELD_OFFICER"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "7-2-a",
+      "title": "AI 도우미가 답하지 않는 화면의 이름으로 물으면 400 이고 모델을 부르지 않는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "audit", "packId": "{pack}", "question": "이 화면에서 무엇을 하나요?"},
+      "expectStatus": 400,
+      "expect": {"code": "ASSISTANT_SCREEN_UNSUPPORTED", "field": "screen"},
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-2절: screen 은 actions, relations, changes, impact 가운데 하나다. 다른 값은 400 ASSISTANT_SCREEN_UNSUPPORTED"
+      ]
+    },
+    {
+      "id": "7-2-b",
+      "title": "그 화면에 없는 정해진 물음의 이름으로 물으면 400 이다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "actions", "packId": "{pack}", "question": "이 개체는 무엇과 이어져 있나요?", "questionId": "relations.neighbors"},
+      "expectStatus": 400,
+      "expect": {"code": "ASSISTANT_QUESTION_UNKNOWN", "field": "questionId"},
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-2절: 정해진 물음은 화면마다 있다. relations.neighbors 는 관계 지도 화면의 것이다. 없는 이름은 400 ASSISTANT_QUESTION_UNKNOWN"
+      ]
+    },
+    {
+      "id": "7-2-c",
+      "title": "열어 둔 것이 있어야 하는 물음을 열어 둔 것 없이 물으면 400 이고 무엇을 하면 되는지 알린다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "actions", "packId": "{pack}", "question": "이 조치는 왜 생겼나요?", "questionId": "actions.why"},
+      "expectStatus": 400,
+      "expect": {"code": "ASSISTANT_FOCUS_REQUIRED", "field": "focusId"},
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-2절: actions.why 와 actions.due 는 focusId 가 있어야 한다. 없으면 400 ASSISTANT_FOCUS_REQUIRED"
+      ]
+    },
+    {
+      "id": "7-2-d",
+      "title": "물음의 글이 비어 있으면 400 이다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "actions", "packId": "{pack}", "question": " "},
+      "expectStatus": 400,
+      "expect": {"code": "INVALID_ASSISTANT_QUESTION", "field": "question"},
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-2절: question 은 1 ~ 2000자다"
+      ]
+    },
+    {
+      "id": "7-2-e",
+      "title": "기본 설정의 제품에서 AI 도우미의 주소는 404 이고 모델을 부르지 않는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "product": "default",
+      "as": "assist-officer",
+      "ask": {"screen": "actions", "packId": "{pack}", "question": "내가 먼저 처리할 조치는 무엇인가요?", "questionId": "actions.mine"},
+      "expectStatus": 404,
+      "expect": {"code": "ASSISTANT_DISABLED"},
+      "expectModel": {"calls": 0},
+      "sources": [
+        "product: default 는 실행기가 AI 기능의 설정을 하나도 적지 않고 띄운 제품이다",
+        "D7 10-2절: 꺼져 있으면 아래의 주소는 404 ASSISTANT_DISABLED 이고 화면에 단추가 없다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "화면의 칸 (여닫기, 물음의 보기 셋, 화면을 옮겨도 이어지는 대화, 그만두기)",
+      "reason": "이 실행기는 HTTP 로 묻는다. 화면의 칸은 화면 시험이 본다 (web/tests/assistant.spec.ts)"
+    },
+    {
+      "part": "모든 화면",
+      "reason": "AI 도우미가 답하는 화면은 지금 넷이다 (조치, 관계 지도, 변동 감지, 영향 범위). 남은 화면은 카드 N-04 가 차례로 붙인다"
+    }
+  ]
+}

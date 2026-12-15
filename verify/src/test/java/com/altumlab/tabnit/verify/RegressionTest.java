@@ -393,11 +393,62 @@ class RegressionTest {
         assertThat(catalog.steps()).containsExactly(1, 2);
         assertThat(catalog.changes()).containsExactly(new RegressionCatalog.Change(2, List.of("007", "x|y")));
 
-        String user = RegressionProposals.user(catalog, 5);
-        assertThat(user).contains("TypeA").contains("007").contains("2026-02-28").contains("x|y");
-        // 바뀐 값 (0.7)과 변동의 식별자는 모델에 보내지 않는다.
-        assertThat(user).doesNotContain("0.7").doesNotContain("ce-2").doesNotContain("limit");
-        assertThat(RegressionProposals.system()).contains("JSON");
+        // 종류마다 그 종류에 쓰이는 목록만 보낸다.
+        String entityKind = RegressionProposals.user(catalog, 5, Evaluator.RELATIONS);
+        assertThat(entityKind).contains("TypeA").contains("007").contains("2026-02-28").doesNotContain("x|y");
+        String changeKind = RegressionProposals.user(catalog, 5, Evaluator.IMPACT);
+        assertThat(changeKind).contains("x|y").doesNotContain("TypeA").doesNotContain("2026-02-28");
+        for (String kind : RegressionProposals.KINDS) {
+            // 바뀐 값 (0.7)과 변동의 식별자는 모델에 보내지 않는다.
+            assertThat(RegressionProposals.user(catalog, 5, kind)).contains(kind).doesNotContain("0.7").doesNotContain("ce-2")
+                .doesNotContain("limit");
+            assertThat(RegressionProposals.system(kind)).contains("JSON").contains(kind);
+        }
+    }
+
+    @Test
+    void 한도를_넘는_목록은_앞에서_자르지_않고_고르게_뽑아_보낸다() throws IOException {
+        // 유형이 차례대로 모여 있는 큰 목록: 앞에서 자르면 뒤의 유형이 빠진다.
+        List<Map<String, Object>> many = new ArrayList<>();
+        for (String type : List.of("TypeA", "TypeB", "TypeC", "TypeD")) {
+            for (int i = 0; i < 1000; i++) {
+                many.add(row("type", type, "key", type + "-" + i));
+            }
+        }
+        RegressionCatalog big = new RegressionCatalog(many, catalog().dates(), catalog().steps(), catalog().changes());
+
+        List<Map<String, Object>> picked = RegressionProposals.spread(many);
+        String user = RegressionProposals.user(big, 4, Evaluator.RELATIONS);
+
+        assertThat(picked).hasSize(RegressionProposals.MAX_LISTED).doesNotHaveDuplicates();
+        // 차례는 그대로다.
+        assertThat(many).containsSubsequence(picked);
+        assertThat(picked).extracting(entity -> entity.get("type")).contains("TypeA", "TypeB", "TypeC", "TypeD");
+        // 같은 목록이면 늘 같은 것을 뽑는다. 보내지 않은 수를 알린다.
+        assertThat(RegressionProposals.spread(many)).isEqualTo(picked);
+        assertThat(user).contains("TypeD-").contains("\"entitiesNotListed\":" + (many.size() - RegressionProposals.MAX_LISTED));
+        // 한도 안의 목록은 그대로다.
+        assertThat(RegressionProposals.spread(many.subList(0, RegressionProposals.MAX_LISTED))).hasSize(RegressionProposals.MAX_LISTED);
+        assertThat(RegressionProposals.spread(List.of())).isEmpty();
+    }
+
+    @Test
+    void 청한_수는_물을_수_있는_종류에_고르게_나누고_물을_것이_없는_종류는_청하지_않는다() throws IOException {
+        // 여섯 종류에 고르게, 남는 것은 앞의 종류부터.
+        assertThat(RegressionProposals.plan(catalog(), 8)).containsExactly(Map.entry(Evaluator.RELATIONS, 2),
+                Map.entry(Evaluator.ATTRIBUTE_VALUES, 2), Map.entry(Evaluator.RELATION_MAP, 1), Map.entry(Evaluator.CHANGES, 1),
+                Map.entry(Evaluator.IMPACT, 1), Map.entry(Evaluator.ACTIONS, 1));
+        // 청한 수가 종류의 수보다 적으면 앞의 종류만.
+        assertThat(RegressionProposals.plan(catalog(), 2)).containsExactly(Map.entry(Evaluator.RELATIONS, 1),
+                Map.entry(Evaluator.ATTRIBUTE_VALUES, 1));
+        // 변동이 없으면 영향 범위와 조치를, 개체가 없으면 개체의 종류를 청하지 않는다. 아무것도 없으면 청할 것이 없다.
+        RegressionCatalog noChanges = new RegressionCatalog(catalog().entities(), catalog().dates(), catalog().steps(), List.of());
+        assertThat(RegressionProposals.plan(noChanges, 8)).containsOnlyKeys(Evaluator.RELATIONS, Evaluator.ATTRIBUTE_VALUES,
+                Evaluator.RELATION_MAP, Evaluator.CHANGES).containsEntry(Evaluator.RELATIONS, 2);
+        RegressionCatalog noEntities = new RegressionCatalog(List.of(), catalog().dates(), catalog().steps(), catalog().changes());
+        assertThat(RegressionProposals.plan(noEntities, 6)).containsExactly(Map.entry(Evaluator.CHANGES, 2),
+                Map.entry(Evaluator.IMPACT, 2), Map.entry(Evaluator.ACTIONS, 2));
+        assertThat(RegressionProposals.plan(new RegressionCatalog(List.of(), List.of(), List.of(), List.of()), 6)).isEmpty();
     }
 
     @Test
@@ -424,21 +475,37 @@ class RegressionTest {
         Set<String> already = Set.of(RegressionProposals.key(asked("R-0001", Evaluator.RELATIONS, "asOf", "2026-01-01", "entity",
                 row("type", "TypeB", "key", "a|b"))));
 
-        RegressionProposals.Proposed proposed = RegressionProposals.read(reply, catalog(), 10, already);
+        // 실행기가 하듯 종류마다 한 번씩 읽는다 (같은 답을 여섯 번 준다): 청한 종류의 항목만 남는다.
+        List<QuestionFile.Question> questions = new ArrayList<>();
+        Map<String, Integer> dropped = new LinkedHashMap<>();
+        for (String kind : RegressionProposals.KINDS) {
+            RegressionProposals.Proposed proposed = RegressionProposals.read(reply, catalog(), 10, already, kind, questions.size());
+            assertThat(proposed.questions()).allSatisfy(question -> assertThat(question.kind()).isEqualTo(kind));
+            questions.addAll(proposed.questions());
+            proposed.dropped().forEach((reason, number) -> dropped.merge(reason, number, Integer::sum));
+        }
 
-        assertThat(proposed.questions()).extracting(QuestionFile.Question::kind).containsExactly(Evaluator.RELATIONS,
-                Evaluator.RELATION_MAP, Evaluator.CHANGES, Evaluator.IMPACT);
-        assertThat(proposed.questions()).extracting(QuestionFile.Question::id).containsExactly("N-001", "N-002", "N-003", "N-004");
-        QuestionFile.Question map = proposed.questions().get(1);
+        assertThat(questions).extracting(QuestionFile.Question::kind).containsExactly(Evaluator.RELATIONS, Evaluator.RELATION_MAP,
+                Evaluator.CHANGES, Evaluator.IMPACT);
+        // 임시 번호는 종류를 넘어 이어진다.
+        assertThat(questions).extracting(QuestionFile.Question::id).containsExactly("N-001", "N-002", "N-003", "N-004");
+        QuestionFile.Question map = questions.get(1);
         assertThat(map.body().get("depth")).isEqualTo("2");
-        // 제목은 한 줄이다. 모델이 적지 않았으면 물음으로 만든 제목을 붙인다.
-        assertThat(map.title()).isEqualTo("지도 두 줄");
-        assertThat(proposed.questions().get(3).title()).isNotBlank();
-        assertThat(proposed.questions().get(3).body().get("change")).isEqualTo(row("step", "2", "itemKey", List.of("007", "x|y")));
-        assertThat(proposed.questions()).allSatisfy(question -> assertThat(question.body()).doesNotContainKey("expect"));
-        assertThat(proposed.dropped()).containsExactlyInAnyOrderEntriesOf(Map.of("같은 물음이 앞에 있다", 1, "자료에 없는 개체", 1,
-                "날짜가 아닌 조회 시점", 1, "받지 않는 깊이", 1, "판을 올리지 못했거나 없는 단계", 1, "자료에 없는 변동", 1, "없는 종류", 1,
-                "이미 고정한 물음", 1, "묶음이 아닌 항목", 1));
+        // 제목은 실행기가 물음에서 만든다: 모델이 적은 제목은 받지 않는다. 같은 물음이면 같은 제목이다.
+        assertThat(map.title()).contains("2026-06-01").contains("TypeB").contains("a|b").doesNotContain("지도 두 줄")
+            .doesNotContain("\n");
+        assertThat(questions).extracting(QuestionFile.Question::title).doesNotContain("경계 전날의 관계", "둘째 판의 변동")
+            .doesNotHaveDuplicates();
+        assertThat(questions.get(2).title()).contains("2단계");
+        assertThat(questions.get(3).title()).contains("2단계").contains("007").contains("x|y");
+        assertThat(RegressionProposals.retitled(asked("R-0001", Evaluator.RELATION_MAP, "title", "손으로 고친 제목", "asOf", "2026-06-01",
+                "entity", row("type", "TypeB", "key", "a|b"), "depth", "2")).title()).isEqualTo(map.title());
+        assertThat(questions.get(3).body().get("change")).isEqualTo(row("step", "2", "itemKey", List.of("007", "x|y")));
+        assertThat(questions).allSatisfy(question -> assertThat(question.body()).doesNotContainKey("expect"));
+        // 종류가 적힌 항목 11개는 다른 종류를 청한 다섯 번에서 버려진다 (55). 없는 종류와 묶음이 아닌 것은 번마다 버려진다.
+        assertThat(dropped).containsExactlyInAnyOrderEntriesOf(Map.of("같은 물음이 앞에 있다", 1, "자료에 없는 개체", 1,
+                "날짜가 아닌 조회 시점", 1, "받지 않는 깊이", 1, "판을 올리지 못했거나 없는 단계", 1, "자료에 없는 변동", 1, "없는 종류", 6,
+                "이미 고정한 물음", 1, "묶음이 아닌 항목", 6, "청하지 않은 종류", 55));
     }
 
     @Test
@@ -450,20 +517,27 @@ class RegressionTest {
         }
         many.append("]");
 
-        RegressionProposals.Proposed proposed = RegressionProposals.read(many.toString(), catalog(), 4, Set.of());
+        RegressionProposals.Proposed proposed = RegressionProposals.read(many.toString(), catalog(), 4, Set.of(), Evaluator.RELATIONS,
+                0);
 
         assertThat(proposed.questions()).hasSize(4);
         assertThat(proposed.questions().get(0).title().length()).isLessThanOrEqualTo(RegressionProposals.MAX_TITLE);
         assertThat(proposed.dropped()).containsExactly(Map.entry("청한 수를 넘었다", 2));
         for (String unreadable : List.of("질문을 만들 수 없습니다.", "{\"questions\": 3}", "[1, 2", "")) {
-            assertThatThrownBy(() -> RegressionProposals.read(unreadable, catalog(), 4, Set.of()))
+            assertThatThrownBy(() -> RegressionProposals.read(unreadable, catalog(), 4, Set.of(), Evaluator.RELATIONS, 0))
                 .isInstanceOf(RegressionProposals.UnreadableReply.class)
                 // 모델의 글을 문구에 그대로 옮기지 않는다.
                 .satisfies(e -> assertThat(e.getMessage()).doesNotContain("만들 수 없습니다"));
         }
         // 묶음 안의 questions 목록도 받는다.
-        assertThat(RegressionProposals.read("{\"questions\": [{\"kind\": \"changes\", \"step\": 1}]}", catalog(), 4, Set.of())
-            .questions()).hasSize(1);
+        assertThat(RegressionProposals.read("{\"questions\": [{\"kind\": \"changes\", \"step\": 1}]}", catalog(), 4, Set.of(),
+                Evaluator.CHANGES, 0).questions()).hasSize(1);
+        // 종류를 적지 않은 항목은 청한 종류로 본다 (종류는 실행기가 정했다). 번호는 앞서 받은 수의 다음부터다.
+        assertThat(RegressionProposals.read("[{\"step\": 1}]", catalog(), 4, Set.of(), Evaluator.CHANGES, 7).questions())
+            .singleElement().satisfies(question -> {
+                assertThat(question.kind()).isEqualTo(Evaluator.CHANGES);
+                assertThat(question.id()).isEqualTo("N-008");
+            });
     }
 
     @Test

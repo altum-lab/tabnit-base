@@ -1,0 +1,1262 @@
+# 회귀 질문 (D4 3절 "회귀 질문"). "달라지지 않았는가"를 본다: 정답의 자리 (expect)는 고정할 때 엔진이 낸 답이다.
+# 대표가 확정한 정답이 아니다. 검증 질문의 수에 넣지 않는다.
+# 손으로 고치지 않는다. 뜻한 변경으로 답이 달라졌으면 bash verify/regression-fix.sh <Pack> --again 으로 다시 고정하고,
+# 달라진 것을 변경 검토에서 본다. 질문을 빼려면 그 항목을 지운다.
+
+scenario: S-01
+questions:
+- id: R-0001
+  kind: relations-as-of
+  title: 시점 조회 2025-12-31 민간기관 C-01
+  asOf: 2025-12-31
+  entity:
+    type: 민간기관
+    key: C-01
+  expect:
+    relations: []
+- id: R-0002
+  kind: relations-as-of
+  title: 시점 조회 2026-01-01 민간기관 C-02
+  asOf: 2026-01-01
+  entity:
+    type: 민간기관
+    key: C-02
+  expect:
+    relations:
+    - type: 사업참여
+      source:
+        type: 민간기관
+        key: C-02
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-02
+      target:
+        type: 민간기관
+        key: C-02
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0003
+  kind: relations-as-of
+  title: 시점 조회 2026-03-31 보건기관 H-01
+  asOf: 2026-03-31
+  entity:
+    type: 보건기관
+    key: H-01
+  expect:
+    relations:
+    - type: 사업참여
+      source:
+        type: 보건기관
+        key: H-01
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-01
+      target:
+        type: 보건기관
+        key: H-01
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0004
+  kind: relations-as-of
+  title: 시점 조회 2026-05-31 운영지침 G-04
+  asOf: 2026-05-31
+  entity:
+    type: 운영지침
+    key: G-04
+  expect:
+    relations:
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-04
+      target:
+        type: 의료사업
+        key: P-03
+      validFrom: 2026-03-01
+      validTo: null
+- id: R-0005
+  kind: attribute-values-as-of
+  title: 속성 값 2025-12-31 민간기관 C-01
+  asOf: 2025-12-31
+  entity:
+    type: 민간기관
+    key: C-01
+  expect:
+    values: []
+- id: R-0006
+  kind: attribute-values-as-of
+  title: 속성 값 2026-01-01 민간기관 C-02
+  asOf: 2026-01-01
+  entity:
+    type: 민간기관
+    key: C-02
+  expect:
+    values:
+    - attribute: 기관명
+      value: 다온 의원
+      validFrom: 2026-01-01
+      validTo: null
+    - attribute: 협약일
+      value: 2025-11-03
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0007
+  kind: attribute-values-as-of
+  title: 속성 값 2026-03-31 보건기관 H-01
+  asOf: 2026-03-31
+  entity:
+    type: 보건기관
+    key: H-01
+  expect:
+    values:
+    - attribute: 기관명
+      value: 가람 보건지소
+      validFrom: 2026-01-01
+      validTo: null
+    - attribute: 분담률
+      value: 0.5
+      validFrom: 2026-01-01
+      validTo: null
+    - attribute: 협약일
+      value: 2025-04-01
+      validFrom: 2026-01-01
+      validTo: null
+- id: R-0008
+  kind: attribute-values-as-of
+  title: 속성 값 2026-05-31 운영지침 G-04
+  asOf: 2026-05-31
+  entity:
+    type: 운영지침
+    key: G-04
+  expect:
+    values:
+    - attribute: 점검주기일
+      value: 60
+      validFrom: 2026-03-01
+      validTo: 2026-06-01
+    - attribute: 지침제목
+      value: 이동 검진 운영 기준
+      validFrom: 2026-03-01
+      validTo: null
+- id: R-0009
+  kind: relation-map
+  title: 관계 지도 2026-01-01 민간기관 C-01 깊이 2
+  asOf: 2026-01-01
+  entity:
+    type: 민간기관
+    key: C-01
+  depth: 2
+  expect:
+    nodes:
+    - entity:
+        type: 민간기관
+        key: C-01
+      depth: 0
+    - entity:
+        type: 의료사업
+        key: P-03
+      depth: 1
+    - entity:
+        type: 전담팀
+        key: T-02
+      depth: 1
+    - entity:
+        type: 민간기관
+        key: C-02
+      depth: 2
+    - entity:
+        type: 운영지침
+        key: G-03
+      depth: 2
+    - entity:
+        type: 의료사업
+        key: P-01
+      depth: 2
+    edges:
+    - type: 사업연계
+      source:
+        type: 의료사업
+        key: P-03
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업참여
+      source:
+        type: 민간기관
+        key: C-01
+      target:
+        type: 의료사업
+        key: P-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업참여
+      source:
+        type: 민간기관
+        key: C-02
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-02
+      target:
+        type: 민간기관
+        key: C-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-02
+      target:
+        type: 민간기관
+        key: C-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-03
+      target:
+        type: 의료사업
+        key: P-03
+      validFrom: 2026-01-01
+      validTo: 2026-03-01
+    totalNodes: 6
+    truncated: false
+    reachedDepth: 2
+- id: R-0010
+  kind: relation-map
+  title: 관계 지도 2026-03-01 민간기관 C-02 깊이 1
+  asOf: 2026-03-01
+  entity:
+    type: 민간기관
+    key: C-02
+  depth: 1
+  expect:
+    nodes:
+    - entity:
+        type: 민간기관
+        key: C-02
+      depth: 0
+    - entity:
+        type: 의료사업
+        key: P-01
+      depth: 1
+    - entity:
+        type: 전담팀
+        key: T-02
+      depth: 1
+    edges:
+    - type: 사업참여
+      source:
+        type: 민간기관
+        key: C-02
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-02
+      target:
+        type: 민간기관
+        key: C-02
+      validFrom: 2026-01-01
+      validTo: null
+    totalNodes: 3
+    truncated: false
+    reachedDepth: 1
+- id: R-0011
+  kind: relation-map
+  title: 관계 지도 2026-05-31 보건기관 H-01 깊이 3
+  asOf: 2026-05-31
+  entity:
+    type: 보건기관
+    key: H-01
+  depth: 3
+  expect:
+    nodes:
+    - entity:
+        type: 보건기관
+        key: H-01
+      depth: 0
+    - entity:
+        type: 의료사업
+        key: P-01
+      depth: 1
+    - entity:
+        type: 전담팀
+        key: T-01
+      depth: 1
+    - entity:
+        type: 민간기관
+        key: C-02
+      depth: 2
+    - entity:
+        type: 보건기관
+        key: H-02
+      depth: 2
+    - entity:
+        type: 운영지침
+        key: G-01
+      depth: 2
+    - entity:
+        type: 의료사업
+        key: P-02
+      depth: 2
+    - entity:
+        type: 의료사업
+        key: P-03
+      depth: 2
+    - entity:
+        type: 민간기관
+        key: C-01
+      depth: 3
+    - entity:
+        type: 운영지침
+        key: G-02
+      depth: 3
+    - entity:
+        type: 운영지침
+        key: G-04
+      depth: 3
+    - entity:
+        type: 전담팀
+        key: T-02
+      depth: 3
+    edges:
+    - type: 사업연계
+      source:
+        type: 의료사업
+        key: P-01
+      target:
+        type: 의료사업
+        key: P-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업연계
+      source:
+        type: 의료사업
+        key: P-03
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업참여
+      source:
+        type: 민간기관
+        key: C-01
+      target:
+        type: 의료사업
+        key: P-03
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업참여
+      source:
+        type: 민간기관
+        key: C-02
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업참여
+      source:
+        type: 보건기관
+        key: H-01
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업참여
+      source:
+        type: 보건기관
+        key: H-02
+      target:
+        type: 의료사업
+        key: P-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-01
+      target:
+        type: 보건기관
+        key: H-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-01
+      target:
+        type: 보건기관
+        key: H-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-02
+      target:
+        type: 민간기관
+        key: C-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-02
+      target:
+        type: 민간기관
+        key: C-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-01
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-01
+      target:
+        type: 의료사업
+        key: P-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-02
+      target:
+        type: 의료사업
+        key: P-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-04
+      target:
+        type: 의료사업
+        key: P-03
+      validFrom: 2026-03-01
+      validTo: null
+    totalNodes: 12
+    truncated: false
+    reachedDepth: 3
+- id: R-0012
+  kind: relation-map
+  title: 관계 지도 2026-02-28 보건기관 H-02 깊이 2
+  asOf: 2026-02-28
+  entity:
+    type: 보건기관
+    key: H-02
+  depth: 2
+  expect:
+    nodes:
+    - entity:
+        type: 보건기관
+        key: H-02
+      depth: 0
+    - entity:
+        type: 의료사업
+        key: P-02
+      depth: 1
+    - entity:
+        type: 전담팀
+        key: T-01
+      depth: 1
+    - entity:
+        type: 보건기관
+        key: H-01
+      depth: 2
+    - entity:
+        type: 운영지침
+        key: G-01
+      depth: 2
+    - entity:
+        type: 운영지침
+        key: G-02
+      depth: 2
+    - entity:
+        type: 의료사업
+        key: P-01
+      depth: 2
+    edges:
+    - type: 사업연계
+      source:
+        type: 의료사업
+        key: P-01
+      target:
+        type: 의료사업
+        key: P-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업참여
+      source:
+        type: 보건기관
+        key: H-01
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 사업참여
+      source:
+        type: 보건기관
+        key: H-02
+      target:
+        type: 의료사업
+        key: P-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-01
+      target:
+        type: 보건기관
+        key: H-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 연락담당
+      source:
+        type: 전담팀
+        key: T-01
+      target:
+        type: 보건기관
+        key: H-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-01
+      target:
+        type: 의료사업
+        key: P-01
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-01
+      target:
+        type: 의료사업
+        key: P-02
+      validFrom: 2026-01-01
+      validTo: null
+    - type: 지침적용
+      source:
+        type: 운영지침
+        key: G-02
+      target:
+        type: 의료사업
+        key: P-02
+      validFrom: 2026-01-01
+      validTo: null
+    totalNodes: 7
+    truncated: false
+    reachedDepth: 2
+- id: R-0013
+  kind: changes
+  title: 변동 2단계
+  step: 2
+  expect:
+    changes: []
+- id: R-0014
+  kind: changes
+  title: 변동 4단계
+  step: 4
+  expect:
+    changes: []
+- id: R-0015
+  kind: changes
+  title: 변동 7단계
+  step: 7
+  expect:
+    changes:
+    - itemKey:
+      - G-01
+      kind: CHANGED
+      changedValues:
+      - entity:
+          type: 운영지침
+          key: G-01
+        attribute: 점검주기일
+        before: 30
+        after: 14
+    - itemKey:
+      - G-03
+      kind: REMOVED
+      changedValues:
+      - entity:
+          type: 운영지침
+          key: G-03
+        attribute: 점검주기일
+        before: 180
+        after: null
+      - entity:
+          type: 운영지침
+          key: G-03
+        attribute: 지침제목
+        before: 검진 지원 운영 기준
+        after: null
+    - itemKey:
+      - G-04
+      kind: ADDED
+      changedValues:
+      - entity:
+          type: 운영지침
+          key: G-04
+        attribute: 점검주기일
+        before: null
+        after: 60
+      - entity:
+          type: 운영지침
+          key: G-04
+        attribute: 지침제목
+        before: null
+        after: 이동 검진 운영 기준
+- id: R-0016
+  kind: changes
+  title: 변동 9단계
+  step: 9
+  expect:
+    changes:
+    - itemKey:
+      - P-01
+      kind: CHANGED
+      changedValues:
+      - entity:
+          type: 의료사업
+          key: P-01
+        attribute: 연간목표인원
+        before: 1200
+        after: 1500
+    - itemKey:
+      - P-03
+      kind: CHANGED
+      changedValues:
+      - entity:
+          type: 의료사업
+          key: P-03
+        attribute: 운영여부
+        before: false
+        after: true
+- id: R-0017
+  kind: impact
+  title: 영향 범위 7단계 G-01
+  change:
+    step: 7
+    itemKey:
+    - G-01
+  expect:
+    targets:
+    - entity:
+        type: 의료사업
+        key: P-01
+      depth: 1
+      path:
+        from:
+          type: 운영지침
+          key: G-01
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-01
+          target:
+            type: 의료사업
+            key: P-01
+    - entity:
+        type: 의료사업
+        key: P-02
+      depth: 1
+      path:
+        from:
+          type: 운영지침
+          key: G-01
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-01
+          target:
+            type: 의료사업
+            key: P-02
+    - entity:
+        type: 민간기관
+        key: C-02
+      depth: 2
+      path:
+        from:
+          type: 운영지침
+          key: G-01
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-01
+          target:
+            type: 의료사업
+            key: P-01
+        - type: 사업참여
+          source:
+            type: 민간기관
+            key: C-02
+          target:
+            type: 의료사업
+            key: P-01
+    - entity:
+        type: 보건기관
+        key: H-01
+      depth: 2
+      path:
+        from:
+          type: 운영지침
+          key: G-01
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-01
+          target:
+            type: 의료사업
+            key: P-01
+        - type: 사업참여
+          source:
+            type: 보건기관
+            key: H-01
+          target:
+            type: 의료사업
+            key: P-01
+    - entity:
+        type: 보건기관
+        key: H-02
+      depth: 2
+      path:
+        from:
+          type: 운영지침
+          key: G-01
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-01
+          target:
+            type: 의료사업
+            key: P-02
+        - type: 사업참여
+          source:
+            type: 보건기관
+            key: H-02
+          target:
+            type: 의료사업
+            key: P-02
+    - entity:
+        type: 의료사업
+        key: P-03
+      depth: 2
+      path:
+        from:
+          type: 운영지침
+          key: G-01
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-01
+          target:
+            type: 의료사업
+            key: P-01
+        - type: 사업연계
+          source:
+            type: 의료사업
+            key: P-03
+          target:
+            type: 의료사업
+            key: P-01
+    - entity:
+        type: 민간기관
+        key: C-01
+      depth: 3
+      path:
+        from:
+          type: 운영지침
+          key: G-01
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-01
+          target:
+            type: 의료사업
+            key: P-01
+        - type: 사업연계
+          source:
+            type: 의료사업
+            key: P-03
+          target:
+            type: 의료사업
+            key: P-01
+        - type: 사업참여
+          source:
+            type: 민간기관
+            key: C-01
+          target:
+            type: 의료사업
+            key: P-03
+    countsByType:
+      민간기관: 2
+      보건기관: 2
+      의료사업: 3
+    countsByDepth:
+      1: 2
+      2: 4
+      3: 1
+    truncated: false
+- id: R-0018
+  kind: impact
+  title: 영향 범위 7단계 G-03
+  change:
+    step: 7
+    itemKey:
+    - G-03
+  expect:
+    targets:
+    - entity:
+        type: 의료사업
+        key: P-03
+      depth: 1
+      path:
+        from:
+          type: 운영지침
+          key: G-03
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-03
+          target:
+            type: 의료사업
+            key: P-03
+    - entity:
+        type: 민간기관
+        key: C-01
+      depth: 2
+      path:
+        from:
+          type: 운영지침
+          key: G-03
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-03
+          target:
+            type: 의료사업
+            key: P-03
+        - type: 사업참여
+          source:
+            type: 민간기관
+            key: C-01
+          target:
+            type: 의료사업
+            key: P-03
+    - entity:
+        type: 의료사업
+        key: P-01
+      depth: 2
+      path:
+        from:
+          type: 운영지침
+          key: G-03
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-03
+          target:
+            type: 의료사업
+            key: P-03
+        - type: 사업연계
+          source:
+            type: 의료사업
+            key: P-03
+          target:
+            type: 의료사업
+            key: P-01
+    - entity:
+        type: 민간기관
+        key: C-02
+      depth: 3
+      path:
+        from:
+          type: 운영지침
+          key: G-03
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-03
+          target:
+            type: 의료사업
+            key: P-03
+        - type: 사업연계
+          source:
+            type: 의료사업
+            key: P-03
+          target:
+            type: 의료사업
+            key: P-01
+        - type: 사업참여
+          source:
+            type: 민간기관
+            key: C-02
+          target:
+            type: 의료사업
+            key: P-01
+    - entity:
+        type: 보건기관
+        key: H-01
+      depth: 3
+      path:
+        from:
+          type: 운영지침
+          key: G-03
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-03
+          target:
+            type: 의료사업
+            key: P-03
+        - type: 사업연계
+          source:
+            type: 의료사업
+            key: P-03
+          target:
+            type: 의료사업
+            key: P-01
+        - type: 사업참여
+          source:
+            type: 보건기관
+            key: H-01
+          target:
+            type: 의료사업
+            key: P-01
+    - entity:
+        type: 의료사업
+        key: P-02
+      depth: 3
+      path:
+        from:
+          type: 운영지침
+          key: G-03
+        asOf: 2026-03-01
+        relations:
+        - type: 지침적용
+          source:
+            type: 운영지침
+            key: G-03
+          target:
+            type: 의료사업
+            key: P-03
+        - type: 사업연계
+          source:
+            type: 의료사업
+            key: P-03
+          target:
+            type: 의료사업
+            key: P-01
+        - type: 사업연계
+          source:
+            type: 의료사업
+            key: P-01
+          target:
+            type: 의료사업
+            key: P-02
+    countsByType:
+      민간기관: 2
+      보건기관: 1
+      의료사업: 3
+    countsByDepth:
+      1: 1
+      2: 2
+      3: 3
+    truncated: true
+- id: R-0019
+  kind: impact
+  title: 영향 범위 7단계 G-04
+  change:
+    step: 7
+    itemKey:
+    - G-04
+  expect:
+    targets: []
+    countsByType: {}
+    countsByDepth: {}
+    truncated: false
+- id: R-0020
+  kind: actions
+  title: 조치 7단계 G-01
+  change:
+    step: 7
+    itemKey:
+    - G-01
+  expect:
+    actions:
+    - rule: '0003'
+      priority: 1
+      target:
+        type: 운영지침
+        key: G-01
+      dueDate: 2026-03-08
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-01
+        inputSource: guideline
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 의료사업
+        key: P-01
+      dueDate: 2026-03-15
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-01
+        inputSource: guideline
+        edition: 2
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 의료사업
+        key: P-02
+      dueDate: 2026-03-15
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-01
+        inputSource: guideline
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 민간기관
+        key: C-01
+      dueDate: 2026-03-31
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-01
+        inputSource: guideline
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 보건기관
+        key: H-01
+      dueDate: 2026-03-31
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-01
+        inputSource: guideline
+        edition: 2
+- id: R-0021
+  kind: actions
+  title: 조치 8단계 G-03, P-03
+  change:
+    step: 8
+    itemKey:
+    - G-03
+    - P-03
+  expect:
+    actions:
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 민간기관
+        key: C-01
+      dueDate: 2026-03-31
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-03
+        inputSource: guideline-program
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 보건기관
+        key: H-01
+      dueDate: 2026-03-31
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-03
+        inputSource: guideline-program
+        edition: 2
+- id: R-0022
+  kind: actions
+  title: 조치 9단계 P-01
+  change:
+    step: 9
+    itemKey:
+    - P-01
+  expect:
+    actions:
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 민간기관
+        key: C-01
+      dueDate: 2026-05-01
+      assignee: null
+      basis:
+        entity:
+          type: 의료사업
+          key: P-01
+        inputSource: program
+        edition: 2
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 보건기관
+        key: H-01
+      dueDate: 2026-05-01
+      assignee: null
+      basis:
+        entity:
+          type: 의료사업
+          key: P-01
+        inputSource: program
+        edition: 2
+- id: R-0023
+  kind: actions
+  title: 조치 10단계 G-04
+  change:
+    step: 10
+    itemKey:
+    - G-04
+  expect:
+    actions:
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 의료사업
+        key: P-01
+      dueDate: 2026-06-15
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-04
+        inputSource: guideline
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 의료사업
+        key: P-02
+      dueDate: 2026-06-15
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-04
+        inputSource: guideline
+        edition: 3
+    - rule: '0001'
+      priority: 1
+      target:
+        type: 의료사업
+        key: P-03
+      dueDate: 2026-06-15
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-04
+        inputSource: guideline
+        edition: 3
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 민간기관
+        key: C-01
+      dueDate: 2026-07-01
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-04
+        inputSource: guideline
+        edition: 3
+    - rule: '0002'
+      priority: 2
+      target:
+        type: 보건기관
+        key: H-01
+      dueDate: 2026-07-01
+      assignee: null
+      basis:
+        entity:
+          type: 운영지침
+          key: G-04
+        inputSource: guideline
+        edition: 3

@@ -48,7 +48,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 관계의 제안 (AI 기능의 7-5, 카드 N-06. D7 10-3절, 설계 문서 4절의 둘째 바탕): 사람이 청하면 개체의 글 (속성의 값)에서
- * 관계로 보이는 쌍을 모델에게 물어 제안으로 저장하고, 사람이 확인한 것만 관계의 등록으로 엔진에 넘긴다.
+ * 관계로 보이는 쌍을 모델에게 물어 제안으로 저장하고, 사람이 확인한 것만 관계의 등록으로 엔진에 넘긴다. 청에 글을 실으면
+ * (셋째 바탕: 사람이 붙여 넣은 글) 개체의 글이 아니라 그 글에서 찾는다: 그 글은 저장하지 않고 근거의 구절만 제안에 남는다.
  *
  * <p>받고, 확인하고, 넘기고, 돌려준다. 제품의 자료를 읽어 모델에 건네는 일과 권한의 확인은 여기서 한다 (모듈 assist 는 자료를
  * 읽지 않는다). 물음을 만들고 답에서 받을 것을 고르는 규칙은 assist 의 {@link RelationSuggester}, 저장은
@@ -74,6 +75,14 @@ class RelationSuggestionsController {
 	static final int CHUNK_CHARS = 12_000;
 
 	static final int MAX_CHARS = 400_000;
+
+	/** 붙여 넣은 글의 한도 (글자). 한 번에 묻는다. */
+	static final int MAX_PASTED_CHARS = 20_000;
+
+	/** 근거의 바탕: 개체의 글 (속성의 값), 사람이 붙여 넣은 글. 규격의 RelationSuggestionEvidence.basis. */
+	static final String BASIS_ENTITY_TEXT = "ENTITY_TEXT";
+
+	static final String BASIS_PASTED_TEXT = "PASTED_TEXT";
 
 	private final ModelSlot modelSlot;
 
@@ -128,12 +137,14 @@ class RelationSuggestionsController {
 	// ── 답의 모양 ───────────────────────────────────────────────────
 
 	/**
-	 * 규격의 RelationSuggestionEvidence: 근거. 어느 개체의 어느 속성의 글의 어느 구절인가.
+	 * 규격의 RelationSuggestionEvidence: 근거. 어느 개체의 어느 속성의 글의 어느 구절인가. 붙여 넣은 글에서 찾은 것은
+	 * 구절뿐이다 (개체와 속성이 null).
 	 *
+	 * @param basis 근거의 바탕
 	 * @param text 근거의 글. 가렸으면 null
 	 * @param masked 가릴 속성의 글이라 이 요청에 주지 않았는가
 	 */
-	record Evidence(String entityId, String attribute, String attributeLabel, String text, boolean masked) {
+	record Evidence(String basis, String entityId, String attribute, String attributeLabel, String text, boolean masked) {
 	}
 
 	/** 규격의 RelationSuggestion. */
@@ -189,6 +200,7 @@ class RelationSuggestionsController {
 		AuditTrail.target("relationType", relationType);
 		LocalDate asOf = asOf(request.get("asOf"));
 		AuditTrail.asOf(asOf);
+		String pasted = pasted(request);
 		PackDefinition pack = pack(packId);
 		RelationTypeDefinition relation = pack.relationTypes().stream().filter(one -> one.name().equals(relationType)).findFirst()
 			.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "UNKNOWN_RELATION_TYPE", "relationType",
@@ -201,6 +213,10 @@ class RelationSuggestionsController {
 		Map<String, List<String>> names = new LinkedHashMap<>();
 		readTexts(pack, sources, asOf, texts, names);
 		readTexts(pack, targets, asOf, texts, names);
+		if (pasted != null) {
+			return suggestFromText(suggestions, model, pack, relation, asOf, pasted, sources, named(sources, names), named(targets, names),
+					authentication.getName());
+		}
 		List<RelationSuggester.Reader> sourceReaders = readers(sources, texts);
 		List<RelationSuggester.Reader> targetReaders = readers(targets, texts);
 		// 양 끝에 올 수 있는 유형이 같은 관계 유형 (같은 유형끼리 잇는 관계)은 한 번만 묻는다: 글도 한 번만 센다.
@@ -211,15 +227,7 @@ class RelationSuggestionsController {
 					"이 관계 유형의 양 끝의 개체의 글이 " + chars + "자로, 모델에 보내는 한도 (" + MAX_CHARS + "자)를 넘습니다. 제안을 받지"
 							+ " 못합니다. 관계는 손으로 등록할 수 있습니다.");
 		}
-		// 이미 있는 쌍: 그 날에 그 관계로 이어져 있는 것과, 앞서 제안된 것 (확인한 것, 물리친 것 포함).
-		Set<RelationSuggester.Pair> known = new LinkedHashSet<>(suggestions.knownPairs(packId, relationType));
-		for (EntityRef source : sources) {
-			for (Relation existing : this.relations.relationsAsOf(source.id(), asOf)) {
-				if (existing.relationType().equals(relationType) && existing.sourceEntityId().equals(source.id())) {
-					known.add(new RelationSuggester.Pair(existing.sourceEntityId(), existing.targetEntityId()));
-				}
-			}
-		}
+		Set<RelationSuggester.Pair> known = known(suggestions, packId, relationType, sources, asOf);
 
 		// 두 갈래로 묻는다: 출발 쪽의 글이 도착 쪽을 가리키는가, 도착 쪽의 글이 출발 쪽을 가리키는가.
 		// 양 끝에 올 수 있는 유형이 같은 관계 유형 (같은 유형끼리 잇는 관계)은 한 번만 묻는다: 글을 가진 쪽이 출발이다.
@@ -262,6 +270,97 @@ class RelationSuggestionsController {
 		AuditTrail.detail("discarded", Integer.toString(discarded[0] + discarded[1] + existing + discarded[3]));
 		return new Suggested(packId, relationType, asOf, model.chatModel(), requests, added, discarded[0], discarded[1], existing,
 				discarded[3], items(pack, suggestions.list(packId, null)));
+	}
+
+	/** 이미 있는 쌍 (출발, 도착): 그 날에 그 관계로 이어져 있는 것과, 앞서 제안된 것 (확인한 것, 물리친 것 포함). */
+	private Set<RelationSuggester.Pair> known(RelationSuggestions suggestions, String packId, String relationType,
+			List<EntityRef> sources, LocalDate asOf) {
+		Set<RelationSuggester.Pair> known = new LinkedHashSet<>(suggestions.knownPairs(packId, relationType));
+		for (EntityRef source : sources) {
+			for (Relation existing : this.relations.relationsAsOf(source.id(), asOf)) {
+				if (existing.relationType().equals(relationType) && existing.sourceEntityId().equals(source.id())) {
+					known.add(new RelationSuggester.Pair(existing.sourceEntityId(), existing.targetEntityId()));
+				}
+			}
+		}
+		return known;
+	}
+
+	/**
+	 * 붙여 넣은 글에서 찾는다 (설계 문서 4절의 셋째 바탕). 그 글과 양 끝의 개체의 이름을 모델에 한 번 보낸다: 개체의 글은
+	 * 보내지 않는다. 그 글은 저장하지 않고 감사 기록에도 옮기지 않는다: 받은 제안의 근거의 구절만 남는다.
+	 */
+	private Suggested suggestFromText(RelationSuggestions suggestions, AssistModel model, PackDefinition pack,
+			RelationTypeDefinition relation, LocalDate asOf, String pasted, List<EntityRef> sources,
+			List<RelationSuggester.Named> sourceNamed, List<RelationSuggester.Named> targetNamed, String actor) {
+		AuditTrail.detail("basis", BASIS_PASTED_TEXT);
+		Set<RelationSuggester.Pair> known = known(suggestions, pack.packId(), relation.name(), sources, asOf);
+		RelationSuggester.Sought sought = new RelationSuggester.Sought(relation.name(), relation.label(), relation.sourceType(),
+				relation.targetType());
+		RelationSuggester.Picked picked;
+		int requests = 0;
+		if (sourceNamed.isEmpty() || targetNamed.isEmpty()) {
+			// 한쪽 끝에 올 개체가 없으면 찾을 쌍이 없다: 글을 모델에 보내지 않는다.
+			picked = new RelationSuggester.Picked(List.of(), 0, 0, 0, 0);
+		}
+		else {
+			requests = 1;
+			try {
+				picked = RelationSuggester.pickFromText(model.chat(RelationSuggester.TEXT_INSTRUCTIONS,
+						RelationSuggester.questionFromText(sought, pasted, sourceNamed, targetNamed)), pasted, sourceNamed, targetNamed,
+						known);
+			}
+			catch (ModelUnavailableException e) {
+				AuditTrail.detail("model", model.chatModel());
+				AuditTrail.detail("modelFailure", e.reason().name());
+				throw unavailable(e.getMessage());
+			}
+			catch (UnreadableSuggestionException e) {
+				AuditTrail.detail("model", model.chatModel());
+				AuditTrail.detail("modelFailure", ModelUnavailableException.Reason.UNREADABLE.name());
+				throw unavailable(e.getMessage());
+			}
+		}
+		List<RelationSuggestions.New> accepted = picked.accepted().stream()
+			.map(one -> new RelationSuggestions.New(one.readerId(), one.namedId(), null, null, one.evidence(), one.confidence()))
+			.toList();
+		int added = suggestions.add(pack.packId(), relation.name(), asOf, accepted, model.chatModel(), actor, this.clock.instant());
+		// 그 사이 다른 사람이 같은 쌍을 넣었으면 넣지 않은 것이다.
+		int existing = picked.existing() + (accepted.size() - added);
+		AuditTrail.detail("model", model.chatModel());
+		AuditTrail.detail("requests", Integer.toString(requests));
+		AuditTrail.detail("accepted", Integer.toString(added));
+		AuditTrail.detail("discarded", Integer.toString(picked.unknownEntity() + picked.missingEvidence() + existing + picked.malformed()));
+		return new Suggested(pack.packId(), relation.name(), asOf, model.chatModel(), requests, added, picked.unknownEntity(),
+				picked.missingEvidence(), existing, picked.malformed(), items(pack, suggestions.list(pack.packId(), null)));
+	}
+
+	/** 청에 실린 붙여 넣은 글. 싣지 않았으면 null (개체의 글에서 찾는다). 글자가 아니거나 비었거나 한도를 넘으면 받지 않는다. */
+	private static String pasted(Map<String, Object> request) {
+		// 항목이 없을 때만 개체의 글에서 찾는다. 적어 보낸 null 은 틀린 글이다: 조용히 개체의 글의 청으로 바꾸지 않는다.
+		if (!request.containsKey("text")) {
+			return null;
+		}
+		if (!(request.get("text") instanceof String text) || text.isBlank() || text.indexOf('\u0000') >= 0
+				|| text.codePointCount(0, text.length()) > MAX_PASTED_CHARS || unpaired(text)) {
+			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_TEXT", "text", "붙여 넣은 글 (text)은 비어 있지 않은, "
+					+ MAX_PASTED_CHARS + "자까지의 글자입니다. 글을 줄이거나 나눠, 깨진 글자가 있으면 빼고 다시 청하세요. 개체의 글에서 찾으려면 text 를 빼고 보내세요.");
+		}
+		return text;
+	}
+
+	/** 짝이 없는 대행 글자 (반으로 잘린 글자)가 들어 있는가. 그런 글은 저장소에 담지 못한다. */
+	private static boolean unpaired(String text) {
+		for (int i = 0; i < text.length(); i++) {
+			char one = text.charAt(i);
+			if (Character.isHighSurrogate(one) && i + 1 < text.length() && Character.isLowSurrogate(text.charAt(i + 1))) {
+				i++;
+			}
+			else if (Character.isSurrogate(one)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -625,7 +724,8 @@ class RelationSuggestionsController {
 		for (RelationSuggestions.Suggestion one : suggestions) {
 			Map<String, EntityViews.Item> shown = views.get(one.asOf());
 			// 가릴 속성이 된 속성의 근거는 가린 값 보기 권한이 없는 요청에 주지 않는다 (제안한 뒤에 Pack 이 바뀐 경우다).
-			boolean masked = hidden.contains(one.evidenceAttribute());
+			// 붙여 넣은 글에서 찾은 것에는 근거의 속성이 없다: 가릴 것이 없다.
+			boolean masked = one.evidenceAttribute() != null && hidden.contains(one.evidenceAttribute());
 			if (masked) {
 				Masking.noteMasked();
 			}
@@ -633,8 +733,9 @@ class RelationSuggestionsController {
 					relationLabels.getOrDefault(one.relationType(), one.relationType()),
 					EntityViews.require(shown, one.sourceEntityId(), "제안의 출발 개체"),
 					EntityViews.require(shown, one.targetEntityId(), "제안의 도착 개체"), one.asOf(),
-					new Evidence(one.evidenceEntityId(), one.evidenceAttribute(),
-							attributeLabels.getOrDefault(one.evidenceAttribute(), one.evidenceAttribute()),
+					new Evidence(one.evidenceAttribute() == null ? BASIS_PASTED_TEXT : BASIS_ENTITY_TEXT, one.evidenceEntityId(),
+							one.evidenceAttribute(), one.evidenceAttribute() == null ? null
+									: attributeLabels.getOrDefault(one.evidenceAttribute(), one.evidenceAttribute()),
 							masked ? null : one.evidence(), masked),
 					one.confidence(), one.modelName(), one.status().name(), one.requestedBy(), one.requestedAt(), one.decidedBy(),
 					one.decidedAt(), one.decisionNote(), one.editionId()));

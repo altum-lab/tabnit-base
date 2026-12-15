@@ -589,6 +589,15 @@ class AssistantController {
 			}
 			String pack = one.arguments().get("packId");
 			fact.put("packId", pack == null ? asked.packId() : pack);
+			if (pack == null && asked.packId() == null && one.data() != null) {
+				// Pack 없이 물은 화면 (수신함)에서 모델이 고른 조회: 읽은 답에 적힌 Pack, 조치 하나면 그 조치의 Pack 을 싣는다.
+				String read = one.data().path("packId").isString() ? one.data().path("packId").asString()
+						: "action".equals(tool.kind()) && id != null
+								? this.actionRecords.find(id).map(com.altumlab.tabnit.rules.Action::packId).orElse(null) : null;
+				if (read != null) {
+					fact.put("packId", read);
+				}
+			}
 			fact.put("refused", one.data() == null);
 			fact.put("title", tool.reading().replace("를 읽는 중", "").replace("을 읽는 중", ""));
 			fact.putArray("fields");

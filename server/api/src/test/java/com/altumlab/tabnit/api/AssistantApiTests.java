@@ -692,6 +692,14 @@ class AssistantApiTests {
 		JsonNode freeFact = free.get(free.size() - 1).path("facts").get(0);
 		assertThat(fieldOf(freeFact, "거른 전체의 수")).isEqualTo(all.path("total").asString());
 		assertThat(freeFact.path("lines")).hasSize(all.path("notifications").size());
+		// 모델이 고른 조회의 카드에도 그것의 Pack 이 실린다 (이 화면은 Pack 없이 묻는다): 조치와 판의 화면으로 가는 길이 된다.
+		reply("{\"content\":null,\"tool_calls\":[" + call("c2", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply("{\"content\":null,\"tool_calls\":["
+				+ call("c3", "get_edition", JSON.createObjectNode().put("editionId", detected.path("editionId").asString()).toString()) + "]}");
+		reply("{\"content\":\"조치의 설명입니다.\"}");
+		List<JsonNode> picked = ask(me, JSON.createObjectNode().put("screen", "inbox").put("question", "그 조치와 판을 보여 줘").toString());
+		assertThat(picked.get(picked.size() - 1).path("facts")).extracting(fact -> fact.path("packId").asString(""))
+			.containsExactly("ast-inbox", "ast-inbox");
 		// 읽어도 읽음이 되지 않는다.
 		assertThat(inboxOf(me).path("unread").asInt()).isEqualTo(unread.path("unread").asInt());
 	}

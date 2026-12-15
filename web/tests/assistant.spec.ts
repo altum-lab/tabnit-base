@@ -294,11 +294,13 @@ test("수신함 화면에서는 Pack 없이 묻고, 내용을 열어 둔 알림�
     mailStatus: "NOT_SENT",
     mailSentAt: null,
   });
-  await page.route("**/api/v1/notifications**", (route) =>
-    route.fulfill({
-      json: { unreadOnly: false, total: 2, unread: 2, offset: 0, limit: 50, notifications: [notification(72, "지어낸 알림 나"), notification(71, "지어낸 알림 가")] },
-    }),
-  );
+  // 안 읽은 것만 거르면 알림 하나만 온다 (71 은 읽은 것으로 친다).
+  await page.route("**/api/v1/notifications**", (route) => {
+    const all = [notification(72, "지어낸 알림 나"), notification(71, "지어낸 알림 가")];
+    const unreadOnly = new URL(route.request().url()).searchParams.get("unreadOnly") === "true";
+    const notifications = unreadOnly ? all.slice(0, 1) : all;
+    return route.fulfill({ json: { unreadOnly, total: notifications.length, unread: 1, offset: 0, limit: 50, notifications } });
+  });
   const sent: Record<string, unknown>[] = [];
   await page.route("**/api/v1/assistant-answers", (route) => {
     sent.push(route.request().postDataJSON());
@@ -350,6 +352,12 @@ test("수신함 화면에서는 Pack 없이 묻고, 내용을 열어 둔 알림�
   await expect(panel.getByTestId("assistant-answer")).toHaveCount(2);
   expect(sent[1]).toMatchObject({ screen: "inbox", focusId: "71", question: "이 알림은 왜 왔나요?" });
   expect(sent[1]).not.toHaveProperty("packId");
+  // 걸러서 화면에 보이지 않게 된 알림은 "이 알림"이 아니다. 다시 보이면 다시 그 알림이다.
+  await page.getByLabel("안 읽은 것만").check();
+  await expect(row(71)).toHaveCount(0);
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면");
+  await page.getByLabel("안 읽은 것만").uncheck();
+  await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면 · 열어 둔 알림 71");
   await row(71).getByRole("button", { name: "내용 접기" }).click();
   await expect(panel.getByTestId("assistant-context")).toHaveText("수신함 화면");
 });

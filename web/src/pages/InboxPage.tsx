@@ -44,9 +44,12 @@ export function InboxPage() {
   const [refused, setRefused] = useState<string | null>(null);
   const latest = useRef(0);
   // AI 도우미에게 내용을 열어 둔 알림을 알린다. "이 알림"이 그것이다: 여럿을 열었으면 마지막에 연 것, 모두 접으면 없다.
+  // 지금 화면에 보이는 알림 가운데에서만 고른다: 쪽을 옮기거나 걸러서 보이지 않게 된 알림은 "이 알림"이 아니다.
   useEffect(() => {
-    announceFocus(opened.length > 0 ? String(opened[opened.length - 1]) : null);
-  }, [opened]);
+    const shown = view.kind === "loaded" ? view.list.notifications.map((item) => item.id) : [];
+    const visible = opened.filter((id) => shown.includes(id));
+    announceFocus(visible.length > 0 ? String(visible[visible.length - 1]) : null);
+  }, [opened, view]);
 
   const load = useCallback(async (onlyUnread: boolean, from: number) => {
     const turn = ++latest.current;

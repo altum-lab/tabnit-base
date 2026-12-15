@@ -78,6 +78,11 @@ class AssistantController {
 	 */
 	record Question(String screen, String packId, String asOf, String focusId, List<Said> history, String question,
 			String questionId) {
+
+		Question {
+			// 빈 Pack 은 없는 것이다. 수신함의 물음에는 Pack 이 없다 (알림은 여러 Pack 의 것이다).
+			packId = packId == null || packId.isBlank() ? null : packId;
+		}
 	}
 
 	/** 앞의 대화의 한 마디. role 은 user (사람)이거나 assistant (AI 도우미)다. */
@@ -145,6 +150,13 @@ class AssistantController {
 
 	/** 열어 둔 조치가 어느 Pack 의 것인지 본다. */
 	private final com.altumlab.tabnit.rules.ActionRecords actionRecords;
+
+	/** 수신함의 조회. 화면이 부르는 것과 같은 코드다: 묻는 사람의 알림만 답한다. */
+	@org.springframework.beans.factory.annotation.Autowired
+	private NotificationsController notifications;
+
+	/** 알림 하나를 번호로 찾을 때 수신함에서 훑는 알림의 수의 한도 (최근 것부터). */
+	static final int NOTIFICATION_SCAN = 1000;
 
 	AssistantController(AssistantSlot slot, ObjectMapper json, Clock clock, ActionsController actions, ActionDecisionsController decisions,
 			ChangeEventsController changes, PacksController packs, com.altumlab.tabnit.rules.ActionRecords actionRecords,
@@ -252,6 +264,20 @@ class AssistantController {
 				named(actionTools, "get_rule"), named(actionTools, "list_change_events")));
 		impactTools.addAll(graphTools);
 		byScreen.put("impact", List.copyOf(impactTools));
+		// 수신함 화면: 묻는 사람의 알림, 그 알림이 가리키는 조치 (와 그 규칙)나 판. Pack 을 고르지 않는다: 알림마다 그 Pack 이 있다.
+		byScreen.put("inbox", List.of(
+				new Tool(new AssistModel.ToolSpec("list_notifications", "묻는 사람의 수신함의 알림의 목록. 가장 최근 것부터다 (순서는 서버가 정한"
+						+ " 것이다). unread 가 안 읽은 알림의 수, total 이 거른 전체의 수다. 알림마다 무엇을 알리는가 (kind), 제목, 본문, 누가 했는가,"
+						+ " 어느 Pack 의 어느 조치 (actionId)나 판 (editionId)인가가 있다.",
+						ordered("unreadOnly", "true 면 안 읽은 것만", "offset", paging, "limit", limit), List.of()), "알림의 목록을 읽는 중",
+						"notifications", null, a -> this.notifications.list(a.get("unreadOnly"), a.get("offset"), a.get("limit"),
+								org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication()),
+						AssistantController::notificationsCard),
+				new Tool(new AssistModel.ToolSpec("get_notification", "묻는 사람의 알림 하나: 무엇을 알리는가, 제목, 본문, 누가 언제 했는가, 어느 Pack 의"
+						+ " 어느 조치나 판인가.", ordered("notificationId", "알림의 번호"), List.of("notificationId")), "알림을 읽는 중",
+						"notification", "notificationId", a -> notification(a.get("notificationId")), AssistantController::notificationCard),
+				named(actionTools, "get_action"), named(actionTools, "get_rule"), named(changeTools, "get_edition"),
+				named(actionTools, "list_actions")));
 		// Pack 정의 화면과 용어 사전 화면: Pack 의 정의 (온톨로지, 규칙, 입력 자료)를 읽는다.
 		List<Tool> packTools = List.of(named(graphTools, "get_ontology"),
 				new Tool(new AssistModel.ToolSpec("list_rules", "Pack 의 규칙의 목록: 번호, 이름, 켜져 있는가, 우선순위, 기한 (일), 누구에게, 할 일."
@@ -336,6 +362,13 @@ class AssistantController {
 		impactPlans.put("impact.actions", new Plan(true, (asked, loginId, read) -> read.apply("list_actions",
 				ordered("packId", asked.packId(), "changeEventId", asked.focusId(), "limit", "20"))));
 		allPlans.put("impact", java.util.Collections.unmodifiableMap(impactPlans));
+		// 수신함 화면: 열어 둔 것은 내용을 연 알림이다. 알림이 가리키는 것 (조치나 판)을 그 알림에 적힌 식별자로 읽는다.
+		Map<String, Plan> inboxPlans = new LinkedHashMap<>();
+		inboxPlans.put("inbox.unread", new Plan(false,
+				(asked, loginId, read) -> read.apply("list_notifications", ordered("unreadOnly", "true", "limit", "20"))));
+		inboxPlans.put("inbox.why", new Plan(true, (asked, loginId, read) -> notified(asked, read, false)));
+		inboxPlans.put("inbox.todo", new Plan(true, (asked, loginId, read) -> notified(asked, read, true)));
+		allPlans.put("inbox", java.util.Collections.unmodifiableMap(inboxPlans));
 		// Pack 정의 화면과 용어 사전 화면: 열어 둔 것이 없다. 고른 Pack 의 정의를 읽는다.
 		Map<String, Plan> definitionPlans = new LinkedHashMap<>();
 		definitionPlans.put("definition.overview", new Plan(false, (asked, loginId, read) -> {
@@ -361,6 +394,9 @@ class AssistantController {
 				+ " 사이의 경로를 찾는 화면이다. 열어 둔 것은 가운데 개체다.", "actions", "조치 화면: 변동에서 규칙이 만든 조치 (해야 할 일)의 목록과, 조치 하나의 근거와 이력을 보고 확정, 완료, 반려를 하는"
 				+ " 화면이다."));
 		described.put("definition", "Pack 정의 화면: 적재된 Pack 의 정의 (유형, 관계 유형, 속성, 입력 자료와 그 매핑, 규칙)를 보는 화면이다.");
+		described.put("inbox", "수신함 화면: 묻는 사람이 받은 알림 (조치의 배정과 상태의 바뀜, 판에서 감지된 변동)을 보고 읽음으로 표시하는 화면이다."
+				+ " 이 화면은 Pack 을 고르지 않는다 (아래의 Pack 의 식별자는 없다): 알림마다 그 Pack 의 식별자가 적혀 있고, 조치나 규칙을 읽을 때는"
+				+ " 그것을 쓴다. 열어 둔 것은 알림의 번호다.");
 		described.put("glossary", "용어 사전 화면: Pack 이 정의한 유형, 관계 유형, 속성의 이름표와 뜻을 찾아보는 화면이다.");
 		this.screens = Map.copyOf(described);
 	}
@@ -427,7 +463,8 @@ class AssistantController {
 					"열어 둔 개체가 없거나 이 Pack 의 것이 아닙니다. 화면에서 개체를 다시 열고 물어 주세요.");
 		}
 		// 답의 기준: Pack 의 버전. 없는 Pack 이면 여기서 404 로 끝난다 (묻기 전이다).
-		String packVersion = AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
+		String packVersion = asked.packId() == null ? null
+				: AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
 		AuditTrail.detail("screen", asked.screen());
 		AuditTrail.detail("mode", plan == null ? "free" : asked.questionId());
 		AuditTrail.target("packId", asked.packId());
@@ -941,6 +978,95 @@ class AssistantController {
 		return null;
 	}
 
+	/**
+	 * 묻는 사람의 알림 하나를 번호로 찾는다. 알림 하나를 읽는 조회가 없어, 화면이 부르는 수신함의 조회를 최근 것부터 한도까지 훑는다:
+	 * 남의 알림은 그 조회가 주지 않는다.
+	 *
+	 * @throws ApiProblemException 번호가 틀렸거나, 그 사람의 수신함의 최근 {@value #NOTIFICATION_SCAN} 개 안에 없을 때 (404)
+	 */
+	private NotificationsController.Item notification(String id) {
+		Authentication who = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+		for (int offset = 0; id != null && id.matches("[0-9]{1,18}") && offset < NOTIFICATION_SCAN; offset += PageRequest.MAX_LIMIT) {
+			NotificationsController.ListResponse page = this.notifications.list(null, String.valueOf(offset),
+					String.valueOf(PageRequest.MAX_LIMIT), who);
+			for (NotificationsController.Item item : page.notifications()) {
+				if (item.id() == Long.parseLong(id)) {
+					return item;
+				}
+			}
+			if (page.notifications().isEmpty() || offset + page.notifications().size() >= page.total()) {
+				break;
+			}
+		}
+		throw new ApiProblemException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "notificationId",
+				"그 번호의 알림이 수신함의 최근 " + NOTIFICATION_SCAN + "개 안에 없습니다. 수신함 화면에서 알림의 내용을 다시 열고 물어 주세요.");
+	}
+
+	/**
+	 * 열어 둔 알림과 그 알림이 가리키는 것을 읽는다: 조치의 알림이면 그 조치와 이력, 판의 알림이면 그 판의 바뀐 항목.
+	 *
+	 * @param withRule 조치의 알림이면 그 조치를 만든 규칙도 읽는가 (할 일과 기한의 셈)
+	 */
+	private static void notified(Question asked, java.util.function.BiFunction<String, Map<String, String>, JsonNode> read,
+			boolean withRule) {
+		JsonNode notification = read.apply("get_notification", ordered("notificationId", asked.focusId()));
+		if (notification == null) {
+			return;
+		}
+		// Pack 은 그 알림에 적힌 것이다: 자료의 카드가 그 Pack 의 화면으로 가는 길을 만든다.
+		String packId = notification.path("packId").asString("");
+		if (notification.path("actionId").isString()) {
+			JsonNode action = read.apply("get_action", ordered("actionId", notification.path("actionId").asString(), "packId", packId));
+			if (withRule && action != null) {
+				read.apply("get_rule", ordered("packId", packId, "ruleNo", action.path("action").path("ruleNo").asString("")));
+			}
+		}
+		else if (notification.path("editionId").isString()) {
+			read.apply("get_edition", ordered("editionId", notification.path("editionId").asString(), "packId", packId));
+		}
+	}
+
+	/** 알림을 읽었는가를 한 토막으로. */
+	private static String readState(JsonNode notification) {
+		return notification.path("readAt").isString() ? "읽음" : "안 읽음";
+	}
+
+	private static Void notificationsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "알림의 목록 (최근 것부터)");
+		field(fact, "안 읽은 알림의 수", data.path("unread"));
+		field(fact, "거른 전체의 수", data.path("total"));
+		field(fact, "안 읽은 것만 거름", data.path("unreadOnly"));
+		// 차례는 수신함의 조회가 준 그대로다.
+		for (JsonNode notification : data.path("notifications")) {
+			line(fact, notification.path("createdAt").asString("") + ", " + notification.path("kind").asString("") + ", "
+					+ readState(notification) + ": " + notification.path("title").asString("") + " — Pack "
+					+ notification.path("packId").asString("") + " [" + notification.path("id").asString("") + "]");
+		}
+		return null;
+	}
+
+	private static Void notificationCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "알림: " + data.path("title").asString(""));
+		field(fact, "번호", data.path("id"));
+		field(fact, "무엇", data.path("kind"));
+		field(fact, "언제", data.path("createdAt"));
+		field(fact, "누가", data.path("actor"));
+		text(fact, "읽음", readState(data));
+		field(fact, "Pack", data.path("packId"));
+		field(fact, "조치", data.path("actionId"));
+		field(fact, "변동 이벤트", data.path("changeEventId"));
+		field(fact, "입력 자료", data.path("inputSourceId"));
+		field(fact, "판", data.path("editionId"));
+		field(fact, "메일", data.path("mailStatus"));
+		// 본문은 줄마다 한 줄이다. 적힌 그대로다.
+		for (String row : data.path("body").asString("").split("\n")) {
+			if (!row.isBlank()) {
+				line(fact, row.strip());
+			}
+		}
+		return null;
+	}
+
 	private static Void ruleCard(JsonNode data, ObjectNode fact) {
 		fact.put("title", "규칙 " + data.path("ruleNo").asString("") + ": " + data.path("label").asString(""));
 		field(fact, "할 일", data.path("actionText"));
@@ -1086,6 +1212,11 @@ class AssistantController {
 							+ ".");
 		}
 		String packId = body.packId() == null || body.packId().isBlank() ? null : body.packId().strip();
+		if ("inbox".equals(body.screen())) {
+			// 수신함 화면은 Pack 없이 묻는다 (알림은 여러 Pack 의 것이다): 보내 온 Pack 은 쓰지 않는다. 빈 글로 두면 아래의 "Pack 이
+			// 없다"를 지나가고, 물음에는 없는 것 (null)으로 실린다 (Question).
+			packId = "";
+		}
 		if (packId == null && "relations".equals(body.screen()) && body.focusId() != null && !body.focusId().isBlank()) {
 			// 관계 지도 화면은 Pack 을 고르지 않는다: 열어 둔 개체의 Pack 으로 묻는다.
 			packId = this.entityQuery.find(body.focusId()).map(com.altumlab.tabnit.core.EntityRef::packId)

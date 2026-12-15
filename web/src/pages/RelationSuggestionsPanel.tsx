@@ -1,0 +1,353 @@
+import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
+import { api, type PackDefinition, type PackSummary } from "../api/client";
+import type { components } from "../api/schema";
+import { CONNECTION_FAILED, messageOf } from "../api/problem";
+import { can } from "../roles";
+import { SessionContext } from "../session";
+import { formatInstant } from "../time";
+import { EntityName } from "./EntityName";
+
+// 관계의 제안 (카드 N-06, AI 기능의 7-5. D7 10-3절, D2 AD-626). 관계 지도 화면의 한 칸이다.
+// 서버의 suggestRelations, listRelationSuggestions, decideRelationSuggestion (docs/api/openapi.yaml) 을 부른다.
+//
+// AI 가 관계로 보이는 개체의 쌍을 찾아 제안하고, 사람이 확인한 것만 관계로 등록된다. 제안은 관계가 아니다.
+//
+// 이 화면은 계산하지 않는다.
+// - 무엇을 받고 무엇을 버리는지, 무엇이 이미 있는 쌍인지는 서버가 정한다. 화면은 서버가 준 제안과 수를 그대로 보인다.
+// - 제안의 차례는 서버가 준 것이다 (넣은 차례). 다시 정렬하지 않는다.
+// - 모델 자리가 꺼져 있으면 (기본) 이 칸이 보이지 않는다. 청하고 정하는 단추는 판을 올리는 권한이 있는 사람에게만 보인다.
+//   그래도 최종 확인은 서버가 한다.
+
+type Suggestion = components["schemas"]["RelationSuggestion"];
+type Result = components["schemas"]["RelationSuggestionResult"];
+
+type Packs = { kind: "loading" } | { kind: "loaded"; packs: PackSummary[] } | { kind: "failed"; message: string };
+
+type List =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "loaded"; suggestions: Suggestion[] }
+  | { kind: "failed"; message: string };
+
+type Outcome = { kind: "idle" } | { kind: "running" } | { kind: "done"; message: string } | { kind: "failed"; message: string };
+
+const STATUS: Record<string, string> = { PENDING: "확인을 기다림", CONFIRMED: "확인함", REJECTED: "물리침" };
+
+export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
+  const session = useContext(SessionContext);
+  const enabled = session?.documentModelEnabled ?? false;
+  const canWrite = can(session, "EDITION_WRITE");
+
+  const [packs, setPacks] = useState<Packs>({ kind: "loading" });
+  const [packId, setPackId] = useState("");
+  const [definition, setDefinition] = useState<PackDefinition | null>(null);
+  const [relationType, setRelationType] = useState("");
+  const [list, setList] = useState<List>({ kind: "idle" });
+  const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  // 늦게 온 답이 새 답을 덮지 않게 한다.
+  const latest = useRef(0);
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let current = true;
+    void (async () => {
+      try {
+        const { data, error, response } = await api.GET("/api/v1/packs");
+        if (current) {
+          setPacks(data ? { kind: "loaded", packs: data.packs } : { kind: "failed", message: messageOf(error, response.status) });
+        }
+      } catch {
+        if (current) {
+          setPacks({ kind: "failed", message: CONNECTION_FAILED });
+        }
+      }
+    })();
+    return () => {
+      current = false;
+      latest.current++;
+    };
+  }, [enabled]);
+
+  if (!enabled) {
+    return null;
+  }
+
+  // Pack 을 고르면 그 Pack 의 관계 유형과 제안을 받는다.
+  async function choose(next: string) {
+    const turn = ++latest.current;
+    setPackId(next);
+    setDefinition(null);
+    setRelationType("");
+    setOutcome({ kind: "idle" });
+    if (!next) {
+      setList({ kind: "idle" });
+      return;
+    }
+    setList({ kind: "loading" });
+    try {
+      const [defined, listed] = await Promise.all([
+        api.GET("/api/v1/pack-definition", { params: { query: { packId: next } } }),
+        api.GET("/api/v1/relation-suggestions", { params: { query: { packId: next } } }),
+      ]);
+      if (turn !== latest.current) {
+        return;
+      }
+      setDefinition(defined.data ?? null);
+      // 정의를 받지 못하면 관계 유형을 고를 수 없다: 그렇다고 알린다.
+      if (!defined.data) {
+        setOutcome({ kind: "failed", message: messageOf(defined.error, defined.response.status) });
+      }
+      setList(
+        listed.data
+          ? { kind: "loaded", suggestions: listed.data.suggestions }
+          : { kind: "failed", message: messageOf(listed.error, listed.response.status) },
+      );
+    } catch {
+      if (turn === latest.current) {
+        setList({ kind: "failed", message: CONNECTION_FAILED });
+      }
+    }
+  }
+
+  function describe(result: Result): string {
+    return (
+      `조회 시점 ${result.asOf} 의 자료로 모델 (${result.modelName})에 ${result.requestCount}번 물어 ${result.acceptedCount}건을 제안으로 넣었습니다. ` +
+      `넣지 않은 것: 이미 있는 쌍 ${result.discardedExisting}건, 근거가 글에 없는 것 ${result.discardedMissingEvidence}건, ` +
+      `보낸 것에 없는 개체 ${result.discardedUnknownEntity}건, 꼴이 틀린 것 ${result.discardedMalformed}건.`
+    );
+  }
+
+  async function suggest(event: FormEvent) {
+    event.preventDefault();
+    if (!packId || !relationType) {
+      return;
+    }
+    const turn = ++latest.current;
+    setOutcome({ kind: "running" });
+    try {
+      const { data, error, response } = await api.POST("/api/v1/relation-suggestions", {
+        // 조회 시점을 비웠으면 보내지 않는다: 서버가 오늘로 정하고 답에 그 날을 싣는다.
+        body: { packId, relationType, ...(asOf ? { asOf } : {}) },
+      });
+      if (turn !== latest.current) {
+        return;
+      }
+      if (data) {
+        setList({ kind: "loaded", suggestions: data.suggestions });
+        setOutcome({ kind: "done", message: describe(data) });
+      } else {
+        setOutcome({ kind: "failed", message: messageOf(error, response.status) });
+      }
+    } catch {
+      if (turn === latest.current) {
+        setOutcome({ kind: "failed", message: CONNECTION_FAILED });
+      }
+    }
+  }
+
+  async function decide(suggestion: Suggestion, decision: "CONFIRM" | "REJECT") {
+    const turn = ++latest.current;
+    const chosen = packId;
+    setOutcome({ kind: "running" });
+    const note = (notes[suggestion.id] ?? "").trim();
+    try {
+      const { data, error, response } = await api.POST("/api/v1/relation-suggestion-decisions", {
+        body: {
+          suggestionId: suggestion.id,
+          decision,
+          ...(note ? { note } : {}),
+          // 확인한 관계는 위의 조회 시점의 날부터 유효하다. 비웠으면 서버가 오늘로 정한다.
+          ...(decision === "CONFIRM" && asOf ? { effectiveDate: asOf } : {}),
+        },
+      });
+      if (turn !== latest.current) {
+        return;
+      }
+      const message = data
+        ? data.relation
+          ? `확인했습니다. 관계를 ${data.relation.validFrom} 부터 유효한 것으로 등록했습니다 (${data.relation.basis.inputSourceLabel} ${data.relation.basis.editionNo}판).` +
+            (data.processingNotStarted ? " 변동의 처리는 아직 시작하지 못했습니다: 변동 감지 화면에서 확인하세요." : "")
+          : "물리쳤습니다. 이 쌍은 다시 제안되지 않습니다."
+        : messageOf(error, response.status);
+      // 정한 결과를 먼저 알린다: 뒤의 목록 받기가 실패해도 정한 것은 정한 것이다.
+      setOutcome(data ? { kind: "done", message } : { kind: "failed", message });
+      if (data) {
+        // 서버가 준 그 제안으로 그 줄을 바꾼다 (차례는 그대로다).
+        setList((before) =>
+          before.kind === "loaded"
+            ? { kind: "loaded", suggestions: before.suggestions.map((one) => (one.id === data.suggestion.id ? data.suggestion : one)) }
+            : before,
+        );
+      }
+      // 정한 뒤에는 (받지 않았을 때도) 그 Pack 의 제안을 다시 받는다: 다른 사람이 먼저 정했을 수 있다.
+      try {
+        const listed = await api.GET("/api/v1/relation-suggestions", { params: { query: { packId: chosen } } });
+        if (turn === latest.current && listed.data) {
+          setList({ kind: "loaded", suggestions: listed.data.suggestions });
+        }
+      } catch {
+        // 목록을 다시 받지 못했다. 위에서 바꾼 줄과 알림은 그대로 둔다.
+      }
+    } catch {
+      if (turn === latest.current) {
+        setOutcome({ kind: "failed", message: CONNECTION_FAILED });
+      }
+    }
+  }
+
+  const busy = outcome.kind === "running";
+
+  return (
+    <section aria-labelledby="relation-suggestions-title" data-testid="relation-suggestions">
+      <h2 id="relation-suggestions-title">관계의 제안</h2>
+      <p>
+        AI 가 개체의 글 (이름과 글자로 된 속성의 값)을 읽어 관계로 보이는 쌍을 찾아 제안합니다. <strong>제안은 관계가 아닙니다</strong>:
+        사람이 확인한 것만 관계로 등록되고, 그 뒤의 영향 범위와 조치는 지금처럼 계산됩니다. 가릴 속성의 값은 모델에 보내지 않습니다.
+      </p>
+
+      {packs.kind === "loading" && <p role="status">Pack 의 목록을 불러오는 중입니다…</p>}
+      {packs.kind === "failed" && <p role="alert">{packs.message}</p>}
+      {packs.kind === "loaded" && packs.packs.length === 0 && <p>적재된 Pack 이 없습니다.</p>}
+      {packs.kind === "loaded" && packs.packs.length > 0 && (
+        <form onSubmit={(event) => void suggest(event)}>
+          <p>
+            <label htmlFor="suggestion-pack">제안의 Pack</label>{" "}
+            <select id="suggestion-pack" value={packId} onChange={(e) => void choose(e.target.value)} disabled={busy}>
+              <option value="">Pack 을 고르세요</option>
+              {packs.packs.map((candidate) => (
+                <option key={candidate.packId} value={candidate.packId}>
+                  {candidate.label} ({candidate.packId})
+                </option>
+              ))}
+            </select>{" "}
+            {canWrite && definition && (
+              <>
+                <label htmlFor="suggestion-relation-type">제안받을 관계 유형</label>{" "}
+                <select
+                  id="suggestion-relation-type"
+                  value={relationType}
+                  onChange={(e) => setRelationType(e.target.value)}
+                  disabled={busy}
+                >
+                  <option value="">관계 유형을 고르세요</option>
+                  {definition.relationTypes.map((type) => (
+                    <option key={type.name} value={type.name}>
+                      {type.label} ({type.name})
+                    </option>
+                  ))}
+                </select>{" "}
+                <button type="submit" disabled={busy || !relationType}>
+                  제안 받기
+                </button>{" "}
+                <small>
+                  조회 시점 <span data-testid="suggestion-as-of">{asOf || "오늘 (서버가 정합니다)"}</span> 의 자료에서 찾습니다. 확인한
+                  관계도 그 날부터 유효합니다.
+                </small>
+              </>
+            )}
+          </p>
+        </form>
+      )}
+
+      {outcome.kind === "running" && <p role="status">모델에 묻거나 서버에 보내는 중입니다…</p>}
+      {outcome.kind === "done" && (
+        <p role="status" data-testid="suggestion-outcome">
+          {outcome.message}
+        </p>
+      )}
+      {outcome.kind === "failed" && (
+        <p role="alert" data-testid="suggestion-outcome">
+          {outcome.message}
+        </p>
+      )}
+
+      {list.kind === "loading" && <p role="status">제안을 불러오는 중입니다…</p>}
+      {list.kind === "failed" && <p role="alert">{list.message}</p>}
+      {list.kind === "loaded" && list.suggestions.length === 0 && (
+        <p>이 Pack 에는 제안이 없습니다.{canWrite ? " 관계 유형을 골라 제안을 받으세요." : ""}</p>
+      )}
+      {list.kind === "loaded" && list.suggestions.length > 0 && (
+        <table aria-label="관계의 제안">
+          <thead>
+            <tr>
+              <th scope="col">관계 유형</th>
+              <th scope="col">출발</th>
+              <th scope="col">도착</th>
+              <th scope="col">근거</th>
+              <th scope="col">확신</th>
+              <th scope="col">상태</th>
+              {canWrite && <th scope="col">정하기</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {list.suggestions.map((suggestion) => (
+              <tr key={suggestion.id} data-suggestion-id={suggestion.id} data-status={suggestion.status}>
+                <td>
+                  {suggestion.relationTypeLabel} <small>({suggestion.relationType})</small>
+                </td>
+                <td>
+                  <EntityName entity={suggestion.from} />
+                </td>
+                <td>
+                  <EntityName entity={suggestion.to} />
+                </td>
+                <td data-testid="suggestion-evidence">
+                  {suggestion.evidence.masked ? (
+                    <small>가릴 속성의 글이라 보이지 않습니다.</small>
+                  ) : (
+                    <q>{suggestion.evidence.text}</q>
+                  )}{" "}
+                  <small>
+                    {suggestion.evidence.entityId === suggestion.from.entityId ? "출발" : "도착"} 개체의 {suggestion.evidence.attributeLabel}{" "}
+                    ({suggestion.asOf} 의 값)
+                  </small>
+                </td>
+                <td>
+                  {suggestion.confidence} <small>({suggestion.modelName})</small>
+                </td>
+                <td data-testid="suggestion-status">
+                  {STATUS[suggestion.status] ?? suggestion.status}
+                  {suggestion.decidedBy !== null && suggestion.decidedAt !== null && (
+                    <>
+                      {" "}
+                      <small>
+                        {suggestion.decidedBy}, {formatInstant(suggestion.decidedAt, session?.timeZone)}
+                        {suggestion.decisionNote ? `: ${suggestion.decisionNote}` : ""}
+                      </small>
+                    </>
+                  )}
+                </td>
+                {canWrite && (
+                  <td>
+                    {suggestion.status === "PENDING" && (
+                      <>
+                        <label>
+                          사유{" "}
+                          <input
+                            value={notes[suggestion.id] ?? ""}
+                            onChange={(e) => setNotes({ ...notes, [suggestion.id]: e.target.value })}
+                            maxLength={1000}
+                            disabled={busy}
+                          />
+                        </label>{" "}
+                        <button type="button" disabled={busy} onClick={() => void decide(suggestion, "CONFIRM")}>
+                          확인
+                        </button>{" "}
+                        <button type="button" disabled={busy} onClick={() => void decide(suggestion, "REJECT")}>
+                          물리치기
+                        </button>
+                      </>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}

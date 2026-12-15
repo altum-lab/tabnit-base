@@ -505,7 +505,135 @@ class RelationSuggestionsApiTests {
 		assertThat(ASKED).isEmpty();
 	}
 
+	// ── 붙여 넣은 글 (셋째 바탕) ──────────────────────────────────────
+
+	@Test
+	void 붙여_넣은_글에서_청하면_구절에_양_끝이_모두_든_것만_제안이_되고_글은_남지_않는다() throws Exception {
+		String packId = pack("n6-text", text -> text);
+		String pasted = "모임에서 정한 것 7741. G-03 은 한낮 상담 사업에도 건다. G-01 은 그대로 둔다.";
+		CHAT_REPLIES.add(pairs(textPair(id(packId, "운영지침", "G-03"), id(packId, "의료사업", "P-02"), "G-03 은 한낮 상담 사업에도 건다", "0.7"),
+				// 구절에 도착의 이름이 없다.
+				textPair(id(packId, "운영지침", "G-01"), id(packId, "의료사업", "P-01"), "G-01 은 그대로 둔다", "0.7"),
+				// 출발과 도착이 뒤바뀌었다.
+				textPair(id(packId, "의료사업", "P-02"), id(packId, "운영지침", "G-03"), "G-03 은 한낮 상담 사업에도 건다", "0.7")));
+		long mark = this.audit.lastId();
+
+		String asked = suggestFromText(packId, "지침적용", "2026-03-01", pasted).andExpect(status().isOk())
+			.andExpect(jsonPath("$.requestCount").value(1))
+			.andExpect(jsonPath("$.acceptedCount").value(1))
+			.andExpect(jsonPath("$.discardedMissingEvidence").value(1))
+			.andExpect(jsonPath("$.discardedUnknownEntity").value(1))
+			.andExpect(jsonPath("$.suggestions", hasSize(1)))
+			.andExpect(jsonPath("$.suggestions[0].status").value("PENDING"))
+			.andExpect(jsonPath("$.suggestions[0].from.entityId").value(id(packId, "운영지침", "G-03")))
+			.andExpect(jsonPath("$.suggestions[0].to.entityId").value(id(packId, "의료사업", "P-02")))
+			.andExpect(jsonPath("$.suggestions[0].evidence.basis").value("PASTED_TEXT"))
+			.andExpect(jsonPath("$.suggestions[0].evidence.entityId").doesNotExist())
+			.andExpect(jsonPath("$.suggestions[0].evidence.attribute").doesNotExist())
+			.andExpect(jsonPath("$.suggestions[0].evidence.text").value("G-03 은 한낮 상담 사업에도 건다"))
+			.andExpect(jsonPath("$.suggestions[0].evidence.masked").value(false))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		String suggestionId = JsonPath.read(asked, "$.suggestions[0].id");
+
+		// 모델에는 한 번, 그 글과 양 끝의 개체의 이름이 갔다. 개체의 글 (속성의 값)을 읽을 글로 보내지 않는다.
+		assertThat(ASKED).hasSize(1);
+		assertThat(ASKED.get(0)).contains("모임에서 정한 것 7741").contains("한낮 상담 사업").contains("G-03").doesNotContain("readers");
+		// 글은 남지 않는다: 감사 기록에는 바탕과 모델의 이름과 수만, 저장소에는 근거의 구절만 있다.
+		AuditRecord done = this.audit.after(mark).stream().filter(row -> "suggestRelations".equals(row.action())).toList().get(1);
+		assertThat(done.detail()).isEqualTo("basis=PASTED_TEXT; model=made-up-chat; requests=1; accepted=1; discarded=2");
+		assertThat(this.audit.after(mark)).noneMatch(row -> (row.target() + row.detail()).contains("7741"));
+		assertThat(new org.springframework.jdbc.core.JdbcTemplate(this.dataSource).queryForObject(
+				"select count(*) from relation_suggestion s where s.pack_id = ? and row_to_json(s)::text like '%7741%'", Integer.class,
+				packId)).isZero();
+		// 제안은 관계가 아니다.
+		assertThat(targets(id(packId, "운영지침", "G-03"), "2026-12-31")).isEmpty();
+
+		// 같은 글로 다시 청해도 쌓이지 않는다.
+		suggestFromText(packId, "지침적용", "2026-03-01", pasted).andExpect(status().isOk())
+			.andExpect(jsonPath("$.acceptedCount").value(0))
+			.andExpect(jsonPath("$.discardedExisting").value(1))
+			.andExpect(jsonPath("$.suggestions", hasSize(1)));
+
+		// 확인하면 지금의 길 (관계의 등록)로 엔진에 넘어간다.
+		decide(suggestionId, "CONFIRM", "\"effectiveDate\": \"2026-05-01\"", OTHER_WRITER).andExpect(status().isOk())
+			.andExpect(jsonPath("$.suggestion.status").value("CONFIRMED"))
+			.andExpect(jsonPath("$.suggestion.evidence.basis").value("PASTED_TEXT"))
+			.andExpect(jsonPath("$.relation.basis.inputSourceId").value(DIRECT_SOURCE));
+		assertThat(targets(id(packId, "운영지침", "G-03"), "2026-05-01")).containsExactly(id(packId, "의료사업", "P-02") + " ← " + DIRECT_SOURCE);
+	}
+
+	@Test
+	void 붙여_넣은_글의_제안도_물리치면_관계가_되지_않고_같은_글로_다시_청해도_되살아나지_않는다() throws Exception {
+		String packId = pack("n6-text-reject", text -> text);
+		String pasted = "G-03 은 한낮 상담 사업에도 건다.";
+		CHAT_REPLIES.add(pairs(textPair(id(packId, "운영지침", "G-03"), id(packId, "의료사업", "P-02"), "G-03 은 한낮 상담 사업에도 건다", "0.7")));
+		String asked = suggestFromText(packId, "지침적용", "2026-03-01", pasted).andExpect(status().isOk())
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		String suggestionId = JsonPath.read(asked, "$.suggestions[0].id");
+
+		decide(suggestionId, "REJECT", "\"note\": \"모임에서 정하지 않았다\"", WRITER).andExpect(status().isOk())
+			.andExpect(jsonPath("$.suggestion.status").value("REJECTED"))
+			.andExpect(jsonPath("$.suggestion.evidence.basis").value("PASTED_TEXT"))
+			.andExpect(jsonPath("$.suggestion.editionId").doesNotExist())
+			.andExpect(jsonPath("$.relation").doesNotExist());
+
+		assertThat(targets(id(packId, "운영지침", "G-03"), "2026-12-31")).isEmpty();
+		// 붙여 넣은 글로도, 개체의 글로도 그 쌍은 다시 제안되지 않는다.
+		suggestFromText(packId, "지침적용", "2026-03-01", pasted).andExpect(status().isOk())
+			.andExpect(jsonPath("$.acceptedCount").value(0))
+			.andExpect(jsonPath("$.discardedExisting").value(1))
+			.andExpect(jsonPath("$.suggestions", hasSize(1)))
+			.andExpect(jsonPath("$.suggestions[0].status").value("REJECTED"));
+	}
+
+	@Test
+	void 개체의_글에서_찾은_제안의_근거의_바탕은_개체의_글이다() throws Exception {
+		String packId = pack("n6-basis", text -> text);
+		CHAT_REPLIES.add(pairs(pair(id(packId, "운영지침", "G-01"), id(packId, "의료사업", "P-01"), "새벽 검진 사업", "0.6")));
+		CHAT_REPLIES.add(pairs());
+
+		suggest(packId, "지침적용", "2026-03-01").andExpect(status().isOk())
+			.andExpect(jsonPath("$.suggestions[0].evidence.basis").value("ENTITY_TEXT"))
+			.andExpect(jsonPath("$.suggestions[0].evidence.attribute").value("지침제목"));
+	}
+
+	@Test
+	void 붙여_넣은_글이_틀렸으면_모델을_부르지_않고_모델이_답하지_않으면_아무것도_저장하지_않는다() throws Exception {
+		String packId = pack("n6-text-bad", text -> text);
+
+		// 빈 글, 빈칸뿐인 글, 글자가 아닌 것, 적어 보낸 null, 짝이 없는 대행 글자 (반으로 잘린 글자), 한도를 넘는 글.
+		for (String given : List.of("\"\"", "\"  \\n \"", "7", "[\"글\"]", "null", "\"G-03 은 \\ud83d 건다\"",
+				"\"" + "가".repeat(20001) + "\"")) {
+			post("/api/v1/relation-suggestions",
+					"{ \"packId\": \"" + packId + "\", \"relationType\": \"지침적용\", \"asOf\": \"2026-03-01\", \"text\": " + given + " }",
+					WRITER).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_TEXT"))
+				.andExpect(jsonPath("$.field").value("text"));
+		}
+		assertThat(ASKED).isEmpty();
+		// 한도의 끝 (20,000자)은 받는다.
+		suggestFromText(packId, "지침적용", "2026-03-01", "가".repeat(20000)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.requestCount").value(1));
+
+		CHAT_REPLIES.add("모델의 말");
+		suggestFromText(packId, "지침적용", "2026-03-01", "G-03 은 한낮 상담 사업에도 건다").andExpect(status().isBadGateway())
+			.andExpect(jsonPath("$.code").value("DOCUMENT_MODEL_UNAVAILABLE"));
+		chatStatus = 500;
+		suggestFromText(packId, "지침적용", "2026-03-01", "G-03 은 한낮 상담 사업에도 건다").andExpect(status().isBadGateway());
+		this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).with(READER)).andExpect(status().isOk())
+			.andExpect(jsonPath("$.suggestions", hasSize(0)));
+	}
+
 	// ── 도우미 ─────────────────────────────────────────────────────
+
+	private ResultActions suggestFromText(String packId, String relationType, String asOf, String text) throws Exception {
+		tools.jackson.databind.node.ObjectNode body = JSON.createObjectNode();
+		body.put("packId", packId).put("relationType", relationType).put("asOf", asOf).put("text", text);
+		return post("/api/v1/relation-suggestions", JSON.writeValueAsString(body), WRITER);
+	}
+
+	private static String textPair(String from, String to, String evidence, String confidence) {
+		return "{\"from\":\"" + from + "\",\"to\":\"" + to + "\",\"evidence\":\"" + evidence + "\",\"confidence\":" + confidence + "}";
+	}
 
 	/** 시험용 Pack 의 사본을 적재하고 사업과 지침의 판을 넣는다. */
 	private String pack(String packId, java.util.function.UnaryOperator<String> change) throws Exception {

@@ -160,4 +160,30 @@ class RelationSuggestionsTest {
             .isInstanceOf(IllegalArgumentException.class);
         assertThat(suggestions.find(id).orElseThrow().status()).isEqualTo(RelationSuggestions.Status.PENDING);
     }
+
+    @Test
+    void 붙여_넣은_글에서_나온_제안은_근거의_개체와_속성_없이_구절만_남는다() {
+        int added = suggestions.add("rs-pasted", "함께한다", AS_OF,
+                List.of(new RelationSuggestions.New("s-1", "t-1", null, null, "s-1 은 t-1 과 함께 한다", new BigDecimal("0.5")), pair("s-1", "t-2")),
+                "m", "asker", AT);
+
+        List<RelationSuggestions.Suggestion> list = suggestions.list("rs-pasted", null);
+
+        assertThat(added).isEqualTo(2);
+        assertThat(list.get(0).evidenceEntityId()).isNull();
+        assertThat(list.get(0).evidenceAttribute()).isNull();
+        assertThat(list.get(0).evidence()).isEqualTo("s-1 은 t-1 과 함께 한다");
+        assertThat(list.get(1).evidenceEntityId()).isEqualTo("s-1");
+        // 근거의 개체와 속성은 둘 다 있거나 둘 다 없다.
+        assertThatThrownBy(() -> suggestions.add("rs-pasted", "함께한다", AS_OF,
+                List.of(new RelationSuggestions.New("s-2", "t-1", null, "메모", "근거", new BigDecimal("0.5"))), "m", "asker", AT))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> suggestions.add("rs-pasted", "함께한다", AS_OF,
+                List.of(new RelationSuggestions.New("s-2", "t-1", "s-2", null, "근거", new BigDecimal("0.5"))), "m", "asker", AT))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(suggestions.list("rs-pasted", null)).hasSize(2);
+        // 확인과 물리침은 같은 길이다.
+        assertThat(suggestions.decide(list.get(0).id(), RelationSuggestions.Status.CONFIRMED, "decider", AT.plusSeconds(60), null, "edition-3")
+            .evidenceEntityId()).isNull();
+    }
 }

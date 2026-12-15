@@ -93,7 +93,7 @@ tasks.processResources {
 		include("openapi.yaml", "screen-usage.json")
 		into("contract")
 	}
-	// 사용 설명서를 앱에 싣는다 (카드 N-04, D2 AD-628): AI 도우미가 화면의 쓰는 법과 제품의 용어를 이 글에서 찾아 답한다.
+	// 사용 설명서를 앱에 싣는다 (카드 N-04, D2 AD-630): AI 도우미가 화면의 쓰는 법과 제품의 용어를 이 글에서 찾아 답한다.
 	// 설명서는 docs/manual/user-guide.md 하나다: 베껴 두지 않고 빌드할 때 그 파일을 넣는다.
 	doFirst {
 		if (!file("../../docs/manual/user-guide.md").isFile) {

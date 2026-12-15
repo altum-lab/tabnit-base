@@ -308,7 +308,7 @@ class AssistantController {
 						}, AssistantController::inputSourcesCard));
 		byScreen.put("definition", packTools);
 		byScreen.put("glossary", packTools);
-		// 사용 설명서 (D2 AD-628): 화면의 쓰는 법과 제품의 용어를 설명서의 절에서 찾는다. 데이터베이스의 자료가 아니라 글이다.
+		// 사용 설명서 (D2 AD-630): 화면의 쓰는 법과 제품의 용어를 설명서의 절에서 찾는다. 데이터베이스의 자료가 아니라 글이다.
 		this.manual = loadManual();
 		Tool manualTool = new Tool(new AssistModel.ToolSpec("search_manual", "제품의 사용 설명서에서 찾는다: 화면의 쓰는 법, 단추와 칸의 뜻, 제품의"
 				+ " 용어 (판, 변동, 영향 범위, 조치, 조회 시점). 찾을 말이 든 절을 설명서에 적힌 글 그대로 준다.",

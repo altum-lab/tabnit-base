@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-/** 사용 설명서를 절로 나눠 찾는 것 (D2 AD-628, 카드 N-04). 글은 지어낸 것이다. */
+/** 사용 설명서를 절로 나눠 찾는 것 (D2 AD-630, 카드 N-04). 글은 지어낸 것이다. */
 class ManualTest {
 
     private static final String TEXT = """

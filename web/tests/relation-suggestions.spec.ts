@@ -61,12 +61,15 @@ async function session(page: Page, modelEnabled: boolean, permissions?: string[]
 type Calls = { lists: URL[]; suggests: Record<string, unknown>[]; decisions: Record<string, unknown>[] };
 
 // 제안의 주소 셋의 답을 끼워 넣고, 화면이 보낸 것을 모은다. 서버가 가진 제안을 흉내 낸다.
-async function suggestions(page: Page, stored: Suggestion[], suggestStatus = 200) {
+async function suggestions(page: Page, stored: Suggestion[], suggestStatus = 200, pageSize = 50) {
   const calls: Calls = { lists: [], suggests: [], decisions: [] };
   await page.route("**/api/v1/relation-suggestions**", async (route) => {
     if (route.request().method() === "GET") {
       calls.lists.push(new URL(route.request().url()));
-      return route.fulfill({ json: { packId: PACK, suggestions: stored } });
+      const offset = Number(new URL(route.request().url()).searchParams.get("offset") ?? "0");
+      return route.fulfill({
+        json: { packId: PACK, total: stored.length, offset, limit: pageSize, suggestions: stored.slice(offset, offset + pageSize) },
+      });
     }
     const body = route.request().postDataJSON() as Record<string, unknown>;
     calls.suggests.push(body);
@@ -77,8 +80,9 @@ async function suggestions(page: Page, stored: Suggestion[], suggestStatus = 200
         json: { status: suggestStatus, code: "DOCUMENT_MODEL_UNAVAILABLE", detail: "모델이 답하지 않았습니다. 아무것도 바뀌지 않았습니다." },
       });
     }
-    // 같은 쌍은 한 번만 제안된다: 다시 청해도 쌓이지 않는다.
-    if (!stored.some((one) => one.id === "9")) {
+    // 같은 쌍은 한 번만 제안된다: 다시 청해도 쌓이지 않는다 (그때 넣은 수는 0 이다).
+    const added = !stored.some((one) => one.id === "9");
+    if (added) {
       stored.push(suggestion("9", "PENDING"));
     }
     return route.fulfill({
@@ -88,12 +92,15 @@ async function suggestions(page: Page, stored: Suggestion[], suggestStatus = 200
         asOf: body.asOf ?? "2026-12-31",
         modelName: "made-up-chat",
         requestCount: 2,
-        acceptedCount: 1,
+        acceptedCount: added ? 1 : 0,
         discardedUnknownEntity: 3,
         discardedMissingEvidence: 4,
         discardedExisting: 5,
         discardedMalformed: 6,
-        suggestions: stored,
+        total: stored.length,
+        offset: 0,
+        limit: pageSize,
+        suggestions: stored.slice(0, pageSize),
       },
     });
   });
@@ -102,6 +109,8 @@ async function suggestions(page: Page, stored: Suggestion[], suggestStatus = 200
     calls.decisions.push(body);
     const index = stored.findIndex((one) => one.id === body.suggestionId);
     const confirmed = body.decision === "CONFIRM";
+    // 사유에 "이미" 를 적은 확인은 그 관계가 직접 등록으로 이미 있던 것으로 답한다.
+    const already = confirmed && body.note === "이미";
     stored[index] = {
       ...stored[index]!,
       status: confirmed ? "CONFIRMED" : "REJECTED",
@@ -113,7 +122,8 @@ async function suggestions(page: Page, stored: Suggestion[], suggestStatus = 200
     return route.fulfill({
       json: {
         suggestion: stored[index],
-        relation: confirmed
+        alreadyRegistered: already,
+        relation: confirmed && !already
           ? {
               relationType: "지어낸관계",
               from: stored[index]!.from,
@@ -299,13 +309,10 @@ test("붙여 넣은 글을 고르면 그 글을 적은 그대로 실어 청하�
   // 글은 앞뒤의 빈칸까지 적은 그대로 간다 (서버가 근거의 구절을 그 글에서 글자 그대로 찾는다).
   expect(calls.suggests).toEqual([{ packId: PACK, relationType, text: "모임에서 정한 것.\n A-9 는 나 9 와 함께 한다. " }]);
 
-  // 한도를 넘는 글은 자르지 않는다: 글자 수와 알림을 보이고 청하지 못하게 한다.
+  // 긴 글은 자르지 않고 글자 수를 보인다. 한도는 설치 설정이라 화면이 정하지 않는다: 넘는지는 서버가 정해 알린다.
   await panel.getByRole("textbox", { name: "붙여 넣은 글" }).fill("가".repeat(20001));
-  await expect(panel.getByTestId("suggestion-pasted-count")).toContainText("20,001자 / 20,000자");
-  await expect(panel.getByTestId("suggestion-pasted-over")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "제안 받기" })).toBeDisabled();
-  await panel.getByRole("textbox", { name: "붙여 넣은 글" }).fill("가".repeat(20000));
-  await expect(panel.getByTestId("suggestion-pasted-over")).toHaveCount(0);
+  await expect(panel.getByTestId("suggestion-pasted-count")).toHaveText("20,001자");
+  await expect(panel.getByRole("textbox", { name: "붙여 넣은 글" })).toHaveValue("가".repeat(20001));
   await expect(panel.getByRole("button", { name: "제안 받기" })).toBeEnabled();
 
   // 개체의 글로 되돌리면 글을 싣지 않는다.
@@ -376,8 +383,14 @@ async function documents(page: Page, stored: DocumentLink[], suggestStatus = 200
   await page.route(/\/api\/v1\/documents\?/, async (route) => {
     const url = new URL(route.request().url());
     calls.lists.push(url);
-    const all = url.searchParams.get("q") === "없는것" ? [] : [doc("D-1", "지어낸 절차"), doc("D-2", "초안이 없는 문서"), doc("D-3", "다음 쪽의 문서")];
     const offset = Number(url.searchParams.get("offset") ?? "0");
+    // "줄어든" 으로 찾으면 다음 쪽으로 넘기는 사이 문서가 줄어든 것처럼 답한다 (둘째 쪽이 비어 있다).
+    const shrunk = url.searchParams.get("q") === "줄어든" && offset > 0;
+    const all =
+      url.searchParams.get("q") === "없는것" || shrunk ? [] : [doc("D-1", "지어낸 절차"), doc("D-2", "초안이 없는 문서"), doc("D-3", "다음 쪽의 문서")];
+    if (shrunk) {
+      return route.fulfill({ json: { packId: PACK, asOf: "2026-12-31", total: 2, offset, limit: 2, documents: [] } });
+    }
     return route.fulfill({
       json: { packId: PACK, asOf: "2026-12-31", total: all.length, offset, limit: 2, documents: all.slice(offset, offset + 2) },
     });
@@ -533,7 +546,11 @@ test("같은 값의 개체가 여럿인 연결의 제안은 그 칸에서 개체
   await suggestions(page, []);
   const first = `${PACK}|지어낸유형|B-61`;
   const second = `${PACK}|지어낸유형|B-62`;
-  const calls = await documents(page, [link(6, "PROPOSED", { entityId: null, candidates: [first, second], method: "NAME", modelName: null, confidence: 1 })]);
+  const calls = await documents(page, [
+    link(6, "PROPOSED", { entityId: null, candidates: [first, second], method: "NAME", modelName: null, confidence: 1 }),
+    // 개체도 후보도 없는 제안 (후보이던 개체가 없어졌다): 확인하지 못한다.
+    link(7, "PROPOSED", { entityId: null, candidates: [], method: "NAME", modelName: null, confidence: 1 }),
+  ]);
   const panel = await open(page);
 
   await panel.getByRole("radio", { name: "문서의 글" }).check();
@@ -546,9 +563,121 @@ test("같은 값의 개체가 여럿인 연결의 제안은 그 칸에서 개체
   await expect(row.getByLabel("제안 6 의 개체 고르기").locator("option")).toHaveText(["고르세요", first, second]);
   await expect(row.getByRole("button", { name: "확인" })).toBeDisabled();
   await expect(row.getByRole("button", { name: "물리치기" })).toBeEnabled();
+  await expect(inner.locator('tr[data-proposal-no="7"]').getByRole("button", { name: "확인" })).toBeDisabled();
+  await expect(inner.locator('tr[data-proposal-no="7"]').getByRole("button", { name: "물리치기" })).toBeEnabled();
+  // 고른 뒤에 서버가 연결을 다시 주면 (제안을 다시 받았다) 고른 것을 비운다: 앞의 목록에서 고른 개체를 보내지 않는다.
+  await row.getByLabel("제안 6 의 개체 고르기").selectOption(first);
+  await expect(row.getByRole("button", { name: "확인" })).toBeEnabled();
+  await inner.getByRole("button", { name: "연결의 제안 받기" }).click();
+  await expect(inner.getByTestId("document-suggestion-outcome")).toContainText("연결의 제안으로 넣었습니다");
+  await expect(row.getByLabel("제안 6 의 개체 고르기")).toHaveValue("");
+  await expect(row.getByRole("button", { name: "확인" })).toBeDisabled();
   await row.getByLabel("제안 6 의 개체 고르기").selectOption(second);
   await row.getByRole("button", { name: "확인" }).click();
 
   await expect(inner.getByTestId("document-suggestion-outcome")).toContainText("제안 6 을(를) 확인했습니다");
   expect(calls.decisions).toEqual([{ documentId: DOC, revisionNo: "2", proposalNo: 6, decision: "CONFIRM", entityId: second }]);
+});
+
+test("제안의 목록을 서버가 나눠 준 대로 넘기고, 청한 뒤에는 새 제안이 든 마지막 쪽을 보인다", async ({ page, request }) => {
+  const definition = (await (await request.get("/api/v1/pack-definition", { params: { packId: PACK } })).json()) as {
+    relationTypes: { name: string }[];
+  };
+  await session(page, true);
+  const calls = await suggestions(page, [suggestion("1", "PENDING"), suggestion("2", "PENDING"), suggestion("3", "PENDING")], 200, 2);
+  const panel = await open(page);
+  const rows = panel.getByRole("table", { name: "관계의 제안" }).locator("tbody tr");
+  const ids = () => rows.evaluateAll((all) => all.map((row) => row.getAttribute("data-suggestion-id")));
+
+  // 첫 쪽: 서버가 준 전체 수와 자리 그대로.
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 3건 가운데 1~2번째");
+  expect(await ids()).toEqual(["1", "2"]);
+  await expect(panel.getByRole("button", { name: "이전 제안" })).toBeDisabled();
+  await panel.getByRole("button", { name: "다음 제안" }).click();
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 3건 가운데 3~3번째");
+  expect(await ids()).toEqual(["3"]);
+  expect(calls.lists.at(-1)!.searchParams.get("offset")).toBe("2");
+  await expect(panel.getByRole("button", { name: "다음 제안" })).toBeDisabled();
+  await panel.getByRole("button", { name: "이전 제안" }).click();
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 3건 가운데 1~2번째");
+  expect(await ids()).toEqual(["1", "2"]);
+
+  // 청하면 새 제안은 목록의 끝에 든다: 마지막 쪽을 다시 받아 보인다.
+  await panel.getByLabel("제안받을 관계 유형").selectOption(definition.relationTypes[0]!.name);
+  await panel.getByRole("button", { name: "제안 받기" }).click();
+  await expect(panel.getByTestId("suggestion-outcome")).toContainText("1건을 제안으로 넣었습니다");
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 4건 가운데 3~4번째");
+  expect(await ids()).toEqual(["3", "9"]);
+
+  // 다시 청해 넣은 것이 없으면 보던 쪽을 옮기지 않는다 (첫 쪽으로 돌아가 청해도 첫 쪽 그대로다).
+  await panel.getByRole("button", { name: "이전 제안" }).click();
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 4건 가운데 1~2번째");
+  await panel.getByRole("button", { name: "제안 받기" }).click();
+  await expect(panel.getByTestId("suggestion-outcome")).toContainText("0건을 제안으로 넣었습니다");
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 4건 가운데 1~2번째");
+  expect(await ids()).toEqual(["1", "2"]);
+  await panel.getByRole("button", { name: "다음 제안" }).click();
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 4건 가운데 3~4번째");
+
+  // 정한 뒤에는 보던 쪽을 다시 받는다.
+  await panel.locator('tr[data-suggestion-id="9"]').getByRole("button", { name: "물리치기" }).click();
+  await expect(panel.locator('tr[data-suggestion-id="9"]')).toHaveAttribute("data-status", "REJECTED");
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 4건 가운데 3~4번째");
+  expect(calls.lists.at(-1)!.searchParams.get("offset")).toBe("2");
+
+  // 보던 자리 뒤로 제안이 줄어 빈 쪽이 오면 없다고 말하지 않고 돌아갈 길을 준다 (이 Pack 에 제안이 없는 것이 아니다).
+  await page.route("**/api/v1/relation-suggestions?*offset=2*", (route) =>
+    route.fulfill({ json: { packId: PACK, total: 2, offset: 2, limit: 2, suggestions: [] } }),
+  );
+  await panel.getByRole("button", { name: "이전 제안" }).click();
+  await panel.getByRole("button", { name: "다음 제안" }).click();
+  await expect(panel.getByTestId("suggestions-past-end")).toContainText("이 자리에는 제안이 없습니다 (제안 2건)");
+  await expect(panel.getByTestId("suggestions-none")).toHaveCount(0);
+  await expect(panel.getByTestId("suggestions-range")).toHaveCount(0);
+  await panel.getByTestId("suggestions-past-end").getByRole("button", { name: "이전 제안" }).click();
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 4건 가운데 1~2번째");
+});
+
+test("확인한 관계가 직접 등록으로 이미 있었으면 다시 등록하지 않았다고 알린다", async ({ page }) => {
+  await session(page, true);
+  await suggestions(page, [suggestion("3", "PENDING")]);
+  const panel = await open(page);
+  const row = panel.locator('tr[data-suggestion-id="3"]');
+
+  await row.getByLabel("사유").fill("이미");
+  await row.getByRole("button", { name: "확인" }).click();
+
+  await expect(panel.getByTestId("suggestion-outcome")).toContainText("이미 등록되어 있어 다시 등록하지 않았습니다");
+  await expect(row).toHaveAttribute("data-status", "CONFIRMED");
+});
+
+test("쪽을 넘기지 못하면 보던 제안과 앞의 알림을 그대로 두고 까닭을 따로 알리며, 문서의 빈 쪽에서도 돌아갈 길이 있다", async ({ page }) => {
+  await session(page, true, undefined, true);
+  await suggestions(page, [suggestion("1", "PENDING"), suggestion("2", "PENDING"), suggestion("3", "PENDING")], 200, 2);
+  await documents(page, []);
+  const panel = await open(page);
+  const rows = panel.getByRole("table", { name: "관계의 제안" }).locator("tbody tr");
+
+  // 정한 결과의 알림이 보이는 채로 다음 쪽을 받지 못한다: 알림과 보던 쪽은 그대로이고 까닭이 따로 보인다.
+  await panel.locator('tr[data-suggestion-id="1"]').getByRole("button", { name: "물리치기" }).click();
+  await expect(panel.getByTestId("suggestion-outcome")).toContainText("물리쳤습니다");
+  await page.route("**/api/v1/relation-suggestions?*offset=2*", (route) =>
+    route.fulfill({ status: 500, contentType: "application/problem+json", json: { status: 500, code: "INTERNAL", detail: "지어낸 장애입니다." } }),
+  );
+  await panel.getByRole("button", { name: "다음 제안" }).click();
+  await expect(panel.getByTestId("suggestions-turn-failed")).toContainText("지어낸 장애입니다");
+  await expect(panel.getByTestId("suggestion-outcome")).toContainText("물리쳤습니다");
+  await expect(rows).toHaveCount(2);
+  await expect(panel.getByTestId("suggestions-range")).toHaveText("제안 3건 가운데 1~2번째");
+
+  // 문서의 글: 다음 쪽으로 넘기는 사이 문서가 줄어 빈 쪽이 와도 없다고 말하지 않고 돌아갈 길을 준다.
+  await panel.getByRole("radio", { name: "문서의 글" }).check();
+  const inner = panel.getByRole("region", { name: "문서의 글에서 찾기" });
+  await inner.getByLabel("문서 번호나 제목에서 찾기").fill("줄어든");
+  await inner.getByRole("button", { name: "문서 찾기" }).click();
+  await inner.getByRole("button", { name: "다음 문서" }).click();
+  await expect(inner.getByTestId("suggestion-documents-past-end")).toContainText("이 자리에는 문서가 없습니다 (문서 2건)");
+  await expect(inner.getByTestId("suggestion-documents-none")).toHaveCount(0);
+  await inner.getByTestId("suggestion-documents-past-end").getByRole("button", { name: "이전 문서" }).click();
+  await expect(inner.getByTestId("suggestion-documents-range")).toHaveText("문서 3건 가운데 1~2번째");
 });

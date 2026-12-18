@@ -345,7 +345,13 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
       {list.kind === "loading" && <p role="status">제안을 불러오는 중입니다…</p>}
       {list.kind === "failed" && <p role="alert">{list.message}</p>}
       {list.kind === "loaded" && list.suggestions.length === 0 && (
-        <p>이 Pack 에는 제안이 없습니다.{canWrite ? " 관계 유형을 골라 제안을 받으세요." : ""}</p>
+        // 문서의 글을 골랐을 때는 관계 유형을 고르는 칸이 없다: 고르라고 하지 않고, 이 목록이 관계의 제안의 것임을 적는다
+        // (문서의 연결의 제안은 위의 칸에 따로 보인다).
+        <p data-testid="suggestions-none">
+          {basis === "DOCUMENT_TEXT"
+            ? "이 Pack 에는 관계의 제안이 없습니다."
+            : `이 Pack 에는 제안이 없습니다.${canWrite ? " 관계 유형을 골라 제안을 받으세요." : ""}`}
+        </p>
       )}
       {list.kind === "loaded" && list.suggestions.length > 0 && (
         <table aria-label="관계의 제안">

@@ -1,0 +1,282 @@
+# 시험용 Pack 의 AI 기능 (30 기능 밖의 일곱째 묶음)의 합격 기준의 정답: 기능 7-6. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/assist.sh 가 읽는다 (카드 N-12).
+#
+# 온톨로지의 초안 (카드 N-07, D2 AD-620, AD-627): 업무 자료의 글을 주면 AI 가 개체 유형, 관계 유형, 속성의 초안을 제안한다.
+# 제안은 작업 사본에 들어가지 않는다. 모델은 실행기가 띄우는 흉내 낸 모델이다: 적어 둔 답을 준다. 모델의 글은 정답이 아니다:
+# 견주는 것은 제품이 그 답을 작업 사본의 정의와 견줘 가른 것 (받은 줄, 거른 줄), 모델에 나간 것, 감사 기록이다.
+#
+# 작업 사본이 있어야 하는 확인 (7-6-d ~ 7-6-g)은 문서 통합까지 켠 제품에서 돈다: 그 제품의 7-3 의 확인 (7-3-doc-g ~ 7-3-doc-i)이
+# 작업 사본을 만들어 규칙 하나를 빼고 검토를 청해 두었다. AI 기능만 켠 제품에는 작업 사본이 없다 (7-6-c).
+# 글과 모델의 답은 지어낸 것이다. 정답은 D7 과 API 규격의 규칙과 ontology.ttl 에서 손으로 따졌다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다 (D4 4절).
+{
+  "feature": "7-6",
+  "title": "온톨로지의 초안",
+  "criterion": "업무 자료를 보고 유형, 관계 유형, 속성의 초안을 제안한다. 제안은 사람이 골라 넣기 전에는 작업 사본에 들어가지 않는다",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "assist-officer",
+      "roles": [
+        "FIELD_OFFICER"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "7-6-a",
+      "title": "기본 설정의 제품에서 온톨로지의 초안의 주소는 409 이고 모델을 부르지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "product": "default",
+      "path": "/api/v1/rule-draft-ontology-suggestions",
+      "json": {
+        "packId": "{pack}",
+        "text": "점검 계획은 의료사업마다 세운다. 계획의 이름과 계획일을 적는다."
+      },
+      "expectStatus": 409,
+      "expect": {
+        "code": "DOCUMENT_MODEL_DISABLED"
+      },
+      "expectModel": {
+        "calls": 0
+      },
+      "sources": [
+        "D7 (suggestRuleDraftOntology): 모델 자리가 꺼져 있으면 (기본) 409 DOCUMENT_MODEL_DISABLED 이고 모델을 부르지 않는다"
+      ]
+    },
+    {
+      "id": "7-6-b",
+      "title": "Pack 관리 권한이 없는 사람은 청하지 못하고 모델에 호출이 가지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-officer",
+      "path": "/api/v1/rule-draft-ontology-suggestions",
+      "json": {
+        "packId": "{pack}",
+        "text": "점검 계획은 의료사업마다 세운다. 계획의 이름과 계획일을 적는다."
+      },
+      "expectStatus": 403,
+      "expect": {
+        "code": "FORBIDDEN"
+      },
+      "expectModel": {
+        "calls": 0
+      },
+      "sources": [
+        "D7: Pack 관리 권한 (PACK_MANAGE)이 있어야 부른다",
+        "common 의 Role: FIELD_OFFICER 에는 PACK_MANAGE 가 없다"
+      ]
+    },
+    {
+      "id": "7-6-c",
+      "title": "작업 사본이 없으면 404 이고 모델을 부르지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "path": "/api/v1/rule-draft-ontology-suggestions",
+      "json": {
+        "packId": "{pack}",
+        "text": "점검 계획은 의료사업마다 세운다. 계획의 이름과 계획일을 적는다."
+      },
+      "expectStatus": 404,
+      "expect": {
+        "code": "RULE_DRAFT_NOT_FOUND"
+      },
+      "expectModel": {
+        "calls": 0
+      },
+      "sources": [
+        "D7: 작업 사본이 있어야 한다 (없으면 404 RULE_DRAFT_NOT_FOUND)",
+        "AI 기능만 켠 제품의 확인은 작업 사본을 만들지 않는다"
+      ]
+    },
+    {
+      "id": "7-6-d",
+      "title": "업무 자료의 글을 주면 모델의 답을 작업 사본의 정의와 견줘 줄마다 가른다. 모델에는 정의의 이름과 준 글만 가고, 준 글은 감사 기록에 남지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "product": "documents",
+      "path": "/api/v1/rule-draft-ontology-suggestions",
+      "json": {
+        "packId": "{pack}",
+        "text": "점검 계획은 의료사업마다 세운다. 계획의 이름과 계획일을 적는다."
+      },
+      "modelReplies": [
+        {
+          "json": {
+            "entityTypes": [
+              {
+                "name": "점검계획",
+                "label": "점검 계획",
+                "parents": []
+              },
+              {
+                "name": "의료사업",
+                "label": "의료사업",
+                "parents": []
+              }
+            ],
+            "relationTypes": [
+              {
+                "name": "계획대상",
+                "label": "계획 대상",
+                "sourceType": "점검계획",
+                "targetType": "의료사업",
+                "impactDirection": "TARGET_TO_SOURCE"
+              },
+              {
+                "name": "계획참조",
+                "label": "계획 참조",
+                "sourceType": "점검계획",
+                "targetType": "없는유형",
+                "impactDirection": "NONE"
+              }
+            ],
+            "attributes": [
+              {
+                "name": "계획명",
+                "label": "계획 이름",
+                "entityType": "점검계획",
+                "valueFormat": "STRING"
+              },
+              {
+                "name": "계획일",
+                "label": "계획일",
+                "entityType": "점검계획",
+                "valueFormat": "MONTH"
+              }
+            ]
+          }
+        }
+      ],
+      "expectStatus": 200,
+      "expect": {
+        "entityTypes[*].name": [
+          "점검계획"
+        ],
+        "entityTypes[0].label": "점검 계획",
+        "relationTypes[*].name": [
+          "계획대상"
+        ],
+        "relationTypes[0].sourceType": "점검계획",
+        "relationTypes[0].targetType": "의료사업",
+        "relationTypes[0].impactDirection": "TARGET_TO_SOURCE",
+        "attributes[*].name": [
+          "계획명"
+        ],
+        "attributes[0].entityType": "점검계획",
+        "skipped[#]": 3,
+        "skipped[*].name": [
+          "의료사업",
+          "계획참조",
+          "계획일"
+        ],
+        "skipped[*].kind": [
+          "ENTITY_TYPE",
+          "RELATION_TYPE",
+          "ATTRIBUTE"
+        ]
+      },
+      "expectModel": {
+        "calls": 1,
+        "contains": [
+          "점검 계획은 의료사업마다 세운다",
+          "운영지침",
+          "지침적용"
+        ],
+        "neverContains": [
+          "가람 보건지소",
+          "방문 건강 관리 운영 기준",
+          "새봄 의원"
+        ]
+      },
+      "expectAudit": {
+        "action": "suggestRuleDraftOntology",
+        "neverContains": [
+          "점검 계획은",
+          "계획일을 적는다"
+        ]
+      },
+      "sources": [
+        "지어낸 글과 지어낸 모델의 답이다. 받는 것: 유형 점검계획, 관계 유형 계획대상 (새 유형 → 이미 있는 유형 의료사업), 속성 계획명. 거르는 것 셋: 유형 의료사업은 이미 있는 이름이다 (ontology.ttl), 관계 유형 계획참조는 없는 유형을 가리킨다, 속성 계획일은 형식 MONTH 가 받는 형식 (STRING, INTEGER, DECIMAL, DATE, BOOLEAN)이 아니다",
+        "D7 (suggestRuleDraftOntology), D2 AD-627: 줄마다 가른다. 거른 줄은 종류의 차례 (개체 유형, 관계 유형, 속성)로 skipped 에 싣는다. 모델에게는 작업 사본의 정의의 이름과 이름표, 준 글만 간다 (개체와 속성 값은 가지 않는다). 준 글은 감사 기록에 옮기지 않는다",
+        "data/partner-health-v1.csv, partner-private-v1.csv, guideline-v1.csv: 나가면 안 되는 속성 값 (기관의 이름, 지침의 제목)",
+        "작업 사본은 7-3-doc-g 가 만들었다 (문서 통합까지 켠 제품)"
+      ]
+    },
+    {
+      "id": "7-6-e",
+      "title": "제안은 작업 사본에 들어가지 않는다: 청한 뒤에도 작업 사본의 온톨로지는 고쳐지지 않았다",
+      "kind": "assist-get",
+      "status": "pass",
+      "product": "documents",
+      "path": "/api/v1/rule-draft",
+      "query": {
+        "packId": "{pack}"
+      },
+      "expect": {
+        "draft.ontology.changed": false
+      },
+      "sources": [
+        "D7, D2 AD-620: 제안은 답으로 돌려줄 뿐이다. 사람이 고르고 고친 것을 따로 넣는다",
+        "7-3-doc-h 가 작업 사본에서 한 것은 규칙 하나를 뺀 것뿐이다"
+      ]
+    },
+    {
+      "id": "7-6-f",
+      "title": "모델이 답하지 않으면 502 이다",
+      "kind": "assist-post",
+      "status": "pass",
+      "product": "documents",
+      "model": "down",
+      "path": "/api/v1/rule-draft-ontology-suggestions",
+      "json": {
+        "packId": "{pack}",
+        "text": "점검 계획은 의료사업마다 세운다. 계획의 이름과 계획일을 적는다."
+      },
+      "expectStatus": 502,
+      "expect": {
+        "code": "DOCUMENT_MODEL_UNAVAILABLE"
+      },
+      "sources": [
+        "D7: 모델이 답하지 않았거나 답을 초안으로 읽지 못하면 502 DOCUMENT_MODEL_UNAVAILABLE 이다"
+      ]
+    },
+    {
+      "id": "7-6-g",
+      "title": "빈 글은 400 이고 모델을 부르지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "product": "documents",
+      "path": "/api/v1/rule-draft-ontology-suggestions",
+      "json": {
+        "packId": "{pack}",
+        "text": ""
+      },
+      "expectStatus": 400,
+      "expect": {
+        "code": "INVALID_SUGGESTION_MATERIAL"
+      },
+      "expectModel": {
+        "calls": 0
+      },
+      "sources": [
+        "API 규격 (suggestRuleDraftOntology 의 text): 비었거나 20000자를 넘으면 400 INVALID_SUGGESTION_MATERIAL"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "규칙 워크벤치 화면의 '온톨로지의 초안' 칸",
+      "reason": "이 실행기는 HTTP 로 묻는다. 화면 시험이 본다 (web/tests/)"
+    },
+    {
+      "part": "사람이 제안을 골라 작업 사본에 넣는 것",
+      "reason": "지금 있는 더하는 주소 (addRuleDraftEntityType, addRuleDraftRelationType, saveRuleDraftAttribute)로 넣는다: 서버의 시험이 본다"
+    },
+    {
+      "part": "실제 모델의 답",
+      "reason": "이 실행기의 모델은 흉내 낸 것이다. 실제 모델이 내는 초안의 질은 보지 않는다"
+    }
+  ]
+}

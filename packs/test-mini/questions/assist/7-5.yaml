@@ -309,12 +309,140 @@
       "sources": [
         "7-5-n 은 아무것도 저장하지 않는다. 제안은 7-5-d 의 둘뿐이다"
       ]
+    },
+    {
+      "id": "7-5-p",
+      "title": "붙여 넣은 글에서 찾는다: 한 번 묻고, 구절에 두 개체의 키가 모두 든 쌍만 제안으로 넣는다. 그 글은 감사 기록에 남지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "path": "/api/v1/relation-suggestions",
+      "json": {
+        "packId": "{pack}",
+        "relationType": "지침적용",
+        "asOf": "2026-07-01",
+        "text": "야간 운영 기준 G-06 은 P-02 에도 적용한다. G-04 는 P-03 에 적용하고 있다. G-01 과 P-01 은 함께 본다."
+      },
+      "modelReplies": [
+        {
+          "json": {
+            "pairs": [
+              {
+                "from": "{pack}|운영지침|G-06",
+                "to": "{pack}|의료사업|P-02",
+                "evidence": "G-06 은 P-02 에도 적용한다",
+                "confidence": 0.9
+              },
+              {
+                "from": "{pack}|운영지침|G-04",
+                "to": "{pack}|의료사업|P-03",
+                "evidence": "G-04 는 P-03 에 적용하고 있다",
+                "confidence": 0.8
+              },
+              {
+                "from": "{pack}|운영지침|G-05",
+                "to": "{pack}|의료사업|P-01",
+                "evidence": "G-01 과 P-01 은 함께 본다",
+                "confidence": 0.7
+              }
+            ]
+          }
+        }
+      ],
+      "expectStatus": 200,
+      "expect": {
+        "requestCount": 1,
+        "acceptedCount": 1,
+        "discardedExisting": 1,
+        "discardedMissingEvidence": 1,
+        "discardedUnknownEntity": 0,
+        "discardedMalformed": 0,
+        "suggestions[#]": 3,
+        "suggestions[*].status": [
+          "CONFIRMED",
+          "REJECTED",
+          "PENDING"
+        ],
+        "suggestions[2].from.entityKey": "G-06",
+        "suggestions[2].to.entityKey": "P-02",
+        "suggestions[2].relationType": "지침적용",
+        "suggestions[2].evidence.basis": "PASTED_TEXT",
+        "suggestions[2].evidence.text": "G-06 은 P-02 에도 적용한다",
+        "suggestions[2].evidence.attribute": null,
+        "suggestions[2].requestedBy": "assist-data-manager"
+      },
+      "expectModel": {
+        "calls": 1,
+        "contains": [
+          "함께 본다",
+          "G-06",
+          "P-02"
+        ]
+      },
+      "expectAudit": {
+        "action": "suggestRelations",
+        "contains": [
+          "basis=PASTED_TEXT",
+          "model=fake-chat"
+        ],
+        "neverContains": [
+          "함께 본다",
+          "야간 운영 기준 G-06 은"
+        ]
+      },
+      "sources": [
+        "지어낸 글이다. 쌍 셋: G-06 → P-02 는 구절에 두 키가 모두 있고 그 관계가 없다 (data/guideline-program-v2.csv 에 G-06 의 행이 없다): 받는다. G-04 → P-03 은 이미 이어져 있다 (그 파일의 G-04,P-03): 넣지 않는다. G-05 → P-01 은 구절에 G-05 가 없다: 버린다",
+        "D7 10-3절, D2 AD-628: text 를 주면 그 글에서 찾는다. 모델에 한 번 보낸다. 구절에 두 개체의 이름이나 키가 모두 들어 있는 것만 받는다. 근거의 바탕은 PASTED_TEXT 이고 근거의 속성은 없다. 붙여 넣은 글은 저장하지 않고 감사 기록에는 바탕과 모델의 이름과 수만 남는다",
+        "7-5-g, 7-5-j: 앞의 제안 둘은 확인한 것과 물리친 것이다. 제안은 넣은 차례다"
+      ]
+    },
+    {
+      "id": "7-5-q",
+      "title": "붙여 넣은 글이 비어 있으면 400 이고 모델을 부르지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "path": "/api/v1/relation-suggestions",
+      "json": {
+        "packId": "{pack}",
+        "relationType": "지침적용",
+        "asOf": "2026-07-01",
+        "text": ""
+      },
+      "expectStatus": 400,
+      "expect": {
+        "code": "INVALID_TEXT"
+      },
+      "expectModel": {
+        "calls": 0
+      },
+      "sources": [
+        "D7 10-3절, D2 AD-628: text 가 비었거나 20,000자를 넘으면 400 INVALID_TEXT 이고 모델을 부르지 않는다"
+      ]
+    },
+    {
+      "id": "7-5-r",
+      "title": "붙여 넣은 글의 제안도 관계가 아니다: 확인하기 전에는 그 지침에 관계가 없다",
+      "kind": "assist-get",
+      "status": "pass",
+      "path": "/api/v1/relations",
+      "query": {
+        "entityId": "{pack}|운영지침|G-06",
+        "asOf": "2026-07-01"
+      },
+      "expect": {
+        "relations[#]": 0
+      },
+      "sources": [
+        "7-5-p 의 제안은 PENDING 이다. 7-5-k 와 같은 근거: G-06 의 지침 적용의 행은 어느 입력 파일에도 없다",
+        "D2 AD-620: 확인하기 전에는 엔진에 아무것도 생기지 않는다"
+      ]
     }
   ],
   "unwritten": [
     {
-      "part": "문서의 글과 붙여 넣은 글에서 찾기",
-      "reason": "만들었으나 (카드 N-06 의 남은 조각, D2 AD-628, AD-631) 이 폴더에 확인이 아직 없다. 이 폴더가 보는 것은 첫 조각 (개체의 이름과 속성 값)이다 (D2 AD-626)"
+      "part": "문서의 글에서 찾기 (문서와 개체의 연결 제안)",
+      "reason": "문서 통합을 켠 설치의 것이다. 문서 통합의 합격 기준 (questions/documents/6-11.yaml, bash verify/documents.sh)이 본다. 붙여 넣은 글에서 찾기는 7-5-p ~ 7-5-r 이 본다"
     },
     {
       "part": "관계 지도 화면의 '관계의 제안' 칸",

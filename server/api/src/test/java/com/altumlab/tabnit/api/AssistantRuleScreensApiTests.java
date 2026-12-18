@@ -317,7 +317,7 @@ class AssistantRuleScreensApiTests {
 		reply("{\"content\":\"읽지 않은 답\"}");
 		ask(AUTHOR, question("workbench", packId, ruleNo, null, "비슷한 규칙이 이미 있나요?", null));
 		assertThat(ASKED.get(ASKED.size() - 1).path("tools").findValuesAsString("name")).containsExactly("get_workbench_rule", "get_rule_draft",
-				"list_rules", "list_actions");
+				"list_rules", "list_actions", "search_manual");
 		int before = ASKED.size();
 		// 이 화면을 볼 수 없는 사람 (Pack 관리 권한이 없다)에게는 답하지 않는다. 열어 둔 규칙이 없으면 "이 규칙"을 묻지 못한다.
 		this.mvc.perform(asking(OFFICER, question("workbench", packId, null, null, "물음", "workbench.review"))).andExpect(status().isForbidden())
@@ -410,7 +410,7 @@ class AssistantRuleScreensApiTests {
 		reply("{\"content\":\"찾은 것의 설명입니다.\"}");
 		List<JsonNode> searched = ask(OFFICER, question("documents", packId, null, "2026-03-15", "P-03 이 어느 문서에 있나요?", null));
 		assertThat(ASKED.get(ASKED.size() - 2).path("tools").findValuesAsString("name")).containsExactly("list_documents", "get_document",
-				"list_document_fragments", "search_documents");
+				"list_document_fragments", "search_documents", "search_manual");
 		JsonNode hits = searched.get(searched.size() - 1).path("facts").get(0);
 		assertThat(hits.path("kind").asString()).isEqualTo("documentSearch");
 		// 모델이 조회 시점을 적지 않아도 화면의 조회 시점으로 찾는다.

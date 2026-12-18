@@ -78,6 +78,9 @@ class RelationSuggestionsApiTests {
 
 	private static final tools.jackson.databind.ObjectMapper JSON = new tools.jackson.databind.ObjectMapper();
 
+	/** 있으면 흉내 낸 모델이 답하기 전에 이것이 풀리기를 기다린다 (청이 도는 동안을 만든다). */
+	private static volatile java.util.concurrent.CountDownLatch hold;
+
 	private static final HttpServer MODEL = model();
 
 	private static HttpServer model() {
@@ -94,6 +97,15 @@ class RelationSuggestionsApiTests {
 
 	private static void answer(HttpExchange exchange) throws IOException {
 		ASKED.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+		java.util.concurrent.CountDownLatch waiting = hold;
+		if (waiting != null) {
+			try {
+				waiting.await(20, java.util.concurrent.TimeUnit.SECONDS);
+			}
+			catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}
 		String content = CHAT_REPLIES.isEmpty() ? "{\"pairs\":[]}" : CHAT_REPLIES.get(Math.min(ASKED.size(), CHAT_REPLIES.size()) - 1);
 		tools.jackson.databind.node.ObjectNode reply = JSON.createObjectNode();
 		reply.putArray("choices").addObject().putObject("message").put("content", content);
@@ -136,6 +148,7 @@ class RelationSuggestionsApiTests {
 		ASKED.clear();
 		CHAT_REPLIES.clear();
 		chatStatus = 200;
+		hold = null;
 	}
 
 	// ── 청하고, 확인하고, 엔진에 넘긴다 ───────────────────────────────────
@@ -372,7 +385,7 @@ class RelationSuggestionsApiTests {
 	void 한쪽_끝의_개체가_한도를_넘으면_청을_받지_않고_모델을_부르지_않는다() throws Exception {
 		String packId = pack("n6-many", text -> text);
 		StringBuilder programs = new StringBuilder("사업코드,사업명,운영여부,연간목표인원,연계사업코드\n");
-		for (int i = 0; i <= RelationSuggestionsController.MAX_ENTITIES_PER_END; i++) {
+		for (int i = 0; i <= RelationSuggestionLimits.DEFAULT_MAX_ENTITIES_PER_END; i++) {
 			programs.append("M-").append(i).append(",지어낸 사업 ").append(i).append(",예,10,\n");
 		}
 		upload(packId, "program", "2026-02-01", programs.toString());
@@ -621,6 +634,181 @@ class RelationSuggestionsApiTests {
 		suggestFromText(packId, "지침적용", "2026-03-01", "G-03 은 한낮 상담 사업에도 건다").andExpect(status().isBadGateway());
 		this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).with(READER)).andExpect(status().isOk())
 			.andExpect(jsonPath("$.suggestions", hasSize(0)));
+	}
+
+	// ── 미진한 것의 정리 (AD-631): 멈춘 확인의 마무리, 나눠 주기, 겹친 청, 거꾸로의 쌍 ───────────────
+
+	@Test
+	void 직접_등록으로_이미_이어진_쌍을_확인하면_다시_등록하지_않고_그_판으로_제안을_닫는다() throws Exception {
+		String packId = pack("n6-resume", text -> text);
+		CHAT_REPLIES.add(pairs(pair(id(packId, "운영지침", "G-01"), id(packId, "의료사업", "P-01"), "새벽 검진 사업의 운영", "0.9")));
+		CHAT_REPLIES.add(pairs());
+		String asked = suggest(packId, "지침적용", "2026-03-01").andExpect(status().isOk())
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		String suggestionId = JsonPath.read(asked, "$.suggestions[0].id");
+		// 확인이 관계를 등록한 뒤 제안을 적기 전에 멈춘 것과 같은 상태: 그 관계가 직접 등록의 판으로 이미 있고 제안은 대기다.
+		String registered = post("/api/v1/relations", "{ \"packId\": \"" + packId + "\", \"relationType\": \"지침적용\","
+				+ " \"from\": { \"entityType\": \"운영지침\", \"key\": \"G-01\" }, \"to\": { \"entityType\": \"의료사업\", \"key\": \"P-01\" },"
+				+ " \"effectiveDate\": \"2026-05-01\" }", WRITER).andExpect(status().isCreated())
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		String editionId = JsonPath.read(registered, "$.relation.editionId");
+		List<String> before = targets(id(packId, "운영지침", "G-01"), "2026-12-31");
+		assertThat(before).hasSize(1);
+
+		decide(suggestionId, "CONFIRM", "\"effectiveDate\": \"2026-06-01\"", OTHER_WRITER).andExpect(status().isOk())
+			.andExpect(jsonPath("$.suggestion.status").value("CONFIRMED"))
+			.andExpect(jsonPath("$.suggestion.decidedBy").value("n6-other"))
+			.andExpect(jsonPath("$.suggestion.editionId").value(editionId))
+			.andExpect(jsonPath("$.alreadyRegistered").value(true))
+			.andExpect(jsonPath("$.relation").doesNotExist())
+			.andExpect(jsonPath("$.processingNotStarted").value(false));
+
+		// 관계를 끝내고 다시 넣지 않았다: 있던 것 그대로다.
+		assertThat(targets(id(packId, "운영지침", "G-01"), "2026-12-31")).isEqualTo(before);
+		decide(suggestionId, "REJECT", null, WRITER).andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("RELATION_SUGGESTION_DECIDED"));
+	}
+
+	@Test
+	void 제안의_목록은_넣은_차례대로_나눠_주고_전체_수를_함께_준다() throws Exception {
+		String packId = pack("n6-pages", text -> text);
+		CHAT_REPLIES.add(pairs(textPair(id(packId, "운영지침", "G-01"), id(packId, "의료사업", "P-01"), "G-01 은 P-01 에 건다", "0.7"),
+				textPair(id(packId, "운영지침", "G-02"), id(packId, "의료사업", "P-01"), "G-02 는 P-01 에 건다", "0.7"),
+				textPair(id(packId, "운영지침", "G-03"), id(packId, "의료사업", "P-02"), "G-03 은 P-02 에 건다", "0.7")));
+
+		// 청한 답은 전체 수와 첫 쪽을 준다.
+		String asked = suggestFromText(packId, "지침적용", "2026-03-01", "G-01 은 P-01 에 건다. G-02 는 P-01 에 건다. G-03 은 P-02 에 건다.")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.acceptedCount").value(3))
+			.andExpect(jsonPath("$.total").value(3))
+			.andExpect(jsonPath("$.offset").value(0))
+			.andExpect(jsonPath("$.limit").value(50))
+			.andExpect(jsonPath("$.suggestions", hasSize(3)))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		List<String> ids = JsonPath.read(asked, "$.suggestions[*].id");
+		decide(ids.get(0), "REJECT", null, WRITER).andExpect(status().isOk());
+
+		this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).param("limit", "2").with(READER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(3))
+			.andExpect(jsonPath("$.offset").value(0))
+			.andExpect(jsonPath("$.limit").value(2))
+			.andExpect(jsonPath("$.suggestions[*].id").value(org.hamcrest.Matchers.contains(ids.get(0), ids.get(1))));
+		this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).param("limit", "2").param("offset", "2").with(READER))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.total").value(3))
+			.andExpect(jsonPath("$.suggestions[*].id").value(org.hamcrest.Matchers.contains(ids.get(2))));
+		// 끝을 넘은 자리는 빈 목록이고 전체 수는 그대로다. 상태로 거르면 전체 수는 거른 뒤의 수다.
+		this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).param("offset", "9").with(READER))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total").value(3)).andExpect(jsonPath("$.suggestions", hasSize(0)));
+		this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).param("status", "PENDING").param("limit", "1")
+			.with(READER))
+			.andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+			.andExpect(jsonPath("$.suggestions[*].id").value(org.hamcrest.Matchers.contains(ids.get(1))));
+		// 틀린 값은 다른 목록과 같이 알린다.
+		this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).param("limit", "0").with(READER))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_LIMIT"));
+		this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).param("offset", "-1").with(READER))
+			.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_OFFSET"));
+	}
+
+	@Test
+	void 같은_Pack_에_청이_도는_동안의_청은_받지_않고_끝나면_다시_받는다() throws Exception {
+		String packId = pack("n6-busy", text -> text);
+		String other = pack("n6-busy-other", text -> text);
+		java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+		hold = release;
+		java.util.concurrent.ExecutorService runner = java.util.concurrent.Executors.newSingleThreadExecutor();
+		try {
+			java.util.concurrent.Future<Integer> first = runner
+				.submit(() -> suggest(packId, "지침적용", "2026-03-01").andReturn().getResponse().getStatus());
+			// 첫 청이 모델을 부르고 기다리는 동안이다.
+			for (int i = 0; i < 200 && ASKED.isEmpty(); i++) {
+				Thread.sleep(50);
+			}
+			assertThat(ASKED).hasSize(1);
+
+			suggest(packId, "지침적용", "2026-03-01").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("RELATION_SUGGESTION_IN_PROGRESS"));
+			suggestFromText(packId, "지침적용", "2026-03-01", "G-01 은 P-01 에 건다").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("RELATION_SUGGESTION_IN_PROGRESS"));
+			// 거부한 청은 모델을 부르지 않았다. 보는 것과 다른 Pack 의 청은 막지 않는다.
+			assertThat(ASKED).hasSize(1);
+			this.mvc.perform(get("/api/v1/relation-suggestions").param("packId", packId).with(READER)).andExpect(status().isOk());
+			hold = null;
+			suggest(other, "지침적용", "2026-03-01").andExpect(status().isOk());
+
+			release.countDown();
+			assertThat(first.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+			// 끝나면 다시 받는다. 실패로 끝난 청도 자리를 내놓는다.
+			suggest(packId, "지침적용", "2026-03-01").andExpect(status().isOk());
+			chatStatus = 500;
+			suggest(packId, "지침적용", "2026-03-01").andExpect(status().isBadGateway());
+			chatStatus = 200;
+			suggest(packId, "지침적용", "2026-03-01").andExpect(status().isOk());
+		}
+		finally {
+			release.countDown();
+			runner.shutdownNow();
+		}
+	}
+
+	@Test
+	void 같은_유형끼리_잇는_관계에서_이미_이어진_쌍의_거꾸로는_개체의_글에서도_제안이_되지_않는다() throws Exception {
+		String packId = pack("n6-reversed-pair", text -> text);
+		// P-03 은 자료에서 이미 P-01 로 이어져 있다 (연계사업코드). P-01 의 이름은 P-03 을 가리킨다.
+		upload(packId, "program", "2026-02-01", "사업코드,사업명,운영여부,연간목표인원,연계사업코드\nP-01,P-03 을 잇는 새벽 사업,예,100,\n"
+				+ "P-02,한낮 상담 사업,예,200,\nP-03,저녁 방문 사업,예,10,P-01\n");
+		CHAT_REPLIES.add(pairs(pair(id(packId, "의료사업", "P-01"), id(packId, "의료사업", "P-03"), "P-03 을 잇는", "0.5"),
+				// 거꾸로가 없는 쌍은 받는다.
+				pair(id(packId, "의료사업", "P-01"), id(packId, "의료사업", "P-02"), "P-03 을 잇는 새벽 사업", "0.5")));
+
+		suggest(packId, "사업연계", "2026-03-01").andExpect(status().isOk())
+			.andExpect(jsonPath("$.acceptedCount").value(0))
+			.andExpect(jsonPath("$.discardedExisting").value(1))
+			.andExpect(jsonPath("$.discardedMissingEvidence").value(1))
+			.andExpect(jsonPath("$.suggestions", hasSize(0)));
+	}
+
+	@Test
+	void 방향이_틀려_물리친_쌍의_거꾸로는_다시_제안될_수_있다() throws Exception {
+		String packId = pack("n6-rejected-reverse", text -> text);
+		// 사업의 이름이 서로를 가리킨다. "사업연계"는 의료사업에서 의료사업으로 간다.
+		upload(packId, "program", "2026-02-01", "사업코드,사업명,운영여부,연간목표인원,연계사업코드\nP-01,P-03 과 잇는 새벽 사업,예,100,\n"
+				+ "P-02,한낮 상담 사업,예,200,\nP-03,P-01 과 잇는 저녁 사업,예,10,\n");
+
+		// 개체의 글: P-03 → P-01 이 제안됐고, 방향이 틀려 물리쳤다.
+		CHAT_REPLIES.add(pairs(pair(id(packId, "의료사업", "P-03"), id(packId, "의료사업", "P-01"), "P-01 과 잇는", "0.5")));
+		String first = suggest(packId, "사업연계", "2026-03-01").andExpect(status().isOk())
+			.andExpect(jsonPath("$.acceptedCount").value(1))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		decide(JsonPath.read(first, "$.suggestions[0].id"), "REJECT", "\"note\": \"방향이 거꾸로다\"", WRITER).andExpect(status().isOk());
+		// 다시 청하면 맞는 방향 (P-01 → P-03)은 제안이 된다. 물리친 그 방향은 여전히 다시 제안되지 않는다.
+		CHAT_REPLIES.clear();
+		ASKED.clear();
+		CHAT_REPLIES.add(pairs(pair(id(packId, "의료사업", "P-01"), id(packId, "의료사업", "P-03"), "P-03 과 잇는", "0.5"),
+				pair(id(packId, "의료사업", "P-03"), id(packId, "의료사업", "P-01"), "P-01 과 잇는", "0.5")));
+		suggest(packId, "사업연계", "2026-03-01").andExpect(status().isOk())
+			.andExpect(jsonPath("$.acceptedCount").value(1))
+			.andExpect(jsonPath("$.discardedExisting").value(1))
+			.andExpect(jsonPath("$.suggestions[1].from.entityId").value(id(packId, "의료사업", "P-01")))
+			.andExpect(jsonPath("$.suggestions[1].to.entityId").value(id(packId, "의료사업", "P-03")))
+			.andExpect(jsonPath("$.suggestions[1].status").value("PENDING"));
+		// 대기인 제안 (P-01 → P-03)의 거꾸로는 막는다: 위에서 물리친 것과 같은 쌍이라 어차피 다시 들어오지 않는다.
+
+		// 붙여 넣은 글: P-02 → P-01 을 물리친 뒤, 맞는 방향 (P-01 → P-02)은 제안이 된다.
+		CHAT_REPLIES.clear();
+		CHAT_REPLIES.add(pairs(textPair(id(packId, "의료사업", "P-02"), id(packId, "의료사업", "P-01"), "P-02 는 P-01 로 잇는다", "0.5")));
+		String pasted = suggestFromText(packId, "사업연계", "2026-03-01", "P-02 는 P-01 로 잇는다.").andExpect(status().isOk())
+			.andExpect(jsonPath("$.acceptedCount").value(1))
+			.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		decide(JsonPath.read(pasted, "$.suggestions[2].id"), "REJECT", null, WRITER).andExpect(status().isOk());
+		CHAT_REPLIES.clear();
+		CHAT_REPLIES.add(pairs(textPair(id(packId, "의료사업", "P-01"), id(packId, "의료사업", "P-02"), "P-02 는 P-01 로 잇는다", "0.5")));
+		suggestFromText(packId, "사업연계", "2026-03-01", "P-02 는 P-01 로 잇는다.").andExpect(status().isOk())
+			.andExpect(jsonPath("$.acceptedCount").value(1))
+			.andExpect(jsonPath("$.suggestions[3].from.entityId").value(id(packId, "의료사업", "P-01")))
+			.andExpect(jsonPath("$.suggestions[3].to.entityId").value(id(packId, "의료사업", "P-02")));
 	}
 
 	// ── 도우미 ─────────────────────────────────────────────────────

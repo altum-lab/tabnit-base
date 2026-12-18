@@ -186,4 +186,40 @@ class RelationSuggestionsTest {
         assertThat(suggestions.decide(list.get(0).id(), RelationSuggestions.Status.CONFIRMED, "decider", AT.plusSeconds(60), null, "edition-3")
             .evidenceEntityId()).isNull();
     }
+
+    @Test
+    void 거꾸로를_막는_쌍에는_물리친_제안이_들지_않는다() {
+        suggestions.add("rs-open", "함께한다", AS_OF, List.of(pair("s-1", "t-1"), pair("s-1", "t-2"), pair("s-1", "t-3")), "m", "asker", AT);
+        List<RelationSuggestions.Suggestion> all = suggestions.list("rs-open", null);
+        suggestions.decide(all.get(0).id(), RelationSuggestions.Status.REJECTED, "decider", AT.plusSeconds(60), null, null);
+        suggestions.decide(all.get(1).id(), RelationSuggestions.Status.CONFIRMED, "decider", AT.plusSeconds(60), null, "edition-1");
+
+        // 대기인 것과 확인한 것만. 넣은 차례다.
+        assertThat(suggestions.openPairs("rs-open", "함께한다")).containsExactly(new RelationSuggester.Pair("s-1", "t-2"),
+                new RelationSuggester.Pair("s-1", "t-3"));
+        // 이미 제안된 쌍 (다시 넣지 않는 것)에는 물리친 것도 든다.
+        assertThat(suggestions.knownPairs("rs-open", "함께한다")).hasSize(3);
+        assertThat(suggestions.openPairs("rs-open", "맡긴다")).isEmpty();
+    }
+
+    @Test
+    void 제안을_넣은_차례대로_나눠_읽고_상태로_거른_수를_센다() {
+        suggestions.add("rs-pages", "함께한다", AS_OF, List.of(pair("s-1", "t-1"), pair("s-1", "t-2"), pair("s-1", "t-3")), "m", "asker", AT);
+        List<RelationSuggestions.Suggestion> all = suggestions.list("rs-pages", null);
+        suggestions.decide(all.get(0).id(), RelationSuggestions.Status.REJECTED, "decider", AT.plusSeconds(60), null, null);
+
+        assertThat(suggestions.count("rs-pages", null)).isEqualTo(3);
+        assertThat(suggestions.count("rs-pages", RelationSuggestions.Status.PENDING)).isEqualTo(2);
+        assertThat(suggestions.count("rs-none", null)).isZero();
+        assertThat(suggestions.list("rs-pages", null, 0, 2)).extracting(RelationSuggestions.Suggestion::id)
+            .containsExactly(all.get(0).id(), all.get(1).id());
+        assertThat(suggestions.list("rs-pages", null, 2, 2)).extracting(RelationSuggestions.Suggestion::id).containsExactly(all.get(2).id());
+        assertThat(suggestions.list("rs-pages", null, 3, 2)).isEmpty();
+        assertThat(suggestions.list("rs-pages", RelationSuggestions.Status.PENDING, 1, 5)).extracting(RelationSuggestions.Suggestion::id)
+            .containsExactly(all.get(2).id());
+        // 두 번 읽어도 같다. 틀린 값은 받지 않는다.
+        assertThat(suggestions.list("rs-pages", null, 0, 2)).isEqualTo(suggestions.list("rs-pages", null, 0, 2));
+        assertThatThrownBy(() -> suggestions.list("rs-pages", null, -1, 2)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> suggestions.list("rs-pages", null, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+    }
 }

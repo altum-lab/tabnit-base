@@ -68,23 +68,21 @@ class RelationSuggestionsController {
 	/** 한 번에 읽는 개체의 수. */
 	private static final int PAGE = 200;
 
-	/** 관계의 한쪽 끝에 드는 개체의 수의 한도. 넘으면 청을 받지 않는다 (물음마다 가리킬 개체를 함께 보낸다). */
-	static final int MAX_ENTITIES_PER_END = 500;
-
-	/** 모델에 한 번에 보내는 글의 한도 (글자)와, 청 하나에 보내는 글의 한도. */
-	static final int CHUNK_CHARS = 12_000;
-
-	static final int MAX_CHARS = 400_000;
-
-	/** 붙여 넣은 글의 한도 (글자). 한 번에 묻는다. */
-	static final int MAX_PASTED_CHARS = 20_000;
-
 	/** 근거의 바탕: 개체의 글 (속성의 값), 사람이 붙여 넣은 글. 규격의 RelationSuggestionEvidence.basis. */
 	static final String BASIS_ENTITY_TEXT = "ENTITY_TEXT";
 
 	static final String BASIS_PASTED_TEXT = "PASTED_TEXT";
 
 	private final ModelSlot modelSlot;
+
+	/** 모델에 보내고 받는 것의 한도. 설치 설정이다 (D2 AD-631). */
+	private final RelationSuggestionLimits limits;
+
+	/**
+	 * 청이 돌고 있는 Pack. 같은 Pack 에 청이 도는 동안의 청은 받지 않는다 (D2 AD-631): 청 하나가 모델을 여러 번 불러 오래
+	 * 걸리는데, 겹치면 모델을 두 배로 부르고 같은 쌍을 두 번 묻는다. 앱은 하나다.
+	 */
+	private final Set<String> suggesting = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
 	private final RelationSuggestions store;
 
@@ -114,10 +112,11 @@ class RelationSuggestionsController {
 	 */
 	private final java.util.concurrent.locks.ReentrantLock[] deciding = new java.util.concurrent.locks.ReentrantLock[64];
 
-	RelationSuggestionsController(ModelSlot modelSlot, RelationSuggestions store, PackDefinitions packs,
+	RelationSuggestionsController(ModelSlot modelSlot, RelationSuggestionLimits limits, RelationSuggestions store, PackDefinitions packs,
 			EntitySearchQuery search, EntityQuery entities, AttributeValueQuery values, RelationQuery relations,
 			EditionProcessing processing, EditionRecords editions, EntityViews entityViews, Clock clock, ZoneId installationZone) {
 		this.modelSlot = modelSlot;
+		this.limits = limits;
 		this.store = store;
 		this.packs = packs;
 		this.search = search;
@@ -154,7 +153,7 @@ class RelationSuggestionsController {
 	}
 
 	/** 규격의 RelationSuggestionList. */
-	record Listed(String packId, List<Item> suggestions) {
+	record Listed(String packId, int total, int offset, int limit, List<Item> suggestions) {
 	}
 
 	/**
@@ -165,16 +164,17 @@ class RelationSuggestionsController {
 	 * @param discardedExisting 이미 관계로 있거나 앞서 제안된 쌍이어서 넣지 않은 수
 	 */
 	record Suggested(String packId, String relationType, LocalDate asOf, String modelName, int requestCount, int acceptedCount,
-			int discardedUnknownEntity, int discardedMissingEvidence, int discardedExisting, int discardedMalformed,
-			List<Item> suggestions) {
+			int discardedUnknownEntity, int discardedMissingEvidence, int discardedExisting, int discardedMalformed, int total,
+			int offset, int limit, List<Item> suggestions) {
 	}
 
 	/**
 	 * 규격의 RelationSuggestionDecision.
 	 *
-	 * @param relation 확인해서 등록한 관계. 물리쳤으면 null
+	 * @param relation 확인해서 등록한 관계. 물리쳤거나 이미 등록되어 있던 것으로 닫았으면 null
+	 * @param alreadyRegistered 확인했는데 그 관계가 직접 등록의 판으로 이미 있어, 다시 등록하지 않고 그 판으로 제안을 닫았는가
 	 */
-	record Decided(Item suggestion, RelationRegistrations.View relation, boolean processingNotStarted) {
+	record Decided(Item suggestion, RelationRegistrations.View relation, boolean processingNotStarted, boolean alreadyRegistered) {
 	}
 
 	// ── 청하기 ─────────────────────────────────────────────────────
@@ -206,6 +206,23 @@ class RelationSuggestionsController {
 			.orElseThrow(() -> new ApiProblemException(HttpStatus.BAD_REQUEST, "UNKNOWN_RELATION_TYPE", "relationType",
 					"Pack " + packId + " 에 관계 유형 " + relationType + " 이(가) 없습니다. Pack 정의 화면에서 관계 유형의 이름을 확인하세요."));
 
+		// 같은 Pack 에 청이 도는 동안의 청은 받지 않는다 (모델을 부르지 않는다). 끝나면 (실패로 끝나도) 자리를 내놓는다.
+		if (!this.suggesting.add(packId)) {
+			throw new ApiProblemException(HttpStatus.CONFLICT, "RELATION_SUGGESTION_IN_PROGRESS", "packId",
+					"Pack " + packId + " 에 관계의 제안을 받는 청이 이미 돌고 있습니다. 그 청이 끝난 뒤에 다시 청하세요.");
+		}
+		try {
+			return suggestOnce(suggestions, model, pack, relation, asOf, pasted, authentication.getName());
+		}
+		finally {
+			this.suggesting.remove(packId);
+		}
+	}
+
+	private Suggested suggestOnce(RelationSuggestions suggestions, AssistModel model, PackDefinition pack,
+			RelationTypeDefinition relation, LocalDate asOf, String pasted, String actor) {
+		String packId = pack.packId();
+		String relationType = relation.name();
 		// 관계의 양 끝에 올 수 있는, 그 날에 유효한 개체. 하위 유형의 개체도 든다.
 		List<EntityRef> sources = endsOf(pack, relation.sourceType(), asOf, "출발");
 		List<EntityRef> targets = endsOf(pack, relation.targetType(), asOf, "도착");
@@ -215,19 +232,21 @@ class RelationSuggestionsController {
 		readTexts(pack, targets, asOf, texts, names);
 		if (pasted != null) {
 			return suggestFromText(suggestions, model, pack, relation, asOf, pasted, sources, named(sources, names), named(targets, names),
-					authentication.getName());
+					actor);
 		}
 		List<RelationSuggester.Reader> sourceReaders = readers(sources, texts);
 		List<RelationSuggester.Reader> targetReaders = readers(targets, texts);
 		// 양 끝에 올 수 있는 유형이 같은 관계 유형 (같은 유형끼리 잇는 관계)은 한 번만 묻는다: 글도 한 번만 센다.
 		boolean sameEnds = withSubtypes(pack, relation.sourceType()).equals(withSubtypes(pack, relation.targetType()));
 		long chars = RelationSuggester.textChars(sourceReaders) + (sameEnds ? 0 : RelationSuggester.textChars(targetReaders));
-		if (chars > MAX_CHARS) {
+		if (chars > this.limits.maxChars()) {
 			throw new ApiProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "RELATION_SUGGESTION_INPUT_TOO_LARGE", "relationType",
-					"이 관계 유형의 양 끝의 개체의 글이 " + chars + "자로, 모델에 보내는 한도 (" + MAX_CHARS + "자)를 넘습니다. 제안을 받지"
+					"이 관계 유형의 양 끝의 개체의 글이 " + chars + "자로, 모델에 보내는 한도 (" + this.limits.maxChars() + "자)를 넘습니다. 제안을 받지"
 							+ " 못합니다. 관계는 손으로 등록할 수 있습니다.");
 		}
-		Set<RelationSuggester.Pair> known = known(suggestions, packId, relationType, sources, asOf);
+		Set<RelationSuggester.Pair> related = related(relationType, sources, asOf);
+		Set<RelationSuggester.Pair> known = known(suggestions, packId, relationType, related);
+		Set<RelationSuggester.Pair> blocking = reverseBlocking(suggestions, packId, relationType, related);
 
 		// 두 갈래로 묻는다: 출발 쪽의 글이 도착 쪽을 가리키는가, 도착 쪽의 글이 출발 쪽을 가리키는가.
 		// 양 끝에 올 수 있는 유형이 같은 관계 유형 (같은 유형끼리 잇는 관계)은 한 번만 묻는다: 글을 가진 쪽이 출발이다.
@@ -237,16 +256,27 @@ class RelationSuggestionsController {
 				relation.targetType());
 		List<RelationSuggestions.New> accepted = new ArrayList<>();
 		Set<RelationSuggester.Pair> seen = new LinkedHashSet<>(known);
+		// 양 끝 어느 쪽에도 올 수 있는 개체. 이런 두 개체의 쌍은 이미 있는 쌍의 거꾸로를 받지 않는다 (붙여 넣은 글의 청과 같다).
+		Set<String> targetIds = new LinkedHashSet<>();
+		targets.forEach(target -> targetIds.add(target.id()));
+		Set<String> bothEnds = new LinkedHashSet<>();
+		for (EntityRef source : sources) {
+			if (targetIds.contains(source.id())) {
+				bothEnds.add(source.id());
+			}
+		}
 		int[] discarded = new int[4];
 		int requests = 0;
 		try {
-			requests += ask(model, sought, sourceReaders, named(targets, names), false, seen, Set.of(), accepted, discarded);
+			requests += ask(model, sought, sourceReaders, named(targets, names), false, seen, Set.of(), bothEnds, blocking, accepted,
+					discarded);
 			if (!sameEnds) {
 				// 양 끝의 유형이 일부만 겹치면 (한쪽이 다른 쪽의 하위 유형) 겹치는 개체는 두 갈래에서 모두 읽힌다. 첫 갈래에서
 				// 받은 쌍 (읽은 개체, 가리킨 개체)을 둘째 갈래에서 같은 모양으로 다시 받지 않는다: 같은 글에서 방향만 뒤집힌 제안이다.
 				Set<RelationSuggester.Pair> first = new LinkedHashSet<>();
 				accepted.forEach(one -> first.add(new RelationSuggester.Pair(one.sourceEntityId(), one.targetEntityId())));
-				requests += ask(model, sought, targetReaders, named(sources, names), true, seen, first, accepted, discarded);
+				requests += ask(model, sought, targetReaders, named(sources, names), true, seen, first, bothEnds, blocking, accepted,
+						discarded);
 			}
 		}
 		catch (ModelUnavailableException e) {
@@ -259,8 +289,7 @@ class RelationSuggestionsController {
 			AuditTrail.detail("modelFailure", ModelUnavailableException.Reason.UNREADABLE.name());
 			throw unavailable(e.getMessage());
 		}
-		int added = suggestions.add(packId, relationType, asOf, accepted, model.chatModel(), authentication.getName(),
-				this.clock.instant());
+		int added = suggestions.add(packId, relationType, asOf, accepted, model.chatModel(), actor, this.clock.instant());
 		// 그 사이 다른 사람이 같은 쌍을 넣었으면 넣지 않은 것이다.
 		int existing = discarded[2] + (accepted.size() - added);
 		// 감사 기록에는 누가 무엇을 청했는지와 모델의 이름과 수가 남는다. 글은 남기지 않는다.
@@ -269,21 +298,40 @@ class RelationSuggestionsController {
 		AuditTrail.detail("accepted", Integer.toString(added));
 		AuditTrail.detail("discarded", Integer.toString(discarded[0] + discarded[1] + existing + discarded[3]));
 		return new Suggested(packId, relationType, asOf, model.chatModel(), requests, added, discarded[0], discarded[1], existing,
-				discarded[3], items(pack, suggestions.list(packId, null)));
+				discarded[3], suggestions.count(packId, null), 0, PageRequest.DEFAULT_LIMIT,
+				items(pack, suggestions.list(packId, null, 0, PageRequest.DEFAULT_LIMIT)));
 	}
 
-	/** 이미 있는 쌍 (출발, 도착): 그 날에 그 관계로 이어져 있는 것과, 앞서 제안된 것 (확인한 것, 물리친 것 포함). */
-	private Set<RelationSuggester.Pair> known(RelationSuggestions suggestions, String packId, String relationType,
-			List<EntityRef> sources, LocalDate asOf) {
-		Set<RelationSuggester.Pair> known = new LinkedHashSet<>(suggestions.knownPairs(packId, relationType));
+	/** 그 날에 그 관계로 이어져 있는 쌍 (출발, 도착). 출발 개체를 준 차례대로 본다. */
+	private Set<RelationSuggester.Pair> related(String relationType, List<EntityRef> sources, LocalDate asOf) {
+		Set<RelationSuggester.Pair> related = new LinkedHashSet<>();
 		for (EntityRef source : sources) {
 			for (Relation existing : this.relations.relationsAsOf(source.id(), asOf)) {
 				if (existing.relationType().equals(relationType) && existing.sourceEntityId().equals(source.id())) {
-					known.add(new RelationSuggester.Pair(existing.sourceEntityId(), existing.targetEntityId()));
+					related.add(new RelationSuggester.Pair(existing.sourceEntityId(), existing.targetEntityId()));
 				}
 			}
 		}
+		return related;
+	}
+
+	/** 이미 있는 쌍 (출발, 도착): 앞서 제안된 것 (확인한 것, 물리친 것 포함)과 그 날에 그 관계로 이어져 있는 것. 다시 넣지 않는다. */
+	private static Set<RelationSuggester.Pair> known(RelationSuggestions suggestions, String packId, String relationType,
+			Set<RelationSuggester.Pair> related) {
+		Set<RelationSuggester.Pair> known = new LinkedHashSet<>(suggestions.knownPairs(packId, relationType));
+		known.addAll(related);
 		return known;
+	}
+
+	/**
+	 * 거꾸로를 막는 쌍 (출발, 도착): 대기 중이거나 확인한 제안과 그 날에 그 관계로 이어져 있는 것. <b>물리친 제안은 들지 않는다</b>
+	 * (대표가 정했다, D2 AD-631: 방향이 틀려 물리친 쌍의 맞는 방향은 다시 제안될 수 있다).
+	 */
+	private static Set<RelationSuggester.Pair> reverseBlocking(RelationSuggestions suggestions, String packId, String relationType,
+			Set<RelationSuggester.Pair> related) {
+		Set<RelationSuggester.Pair> blocking = new LinkedHashSet<>(suggestions.openPairs(packId, relationType));
+		blocking.addAll(related);
+		return blocking;
 	}
 
 	/**
@@ -294,9 +342,19 @@ class RelationSuggestionsController {
 			RelationTypeDefinition relation, LocalDate asOf, String pasted, List<EntityRef> sources,
 			List<RelationSuggester.Named> sourceNamed, List<RelationSuggester.Named> targetNamed, String actor) {
 		AuditTrail.detail("basis", BASIS_PASTED_TEXT);
-		Set<RelationSuggester.Pair> known = known(suggestions, pack.packId(), relation.name(), sources, asOf);
+		Set<RelationSuggester.Pair> related = related(relation.name(), sources, asOf);
+		Set<RelationSuggester.Pair> known = known(suggestions, pack.packId(), relation.name(), related);
+		Set<RelationSuggester.Pair> blocking = reverseBlocking(suggestions, pack.packId(), relation.name(), related);
 		RelationSuggester.Sought sought = new RelationSuggester.Sought(relation.name(), relation.label(), relation.sourceType(),
 				relation.targetType());
+		// 모델에 보내는 물음: 그 글과 양 끝의 개체의 식별자, 키, 이름. 물음의 글자가 청 하나의 한도를 넘으면 모델을 부르지
+		// 않는다: 개체가 많고 이름이 길면 모델이 읽지 못해 답하지 않는다. 보내는 것 그대로를 잰다.
+		String question = RelationSuggester.questionFromText(sought, pasted, sourceNamed, targetNamed);
+		if (question.length() > this.limits.maxChars()) {
+			throw new ApiProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "RELATION_SUGGESTION_INPUT_TOO_LARGE", "relationType",
+					"붙여 넣은 글과 이 관계 유형의 양 끝의 개체의 이름을 담은 물음이 " + question.length() + "자로, 모델에 보내는 한도 ("
+							+ this.limits.maxChars() + "자)를 넘습니다. 제안을 받지 못합니다. 글을 줄여 다시 청하거나 관계를 손으로 등록하세요.");
+		}
 		RelationSuggester.Picked picked;
 		int requests = 0;
 		if (sourceNamed.isEmpty() || targetNamed.isEmpty()) {
@@ -306,9 +364,8 @@ class RelationSuggestionsController {
 		else {
 			requests = 1;
 			try {
-				picked = RelationSuggester.pickFromText(model.chat(RelationSuggester.TEXT_INSTRUCTIONS,
-						RelationSuggester.questionFromText(sought, pasted, sourceNamed, targetNamed)), pasted, sourceNamed, targetNamed,
-						known);
+				picked = RelationSuggester.pickFromText(model.chat(RelationSuggester.TEXT_INSTRUCTIONS, question), pasted, sourceNamed,
+						targetNamed, known, blocking, this.limits.maxPairsPerReply());
 			}
 			catch (ModelUnavailableException e) {
 				AuditTrail.detail("model", model.chatModel());
@@ -332,19 +389,20 @@ class RelationSuggestionsController {
 		AuditTrail.detail("accepted", Integer.toString(added));
 		AuditTrail.detail("discarded", Integer.toString(picked.unknownEntity() + picked.missingEvidence() + existing + picked.malformed()));
 		return new Suggested(pack.packId(), relation.name(), asOf, model.chatModel(), requests, added, picked.unknownEntity(),
-				picked.missingEvidence(), existing, picked.malformed(), items(pack, suggestions.list(pack.packId(), null)));
+				picked.missingEvidence(), existing, picked.malformed(), suggestions.count(pack.packId(), null), 0,
+				PageRequest.DEFAULT_LIMIT, items(pack, suggestions.list(pack.packId(), null, 0, PageRequest.DEFAULT_LIMIT)));
 	}
 
 	/** 청에 실린 붙여 넣은 글. 싣지 않았으면 null (개체의 글에서 찾는다). 글자가 아니거나 비었거나 한도를 넘으면 받지 않는다. */
-	private static String pasted(Map<String, Object> request) {
+	private String pasted(Map<String, Object> request) {
 		// 항목이 없을 때만 개체의 글에서 찾는다. 적어 보낸 null 은 틀린 글이다: 조용히 개체의 글의 청으로 바꾸지 않는다.
 		if (!request.containsKey("text")) {
 			return null;
 		}
 		if (!(request.get("text") instanceof String text) || text.isBlank() || text.indexOf('\u0000') >= 0
-				|| text.codePointCount(0, text.length()) > MAX_PASTED_CHARS || unpaired(text)) {
+				|| text.codePointCount(0, text.length()) > this.limits.pastedMaxChars() || unpaired(text)) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "INVALID_TEXT", "text", "붙여 넣은 글 (text)은 비어 있지 않은, "
-					+ MAX_PASTED_CHARS + "자까지의 글자입니다. 글을 줄이거나 나눠, 깨진 글자가 있으면 빼고 다시 청하세요. 개체의 글에서 찾으려면 text 를 빼고 보내세요.");
+					+ this.limits.pastedMaxChars() + "자까지의 글자입니다. 글을 줄이거나 나눠, 깨진 글자가 있으면 빼고 다시 청하세요. 개체의 글에서 찾으려면 text 를 빼고 보내세요.");
 		}
 		return text;
 	}
@@ -369,12 +427,15 @@ class RelationSuggestionsController {
 	 * @param readersAreTargets 읽는 쪽이 관계의 도착 쪽인가. 그러면 쌍을 뒤집어 적는다
 	 * @param seen 이미 있는 쌍 (출발, 도착). 이번에 받은 것을 더한다
 	 * @param readAlready 앞의 갈래에서 이미 받은 쌍 (읽은 개체, 가리킨 개체). 같은 모양으로 다시 받지 않는다
+	 * @param bothEnds 양 끝 어느 쪽에도 올 수 있는 개체. 둘 다 여기에 든 쌍은 거꾸로를 막는 쌍의 거꾸로를 받지 않는다
+	 * @param blocking 거꾸로를 막는 쌍 (출발, 도착): 이어져 있는 것과 대기 중이거나 확인한 제안. 이번에 받은 것을 더한다
 	 * @param discarded 버린 수: 없는 개체, 없는 근거, 이미 있는 쌍, 틀린 꼴
 	 * @return 물은 횟수
 	 */
-	private static int ask(AssistModel model, RelationSuggester.Sought sought, List<RelationSuggester.Reader> readers,
+	private int ask(AssistModel model, RelationSuggester.Sought sought, List<RelationSuggester.Reader> readers,
 			List<RelationSuggester.Named> named, boolean readersAreTargets, Set<RelationSuggester.Pair> seen,
-			Set<RelationSuggester.Pair> readAlready, List<RelationSuggestions.New> accepted, int[] discarded) {
+			Set<RelationSuggester.Pair> readAlready, Set<String> bothEnds, Set<RelationSuggester.Pair> blocking,
+			List<RelationSuggestions.New> accepted, int[] discarded) {
 		if (named.isEmpty()) {
 			return 0;
 		}
@@ -384,13 +445,21 @@ class RelationSuggestionsController {
 			existing.add(readersAreTargets ? new RelationSuggester.Pair(pair.namedId(), pair.readerId()) : pair);
 		}
 		int requests = 0;
-		for (List<RelationSuggester.Reader> chunk : RelationSuggester.chunks(readers, CHUNK_CHARS)) {
+		for (List<RelationSuggester.Reader> chunk : RelationSuggester.chunks(readers, this.limits.chunkChars())) {
 			requests++;
 			RelationSuggester.Picked picked = RelationSuggester.pick(model.chat(RelationSuggester.INSTRUCTIONS,
-					RelationSuggester.question(sought, readersAreTargets, chunk, named)), chunk, named, existing);
+					RelationSuggester.question(sought, readersAreTargets, chunk, named)), chunk, named, existing,
+					this.limits.maxPairsPerReply());
 			for (RelationSuggester.Suggested one : picked.accepted()) {
 				String source = readersAreTargets ? one.namedId() : one.readerId();
 				String target = readersAreTargets ? one.readerId() : one.namedId();
+				// 거꾸로를 막는 쌍 (관계로 있거나, 대기 중이거나 확인한 제안이거나, 이 청에서 앞서 받았다)을 방향만 뒤집은 것은 같은
+				// 쌍이다. 두 개체가 양 끝 어느 쪽에도 올 수 있을 때만 그렇다 (같은 유형끼리 잇는 관계). 물리친 제안은 막지 않는다.
+				if (bothEnds.contains(source) && bothEnds.contains(target) && blocking.contains(new RelationSuggester.Pair(target, source))) {
+					discarded[2]++;
+					continue;
+				}
+				blocking.add(new RelationSuggester.Pair(source, target));
 				existing.add(new RelationSuggester.Pair(one.readerId(), one.namedId()));
 				seen.add(new RelationSuggester.Pair(source, target));
 				accepted.add(new RelationSuggestions.New(source, target, one.readerId(), one.attribute(), one.evidence(),
@@ -410,9 +479,9 @@ class RelationSuggestionsController {
 		List<EntityRef> found = new ArrayList<>();
 		for (int offset = 0;; offset += PAGE) {
 			EntityPage page = this.search.search(pack.packId(), "", types, asOf, offset, PAGE);
-			if (page.total() > MAX_ENTITIES_PER_END) {
+			if (page.total() > this.limits.maxEntitiesPerEnd()) {
 				throw new ApiProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "RELATION_SUGGESTION_INPUT_TOO_LARGE", "relationType",
-						"이 관계 유형의 " + end + " 쪽의 개체가 " + page.total() + "개로, 한도 (" + MAX_ENTITIES_PER_END + "개)를 넘어 제안을"
+						"이 관계 유형의 " + end + " 쪽의 개체가 " + page.total() + "개로, 한도 (" + this.limits.maxEntitiesPerEnd() + "개)를 넘어 제안을"
 								+ " 받지 못합니다. 관계는 손으로 등록할 수 있습니다.");
 			}
 			found.addAll(page.entities());
@@ -489,8 +558,9 @@ class RelationSuggestionsController {
 
 	/** 그 Pack 의 제안을 넣은 차례대로 본다 (규격의 listRelationSuggestions). 보기 권한이면 본다. */
 	@GetMapping(PATH)
-	@Audited(action = "listRelationSuggestions", params = { "packId", "status" })
-	Listed list(@RequestParam(required = false) String packId, @RequestParam(required = false) String status) {
+	@Audited(action = "listRelationSuggestions", params = { "packId", "status", "offset", "limit" })
+	Listed list(@RequestParam(required = false) String packId, @RequestParam(required = false) String status,
+			@RequestParam(required = false) String offset, @RequestParam(required = false) String limit) {
 		RelationSuggestions suggestions = required();
 		if (packId == null || packId.isEmpty()) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
@@ -506,7 +576,10 @@ class RelationSuggestionsController {
 						"상태는 PENDING, CONFIRMED, REJECTED 가운데 하나입니다. 값을 고치거나 빼고 다시 보내세요.");
 			}
 		}
-		return new Listed(packId, items(pack(packId), suggestions.list(packId, wanted)));
+		PageRequest page = PageRequest.of(offset, limit);
+		PackDefinition pack = pack(packId);
+		return new Listed(packId, suggestions.count(packId, wanted), page.offset(), page.limit(),
+				items(pack, suggestions.list(packId, wanted, page.offset(), page.limit())));
 	}
 
 	// ── 정하기 ─────────────────────────────────────────────────────
@@ -558,7 +631,7 @@ class RelationSuggestionsController {
 		}
 		if ("REJECT".equals(decision)) {
 			return new Decided(item(pack, decide(suggestions, suggestion.id(), RelationSuggestions.Status.REJECTED, actor, reason, null)),
-					null, false);
+					null, false, false);
 		}
 
 		// 확인: 그 쌍을 관계로 등록한다. 개체의 유형과 키는 저장소에서 읽는다 (제안이 든 것은 식별자다).
@@ -567,7 +640,53 @@ class RelationSuggestionsController {
 		if (givenDate != null) {
 			AuditTrail.asOf(givenDate);
 		}
-		EditionProcessing.TogetherDone done = this.processing.registerTogether(suggestion.packId(), () -> {
+		// 그 관계가 직접 등록의 판으로 이미 있으면 다시 등록하지 않고 그 판으로 제안을 닫는다 (D2 AD-631). 그 판단은 아래에서
+		// 그 Pack 의 처리 차례를 잡은 뒤에 한다 (그 사이 도는 등록과 엇갈리지 않게): 여기서는 닫을 판을 받아 제안을 적는다.
+		EditionProcessing.TogetherDone done;
+		try {
+			done = register(suggestions, suggestion, given, source, target, givenDate);
+		}
+		catch (AlreadyRegistered already) {
+			AuditTrail.asOf(already.date);
+			AuditTrail.detail("outcome", "ALREADY_REGISTERED");
+			AuditTrail.detail("editionId", already.editionId);
+			return new Decided(item(pack, decide(suggestions, suggestion.id(), RelationSuggestions.Status.CONFIRMED, actor, reason,
+					already.editionId)), null, false, true);
+		}
+		if (done.notAccepted() != null) {
+			AuditTrail.detail("outcome", done.notAccepted().result().outcome().name());
+			throw RelationRegistrations.notAccepted(done.notAccepted(), done.effectiveDate());
+		}
+		EditionProcessingResult result = done.results().get(0);
+		RelationRegistration.Registration registration = done.registrations().relations().get(0);
+		AuditTrail.detail("outcome", result.ingest().outcome().name());
+		AuditTrail.detail("editionId", result.ingest().editionId());
+		RelationSuggestions.Suggestion confirmed = decide(suggestions, suggestion.id(), RelationSuggestions.Status.CONFIRMED, actor,
+				reason, result.ingest().editionId());
+		return new Decided(item(pack, confirmed), RelationRegistrations.view(registration, result, done.effectiveDate(), this.editions,
+				this.entityViews, new InputSourceLabels(this.packs)), result.processingNotStarted(), false);
+	}
+
+	/** 그 관계가 직접 등록의 판으로 이미 있어 다시 등록하지 않는다. 그 판으로 제안을 닫으라고 밖에 알린다. */
+	private static final class AlreadyRegistered extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		private final String editionId;
+
+		private final LocalDate date;
+
+		AlreadyRegistered(String editionId, LocalDate date) {
+			super("이미 직접 등록의 판으로 이어져 있습니다: " + editionId, null, false, false);
+			this.editionId = editionId;
+			this.date = date;
+		}
+	}
+
+	/** 그 Pack 의 처리 차례를 잡고 제안의 쌍을 관계로 등록한다. 이미 정했거나 이미 이어져 있으면 등록하지 않고 알린다. */
+	private EditionProcessing.TogetherDone register(RelationSuggestions suggestions, RelationSuggestions.Suggestion suggestion,
+			long given, EntityRef source, EntityRef target, LocalDate givenDate) {
+		return this.processing.registerTogether(suggestion.packId(), () -> {
 			// 적용일을 주지 않았으면 오늘이다: 설치 설정의 시간대에서의 날짜. 그 Pack 의 처리 차례를 잡은 뒤에 정한다.
 			LocalDate date = givenDate != null ? givenDate : LocalDate.now(this.clock.withZone(this.installationZone));
 			AuditTrail.asOf(date);
@@ -584,6 +703,15 @@ class RelationSuggestionsController {
 			for (Relation existing : this.relations.relationsAsOf(source.id(), date)) {
 				if (existing.relationType().equals(suggestion.relationType()) && existing.sourceEntityId().equals(source.id())
 						&& existing.targetEntityId().equals(target.id())) {
+					// 직접 등록의 판으로 들어온 것이면 그 판으로 제안을 닫는다: 확인이 관계를 등록한 뒤 제안을 적기 전에 서버가
+					// 멈췄거나, 사람이 같은 관계를 손으로 등록한 경우다. 다른 길 (파일의 판 따위)로 들어온 관계는 받지 않는다.
+					if (existing.provenance().inputSourceId().startsWith(RelationRegistration.SOURCE_PREFIX)) {
+						Optional<com.altumlab.tabnit.link.Edition> edition = editionOf(suggestion.packId(),
+								existing.provenance().inputSourceId(), existing.provenance().editionNo());
+						if (edition.isPresent()) {
+							throw new AlreadyRegistered(edition.get().id(), date);
+						}
+					}
 					throw new ApiProblemException(HttpStatus.CONFLICT, "RELATION_SUGGESTION_ALREADY_RELATED", "suggestionId",
 							"적용일 " + date + " 에 두 개체는 이미 이 관계로 이어져 있습니다. 관계를 다시 등록하지 않았습니다. 이 제안은"
 									+ " 물리치세요.");
@@ -599,18 +727,26 @@ class RelationSuggestionsController {
 				throw RelationRegistrations.problem(e, "");
 			}
 		});
-		if (done.notAccepted() != null) {
-			AuditTrail.detail("outcome", done.notAccepted().result().outcome().name());
-			throw RelationRegistrations.notAccepted(done.notAccepted(), done.effectiveDate());
+	}
+
+	/**
+	 * 그 입력 자료의 그 번호의 판. 판의 식별자를 여기서 지어내지 않는다 (식별자의 꼴은 link 의 것이다): link 가 준 기록에서
+	 * 찾는다. 가장 최근의 판부터 본다 (멈춘 확인이 남긴 판은 대개 가장 최근의 것이다).
+	 */
+	private Optional<com.altumlab.tabnit.link.Edition> editionOf(String packId, String inputSourceId, int editionNo) {
+		Optional<com.altumlab.tabnit.link.Edition> latest = this.editions.latestEdition(packId, inputSourceId);
+		if (latest.isPresent() && latest.get().editionNo() == editionNo) {
+			return latest;
 		}
-		EditionProcessingResult result = done.results().get(0);
-		RelationRegistration.Registration registration = done.registrations().relations().get(0);
-		AuditTrail.detail("outcome", result.ingest().outcome().name());
-		AuditTrail.detail("editionId", result.ingest().editionId());
-		RelationSuggestions.Suggestion confirmed = decide(suggestions, suggestion.id(), RelationSuggestions.Status.CONFIRMED, actor,
-				reason, result.ingest().editionId());
-		return new Decided(item(pack, confirmed), RelationRegistrations.view(registration, result, done.effectiveDate(), this.editions,
-				this.entityViews, new InputSourceLabels(this.packs)), result.processingNotStarted());
+		for (com.altumlab.tabnit.link.IngestRecord record : this.editions.ingestRecords(packId, inputSourceId)) {
+			if (record.editionId() != null) {
+				Optional<com.altumlab.tabnit.link.Edition> found = this.editions.findEdition(record.editionId());
+				if (found.isPresent() && found.get().editionNo() == editionNo) {
+					return found;
+				}
+			}
+		}
+		return Optional.empty();
 	}
 
 	private RelationSuggestions.Suggestion decide(RelationSuggestions suggestions, long id, RelationSuggestions.Status to, String actor,

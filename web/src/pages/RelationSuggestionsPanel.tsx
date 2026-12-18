@@ -17,7 +17,9 @@ import { EntityName } from "./EntityName";
 //
 // 이 화면은 계산하지 않는다.
 // - 무엇을 받고 무엇을 버리는지, 무엇이 이미 있는 쌍인지는 서버가 정한다. 화면은 서버가 준 제안과 수를 그대로 보인다.
-// - 제안의 차례는 서버가 준 것이다 (넣은 차례). 다시 정렬하지 않는다.
+// - 제안의 차례는 서버가 준 것이다 (넣은 차례). 다시 정렬하지 않는다. 목록은 서버가 나눠 준 대로 쪽으로 넘긴다
+//   (전체 수, 자리, 쪽의 크기는 서버가 준 값이다).
+// - 붙여 넣은 글의 한도는 설치 설정이라 화면이 정하지 않는다: 글자 수만 보이고, 넘는지는 서버가 정해 알린다.
 // - 모델 자리가 꺼져 있으면 (기본) 이 칸이 보이지 않는다. 청하고 정하는 단추는 판을 올리는 권한이 있는 사람에게만 보인다.
 //   그래도 최종 확인은 서버가 한다.
 
@@ -29,16 +31,13 @@ type Packs = { kind: "loading" } | { kind: "loaded"; packs: PackSummary[] } | { 
 type List =
   | { kind: "idle" }
   | { kind: "loading" }
-  | { kind: "loaded"; suggestions: Suggestion[] }
+  | { kind: "loaded"; suggestions: Suggestion[]; total: number; offset: number; limit: number }
   | { kind: "failed"; message: string };
 
 type Outcome = { kind: "idle" } | { kind: "running" } | { kind: "done"; message: string } | { kind: "failed"; message: string };
 
 // 찾는 바탕. 문서의 글은 서버의 다른 주소 (문서의 연결의 제안)를 쓴다.
 type Basis = "ENTITY_TEXT" | "PASTED_TEXT" | "DOCUMENT_TEXT";
-
-// 붙여 넣은 글의 한도 (규격의 suggestRelations 의 text). 넘는 글은 서버가 받지 않는다.
-const MAX_PASTED_CHARS = 20000;
 
 const STATUS: Record<string, string> = { PENDING: "확인을 기다림", CONFIRMED: "확인함", REJECTED: "물리침" };
 
@@ -56,6 +55,8 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
   const [list, setList] = useState<List>({ kind: "idle" });
   const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
   const [notes, setNotes] = useState<Record<string, string>>({});
+  // 쪽을 넘기는 중인가, 넘기지 못했으면 그 까닭. 청하고 정한 결과의 알림 (outcome)과 따로 둔다: 서로 덮지 않는다.
+  const [turning, setTurning] = useState<{ kind: "idle" } | { kind: "running" } | { kind: "failed"; message: string }>({ kind: "idle" });
   // 늦게 온 답이 새 답을 덮지 않게 한다.
   const latest = useRef(0);
 
@@ -86,9 +87,35 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
     return null;
   }
 
-  // 붙여 넣은 글의 글자 수 (서버와 같이 코드 포인트로 센다). 넘는 글은 잘라 보내지 않고 청하지 못하게 한다.
+  // 붙여 넣은 글의 글자 수 (서버와 같이 코드 포인트로 센다). 글을 자르지 않는다: 한도를 넘는지는 서버가 정해 알린다.
   const pastedChars = Array.from(pasted).length;
-  const pastedOver = pastedChars > MAX_PASTED_CHARS;
+
+  // 그 Pack 의 제안의 한 쪽을 받는다. 답을 받지 못하면 null 이다 (부른 쪽이 알림을 정한다).
+  async function page(pack: string, offset: number) {
+    return api.GET("/api/v1/relation-suggestions", { params: { query: { packId: pack, ...(offset > 0 ? { offset } : {}) } } });
+  }
+
+  // 쪽을 넘긴다. 받지 못하면 보던 쪽을 그대로 두고 까닭을 알린다.
+  async function turnTo(offset: number) {
+    const turn = ++latest.current;
+    setTurning({ kind: "running" });
+    try {
+      const listed = await page(packId, offset);
+      if (turn !== latest.current) {
+        return;
+      }
+      if (listed.data) {
+        setList({ kind: "loaded", ...listed.data });
+        setTurning({ kind: "idle" });
+      } else {
+        setTurning({ kind: "failed", message: messageOf(listed.error, listed.response.status) });
+      }
+    } catch {
+      if (turn === latest.current) {
+        setTurning({ kind: "failed", message: CONNECTION_FAILED });
+      }
+    }
+  }
 
   // Pack 을 고르면 그 Pack 의 관계 유형과 제안을 받는다.
   async function choose(next: string) {
@@ -97,6 +124,7 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
     setDefinition(null);
     setRelationType("");
     setOutcome({ kind: "idle" });
+    setTurning({ kind: "idle" });
     if (!next) {
       setList({ kind: "idle" });
       return;
@@ -105,7 +133,7 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
     try {
       const [defined, listed] = await Promise.all([
         api.GET("/api/v1/pack-definition", { params: { query: { packId: next } } }),
-        api.GET("/api/v1/relation-suggestions", { params: { query: { packId: next } } }),
+        page(next, 0),
       ]);
       if (turn !== latest.current) {
         return;
@@ -117,7 +145,7 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
       }
       setList(
         listed.data
-          ? { kind: "loaded", suggestions: listed.data.suggestions }
+          ? { kind: "loaded", ...listed.data }
           : { kind: "failed", message: messageOf(listed.error, listed.response.status) },
       );
     } catch {
@@ -137,11 +165,14 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
 
   async function suggest(event: FormEvent) {
     event.preventDefault();
-    // 문서의 글은 이 주소로 청하지 않는다 (아래의 칸이 청한다). 붙여 넣은 글은 비었거나 한도를 넘으면 보내지 않는다.
-    if (!packId || !relationType || basis === "DOCUMENT_TEXT" || (basis === "PASTED_TEXT" && (!pasted.trim() || pastedOver))) {
+    // 문서의 글은 이 주소로 청하지 않는다 (아래의 칸이 청한다). 붙여 넣은 글은 아무것도 없으면 보내지 않는다.
+    // 빈칸뿐인 글이 빈 글인지, 한도를 넘는지는 서버가 정한다 (화면과 서버가 다르게 보면 막을 것과 받을 것이 어긋난다).
+    if (!packId || !relationType || basis === "DOCUMENT_TEXT" || (basis === "PASTED_TEXT" && pasted.length === 0)) {
       return;
     }
     const turn = ++latest.current;
+    // 넣은 것이 없을 때 그대로 둘 쪽: 보던 쪽이다.
+    const shown = list.kind === "loaded" ? list.offset : 0;
     setOutcome({ kind: "running" });
     try {
       const { data, error, response } = await api.POST("/api/v1/relation-suggestions", {
@@ -153,8 +184,36 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
         return;
       }
       if (data) {
-        setList({ kind: "loaded", suggestions: data.suggestions });
+        // 답의 제안은 첫 쪽이다. 새 제안은 목록의 끝에 든다 (넣은 차례): 넣은 것이 있으면 첫 새 제안이 든 쪽을, 없으면 보던 쪽을
+        // 보인다 (넣은 것이 없는데 쪽을 옮기지 않는다). 자리는 서버가 준 전체 수, 넣은 수, 쪽의 크기로 정한다.
+        const target =
+          data.acceptedCount > 0 ? Math.floor(Math.max(0, data.total - data.acceptedCount) / data.limit) * data.limit : shown;
         setOutcome({ kind: "done", message: describe(data) });
+        setTurning({ kind: "idle" });
+        if (target === 0) {
+          setList({ kind: "loaded", suggestions: data.suggestions, total: data.total, offset: data.offset, limit: data.limit });
+        } else {
+          // 그 쪽을 받지 못하면 첫 쪽을 보이고, 새 제안이 어디에 있는지 알린다.
+          const hint = data.acceptedCount > 0 ? " 새 제안은 목록의 끝에 있습니다: 다음 제안으로 넘겨 보세요." : "";
+          const first = () => {
+            setList({ kind: "loaded", suggestions: data.suggestions, total: data.total, offset: data.offset, limit: data.limit });
+            setOutcome({ kind: "done", message: describe(data) + hint });
+          };
+          try {
+            const listed = await page(packId, target);
+            if (turn === latest.current) {
+              if (listed.data) {
+                setList({ kind: "loaded", ...listed.data });
+              } else {
+                first();
+              }
+            }
+          } catch {
+            if (turn === latest.current) {
+              first();
+            }
+          }
+        }
       } else {
         setOutcome({ kind: "failed", message: messageOf(error, response.status) });
       }
@@ -168,6 +227,8 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
   async function decide(suggestion: Suggestion, decision: "CONFIRM" | "REJECT") {
     const turn = ++latest.current;
     const chosen = packId;
+    // 정한 뒤에 다시 받을 쪽: 보던 쪽이다.
+    const shown = list.kind === "loaded" ? list.offset : 0;
     setOutcome({ kind: "running" });
     const note = (notes[suggestion.id] ?? "").trim();
     try {
@@ -187,7 +248,9 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
         ? data.relation
           ? `확인했습니다. 관계를 ${data.relation.validFrom} 부터 유효한 것으로 등록했습니다 (${data.relation.basis.inputSourceLabel} ${data.relation.basis.editionNo}판).` +
             (data.processingNotStarted ? " 변동의 처리는 아직 시작하지 못했습니다: 변동 감지 화면에서 확인하세요." : "")
-          : "물리쳤습니다. 이 쌍은 다시 제안되지 않습니다."
+          : data.alreadyRegistered
+            ? "확인했습니다. 이 관계는 직접 등록으로 이미 등록되어 있어 다시 등록하지 않았습니다: 제안만 확인한 것으로 닫았습니다."
+            : "물리쳤습니다. 이 쌍은 다시 제안되지 않습니다."
         : messageOf(error, response.status);
       // 정한 결과를 먼저 알린다: 뒤의 목록 받기가 실패해도 정한 것은 정한 것이다.
       setOutcome(data ? { kind: "done", message } : { kind: "failed", message });
@@ -195,15 +258,15 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
         // 서버가 준 그 제안으로 그 줄을 바꾼다 (차례는 그대로다).
         setList((before) =>
           before.kind === "loaded"
-            ? { kind: "loaded", suggestions: before.suggestions.map((one) => (one.id === data.suggestion.id ? data.suggestion : one)) }
+            ? { ...before, suggestions: before.suggestions.map((one) => (one.id === data.suggestion.id ? data.suggestion : one)) }
             : before,
         );
       }
       // 정한 뒤에는 (받지 않았을 때도) 그 Pack 의 제안을 다시 받는다: 다른 사람이 먼저 정했을 수 있다.
       try {
-        const listed = await api.GET("/api/v1/relation-suggestions", { params: { query: { packId: chosen } } });
+        const listed = await page(chosen, shown);
         if (turn === latest.current && listed.data) {
-          setList({ kind: "loaded", suggestions: listed.data.suggestions });
+          setList({ kind: "loaded", ...listed.data });
         }
       } catch {
         // 목록을 다시 받지 못했다. 위에서 바꾼 줄과 알림은 그대로 둔다.
@@ -257,7 +320,7 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
                     </option>
                   ))}
                 </select>{" "}
-                <button type="submit" disabled={busy || !relationType || (basis === "PASTED_TEXT" && (!pasted.trim() || pastedOver))}>
+                <button type="submit" disabled={busy || !relationType || (basis === "PASTED_TEXT" && pasted.length === 0)}>
                   제안 받기
                 </button>{" "}
                 <small>
@@ -306,28 +369,18 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
               />
               <br />
               <small id="suggestion-pasted-note">
-                회의록이나 공문 같은 글을 {MAX_PASTED_CHARS.toLocaleString("ko-KR")}자까지 붙여 넣습니다. 이 글은 설치 설정에 적은 모델로
+                회의록이나 공문 같은 글을 붙여 넣습니다 (글의 한도는 서버를 운영하는 사람이 정합니다. 넘으면 알립니다). 이 글은 설치 설정에 적은 모델로
                 그대로 가고, 저장하지 않습니다: 받은 제안마다 근거의 구절만 남습니다. 구절 하나에 두 개체의 이름이나 키가 모두 든 것만
                 제안이 됩니다.
               </small>{" "}
-              <small data-testid="suggestion-pasted-count">
-                {pastedChars.toLocaleString("ko-KR")}자 / {MAX_PASTED_CHARS.toLocaleString("ko-KR")}자
-              </small>
-              {pastedOver && (
-                <>
-                  <br />
-                  <span role="alert" data-testid="suggestion-pasted-over">
-                    글이 한도를 넘었습니다. 글을 줄이거나 나눠서 청하세요: 넘는 글은 잘라 보내지 않습니다.
-                  </span>
-                </>
-              )}
+              <small data-testid="suggestion-pasted-count">{pastedChars.toLocaleString("ko-KR")}자</small>
             </p>
           )}
         </form>
       )}
 
       {basis === "DOCUMENT_TEXT" && packId && session?.documentsEnabled && (
-        <DocumentLinkSuggestions key={packId} packId={packId} asOf={asOf} canWrite={canWrite} />
+        <DocumentLinkSuggestions key={`${packId}|${asOf}`} packId={packId} asOf={asOf} canWrite={canWrite} />
       )}
 
       {outcome.kind === "running" && <p role="status">모델에 묻거나 서버에 보내는 중입니다…</p>}
@@ -344,8 +397,54 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
 
       {list.kind === "loading" && <p role="status">제안을 불러오는 중입니다…</p>}
       {list.kind === "failed" && <p role="alert">{list.message}</p>}
-      {list.kind === "loaded" && list.suggestions.length === 0 && (
-        <p>이 Pack 에는 제안이 없습니다.{canWrite ? " 관계 유형을 골라 제안을 받으세요." : ""}</p>
+      {list.kind === "loaded" && list.suggestions.length === 0 && list.offset > 0 && (
+        // 보던 자리 뒤로 제안이 줄었다 (그 사이 목록이 바뀌었다): 이 Pack 에 제안이 없다고 말하지 않고 앞으로 돌아갈 길을 준다.
+        <p data-testid="suggestions-past-end">
+          이 자리에는 제안이 없습니다 (제안 {list.total}건).{" "}
+          <button
+            type="button"
+            disabled={busy || turning.kind === "running"}
+            onClick={() => void turnTo(Math.max(0, list.offset - list.limit))}
+          >
+            이전 제안
+          </button>
+        </p>
+      )}
+      {list.kind === "loaded" && list.suggestions.length === 0 && list.offset === 0 && (
+        // 문서의 글을 골랐을 때는 관계 유형을 고르는 칸이 없다: 고르라고 하지 않고, 이 목록이 관계의 제안의 것임을 적는다
+        // (문서의 연결의 제안은 위의 칸에 따로 보인다).
+        <p data-testid="suggestions-none">
+          {basis === "DOCUMENT_TEXT"
+            ? "이 Pack 에는 관계의 제안이 없습니다."
+            : `이 Pack 에는 제안이 없습니다.${canWrite ? " 관계 유형을 골라 제안을 받으세요." : ""}`}
+        </p>
+      )}
+      {list.kind === "loaded" && list.suggestions.length > 0 && (list.total > list.suggestions.length || list.offset > 0) && (
+        <p>
+          <small data-testid="suggestions-range">
+            제안 {list.total}건 가운데 {list.offset + 1}~{list.offset + list.suggestions.length}번째
+          </small>{" "}
+          <button
+            type="button"
+            disabled={busy || turning.kind === "running" || list.offset === 0}
+            onClick={() => void turnTo(Math.max(0, list.offset - list.limit))}
+          >
+            이전 제안
+          </button>{" "}
+          <button
+            type="button"
+            disabled={busy || turning.kind === "running" || list.offset + list.suggestions.length >= list.total}
+            onClick={() => void turnTo(list.offset + list.limit)}
+          >
+            다음 제안
+          </button>{" "}
+          {turning.kind === "running" && <span role="status">제안을 불러오는 중입니다…</span>}
+          {turning.kind === "failed" && (
+            <span role="alert" data-testid="suggestions-turn-failed">
+              {turning.message}
+            </span>
+          )}
+        </p>
       )}
       {list.kind === "loaded" && list.suggestions.length > 0 && (
         <table aria-label="관계의 제안">

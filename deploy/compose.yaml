@@ -88,6 +88,8 @@ services:
       TABNIT_ASSISTANT_ENABLED: ${TABNIT_ASSISTANT_ENABLED:-false}
       TABNIT_ASSISTANT_MAX_READS: ${TABNIT_ASSISTANT_MAX_READS:-8}
       TABNIT_ASSISTANT_TIMEOUT: ${TABNIT_ASSISTANT_TIMEOUT:-2m}
+      # 설명이 대조에서 버려질 때 걸린 값을 서버의 기록에 남긴다 (D2 AD-636. 기본은 꺼짐: 답의 글을 남기지 않는다).
+      TABNIT_ASSISTANT_LOG_UNVERIFIED: ${TABNIT_ASSISTANT_LOG_UNVERIFIED:-false}
       # 관계의 제안의 한도 (D2 AD-631): 한쪽 끝의 개체의 수, 모델에 한 번에 보내는 글, 청 하나가 보내는 글, 붙여 넣은 글,
       # 모델의 답 하나의 쌍의 수. 모델이 한 번에 읽을 수 있는 글에 맞춘다. 쓰이는 것은 모델 자리를 켠 설치에서지만, 틀린 값
       # (1 보다 작다, 청 하나의 한도가 한 번에 보내는 글이나 붙여 넣은 글의 한도보다 작다)은 꺼져 있어도 앱이 뜨지 않는다.

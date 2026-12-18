@@ -71,6 +71,22 @@ class AssistAcceptanceTest {
                 List.of(Map.of("target", Map.of("key", "K-1")), Map.of("target", Map.of("key", "K-2"))));
         assertThat(AssistAcceptanceMain.sameAs(fact, asked,
                 Map.of("fact", 0, "count", "items[#]", "order", "items[*].target.key", "fields", Map.of("전체의 수", "total")))).isEmpty();
+        // 자리를 여럿 적으면 그 차례로 이어 붙인 것과 견준다 (카드 N-12: 유형들과 속성들이 한 카드에 차례로 실린다).
+        Map<String, Object> two = Map.of("types", List.of(Map.of("name", "K-1")), "attributes", List.of(Map.of("name", "K-2")));
+        assertThat(AssistAcceptanceMain.sameAs(fact, two, Map.of("fact", 0, "order", List.of("types[*].name", "attributes[*].name"))))
+            .isEmpty();
+        assertThat(AssistAcceptanceMain.sameAs(fact, two, Map.of("fact", 0, "order", List.of("attributes[*].name", "types[*].name"))))
+            .hasSize(2);
+        assertThat(AssistAcceptanceMain.sameAs(fact, two, Map.of("fact", 0, "order", List.of("types[*].name")))).hasSize(1);
+        // 답에 없는 목록의 자리 (잘못 적은 이름, [*] 를 빠뜨린 자리)는 빈 목록으로 넘어가지 않는다: 카드도 그 줄을 빠뜨렸을 때
+        // 정답 파일의 오타와 제품의 잘못이 서로를 가리지 않게 한다.
+        Map<String, Object> onlyTypes = Map.of("lines", List.of("가 (유형 K-1) 의 줄"));
+        assertThat(AssistAcceptanceMain.sameAs(onlyTypes, two, Map.of("fact", 0, "order", List.of("types[*].name", "attribtues[*].name"))))
+            .singleElement().asString().contains("attribtues");
+        assertThat(AssistAcceptanceMain.sameAs(onlyTypes, two, Map.of("fact", 0, "order", List.of("types[*].name", "attributes.name"))))
+            .singleElement().asString().contains("attributes.name");
+        assertThat(AssistAcceptanceMain.sameAs(onlyTypes, two, Map.of("fact", 0, "order", "typos[*].name"))).hasSize(1);
+        assertThat(AssistAcceptanceMain.sameAs(onlyTypes, two, Map.of("fact", 0, "order", List.of("types[*].name")))).isEmpty();
         // 차례가 다르면 다르다.
         Map<String, Object> swapped = Map.of("total", 2, "items",
                 List.of(Map.of("target", Map.of("key", "K-2")), Map.of("target", Map.of("key", "K-1"))));
@@ -210,6 +226,93 @@ class AssistAcceptanceTest {
             .isEmpty();
         // 목록과 묶음의 꼴.
         assertThat(problemsOf(folder, "assist-ask", "\"ask\": {\"screen\": \"x\"}, \"expectReading\": \"get_thing\"")).hasSize(1);
+    }
+
+    @Test
+    void 제품은_기본_설정의_것과_문서_통합까지_켠_것만_가리키고_문서를_올리는_확인은_올릴_것을_적는다(@TempDir Path folder) throws Exception {
+        // 카드 N-12: 문서 화면을 보려고 셋째 제품 (AI 기능과 문서 통합을 함께 켠 것)을 띄운다.
+        assertThat(problemsOf(folder, "assist-get", "\"path\": \"/p\", \"expect\": {\"a\": 1}, \"product\": \"documents\"")).isEmpty();
+        assertThat(problemsOf(folder, "assist-get", "\"path\": \"/p\", \"expect\": {\"a\": 1}, \"product\": \"document\"")).singleElement()
+            .asString().contains("default").contains("documents");
+        String upload = "\"documentType\": \"가\", \"documentNo\": \"N-1\", \"title\": \"나\", \"revisionNo\": \"1\","
+                + " \"validFrom\": \"2026-01-01\", \"file\": \"questions/assist/data/n-1.txt\"";
+        assertThat(problemsOf(folder, "assist-upload", "\"product\": \"documents\", \"upload\": {" + upload + "}, \"expectStatus\": 201"))
+            .isEmpty();
+        // 문서는 문서 통합을 켠 제품에만 올린다. 올릴 것의 항목이 빠지거나 모르는 항목이 있으면 틀린 정답 파일이다.
+        assertThat(problemsOf(folder, "assist-upload", "\"upload\": {" + upload + "}, \"expectStatus\": 201")).singleElement().asString()
+            .contains("product: documents");
+        assertThat(problemsOf(folder, "assist-upload",
+                "\"product\": \"documents\", \"upload\": {\"documentType\": \"가\"}, \"expectStatus\": 201")).singleElement().asString()
+            .contains("documentNo");
+        assertThat(problemsOf(folder, "assist-upload",
+                "\"product\": \"documents\", \"upload\": {" + upload + ", \"validTo\": \"x\"}, \"expectStatus\": 201")).singleElement()
+            .asString().contains("validTo");
+        assertThat(problemsOf(folder, "assist-upload", "\"product\": \"documents\", \"expectStatus\": 201")).isNotEmpty();
+    }
+
+    @Test
+    void 규격의_화면과_정해진_물음_가운데_정답_파일이_묻지_않는_것을_찾는다(@TempDir Path folder) throws Exception {
+        // 카드 N-12: 화면이나 정해진 물음이 더해졌는데 확인이 없으면 알린다. 답을 받는 확인만 친다 (거부를 보는 확인, 기본 설정의
+        // 제품에 묻는 확인은 그 물음이 자료를 읽는 것을 보지 않는다).
+        Path one = folder.resolve("7-2.yaml");
+        Files.writeString(one, file("7-2", "S-01", "7-2-a", "assist-ask",
+                "\"ask\": {\"screen\": \"가\", \"questionId\": \"가.하나\"}, \"expect\": {\"type\": \"answer\"}"), StandardCharsets.UTF_8);
+        Path refused = folder.resolve("7-3.yaml");
+        Files.writeString(refused, file("7-3", "S-01", "7-3-a", "assist-ask",
+                "\"ask\": {\"screen\": \"나\", \"questionId\": \"나.하나\"}, \"expectStatus\": 400"), StandardCharsets.UTF_8);
+        Path off = folder.resolve("7-4.yaml");
+        Files.writeString(off, file("7-4", "S-01", "7-4-a", "assist-ask",
+                "\"product\": \"default\", \"ask\": {\"screen\": \"다\", \"questionId\": \"다.하나\"}, \"expectStatus\": 404"),
+                StandardCharsets.UTF_8);
+        Path free = folder.resolve("7-5.yaml");
+        Files.writeString(free, file("7-5", "S-01", "7-5-a", "assist-ask",
+                "\"ask\": {\"screen\": \"라\", \"question\": \"직접 적은 물음\"}, \"expect\": {\"type\": \"answer\"}"), StandardCharsets.UTF_8);
+        // '아직 통과하지 않음'으로 표시한 확인과 모델이 답하지 않는 동안의 확인도 그 물음의 확인으로 치지 않는다.
+        Path notYet = folder.resolve("7-6.yaml");
+        Files.writeString(notYet, "{\"feature\": \"7-6\", \"title\": \"지어낸 기능\", \"criterion\": \"지어낸 기준\", \"scenario\": \"S-01\","
+                + " \"checks\": [{\"id\": \"7-6-a\", \"title\": \"지어낸 확인\", \"kind\": \"assist-ask\", \"status\": \"not-yet\","
+                + " \"reason\": \"지어낸 까닭\", \"sources\": [\"지어낸 출처\"], \"ask\": {\"screen\": \"바\", \"questionId\": \"바.하나\"},"
+                + " \"expect\": {\"type\": \"answer\"}}]}", StandardCharsets.UTF_8);
+        Path down = folder.resolve("7-1.yaml");
+        Files.writeString(down, file("7-1", "S-01", "7-1-a", "assist-ask",
+                "\"model\": \"down\", \"ask\": {\"screen\": \"사\", \"questionId\": \"사.하나\"}, \"expect\": {\"type\": \"failed\"}"),
+                StandardCharsets.UTF_8);
+        assertThat(AssistAcceptanceMain.uncovered(new AssistAcceptanceMain.Promised(List.of("바", "사"), List.of("바.하나", "사.하나")),
+                List.of(AcceptanceFile.read(notYet), AcceptanceFile.read(down)))).hasSize(2);
+        List<AcceptanceFile> files = List.of(AcceptanceFile.read(one), AcceptanceFile.read(refused), AcceptanceFile.read(off),
+                AcceptanceFile.read(free));
+        AssistAcceptanceMain.Promised promised = new AssistAcceptanceMain.Promised(List.of("가", "나", "다", "라", "마"),
+                List.of("가.하나", "가.둘", "나.하나", "다.하나"));
+        List<String> missing = AssistAcceptanceMain.uncovered(promised, files);
+        assertThat(missing).hasSize(2);
+        assertThat(missing.get(0)).contains("화면").contains("나, 다, 마").doesNotContain("가,").doesNotContain("라");
+        assertThat(missing.get(1)).contains("정해진 물음").contains("가.둘, 나.하나, 다.하나");
+        assertThat(AssistAcceptanceMain.uncovered(new AssistAcceptanceMain.Promised(List.of("가", "라"), List.of("가.하나")), files)).isEmpty();
+    }
+
+    @Test
+    void API_규격에서_AI_도우미의_화면과_정해진_물음을_읽는다(@TempDir Path folder) throws Exception {
+        Path spec = folder.resolve("openapi.yaml");
+        Files.writeString(spec, """
+                components:
+                  schemas:
+                    AssistantQuestion:
+                      properties:
+                        screen:
+                          type: string
+                          enum: [가, 나]
+                        questionId:
+                          type: [string, "null"]
+                          enum: [가.하나, 나.하나, null]
+                """, StandardCharsets.UTF_8);
+        AssistAcceptanceMain.Promised promised = AssistAcceptanceMain.promised(spec);
+        assertThat(promised.screens()).containsExactly("가", "나");
+        assertThat(promised.questionIds()).containsExactly("가.하나", "나.하나");
+        // 그 자리가 없는 규격은 틀린 것이다: 빈 목록으로 읽어 "빠진 것이 없다"고 하지 않는다.
+        Path broken = folder.resolve("broken.yaml");
+        Files.writeString(broken, "components:\n  schemas: {}\n", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> AssistAcceptanceMain.promised(broken)).isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("AssistantQuestion");
     }
 
     @Test

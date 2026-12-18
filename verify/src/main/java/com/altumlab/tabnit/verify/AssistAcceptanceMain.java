@@ -40,7 +40,10 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * 판을 차례로 넣은 뒤, 확인마다 제품에 HTTP 로 묻고 정답과 견준다. 확인은 기능의 번호의 차례, 그 안에서는 적힌 차례로 돈다. 모델은 이 실행기가 띄우는 흉내 낸 모델이다
  * ({@link FakeModel}): 확인이 적어 둔 답을 차례로 준다. <b>모델의 글은 정답이 아니다</b>: 견주는 것은 제품이 읽어 실은 자료,
  * 모델에 나간 것, 감사 기록이다. 확인이 {@code product: default} 로 가리키면 <b>기본 설정의 제품</b> (AI 기능이 꺼져 있다)을
- * 따로 띄워 묻는다: 꺼져 있으면 화면과 API 가 지금과 같고 모델을 부르지 않는 것을 본다. Pack 을 가리지 않는다.
+ * 따로 띄워 묻는다: 꺼져 있으면 화면과 API 가 지금과 같고 모델을 부르지 않는 것을 본다. {@code product: documents} 로 가리키면
+ * <b>문서 통합까지 켠 제품</b>을 따로 띄워 묻는다 (카드 N-12): 문서 화면을 보고, 저장된 것을 바꾸는 확인을 여기에 둔다.
+ * 끝에, API 규격이 약속한 AI 도우미의 화면과 정해진 물음 가운데 어느 Pack 의 정답 파일도 답을 받는 확인으로 묻지 않는 것이
+ * 있으면 실패로 알린다. Pack 을 가리지 않는다.
  */
 public final class AssistAcceptanceMain {
 
@@ -55,34 +58,69 @@ public final class AssistAcceptanceMain {
     /** 확인의 product 에 적는 값: 기본 설정 (AI 기능이 꺼짐)의 제품에 묻는다. 적지 않으면 AI 기능을 켠 제품에 묻는다. */
     static final String DEFAULT_PRODUCT = "default";
 
+    /** 확인이 문서 통합까지 켠 제품 (모델 자리, AI 도우미, 문서 통합)에 묻는다고 적는 값 (카드 N-12). */
+    static final String DOCUMENTS_PRODUCT = "documents";
+
+    /** 문서의 개정을 올리는 확인이 적는 항목 (문서 통합의 합격 기준의 차례의 upload 와 같다). */
+    private static final Set<String> UPLOAD = Set.of("documentType", "documentNo", "title", "revisionNo", "validFrom", "file");
+
+    /**
+     * API 규격이 약속한 AI 도우미의 화면과 정해진 물음.
+     *
+     * @param screens {@code AssistantQuestion.screen} 의 값 (규격에 적힌 차례)
+     * @param questionIds {@code AssistantQuestion.questionId} 의 값 (null 은 뺀다)
+     */
+    record Promised(List<String> screens, List<String> questionIds) {
+    }
+
     /** 글자 안의 {이름}. 이름은 영어 글자, 숫자, 밑줄, 붙임표다. */
     private static final Pattern NAME = Pattern.compile("\\{([A-Za-z][A-Za-z0-9_-]*)}");
 
     private AssistAcceptanceMain() {
     }
 
-    /** @param args 저장소의 Pack 폴더 (packs/), 보고를 적을 파일 */
+    /** @param args 저장소의 Pack 폴더 (packs/), 보고를 적을 파일, API 규격의 파일 (docs/api/openapi.yaml) */
     public static void main(String[] args) throws IOException {
-        if (args.length != 2) {
-            System.err.println("쓰는 법: AssistAcceptanceMain <Pack 폴더> <보고를 적을 파일>. 보통은 bash verify/assist.sh 로 돌린다.");
+        if (args.length != 3) {
+            System.err.println("쓰는 법: AssistAcceptanceMain <Pack 폴더> <보고를 적을 파일> <API 규격의 파일>. 보통은 bash verify/assist.sh 로"
+                    + " 돌린다.");
             System.exit(2);
         }
         Path packs = Path.of(args[0]).toRealPath();
         StringBuilder report = new StringBuilder();
         boolean failed = false;
         int ran = 0;
+        List<AcceptanceFile> all = new ArrayList<>();
         for (Path pack : VerifyMain.packFolders(packs)) {
             Path folder = pack.resolve("questions").resolve(FOLDER);
             if (!Files.isDirectory(folder)) {
                 continue;
             }
             ran++;
-            failed |= runPack(pack, folder, report);
+            failed |= runPack(pack, folder, report, all);
         }
         if (ran == 0) {
             failed = true;
             report.append("실패  AI 기능의 합격 기준의 정답 폴더 (questions/").append(FOLDER).append("/)가 있는 Pack 이 없습니다: ").append(packs)
                 .append('\n');
+        }
+        // 규격이 약속한 화면과 정해진 물음 가운데 어느 Pack 의 정답 파일도 묻지 않는 것은 실패다 (카드 N-12): 화면을 붙인 변경이
+        // 확인을 더하지 않으면 여기서 걸린다.
+        if (ran > 0) {
+            List<String> missing;
+            try {
+                missing = uncovered(promised(Path.of(args[2])), all);
+            }
+            catch (IllegalStateException e) {
+                missing = List.of(e.getMessage());
+            }
+            for (String line : missing) {
+                failed = true;
+                report.append("실패  ").append(line).append('\n');
+            }
+            if (missing.isEmpty()) {
+                report.append("API 규격의 AI 도우미의 화면과 정해진 물음마다 답을 받는 확인이 있습니다.\n");
+            }
         }
         report.append(failed ? "결과: 실패\n" : "결과: 통과 (통과해야 하는 확인이 모두 통과했고, 아직 통과하지 않는 확인은 그대로입니다)\n");
         Path out = Path.of(args[1]);
@@ -93,8 +131,82 @@ public final class AssistAcceptanceMain {
         System.exit(failed ? 1 : 0);
     }
 
-    /** @return 실패했는가 */
-    private static boolean runPack(Path pack, Path folder, StringBuilder report) throws IOException {
+    /**
+     * API 규격에서 AI 도우미의 화면과 정해진 물음을 읽는다.
+     *
+     * @throws IllegalStateException 규격을 읽지 못하거나 그 자리가 없을 때 (빈 목록으로 읽어 "빠진 것이 없다"고 하지 않는다)
+     */
+    static Promised promised(Path spec) {
+        Object root;
+        try {
+            LoaderOptions options = new LoaderOptions();
+            options.setCodePointLimit(64 * 1024 * 1024);
+            root = new Yaml(new SafeConstructor(options)).load(Files.readString(spec, StandardCharsets.UTF_8));
+        }
+        catch (IOException | RuntimeException e) {
+            throw new IllegalStateException("API 규격을 읽지 못했습니다 (" + spec + "): " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+        Object properties = DocumentAcceptanceMain.at(root, "components.schemas.AssistantQuestion.properties");
+        List<String> screens = AcceptanceChecks.list(AcceptanceChecks.field(AcceptanceChecks.field(properties, "screen"), "enum")).stream()
+            .filter(java.util.Objects::nonNull).map(String::valueOf).toList();
+        List<String> questionIds = AcceptanceChecks.list(AcceptanceChecks.field(AcceptanceChecks.field(properties, "questionId"), "enum"))
+            .stream().filter(java.util.Objects::nonNull).map(String::valueOf).toList();
+        if (screens.isEmpty() || questionIds.isEmpty()) {
+            throw new IllegalStateException("API 규격 (" + spec + ")에 AssistantQuestion 의 screen 이나 questionId 의 값이 없습니다."
+                    + " 규격의 그 자리가 바뀌었으면 이 실행기를 맞춥니다.");
+        }
+        return new Promised(screens, questionIds);
+    }
+
+    /**
+     * 규격이 약속한 화면과 정해진 물음 가운데 정답 파일들이 묻지 않는 것. <b>답을 받는 확인만 친다</b>: AI 기능을 켠 제품에 묻고
+     * 흐름이 시작되는 (상태 200 을 기다리는) 물음이고, 통과해야 하는 확인이며, 모델이 답하는 확인이다. 거부를 보는 확인, 기본 설정의
+     * 제품에 묻는 확인, '아직 통과하지 않음'으로 표시한 확인, 모델이 답하지 않는 동안의 확인은 그 물음이 자료를 읽는 것을 보지 않는다.
+     * 모든 Pack 의 정답 파일을 합쳐 본다: 어느 물음을 어느 Pack 에 두는가는 D4 가 정한다.
+     *
+     * @return 빠진 것을 알리는 줄 (화면, 정해진 물음의 차례). 없으면 빈 목록
+     */
+    static List<String> uncovered(Promised promised, List<AcceptanceFile> files) {
+        Set<String> screens = new java.util.HashSet<>();
+        Set<String> questionIds = new java.util.HashSet<>();
+        for (AcceptanceFile file : files) {
+            for (AcceptanceFile.Check check : file.checks()) {
+                Map<String, Object> body = check.body();
+                boolean answered = check.kind().equals("assist-ask") && AcceptanceFile.PASS.equals(check.status())
+                        && body.get("model") == null && !DEFAULT_PRODUCT.equals(body.get("product"))
+                        && (body.get("expectStatus") == null || AcceptanceChecks.number(body.get("expectStatus")) == 200)
+                        && body.get("ask") instanceof Map<?, ?>;
+                if (!answered) {
+                    continue;
+                }
+                Map<String, Object> ask = AcceptanceChecks.map(body.get("ask"));
+                if (ask.get("screen") != null) {
+                    screens.add(String.valueOf(ask.get("screen")));
+                }
+                if (ask.get("questionId") != null) {
+                    questionIds.add(String.valueOf(ask.get("questionId")));
+                }
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        List<String> noScreen = promised.screens().stream().filter(screen -> !screens.contains(screen)).toList();
+        if (!noScreen.isEmpty()) {
+            lines.add("API 규격의 AI 도우미의 화면 가운데 답을 받는 확인이 없는 것 " + noScreen.size() + ": " + String.join(", ", noScreen)
+                    + ". 그 화면의 확인을 정답 파일 (questions/" + FOLDER + "/)에 더합니다.");
+        }
+        List<String> noQuestion = promised.questionIds().stream().filter(id -> !questionIds.contains(id)).toList();
+        if (!noQuestion.isEmpty()) {
+            lines.add("API 규격의 정해진 물음 가운데 답을 받는 확인이 없는 것 " + noQuestion.size() + ": " + String.join(", ", noQuestion)
+                    + ". 그 물음의 확인을 정답 파일 (questions/" + FOLDER + "/)에 더합니다.");
+        }
+        return lines;
+    }
+
+    /**
+     * @param read 읽은 정답 파일을 모으는 곳 (규격의 화면과 물음이 빠졌는지를 모든 Pack 의 것으로 본다)
+     * @return 실패했는가
+     */
+    private static boolean runPack(Path pack, Path folder, StringBuilder report, List<AcceptanceFile> read) throws IOException {
         String packId = pack.getFileName().toString();
         report.append("Pack: ").append(packId).append("   AI 기능 (일곱째 묶음)의 합격 기준의 시험\n");
         List<AcceptanceFile> files = new ArrayList<>();
@@ -134,22 +246,23 @@ public final class AssistAcceptanceMain {
             report.append('\n');
             return true;
         }
+        read.addAll(files);
         Map<String, AcceptanceFile.User> users = new LinkedHashMap<>();
         files.forEach(file -> file.users().forEach(user -> users.putIfAbsent(user.loginId(), user)));
         List<AcceptanceFile.Check> checks = new ArrayList<>(files.stream().flatMap(file -> file.checks().stream()).toList());
         // 확인은 기능의 번호의 차례, 그 안에서는 적힌 차례로 돈다. 저장된 것을 바꾸는 확인은 뒤의 확인에 닿는다: 정답 파일이
         // 그 차례를 따져 적는다 (바꾸는 확인은 맨 뒤의 기능에 둔다).
         Map<String, AcceptanceChecks.Outcome> outcomes = new LinkedHashMap<>();
-        // 제품은 둘을 띄운다: AI 기능을 켠 것과, 확인이 product: default 로 가리킨 기본 설정의 것 (AI 기능이 꺼져 있다).
-        // 기본 설정의 확인이 없으면 그 제품은 띄우지 않는다.
-        for (boolean enabled : List.of(true, false)) {
-            List<AcceptanceFile.Check> mine = checks.stream().filter(check -> enabled != DEFAULT_PRODUCT.equals(check.body().get("product")))
-                .toList();
+        // 제품은 셋까지 띄운다: AI 기능을 켠 것, 확인이 product: default 로 가리킨 기본 설정의 것 (AI 기능이 꺼져 있다), 확인이
+        // product: documents 로 가리킨 문서 통합까지 켠 것 (카드 N-12). 그 제품의 확인이 없으면 그 제품은 띄우지 않는다.
+        for (String product : java.util.Arrays.asList(null, DEFAULT_PRODUCT, DOCUMENTS_PRODUCT)) {
+            List<AcceptanceFile.Check> mine = checks.stream()
+                .filter(check -> java.util.Objects.equals(product, check.body().get("product"))).toList();
             if (mine.isEmpty()) {
                 continue;
             }
             try {
-                run(pack, steps, users, mine, outcomes, enabled);
+                run(pack, steps, users, mine, outcomes, product);
             }
             catch (RuntimeException | IOException e) {
                 // 제품을 띄우거나 차례대로 넣지 못했다: 돌리지 못한 확인은 모두 견주지 못한 것이다.
@@ -265,6 +378,7 @@ public final class AssistAcceptanceMain {
             "assist-get", Set.of("path", "query", "remember", "modelReplies"),
             "assist-post", Set.of("path", "query", "json", "remember", "modelReplies"),
             "assist-edition", Set.of("edition"),
+            "assist-upload", Set.of("upload"),
             "assist-model-calls", Set.of());
 
     /**
@@ -280,8 +394,28 @@ public final class AssistAcceptanceMain {
             return problems;
         }
         unknown(where, body, COMMON, more, problems);
-        if (body.get("product") != null && !DEFAULT_PRODUCT.equals(body.get("product"))) {
-            problems.add(where + " 의 product 는 " + DEFAULT_PRODUCT + " 만 적습니다 (적지 않으면 AI 기능을 켠 제품이다): " + body.get("product"));
+        if (body.get("product") != null && !DEFAULT_PRODUCT.equals(body.get("product"))
+                && !DOCUMENTS_PRODUCT.equals(body.get("product"))) {
+            problems.add(where + " 의 product 는 " + DEFAULT_PRODUCT + " 나 " + DOCUMENTS_PRODUCT
+                    + " 만 적습니다 (적지 않으면 AI 기능만 켠 제품이다): " + body.get("product"));
+        }
+        if (check.kind().equals("assist-upload")) {
+            // 문서의 개정은 문서 통합을 켠 제품에만 올린다. 올릴 것의 항목은 정해져 있다.
+            if (!DOCUMENTS_PRODUCT.equals(body.get("product"))) {
+                problems.add(where + " 는 문서를 올리는 확인입니다: product: documents 를 적습니다 (문서 통합을 켠 제품에만 올린다).");
+            }
+            if (!(body.get("upload") instanceof Map<?, ?>)) {
+                problems.add(where + " 에 upload (올릴 문서의 개정)가 없습니다.");
+            }
+            else {
+                Map<String, Object> upload = AcceptanceChecks.map(body.get("upload"));
+                unknown(where + " 의 upload", upload, UPLOAD, Set.of(), problems);
+                List<String> absent = UPLOAD.stream().sorted().filter(name -> upload.get(name) == null
+                        || String.valueOf(upload.get(name)).isBlank()).toList();
+                if (!absent.isEmpty()) {
+                    problems.add(where + " 의 upload 에 없는 항목: " + String.join(", ", absent));
+                }
+            }
         }
         if (body.get("model") != null && !"down".equals(body.get("model"))) {
             problems.add(where + " 의 model 은 down 만 적습니다 (적지 않으면 모델이 답한다): " + body.get("model"));
@@ -349,9 +483,13 @@ public final class AssistAcceptanceMain {
         }
     }
 
-    /** @param enabled 모델 자리와 AI 도우미를 켠 제품인가. 아니면 기본 설정의 제품이다 (둘 다 꺼져 있다) */
+    /**
+     * @param which 띄울 제품: null 이면 모델 자리와 AI 도우미를 켠 것, {@value #DEFAULT_PRODUCT} 이면 기본 설정의 것 (모두 꺼져
+     *        있다), {@value #DOCUMENTS_PRODUCT} 이면 모델 자리와 AI 도우미에 문서 통합까지 켠 것
+     */
     private static void run(Path pack, List<QuestionFile.Step> steps, Map<String, AcceptanceFile.User> users,
-            List<AcceptanceFile.Check> checks, Map<String, AcceptanceChecks.Outcome> outcomes, boolean enabled) throws IOException {
+            List<AcceptanceFile.Check> checks, Map<String, AcceptanceChecks.Outcome> outcomes, String which) throws IOException {
+        boolean enabled = !DEFAULT_PRODUCT.equals(which);
         String packId = pack.getFileName().toString();
         Path work = Files.createTempDirectory("tabnit-assist-acceptance-");
         try (PostgreSQLContainer database = new PostgreSQLContainer(com.altumlab.tabnit.common.testing.TestDatabaseImage.get());
@@ -373,6 +511,11 @@ public final class AssistAcceptanceMain {
                 settings.put("tabnit.model.base-url", model.baseUrl());
                 settings.put("tabnit.model.chat-model", FakeModel.CHAT_MODEL);
                 settings.put("tabnit.assistant.enabled", "true");
+            }
+            // 문서 통합까지 켠 제품: 문서의 원문은 이 실행의 임시 폴더에 둔다 (끝나면 지운다).
+            if (DOCUMENTS_PRODUCT.equals(which)) {
+                settings.put("tabnit.documents.enabled", "true");
+                settings.put("tabnit.documents.volume-dir", Files.createDirectories(work.resolve("originals")).toString());
             }
             settings.put("spring.main.banner-mode", "off");
             settings.put("logging.level.root", "WARN");
@@ -500,6 +643,27 @@ public final class AssistAcceptanceMain {
                     reply = http.submitEdition(run.packId(), String.valueOf(edition.get("inputSource")),
                             java.time.LocalDate.parse(String.valueOf(edition.get("effectiveDate"))), data.getFileName().toString(),
                             Files.readAllBytes(data));
+                }
+                catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+                differences.addAll(differences(reply.status(), reply.body(), expectedStatus, expect));
+            }
+            case "assist-upload" -> {
+                // 문서의 개정 하나를 올린다 (초안). 파일은 Pack 의 폴더 안의 것이다. 확정은 assist-post 로 한다.
+                Map<String, Object> upload = AcceptanceChecks.map(filled(body.get("upload"), names));
+                Path data = run.packDir().resolve(String.valueOf(upload.get("file"))).normalize();
+                if (!data.startsWith(run.packDir()) || !Files.isRegularFile(data)) {
+                    return AcceptanceChecks.Outcome.broken("올릴 파일이 Pack 폴더 안에 없습니다: " + upload.get("file"));
+                }
+                Map<String, String> fields = new LinkedHashMap<>();
+                fields.put("packId", run.packId());
+                for (String name : List.of("documentType", "documentNo", "title", "revisionNo", "validFrom")) {
+                    fields.put(name, String.valueOf(upload.get(name)));
+                }
+                Product.Reply reply;
+                try {
+                    reply = http.postForm("/api/v1/documents", fields, data.getFileName().toString(), Files.readAllBytes(data));
                 }
                 catch (IOException e) {
                     throw new java.io.UncheckedIOException(e);
@@ -674,7 +838,8 @@ public final class AssistAcceptanceMain {
     /**
      * 자료의 카드 하나가 화면이 부르는 조회의 답과 같은 수와 차례인가 (D2 AD-624: 화면과 AI 도우미의 답이 같은 자료에서 나온다).
      * count 는 그 조회의 답에서 줄의 수가 되는 자리 (예: relations[#])다. order 는 줄마다 들어 있어야 하는 값들의 자리 (예:
-     * relations[*].target.entityKey)다: i 째 줄에 i 째 값이 글자 그대로 있어야 한다. fields 는 카드의 항목의 이름마다 그 조회의
+     * relations[*].target.entityKey)다: i 째 줄에 i 째 값이 글자 그대로 있어야 한다. 자리를 목록으로 여럿 적으면 그 차례로 이어
+     * 붙인 것과 견준다. fields 는 카드의 항목의 이름마다 그 조회의
      * 답의 자리다 (예: 전체의 수 → total).
      */
     static List<String> sameAs(Object fact, Object asked, Map<String, Object> same) {
@@ -693,11 +858,26 @@ public final class AssistAcceptanceMain {
             }
         }
         if (same.get("order") != null) {
-            List<?> wanted = AcceptanceChecks.list(DocumentAcceptanceMain.at(asked, String.valueOf(same.get("order"))));
-            if (wanted.size() != lines.size()) {
+            // 자리를 여럿 적으면 (목록) 그 차례로 이어 붙인 것이 줄의 차례다 (예: 유형들, 관계 유형들, 속성들이 한 카드에 차례로 실린다).
+            List<Object> wanted = new ArrayList<>();
+            boolean placed = true;
+            for (Object place : same.get("order") instanceof List<?> places ? places : List.of(same.get("order"))) {
+                // 그 목록이 조회의 답에 있어야 한다: 잘못 적은 이름은 빈 목록으로 읽혀, 자리를 여럿 적었을 때 다른 자리의 값이 수를
+                // 채우고 넘어간다.
+                String at = String.valueOf(place);
+                int star = at.indexOf("[*]");
+                if (star < 0 || !(DocumentAcceptanceMain.at(asked, at.substring(0, star)) instanceof List<?>)) {
+                    differences.add("조회의 답에 order 의 자리 " + at + " 의 목록이 없습니다 (자리는 이름[*].자리 로 적는다).");
+                    placed = false;
+                    continue;
+                }
+                wanted.addAll(AcceptanceChecks.list(DocumentAcceptanceMain.at(asked, at)));
+            }
+            // 자리가 틀렸으면 수와 차례는 견주지 않는다 (위에서 알렸다).
+            if (placed && wanted.size() != lines.size()) {
                 differences.add("카드의 줄의 수 " + lines.size() + " (조회의 " + same.get("order") + " 의 수: " + wanted.size() + ")");
             }
-            else {
+            else if (placed) {
                 for (int i = 0; i < wanted.size(); i++) {
                     if (wanted.get(i) == null || !String.valueOf(lines.get(i)).contains(String.valueOf(wanted.get(i)))) {
                         differences.add("카드의 " + (i + 1) + "째 줄에 조회의 " + (i + 1) + "째 값 " + wanted.get(i) + " 이(가) 없습니다: " + lines.get(i));

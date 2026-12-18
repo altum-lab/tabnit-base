@@ -96,6 +96,8 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             Map.entry("assist-post", List.of("path", "expectStatus")),
             // 시나리오의 뒤에 판 하나를 더 올린다.
             Map.entry("assist-edition", List.of("edition.inputSource", "edition.file", "edition.effectiveDate", "expect")),
+            // 문서 통합까지 켠 제품에 문서의 개정 하나를 올린다 (카드 N-12). 올릴 것 (upload)의 항목은 실행기가 본다.
+            Map.entry("assist-upload", List.of("expectStatus")),
             // expectModel.calls 가 있어야 한다. 0 (호출이 없다)이 정답일 수 있어 실행기가 본다.
             Map.entry("assist-model-calls", List.of("expectModel")),
             Map.entry(NIGHTLY_KIND, List.of("result", "expect.result")));

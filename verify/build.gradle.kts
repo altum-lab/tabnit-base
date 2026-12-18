@@ -94,7 +94,8 @@ tasks.register<JavaExec>("assistAcceptance") {
     description = "Pack 의 AI 기능의 합격 기준의 정답으로, 모델 자리와 AI 도우미를 켠 제품에 물어 기능별 통과를 낸다"
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("com.altumlab.tabnit.verify.AssistAcceptanceMain")
-    args(rootProject.file("../packs").absolutePath, layout.buildDirectory.file("assist-acceptance-report.txt").get().asFile.absolutePath)
+    args(rootProject.file("../packs").absolutePath, layout.buildDirectory.file("assist-acceptance-report.txt").get().asFile.absolutePath,
+        rootProject.file("../docs/api/openapi.yaml").absolutePath)
 }
 
 // 회귀 질문 (기능 7-7, 카드 N-08). 검증 질문과 따로다: 읽는 폴더 (questions/regression/)도, 세는 수도 따로다.

@@ -18,6 +18,10 @@ import org.springframework.http.HttpStatus;
  */
 record ModelSlot(boolean enabled, AssistModel model, boolean allowSensitive) {
 
+	/** 모델의 주소가 http 인데 접속 키를 함께 적은 설치에 알리는 글 (D2 AD-635). */
+	static final String CLEAR_KEY_NOTICE = "모델의 주소가 http 로 시작하는데 접속 키를 함께 적었습니다: 접속 키와 보내는 글이 암호화되지"
+			+ " 않고 망으로 나갑니다. 모델 서버가 https 를 받으면 주소를 https 로 바꾸세요 (tabnit.model.base-url).";
+
 	/** 꺼져 있는 것. */
 	static ModelSlot off() {
 		return new ModelSlot(false, null, false);
@@ -42,8 +46,13 @@ record ModelSlot(boolean enabled, AssistModel model, boolean allowSensitive) {
 					+ " tabnit.model.embedding-model 에 모델의 이름을 적으세요.");
 		}
 		try {
-			return new ModelSlot(true, new AssistModel(new AssistModel.Settings(URI.create(baseUrl.strip()), chatModel,
-					embeddingModel, apiKey, timeout)), allowSensitive);
+			AssistModel model = new AssistModel(new AssistModel.Settings(URI.create(baseUrl.strip()), chatModel, embeddingModel, apiKey,
+					timeout));
+			if (model.sendsKeyInClear()) {
+				// 거부하지 않고 알린다 (D2 AD-635. 닫힌 망의 모델 서버를 http 로 쓰는 설치가 있다). 주소와 키는 적지 않는다.
+				org.slf4j.LoggerFactory.getLogger(ModelSlot.class).warn(CLEAR_KEY_NOTICE);
+			}
+			return new ModelSlot(true, model, allowSensitive);
 		}
 		catch (IllegalArgumentException e) {
 			// 문구에 주소와 키를 싣지 않는다 (주소에 키를 잘못 적었을 수 있다).

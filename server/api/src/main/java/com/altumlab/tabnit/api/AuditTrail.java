@@ -36,6 +36,8 @@ class AuditTrail {
 
 	private static final String AS_OF = PREFIX + "asOf";
 
+	private static final String OUTCOME = PREFIX + "outcome";
+
 	/** 항목 하나의 값으로 남기는 길이의 한도. 글자(코드 포인트)의 수다. */
 	static final int MAX_VALUE_LENGTH = 200;
 
@@ -71,6 +73,19 @@ class AuditTrail {
 		append(DETAIL, name, value);
 	}
 
+	/**
+	 * 지금 처리하는 요청의 결과가 HTTP 상태와 다를 때 알린다: 규격이 오류도 200 으로 답하게 한 주소 (MCP 의 도구의 오류)에서, 거부와
+	 * 실패가 감사 기록에 성공으로 남지 않게 한다 (카드 N-11). 답의 상태가 2xx 일 때만 쓴다: 그 밖에는 상태가 정한다.
+	 *
+	 * @param outcome DENIED 나 FAILED
+	 */
+	static void outcome(AuditOutcome outcome) {
+		RequestAttributes request = RequestContextHolder.getRequestAttributes();
+		if (request != null && (outcome == AuditOutcome.DENIED || outcome == AuditOutcome.FAILED)) {
+			request.setAttribute(OUTCOME, outcome, RequestAttributes.SCOPE_REQUEST);
+		}
+	}
+
 	/** 지금 처리하는 조회가 답에 쓴 기준 날짜를 알린다. */
 	static void asOf(LocalDate date) {
 		RequestAttributes request = RequestContextHolder.getRequestAttributes();
@@ -89,7 +104,7 @@ class AuditTrail {
 		if (request == null) {
 			return work.get();
 		}
-		String[] names = { TARGET, DETAIL, AS_OF };
+		String[] names = { TARGET, DETAIL, AS_OF, OUTCOME };
 		Object[] before = new Object[names.length];
 		for (int i = 0; i < names.length; i++) {
 			before[i] = request.getAttribute(names[i], RequestAttributes.SCOPE_REQUEST);
@@ -127,7 +142,7 @@ class AuditTrail {
 		if (request == null) {
 			return new Observed<>(work.get(), null, null);
 		}
-		String[] names = { TARGET, DETAIL, AS_OF };
+		String[] names = { TARGET, DETAIL, AS_OF, OUTCOME };
 		Object[] before = new Object[names.length];
 		for (int i = 0; i < names.length; i++) {
 			before[i] = request.getAttribute(names[i], RequestAttributes.SCOPE_REQUEST);
@@ -225,7 +240,8 @@ class AuditTrail {
 			return;
 		}
 		this.log.record(new AuditEntry(this.clock.instant(), actor(request), (String) request.getAttribute(ACTION),
-				(String) request.getAttribute(TARGET), (LocalDate) request.getAttribute(AS_OF), outcomeOf(status), status,
+				(String) request.getAttribute(TARGET), (LocalDate) request.getAttribute(AS_OF),
+				status >= 200 && status < 300 && request.getAttribute(OUTCOME) instanceof AuditOutcome told ? told : outcomeOf(status), status,
 				(String) request.getAttribute(DETAIL), startedId));
 	}
 

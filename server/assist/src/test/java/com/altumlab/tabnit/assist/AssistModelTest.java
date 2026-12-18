@@ -104,6 +104,65 @@ class AssistModelTest {
     }
 
     @Test
+    void JVM_에_프록시를_적어도_모델의_주소로_바로_간다() throws IOException {
+        // 카드 N-11: 운영하는 사람이 JVM 에 프록시를 적어 둔 설치에서, 접속 키와 본문이 프록시로 가지 않는다.
+        java.util.concurrent.atomic.AtomicInteger viaProxy = new java.util.concurrent.atomic.AtomicInteger();
+        HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        proxy.createContext("/", exchange -> {
+            viaProxy.incrementAndGet();
+            exchange.sendResponseHeaders(502, -1);
+            exchange.close();
+        });
+        proxy.start();
+        String[] names = { "http.proxyHost", "http.proxyPort", "http.nonProxyHosts" };
+        String[] before = new String[names.length];
+        for (int i = 0; i < names.length; i++) {
+            before[i] = System.getProperty(names[i]);
+        }
+        try {
+            System.setProperty("http.proxyHost", "127.0.0.1");
+            System.setProperty("http.proxyPort", String.valueOf(proxy.getAddress().getPort()));
+            // 이 PC 의 주소도 프록시로 보내게 한다 (기본은 빼 둔다): 프록시를 끄지 않은 클라이언트면 요청이 프록시로 간다.
+            System.setProperty("http.nonProxyHosts", "");
+            this.reply = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"바로 온 답\"}}]}";
+
+            assertThat(model("made-up-key-7741", Duration.ofSeconds(5)).chat("지침", "물음")).isEqualTo("바로 온 답");
+
+            assertThat(viaProxy.get()).isZero();
+            assertThat(this.asked).hasSize(1);
+        }
+        finally {
+            for (int i = 0; i < names.length; i++) {
+                if (before[i] == null) {
+                    System.clearProperty(names[i]);
+                }
+                else {
+                    System.setProperty(names[i], before[i]);
+                }
+            }
+            proxy.stop(0);
+        }
+    }
+
+    @Test
+    void 암호화하지_않는_주소에_접속_키를_함께_적었는지를_안다() {
+        java.util.function.BiFunction<String, String, Boolean> clear = (url, key) -> new AssistModel.Settings(URI.create(url), "모델", null, key,
+                Duration.ofSeconds(5)).sendsKeyInClear();
+        assertThat(clear.apply("http://model.example:8000/v1", "made-up-key-7741")).isTrue();
+        assertThat(clear.apply("http://10.0.0.7:8000/v1", "made-up-key-7741")).isTrue();
+        // 127. 로 시작하는 이름은 이 PC 의 주소가 아니다.
+        assertThat(clear.apply("http://127.example.com:8000/v1", "made-up-key-7741")).isTrue();
+        // 암호화하는 주소, 키가 없는 설정, 이 PC 안의 주소는 아니다.
+        assertThat(clear.apply("https://model.example/v1", "made-up-key-7741")).isFalse();
+        assertThat(clear.apply("http://model.example:8000/v1", null)).isFalse();
+        assertThat(clear.apply("http://model.example:8000/v1", "  ")).isFalse();
+        for (String local : List.of("http://localhost:11434/v1", "http://127.0.0.1:11434/v1", "http://[::1]:11434/v1",
+                "http://host.docker.internal:11434/v1", "http://LOCALHOST:11434/v1")) {
+            assertThat(clear.apply(local, "made-up-key-7741")).as(local).isFalse();
+        }
+    }
+
+    @Test
     void 접속_키가_없으면_싣지_않는다() {
         this.reply = "{\"choices\":[{\"message\":{\"content\":\"답\"}}]}";
         model(null, Duration.ofSeconds(5)).chat("지침", "물음");

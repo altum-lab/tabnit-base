@@ -247,13 +247,26 @@ class AssistantApiTests {
 
 		// 감사 기록: 화면, Pack, 읽은 도구와 식별자, 대조의 결과가 남고 물음과 답의 글은 남지 않는다.
 		List<AuditRecord> rows = this.audit.after(mark);
-		assertThat(rows).extracting(AuditRecord::action).containsOnly("askAssistant");
+		// 읽기마다 한 줄이 따로 남는다 (D2 AD-634): 묻기의 시작, 읽기 셋, 묻기의 결과.
+		assertThat(rows).extracting(AuditRecord::action).containsExactly("askAssistant", "assistantRead", "assistantRead", "assistantRead",
+				"askAssistant");
 		AuditRecord finished = rows.get(rows.size() - 1);
 		assertThat(finished.actor()).isEqualTo("ast-officer");
 		assertThat(finished.target()).contains("packId=ast-flow");
-		assertThat(finished.detail()).contains("screen=actions").contains("mode=free").contains("model=made-up-chat").contains("get_action:")
-			.contains("get_rule:").contains("cutShort=false").contains("unverified=0").contains("explained=true");
-		assertThat(String.valueOf(finished.detail()) + finished.target()).doesNotContain("8842").doesNotContain("만들었습니다");
+		assertThat(finished.detail()).contains("screen=actions").contains("mode=free").contains("model=made-up-chat").contains("reads=3")
+			.contains("cutShort=false").contains("unverified=0").contains("explained=true");
+		assertThat(rows.get(1).target()).isEqualTo("tool=get_action; actionId=" + action.id() + "; packId=ast-flow");
+		assertThat(rows.get(2).target()).isEqualTo("tool=get_rule; ruleNo=" + action.ruleNo() + "; packId=ast-flow");
+		// 없는 조치: 읽지 못했다고 남는다 (어느 Pack 의 것인지 알 수 없어 화면의 Pack 을 적는다).
+		assertThat(rows.get(3).target()).isEqualTo("tool=get_action; actionId=없는 조치 5519; packId=ast-flow");
+		assertThat(rows.get(3).detail()).isEqualTo("refused=ACTION_NOT_FOUND");
+		assertThat(rows.subList(1, 4)).allSatisfy(row -> {
+			assertThat(row.actor()).isEqualTo("ast-officer");
+			assertThat(row.startedId()).isEqualTo(rows.get(0).id());
+		});
+		for (AuditRecord row : rows) {
+			assertThat(String.valueOf(row.detail()) + row.target()).doesNotContain("8842").doesNotContain("만들었습니다");
+		}
 	}
 
 	@Test
@@ -324,7 +337,13 @@ class AssistantApiTests {
 		assertThat(turns.get(turns.size() - 1).path("content").asString()).startsWith("이 조치는 왜 생겼나요?").contains("[읽은 자료]")
 			.contains(action.ruleNo());
 		List<AuditRecord> rows = this.audit.after(mark);
-		assertThat(rows.get(rows.size() - 1).detail()).contains("mode=actions.why").contains("get_impact_scope:");
+		assertThat(rows.get(rows.size() - 1).detail()).contains("mode=actions.why").contains("reads=3");
+		// 정해진 물음의 읽기도 줄마다 남는다: 서버가 정한 차례다.
+		assertThat(rows.stream().filter(row -> "assistantRead".equals(row.action())).map(AuditRecord::target).toList()).satisfiesExactly(
+				first -> assertThat(first).isEqualTo("tool=get_action; actionId=" + action.id() + "; packId=ast-plan"),
+				second -> assertThat(second).isEqualTo("tool=get_rule; ruleNo=" + action.ruleNo() + "; packId=ast-plan"),
+				third -> assertThat(third).startsWith("tool=get_impact_scope; changeEventId=" + action.changeEventId() + ";")
+					.endsWith("packId=ast-plan"));
 
 		// 같은 물음을 다시 하면 자료와 기준이 같다 (모델의 글이 달라도).
 		reply("{\"content\":\"다른 글귀의 설명입니다.\"}");
@@ -784,7 +803,11 @@ class AssistantApiTests {
 		assertThat(answer.path("text").asString()).isEqualTo("감사 기록 화면의 쓰는 법입니다.");
 		assertThat(ASKED.get(0).has("tools")).isFalse();
 		List<AuditRecord> rows = this.audit.after(mark);
-		assertThat(rows.get(rows.size() - 1).detail()).contains("screen=audit").contains("mode=audit.usage").contains("read=search_manual");
+		assertThat(rows.get(rows.size() - 1).detail()).contains("screen=audit").contains("mode=audit.usage").contains("reads=1");
+		// 사용 설명서를 찾은 것도 읽기의 줄로 남는다. 찾을 말은 거르는 값이라 있었다는 것만 남고, Pack 은 없다.
+		AuditRecord manualRead = rows.stream().filter(row -> "assistantRead".equals(row.action())).findFirst().orElseThrow();
+		assertThat(manualRead.target()).isEqualTo("tool=search_manual");
+		assertThat(manualRead.detail()).isEqualTo("filters=q");
 
 		// 운영 화면에서 직접 적은 물음: 모델이 고를 수 있는 것은 사용 설명서뿐이다 (그 화면의 자료를 읽는 도구가 없다).
 		reply("{\"tool_calls\":[" + call("c1", "search_manual", "{\"q\":\"백업\"}") + "," + call("c2", "list_actions", "{\"packId\":\"p\"}") + "]}");

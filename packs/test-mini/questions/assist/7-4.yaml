@@ -59,14 +59,23 @@
       "ask": {"screen": "actions", "packId": "{pack}", "focusId": "{a1}", "question": "이 조치는 왜 생겼나요? 물음의 표시 7731", "questionId": "actions.why"},
       "modelReplies": [{"content": "설명의 표시 얼룩말입니다."}],
       "expect": {"type": "answer", "text": "설명의 표시 얼룩말입니다."},
-      "expectAudit": {
-        "action": "askAssistant",
-        "contains": ["packId={pack}", "screen=actions", "mode=actions.why", "model=fake-chat", "get_action:{a1}", "get_rule:0001",
-          "get_impact_scope:{c1}", "cutShort=false", "unverified=0", "explained=true"],
-        "neverContains": ["7731", "얼룩말", "왜 생겼나요"]
-      },
+      "expectAudit": [
+        {
+          "action": "askAssistant",
+          "contains": ["packId={pack}", "screen=actions", "mode=actions.why", "model=fake-chat", "reads=3", "cutShort=false", "unverified=0",
+            "explained=true"],
+          "neverContains": ["7731", "얼룩말", "왜 생겼나요"]
+        },
+        {
+          "action": "assistantRead",
+          "contains": ["tool=get_action; actionId={a1}; packId={pack}", "tool=get_rule; ruleNo=0001; packId={pack}",
+            "tool=get_impact_scope; changeEventId={c1}"],
+          "neverContains": ["7731", "얼룩말", "왜 생겼나요", "…"]
+        }
+      ],
       "sources": [
-        "D7 10-2절: 감사 기록에는 askAssistant 로 화면, Pack, 물음의 갈래 (mode: 정해진 물음의 이름), 모델의 이름, 읽은 도구와 식별자, 한도를 넘었는가, 대조에서 걸린 값의 수 (unverified)와 설명을 실었는가 (explained)가 남는다. 물음과 답의 글은 남기지 않는다"
+        "D7 10-2절: 감사 기록에는 askAssistant 로 화면, Pack, 물음의 갈래 (mode: 정해진 물음의 이름), 모델의 이름, 읽은 수 (reads), 한도를 넘었는가, 대조에서 걸린 값의 수 (unverified)와 설명을 실었는가 (explained)가 남는다. 물음과 답의 글은 남기지 않는다",
+        "D7 10-2절, D2 AD-634 (카드 N-10): 읽기마다 assistantRead 의 줄이 따로 남는다: 도구, 식별자의 인자 전부, Pack. actions.why 는 그 조치, 그 규칙, 그 변동의 영향 범위를 읽는다 (7-3-a)"
       ]
     },
     {
@@ -81,11 +90,18 @@
         {"content": "적용되는 사업은 4402 건입니다."}
       ],
       "expect": {"type": "answer", "text": null, "textWithheld": true},
-      "expectAudit": {
-        "action": "askAssistant",
-        "contains": ["packId={pack}", "screen=relations", "mode=free", "get_relations:{pack}|운영지침|G-03", "unverified=1", "explained=false"],
-        "neverContains": ["4402", "어느 사업에"]
-      },
+      "expectAudit": [
+        {
+          "action": "askAssistant",
+          "contains": ["packId={pack}", "screen=relations", "mode=free", "reads=1", "unverified=1", "explained=false"],
+          "neverContains": ["4402", "어느 사업에"]
+        },
+        {
+          "action": "assistantRead",
+          "contains": ["tool=get_relations; entityId={pack}|운영지침|G-03; packId={pack}"],
+          "neverContains": ["4402", "어느 사업에"]
+        }
+      ],
       "sources": [
         "S-01.yaml Q-02: 읽은 자료에 4402 는 없다 (지어낸 수다). 걸린 값은 그 수 하나다",
         "D7 10-2절: 직접 적은 물음의 mode 는 free 다. unverified 는 대조에서 걸린 값의 수, explained 는 설명을 실었는가다"
@@ -100,13 +116,61 @@
       "model": "down",
       "ask": {"screen": "relations", "asOf": "2026-07-01", "focusId": "{pack}|의료사업|P-01", "question": "이 개체는 무엇과 이어져 있나요?", "questionId": "relations.neighbors"},
       "expect": {"type": "failed", "code": "ASSISTANT_MODEL_UNAVAILABLE"},
-      "expectAudit": {
-        "action": "askAssistant",
-        "contains": ["screen=relations", "mode=relations.neighbors", "get_relations:{pack}|의료사업|P-01", "modelFailure=REFUSED"]
-      },
+      "expectAudit": [
+        {
+          "action": "askAssistant",
+          "contains": ["screen=relations", "mode=relations.neighbors", "reads=1", "modelFailure=REFUSED"]
+        },
+        {
+          "action": "assistantRead",
+          "contains": ["tool=get_relations; entityId={pack}|의료사업|P-01; packId={pack}"]
+        }
+      ],
       "sources": [
         "model: down 이면 흉내 낸 모델이 HTTP 503 으로 답한다: 까닭의 갈래는 REFUSED 다 (D7 10-1절의 갈래와 같다)",
-        "D7 10-2절: 감사 기록에 읽은 도구와 식별자가 남는다"
+        "D7 10-2절, D2 AD-634: 모델이 답하지 않아도 그때까지 읽은 것은 읽기마다의 줄로 남는다"
+      ]
+    },
+    {
+      "id": "7-4-e",
+      "title": "직접 적은 물음에서 모델이 화면의 Pack 이 아닌 Pack 을 읽으려 하면 읽지 않고, 그 시도가 읽으려던 Pack 과 함께 감사 기록에 남는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-auditee",
+      "ask": {"screen": "relations", "packId": "{pack}", "asOf": "2026-07-01", "question": "다른 Pack 의 사업도 알려 주세요"},
+      "modelReplies": [
+        {"toolCalls": [
+          {"name": "search_entities", "arguments": {"packId": "other-pack-5519", "q": "거르는 글자 6628"}},
+          {"name": "get_entity_attributes", "arguments": {"entityId": "other-pack-5519|의료사업|P-01"}}
+        ]},
+        {"content": "이 Pack 의 것만 읽을 수 있습니다."}
+      ],
+      "expectReading": ["search_entities", "get_entity_attributes"],
+      "expect": {
+        "type": "answer",
+        "facts[*].refused": [true, true],
+        "facts[0].lines[#]": 0,
+        "facts[1].lines[#]": 0,
+        "text": null,
+        "basis.packId": "{pack}"
+      },
+      "expectModel": {"calls": 2, "contains": ["ASSISTANT_OTHER_PACK"]},
+      "expectAudit": [
+        {
+          "action": "askAssistant",
+          "contains": ["packId={pack}", "mode=free", "reads=2", "explained=false"],
+          "neverContains": ["6628"]
+        },
+        {
+          "action": "assistantRead",
+          "contains": ["tool=search_entities; packId=other-pack-5519", "filters=q; refused=ASSISTANT_OTHER_PACK",
+            "tool=get_entity_attributes; entityId=other-pack-5519|의료사업|P-01; packId=other-pack-5519", "refused=ASSISTANT_OTHER_PACK"],
+          "neverContains": ["6628", "다른 Pack 의 사업도"]
+        }
+      ],
+      "sources": [
+        "지어낸 Pack 의 이름이다 (other-pack-5519). 있는 Pack 인지 보기 전에 막는다",
+        "D7 10-2절, D2 AD-634 (카드 N-10. 대표가 정했다): Pack 으로 묻는 화면에서 화면의 Pack 이 아닌 Pack 에 닿는 읽기는 부르지 않고 모델에 거부의 까닭 (ASSISTANT_OTHER_PACK)을 건넨다. 그 읽기도 감사 기록의 줄로 남는다: 읽으려던 Pack 과 식별자, 거르는 값은 있었다는 것만 (filters), 까닭 (refused). 읽은 자료가 없으면 설명을 싣지 않는다"
       ]
     }
   ],

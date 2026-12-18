@@ -37,7 +37,13 @@ class AuditTrail {
 	private static final String AS_OF = PREFIX + "asOf";
 
 	/** 항목 하나의 값으로 남기는 길이의 한도. 글자(코드 포인트)의 수다. */
-	private static final int MAX_VALUE_LENGTH = 200;
+	static final int MAX_VALUE_LENGTH = 200;
+
+	/** 대상으로 남기는 글의 길이의 한도 (저장소의 열의 한도와 같다: common 의 AuditLog). */
+	static final int MAX_TARGET_LENGTH = 1000;
+
+	/** AI 도우미가 한 답에서 읽은 것 하나의 줄의 기능의 이름 (D2 AD-634). */
+	static final String ASSISTANT_READ = "assistantRead";
 
 	/** 기준 날짜로 남기는 해의 범위. */
 	private static final int MIN_YEAR = 1;
@@ -101,6 +107,67 @@ class AuditTrail {
 				}
 			}
 		}
+	}
+
+	/**
+	 * 일의 값과, 그 일을 하는 동안 안의 조회가 알린 기준 날짜와 세부.
+	 *
+	 * @param asOf 안의 조회가 답에 쓴 기준 날짜. 알리지 않았으면 null
+	 * @param detail 안의 조회가 알린 세부 (이름=값을 "; " 로 이은 것). 없으면 null
+	 */
+	record Observed<T>(T value, LocalDate asOf, String detail) {
+	}
+
+	/**
+	 * {@link #keeping} 과 같이 일을 하는 동안 다른 조회가 알린 것을 이 요청의 감사 기록에 섞지 않되, 그 조회가 알린 기준 날짜와
+	 * 세부를 돌려준다: 부른 쪽이 그 조회 하나의 줄을 따로 남길 때 쓴다 (AI 도우미의 읽기, D2 AD-634).
+	 */
+	static <T> Observed<T> observing(java.util.function.Supplier<T> work) {
+		RequestAttributes request = RequestContextHolder.getRequestAttributes();
+		if (request == null) {
+			return new Observed<>(work.get(), null, null);
+		}
+		String[] names = { TARGET, DETAIL, AS_OF };
+		Object[] before = new Object[names.length];
+		for (int i = 0; i < names.length; i++) {
+			before[i] = request.getAttribute(names[i], RequestAttributes.SCOPE_REQUEST);
+			request.removeAttribute(names[i], RequestAttributes.SCOPE_REQUEST);
+		}
+		try {
+			T value = work.get();
+			return new Observed<>(value, (LocalDate) request.getAttribute(AS_OF, RequestAttributes.SCOPE_REQUEST),
+					(String) request.getAttribute(DETAIL, RequestAttributes.SCOPE_REQUEST));
+		}
+		finally {
+			for (int i = 0; i < names.length; i++) {
+				if (before[i] == null) {
+					request.removeAttribute(names[i], RequestAttributes.SCOPE_REQUEST);
+				}
+				else {
+					request.setAttribute(names[i], before[i], RequestAttributes.SCOPE_REQUEST);
+				}
+			}
+		}
+	}
+
+	/**
+	 * 지금 처리하는 요청이 서버 안에서 한 읽기 하나를 한 줄로 남긴다 (AI 도우미가 도구로 읽은 것, D2 AD-634). 그 요청의 하기 전의
+	 * 줄을 가리킨다. 남기지 못하면 예외가 나간다: 부른 쪽은 읽은 것을 내보내지 않는다.
+	 *
+	 * @param target 무엇을 읽었는가 (도구와 식별자). 길이는 부른 쪽이 한도 안으로 맞춘다
+	 * @param asOf 그 읽기가 쓴 기준 날짜. 없으면 null
+	 * @param status 화면의 API 로 했다면 났을 HTTP 상태
+	 * @param detail 그 밖의 것 (가린 값이 있었는가, 읽지 못한 까닭). 없으면 null
+	 * @throws com.altumlab.tabnit.common.AuditLogException 남기지 못했을 때
+	 */
+	void read(String target, LocalDate asOf, int status, String detail) {
+		RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+		HttpServletRequest request = attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servlet
+				? servlet.getRequest() : null;
+		// 저장소가 담지 못하는 먼 해의 날짜는 남기지 않는다 (asOf 와 같은 규칙).
+		LocalDate date = asOf != null && asOf.getYear() >= MIN_YEAR && asOf.getYear() <= MAX_YEAR ? asOf : null;
+		this.log.record(new AuditEntry(this.clock.instant(), request == null ? null : actor(request), ASSISTANT_READ, target, date,
+				outcomeOf(status), status, detail, request == null ? null : (Long) request.getAttribute(STARTED_ID)));
 	}
 
 	private static void append(String attribute, String name, String value) {

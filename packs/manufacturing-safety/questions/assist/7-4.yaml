@@ -84,15 +84,22 @@
         {"fact": 1, "lines": []}
       ],
       "expectModel": {"calls": 1, "contains": ["지어낸 인원", "설비기술자"], "neverContains": ["특수검진 대상", "7731"]},
-      "expectAudit": {
-        "action": "askAssistant",
-        "contains": ["screen=relations", "mode=relations.about", "get_entity_attributes:{pack}|작업인원|W-9001"],
-        "neverContains": ["특수검진 대상", "7731", "지어낸 인원"]
-      },
+      "expectAudit": [
+        {
+          "action": "askAssistant",
+          "contains": ["screen=relations", "mode=relations.about", "reads=2"],
+          "neverContains": ["특수검진 대상", "7731", "지어낸 인원"]
+        },
+        {
+          "action": "assistantRead",
+          "contains": ["tool=get_entity_attributes; entityId={pack}|작업인원|W-9001; packId={pack}", "masked=true"],
+          "neverContains": ["특수검진 대상", "7731", "지어낸 인원"]
+        }
+      ],
       "sources": [
         "7-4-a 가 넣은 값. ontology.ttl: 속성의 이름표 '검진 구분', '교육 이수일', '역할', '이름'. 검진구분은 가릴 속성이다",
         "D7 10-2절 '가릴 속성', D2 AD-618: 도구가 읽은 답에서 가릴 속성의 값은 가린 값 보기 권한이 있는 사람의 물음에서도 가린다 (실행기는 tabnit.model.allow-sensitive 를 열지 않았다). 등록만 한 인원에는 관계가 없다",
-        "D7 10-2절: 감사 기록에는 읽은 도구와 식별자만 남는다. 자료의 값은 남지 않는다"
+        "D7 10-2절, D2 AD-634 (카드 N-10): 읽기마다 assistantRead 의 줄이 남는다 (도구, 식별자, Pack). 가린 값이 있었던 읽기에는 masked=true 가 남는다. 자료의 값은 남지 않는다. relations.about 은 그 개체의 속성 값과 관계 둘을 읽는다"
       ]
     }
   ],

@@ -216,6 +216,14 @@ class AssistAcceptanceTest {
         assertThat(problemsOf(folder, "assist-get", "\"path\": \"/p\", \"expectAudit\": {\"action\": \"a\"}")).hasSize(1);
         assertThat(problemsOf(folder, "assist-get",
                 "\"path\": \"/p\", \"expectAudit\": {\"action\": \"a\", \"neverContains\": [\"x\"]}")).isEmpty();
+        // 감사 기록의 확인을 기능의 이름마다 하나씩 목록으로 적을 수 있다 (카드 N-10: 묻기의 줄과 읽기의 줄). 항목마다 같은 규칙이다.
+        assertThat(problemsOf(folder, "assist-get", "\"path\": \"/p\", \"expectAudit\": [{\"action\": \"a\", \"contains\": [\"x\"]},"
+                + " {\"action\": \"b\", \"neverContains\": [\"y\"]}]")).isEmpty();
+        assertThat(problemsOf(folder, "assist-get", "\"path\": \"/p\", \"expectAudit\": [{\"action\": \"a\", \"contains\": [\"x\"]},"
+                + " {\"contains\": [\"y\"]}]")).singleElement().asString().contains("action");
+        assertThat(problemsOf(folder, "assist-get", "\"path\": \"/p\", \"expectStatus\": 409, \"expectAudit\": []")).singleElement().asString()
+            .contains("비어");
+        assertThat(problemsOf(folder, "assist-get", "\"path\": \"/p\", \"expectStatus\": 409, \"expectAudit\": [\"a\"]")).hasSize(1);
         // 견줄 것이 없는 expectModel, 호출의 수 없이 도구만 적은 것.
         assertThat(problemsOf(folder, "assist-ask", "\"ask\": {\"screen\": \"x\"}, \"expectModel\": {}")).isNotEmpty();
         assertThat(problemsOf(folder, "assist-ask", "\"ask\": {\"screen\": \"x\"}, \"expectModel\": {\"contains\": []}")).hasSize(1);

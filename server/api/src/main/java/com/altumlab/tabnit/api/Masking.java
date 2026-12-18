@@ -128,4 +128,29 @@ final class Masking {
 	}
 
 	private static final String NOTED = Masking.class.getName() + ".noted";
+
+	/**
+	 * 일을 하는 동안 가려서 준 것이 있었는지를 새로 본다: 이 요청이 앞서 가린 것을 이미 남겼어도 그 일 안에서 가리면 다시 알린다.
+	 * 일이 끝나면 앞의 표시로 되돌린다. 한 요청이 서버 안에서 조회를 여러 번 하고 조회마다의 줄을 남길 때 쓴다 (D2 AD-634).
+	 */
+	static <T> T notingAfresh(java.util.function.Supplier<T> work) {
+		org.springframework.web.context.request.RequestAttributes request = org.springframework.web.context.request.RequestContextHolder
+			.getRequestAttributes();
+		if (request == null) {
+			return work.get();
+		}
+		Object before = request.getAttribute(NOTED, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+		request.removeAttribute(NOTED, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+		try {
+			return work.get();
+		}
+		finally {
+			if (before == null) {
+				request.removeAttribute(NOTED, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+			}
+			else {
+				request.setAttribute(NOTED, before, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+			}
+		}
+	}
 }

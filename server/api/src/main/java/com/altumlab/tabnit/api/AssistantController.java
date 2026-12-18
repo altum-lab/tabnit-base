@@ -198,12 +198,16 @@ class AssistantController {
 	/** 열어 둔 문서가 어느 Pack 의 것인지 본다. */
 	private final DocumentsController documents;
 
+	/** 읽기마다 감사 기록의 줄을 남긴다 (D2 AD-634). */
+	private final AuditTrail trail;
+
 	AssistantController(AssistantSlot slot, ObjectMapper json, Clock clock, ActionsController actions, ActionDecisionsController decisions,
 			ChangeEventsController changes, PacksController packs, com.altumlab.tabnit.rules.ActionRecords actionRecords,
 			EntitiesController entities, AttributeValuesController attributeValues, RelationsController relations,
 			RelationPathController relationPath, ImpactController impact, com.altumlab.tabnit.core.EntityQuery entityQuery,
 			EditionsController editions, UnprocessedChangesController unprocessed, RuleDraftsController drafts,
-			DocumentsController documents, DocumentIntegration integration) {
+			DocumentsController documents, DocumentIntegration integration, AuditTrail trail) {
+		this.trail = trail;
 		this.documents = documents;
 		this.integration = integration;
 		this.entityQuery = entityQuery;
@@ -250,9 +254,11 @@ class AssistantController {
 				new Tool(new AssistModel.ToolSpec("search_entities", "Pack 의 개체를 키와 이름의 글자로 찾는다. 개체의 식별자 (entityId)를 모를 때 먼저"
 						+ " 쓴다.", ordered("packId", "Pack 의 식별자", "q", "키나 이름에서 찾을 글자", "asOf", asOf, "offset", paging, "limit", limit),
 						List.of("packId", "q")), "개체를 찾는 중", "entities", null,
+						// 그 조회는 거르는 값 (entityType, attribute, attributeValue)을 요청의 주소에서 읽는다: 도우미의 요청의 주소에 붙은
+						// 값은 도구의 인자가 아니므로 넘기지 않는다 (카드 N-10).
 						a -> entities.search(a.get("packId"), a.get("q"), a.get("asOf"), a.get("offset"), a.get("limit"),
-								((org.springframework.web.context.request.ServletRequestAttributes) org.springframework.web.context.request.RequestContextHolder
-									.currentRequestAttributes()).getRequest()),
+								new WithoutParameters(((org.springframework.web.context.request.ServletRequestAttributes) org.springframework.web.context.request.RequestContextHolder
+									.currentRequestAttributes()).getRequest())),
 						AssistantController::entitiesCard),
 				new Tool(new AssistModel.ToolSpec("get_entity_attributes", "개체 하나의 속성 값 (조회 시점에 유효한 것)과 그 유효기간, 어느 판에서 왔는가.",
 						ordered("entityId", "개체의 식별자", "asOf", asOf), List.of("entityId")), "속성 값을 읽는 중", "entityAttributes", "entityId",
@@ -744,7 +750,6 @@ class AssistantController {
 					: AssistModel.Turn.assistant(said.content(), List.of()));
 		}
 		List<Read> reads = new ArrayList<>();
-		List<String> audited = new ArrayList<>();
 		String loginId = authentication.getName();
 		String text;
 		boolean cutShort = false;
@@ -755,7 +760,7 @@ class AssistantController {
 					Tool tool = byName.get(name);
 					line(out, this.json.createObjectNode().put("type", "reading").put("tool", name).put("label", tool.reading()));
 					try {
-						return this.json.readTree(read(tool, arguments, reads, audited));
+						return this.json.readTree(read(tool, arguments, reads, asked));
 					}
 					catch (Assistant.RefusedException e) {
 						return null;
@@ -766,7 +771,7 @@ class AssistantController {
 			}
 			else {
 				Assistant.Answer answer = Assistant.answer(this.slot.model(), instructions(asked, loginId), history, asked.question(),
-						offered.stream().map(Tool::spec).toList(), (name, arguments) -> read(byName.get(name), withAsOf(byName.get(name), arguments, asked), reads, audited),
+						offered.stream().map(Tool::spec).toList(), (name, arguments) -> read(byName.get(name), withAsOf(byName.get(name), arguments, asked), reads, asked),
 						(name, arguments) -> line(out, this.json.createObjectNode().put("type", "reading").put("tool", name).put("label",
 								byName.get(name).reading())),
 						this.slot.maxReads(), () -> !this.clock.instant().isBefore(deadline));
@@ -775,7 +780,7 @@ class AssistantController {
 			}
 		}
 		catch (ModelUnavailableException e) {
-			AuditTrail.detail("read", String.join(",", audited));
+			AuditTrail.detail("reads", String.valueOf(reads.size()));
 			AuditTrail.detail("modelFailure", e.reason().name());
 			try {
 				line(out, this.json.createObjectNode().put("type", "failed").put("code", "ASSISTANT_MODEL_UNAVAILABLE").put("message",
@@ -790,11 +795,11 @@ class AssistantController {
 		}
 		catch (UncheckedIOException e) {
 			// 화면이 기다리다 끊었다 (그만두기). 남길 것만 남기고 끝낸다.
-			AuditTrail.detail("read", String.join(",", audited));
+			AuditTrail.detail("reads", String.valueOf(reads.size()));
 			AuditTrail.detail("outcome", "abandoned");
 			return;
 		}
-		AuditTrail.detail("read", String.join(",", audited));
+		AuditTrail.detail("reads", String.valueOf(reads.size()));
 		AuditTrail.detail("cutShort", String.valueOf(cutShort));
 
 		// 설명을 읽은 자료와 대조한다 (D2 AD-624): 읽은 것이 없거나, 자료에 없는 값이 하나라도 있으면 설명을 싣지 않는다.
@@ -1508,32 +1513,176 @@ class AssistantController {
 		return null;
 	}
 
-	/** 도구 하나를 묻는 사람의 권한으로 부른다. 화면의 API 가 거부하는 것은 모델에 까닭으로 건넨다. */
-	private String read(Tool tool, Map<String, String> arguments, List<Read> reads, List<String> audited) {
-		// 감사 기록에는 도구와 식별자만 남긴다 (거르는 값의 글은 남기지 않는다).
-		String id = tool.idArgument() == null ? null : arguments.get(tool.idArgument());
-		audited.add(id == null ? tool.spec().name() : tool.spec().name() + ":" + id);
-		Map<String, String> given = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(arguments));
+	/** 식별자인 인자 (감사 기록에 값을 남긴다). 그 밖의 인자는 거르는 값이다: 있었다는 것만 남긴다. */
+	private static boolean identifier(String argument) {
+		return argument.endsWith("Id") || argument.equals("ruleNo") || argument.equals("revisionNo");
+	}
+
+	/** 식별자가 Pack 으로 시작하는 것 (Pack|…): 개체, 문서, 판. */
+	private static final List<String> PACK_PREFIXED = List.of("entityId", "fromEntityId", "toEntityId", "documentId", "editionId");
+
+	/**
+	 * 이 읽기가 닿는 Pack 들 (읽기 전에 안다). 인자의 packId, Pack 으로 시작하는 식별자의 앞 토막, 조치와 변동은 그것이 든 Pack.
+	 * 알 수 없는 것 (없는 조치, 알림)은 넣지 않는다. 차례는 인자의 차례다.
+	 */
+	private List<String> packsOf(Map<String, String> arguments) {
+		List<String> packs = new ArrayList<>();
+		for (Map.Entry<String, String> argument : arguments.entrySet()) {
+			String value = argument.getValue();
+			String pack = null;
+			if (value == null || value.isEmpty()) {
+				continue;
+			}
+			if (argument.getKey().equals("packId")) {
+				pack = value;
+			}
+			else if (PACK_PREFIXED.contains(argument.getKey()) && value.indexOf('|') > 0) {
+				pack = value.substring(0, value.indexOf('|'));
+			}
+			else if (argument.getKey().equals("actionId") || argument.getKey().equals("changeEventId")) {
+				try {
+					pack = argument.getKey().equals("actionId")
+							? this.actionRecords.find(value).map(com.altumlab.tabnit.rules.Action::packId).orElse(null) : packOfChange(value);
+				}
+				catch (RuntimeException e) {
+					// 찾을 수 없는 꼴의 식별자다 (저장소가 담지 못하는 글자 따위): 어느 Pack 인지 모르는 것으로 둔다. 그 조회가
+					// 같은 값을 거부하고, 그 거부가 이 읽기의 줄로 남는다. 여기서 예외를 내보내면 줄 없이 답이 끊긴다.
+					pack = null;
+				}
+			}
+			if (pack != null && !packs.contains(pack)) {
+				packs.add(pack);
+			}
+		}
+		return packs;
+	}
+
+	/** 조회 시점의 인자를 날짜로. 날짜가 아니면 null (그 조회가 거부한다). */
+	private static java.time.LocalDate dateOf(String asOf) {
 		try {
-			// 그 조회가 알리는 대상과 세부는 이 요청의 감사 기록에 섞지 않는다.
-			Object answer = AuditTrail.keeping(() -> this.slot.allowSensitive() ? tool.call().apply(arguments)
-					: Masking.withheld(() -> tool.call().apply(arguments)));
-			JsonNode data = this.json.valueToTree(answer);
+			return asOf == null ? null : java.time.LocalDate.parse(asOf);
+		}
+		catch (java.time.format.DateTimeParseException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * 도구 하나를 묻는 사람의 권한으로 부른다. 화면의 API 가 거부하는 것은 모델에 까닭으로 건넨다.
+	 *
+	 * <p><b>읽기마다 감사 기록에 한 줄을 남긴다</b> (D2 AD-634): 도구, 식별자의 인자 전부, Pack, 조회 시점, 가린 값이 있었는가, 읽지
+	 * 못했으면 그 까닭. 거르는 값은 있었다는 것만 남긴다 (글은 남기지 않는다). 줄을 남긴 뒤에야 읽은 것을 모델에 건넨다: 남기지
+	 * 못하면 예외가 나가고 그 물음은 거기서 끝난다. 잘리지 않고 남길 수 없는 식별자 (너무 긴 것)는 읽지 않는다.
+	 *
+	 * <p><b>화면의 Pack 이 아닌 Pack 은 읽지 않는다</b> (D2 AD-634): Pack 으로 묻는 화면에서 다른 Pack 에 닿는 읽기는 부르지 않고
+	 * 거부의 까닭을 건넨다. 답의 기준 (Pack, 버전)이 읽은 자료와 늘 맞는다. Pack 없이 묻는 화면 (수신함, 운영 화면)은 그대로다.
+	 */
+	private String read(Tool tool, Map<String, String> arguments, List<Read> reads, Question asked) {
+		Map<String, String> given = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(arguments));
+		List<String> packs = packsOf(given);
+		StringBuilder target = new StringBuilder("tool=" + tool.spec().name());
+		List<String> filters = new ArrayList<>();
+		boolean tooLong = false;
+		for (Map.Entry<String, String> argument : given.entrySet()) {
+			if (argument.getValue() == null || argument.getKey().equals("packId") || argument.getKey().equals("asOf")) {
+				continue;
+			}
+			if (!identifier(argument.getKey())) {
+				filters.add(argument.getKey());
+				continue;
+			}
+			// 값은 모델이 정한다: 항목을 가르는 글자 (; 와 =)를 바꿔 적어, 값 안의 글이 다른 항목처럼 보이지 않게 한다.
+			String value = argument.getValue().replace("%", "%25").replace(";", "%3B").replace("=", "%3D");
+			if (value.codePointCount(0, value.length()) > AuditTrail.MAX_VALUE_LENGTH) {
+				// 잘리지 않고 남길 수 없는 값이다: 값은 적지 않고 길이만 적는다. 읽지 않는다.
+				tooLong = true;
+				value = "<" + argument.getValue().codePointCount(0, argument.getValue().length()) + "자>";
+			}
+			target.append("; ").append(argument.getKey()).append('=').append(value);
+		}
+		if (!packs.isEmpty()) {
+			target.append("; packId=").append(String.join(",", packs));
+		}
+		else if (asked.packId() != null && !tool.kind().equals("manual")) {
+			target.append("; packId=").append(asked.packId());
+		}
+		tooLong |= target.length() > AuditTrail.MAX_TARGET_LENGTH;
+		String wrote = tooLong ? target.substring(0, Math.min(target.length(), AuditTrail.MAX_TARGET_LENGTH - 1)) + "…" : target.toString();
+		String filtered = filters.isEmpty() ? null : "filters=" + String.join(",", filters);
+		java.time.LocalDate asOf = dateOf(given.get("asOf"));
+		if (tooLong) {
+			return refused(tool, given, reads, wrote, asOf, 400, "ASSISTANT_READ_NOT_AUDITABLE", filtered,
+					"ASSISTANT_READ_NOT_AUDITABLE: 식별자가 너무 길어 감사 기록에 남길 수 없습니다. 읽지 않았습니다.");
+		}
+		if (asked.packId() != null && packs.stream().anyMatch(pack -> !pack.equals(asked.packId()))) {
+			return refused(tool, given, reads, wrote, asOf, 403, "ASSISTANT_OTHER_PACK", filtered,
+					"ASSISTANT_OTHER_PACK: 이 화면의 Pack (" + asked.packId() + ")이 아닌 Pack 의 자료는 읽지 않습니다. 다른 Pack 의 것을"
+							+ " 물으려면 화면에서 그 Pack 을 고르고 물어 달라고 답하세요.");
+		}
+		try {
+			// 그 조회가 알리는 대상과 세부는 이 요청의 감사 기록에 섞지 않고, 이 읽기의 줄에 남긴다 (기준 날짜, 가린 값이 있었는가).
+			AuditTrail.Observed<Object> observed = AuditTrail.observing(() -> Masking.notingAfresh(
+					() -> this.slot.allowSensitive() ? tool.call().apply(arguments) : Masking.withheld(() -> tool.call().apply(arguments))));
+			JsonNode data = this.json.valueToTree(observed.value());
+			boolean masked = observed.detail() != null && List.of(observed.detail().split("; ")).contains("masked=true");
+			String detail = masked ? (filtered == null ? "masked=true" : filtered + "; masked=true") : filtered;
+			// Pack 없이 물은 화면 (수신함)의 읽기: 읽은 답에 적힌 Pack 을 남긴다.
+			String noted = packs.isEmpty() && asked.packId() == null && data.path("packId").isString()
+					&& wrote.length() + data.path("packId").asString().length() + 9 <= AuditTrail.MAX_TARGET_LENGTH
+							? wrote + "; packId=" + data.path("packId").asString() : wrote;
+			this.trail.read(noted, observed.asOf() == null ? asOf : observed.asOf(), 200, detail);
 			reads.add(new Read(tool, given, data));
 			return this.json.writeValueAsString(data);
 		}
 		catch (ApiProblemException e) {
-			reads.add(new Read(tool, given, null));
-			throw new Assistant.RefusedException(e.code() + ": " + e.getMessage());
+			return refused(tool, given, reads, wrote, asOf, e.status().value(), e.code(), filtered, e.code() + ": " + e.getMessage());
 		}
 		catch (com.altumlab.tabnit.core.EntityNotFoundException e) {
-			reads.add(new Read(tool, given, null));
-			throw new Assistant.RefusedException("ENTITY_NOT_FOUND: " + e.getMessage());
+			return refused(tool, given, reads, wrote, asOf, 404, "ENTITY_NOT_FOUND", filtered, "ENTITY_NOT_FOUND: " + e.getMessage());
+		}
+		catch (com.altumlab.tabnit.common.AuditLogException e) {
+			// 감사 기록에 남기지 못했다: 읽은 것을 내보내지 않고 이 물음을 끝낸다.
+			throw e;
 		}
 		catch (RuntimeException e) {
 			log.error("AI 도우미의 도구 {} 를 부르다 오류가 났습니다.", tool.spec().name(), e);
-			reads.add(new Read(tool, given, null));
-			throw new Assistant.RefusedException("서버의 오류로 읽지 못했습니다.");
+			return refused(tool, given, reads, wrote, asOf, 500, "SERVER_ERROR", filtered, "서버의 오류로 읽지 못했습니다.");
+		}
+	}
+
+	/** 읽지 못한 읽기: 감사 기록에 그 까닭과 함께 한 줄을 남기고, 모델에 건넬 까닭을 던진다. */
+	private String refused(Tool tool, Map<String, String> given, List<Read> reads, String target, java.time.LocalDate asOf, int status,
+			String code, String filtered, String reason) {
+		this.trail.read(target, asOf, status, filtered == null ? "refused=" + code : filtered + "; refused=" + code);
+		reads.add(new Read(tool, given, null));
+		throw new Assistant.RefusedException(reason);
+	}
+
+	/** 요청의 주소와 본문에 붙은 값을 감춘 요청: 안의 조회가 도우미의 요청에 붙은 값을 제 인자로 읽지 않게 한다. */
+	private static final class WithoutParameters extends jakarta.servlet.http.HttpServletRequestWrapper {
+
+		WithoutParameters(jakarta.servlet.http.HttpServletRequest request) {
+			super(request);
+		}
+
+		@Override
+		public String getParameter(String name) {
+			return null;
+		}
+
+		@Override
+		public String[] getParameterValues(String name) {
+			return null;
+		}
+
+		@Override
+		public Map<String, String[]> getParameterMap() {
+			return Map.of();
+		}
+
+		@Override
+		public java.util.Enumeration<String> getParameterNames() {
+			return java.util.Collections.emptyEnumeration();
 		}
 	}
 

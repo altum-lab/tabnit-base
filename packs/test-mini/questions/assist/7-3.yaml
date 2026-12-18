@@ -1,0 +1,648 @@
+# 시험용 Pack 의 AI 기능 (30 기능 밖의 일곱째 묶음)의 합격 기준의 정답: 기능 7-3. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/assist.sh 가 읽는다.
+#
+# 모델은 실행기가 띄우는 흉내 낸 모델이다: 확인의 modelReplies 에 적어 둔 답을 차례로 준다. 모델의 글은 정답이 아니다:
+# 견주는 것은 제품이 데이터베이스에서 읽어 실은 자료 (facts)와 모델에 준 도구, 그리고 대조의 결과다 (D2 AD-624).
+#
+# 정답을 만든 방법: 자료의 카드의 값은 이 Pack 의 확정된 검증 질문 (questions/S-01.yaml)의 정답과 그 주석에서 옮겼다
+# (관계 Q-05, 영향 범위 Q-09, 조치 Q-12, 속성 값 Q-15, 변동 Q-08). 그 밖의 것은 입력 파일 (data/)과 규칙 파일
+# (rules/rules.ttl), 온톨로지의 이름표 (ontology.ttl)에서 손으로 따졌다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# 카드의 줄은 그 줄에 들어 있어야 하는 글자로 적었다 (expectLines): 줄의 식별자와 표시 이름은 적지 않았다. 개체는 줄에
+# "(유형의 이름표 키)" 로 나온다 (D7 10-2절의 카드의 꼴).
+# sameAs 는 같은 사람이 화면의 조회에 물은 답과 카드의 줄의 수, 항목의 값을 견준다 (화면과 AI 도우미가 같은 자료를 본다).
+# "오늘"은 실행기의 시계의 날짜 2026-07-01 이다 (시나리오의 "현재"와 같다).
+# status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다 (D4 4절).
+{
+  "feature": "7-3",
+  "title": "AI 도우미가 자료를 읽어 답한다",
+  "criterion": "보는 화면의 내용과 제품의 자료를 읽어 답한다. 읽기만 하고, 묻는 사람이 볼 수 있는 것만 읽는다. 사실은 데이터베이스에서 읽은 그대로 싣고, 설명은 그 자료와 대조해 지난 것만 싣는다",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "assist-officer",
+      "roles": ["FIELD_OFFICER"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "7-3-a",
+      "title": "조치 화면의 '이 조치는 왜 생겼나': 그 조치, 그 규칙, 그 대상의 영향 범위의 경로를 서버가 정한 차례로 읽는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "names": {
+        "c1": {"change": {"step": 7, "itemKey": "G-01"}},
+        "a1": {"action": {"change": {"step": 7, "itemKey": "G-01"}, "ruleNo": "0001", "target": "{pack}|의료사업|P-01"}}
+      },
+      "ask": {"screen": "actions", "packId": "{pack}", "focusId": "{a1}", "question": "이 조치는 왜 생겼나요?", "questionId": "actions.why"},
+      "modelReplies": [{"content": "규칙이 영향 대상에 만든 조치입니다."}],
+      "expectReading": ["get_action", "get_rule", "get_impact_scope"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["action", "rule", "impactScope"],
+        "facts[*].refused": [false, false, false],
+        "facts[0].id": "{a1}",
+        "facts[0].title": "조치: 바뀐 운영지침에 맞춰 사업 운영 계획을 점검한다",
+        "facts[0].field.식별자": "{a1}",
+        "facts[0].field.상태": "PENDING",
+        "facts[0].field.기한": "2026-03-15",
+        "facts[0].field.우선순위": "1",
+        "facts[0].field.규칙": "0001 지침 변경에 따른 사업 운영 계획 점검",
+        "facts[0].field.변동 이벤트": "{c1}",
+        "facts[1].id": "0001",
+        "facts[1].title": "규칙 0001: 지침 변경에 따른 사업 운영 계획 점검",
+        "facts[1].field.할 일": "바뀐 운영지침에 맞춰 사업 운영 계획을 점검한다",
+        "facts[1].field.우선순위": "1",
+        "facts[1].field.기한 (일)": "14",
+        "facts[1].lines[#]": 2,
+        "facts[2].id": "{c1}",
+        "facts[2].field.변동 이벤트": "{c1}",
+        "text": "규칙이 영향 대상에 만든 조치입니다.",
+        "textWithheld": false,
+        "notice": null,
+        "cutShort": false,
+        "modelName": "fake-chat",
+        "basis.packId": "{pack}",
+        "basis.packVersion": "1.1.0"
+      },
+      "expectLines": [
+        {"fact": 2, "lines": [["(의료사업 P-01), 깊이 1", "(운영지침 G-01)", "—[지침적용]→"]]}
+      ],
+      "expectModel": {"calls": 1, "tools": [], "contains": ["{a1}", "[읽은 자료]"]},
+      "sources": [
+        "S-01.yaml Q-12: 7단계의 G-01 의 변동에서 규칙 0001 이 P-01 에 만든 조치. 기한 2026-03-15, 우선순위 1, 담당자 없음",
+        "S-01.yaml Q-09: 그 변동의 영향 범위에서 P-01 은 깊이 1 이고 경로는 G-01 —지침적용→ P-01 하나다",
+        "rules/rules.ttl 의 규칙 0001: 이름표, 할 일의 글, 우선순위 1, 기한 14일, 변동의 종류 둘 (Changed, Removed)",
+        "pack.ttl: packVersion 1.1.0",
+        "D7 10-2절: actions.why 는 그 조치 → 그 규칙 → 그 변동의 영향 범위에서 그 대상의 경로를 읽는다. 정해진 물음은 모델에게 도구를 주지 않는다. 새로 만든 조치의 상태는 PENDING 이다 (D8)"
+      ]
+    },
+    {
+      "id": "7-3-b",
+      "title": "조치 화면의 '기한과 우선순위는 어떻게 정해졌나': 그 조치와 그 규칙을 읽는다. 대상이 변동된 개체 자신인 조치다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "names": {
+        "a3": {"action": {"change": {"step": 7, "itemKey": "G-01"}, "ruleNo": "0003", "target": "{pack}|운영지침|G-01"}}
+      },
+      "ask": {"screen": "actions", "packId": "{pack}", "focusId": "{a3}", "question": "기한과 우선순위는 어떻게 정해졌나요?", "questionId": "actions.due"},
+      "modelReplies": [{"content": "기한은 규칙의 일수로 정해졌습니다."}],
+      "expectReading": ["get_action", "get_rule"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["action", "rule"],
+        "facts[0].title": "조치: 지침의 점검 일정을 다시 잡는다",
+        "facts[0].field.기한": "2026-03-08",
+        "facts[0].field.우선순위": "1",
+        "facts[0].field.규칙": "0003 주기가 짧은 지침의 점검 일정 다시 잡기",
+        "facts[1].field.기한 (일)": "7",
+        "facts[1].field.우선순위": "1",
+        "facts[1].lines[#]": 1,
+        "text": "기한은 규칙의 일수로 정해졌습니다."
+      },
+      "expectModel": {"calls": 1, "tools": []},
+      "sources": [
+        "S-01.yaml Q-12: 규칙 0003 이 G-01 자신에 만든 조치. 기한 2026-03-08 (적용일 2026-03-01 에 7일), 우선순위 1",
+        "rules/rules.ttl 의 규칙 0003: 이름표, 할 일의 글, 기한 7일, 변동의 종류 하나 (Changed)",
+        "D7 10-2절: actions.due 는 그 조치 → 그 규칙을 읽는다"
+      ]
+    },
+    {
+      "id": "7-3-c",
+      "title": "같은 조치의 '왜 생겼나'는 대상이 변동된 개체 자신이어서 영향 범위의 경로를 읽지 않는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "names": {
+        "a3": {"action": {"change": {"step": 7, "itemKey": "G-01"}, "ruleNo": "0003", "target": "{pack}|운영지침|G-01"}}
+      },
+      "ask": {"screen": "actions", "packId": "{pack}", "focusId": "{a3}", "question": "이 조치는 왜 생겼나요?", "questionId": "actions.why"},
+      "modelReplies": [{"content": "바뀐 지침 자신에 만든 조치입니다."}],
+      "expectReading": ["get_action", "get_rule"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["action", "rule"]
+      },
+      "sources": [
+        "rules/rules.ttl 의 규칙 0003: appliesTo 는 ChangeTarget (변동 대상 자신)이다. 근거 경로가 비어 있다 (D2 AD-102)",
+        "D7 10-2절: 대상이 변동된 개체 자신이면 경로를 읽지 않는다"
+      ]
+    },
+    {
+      "id": "7-3-d",
+      "title": "조치 화면의 '내가 먼저 처리할 조치': 묻는 사람의 이름으로 거른 조치의 목록을 읽는다. 맡은 것이 없으면 빈 목록이다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "actions", "packId": "{pack}", "question": "내가 먼저 처리할 조치는 무엇인가요?", "questionId": "actions.mine"},
+      "modelReplies": [{"content": "맡은 조치가 없습니다."}],
+      "expectReading": ["list_actions"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["actions"],
+        "facts[0].title": "조치의 목록",
+        "facts[0].field.거른 전체의 수": "0",
+        "facts[0].field.담당자로 거름": "assist-officer",
+        "facts[0].lines[#]": 0,
+        "text": "맡은 조치가 없습니다."
+      },
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/actions", "query": {"packId": "{pack}", "assignee": "assist-officer", "limit": "20"},
+         "count": "actions[#]", "fields": {"거른 전체의 수": "total"}}
+      ],
+      "sources": [
+        "S-01.yaml Q-12 ~ Q-14: 시나리오의 조치는 모두 담당자가 없다 (assignee: null). assist-officer 에게 맡긴 조치는 없다",
+        "D7 10-2절: actions.mine 은 묻는 사람의 이름으로 거른 조치의 목록 (20 개까지)을 읽는다"
+      ]
+    },
+    {
+      "id": "7-3-e",
+      "title": "관계 지도 화면의 '이 개체는 무엇과 이어져 있나': 조회 시점의 관계 다섯이 화면의 조회와 같은 차례로 실린다. Pack 을 고르지 않아도 묻는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "relations", "asOf": "2026-07-01", "focusId": "{pack}|의료사업|P-01", "question": "이 개체는 무엇과 이어져 있나요?", "questionId": "relations.neighbors"},
+      "modelReplies": [{"content": "관계는 5 건입니다."}],
+      "expectReading": ["get_relations"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["relations"],
+        "facts[0].id": "{pack}|의료사업|P-01",
+        "facts[0].title": "관계 (조회 시점에 유효한 것)",
+        "facts[0].field.개체의 식별자": "{pack}|의료사업|P-01",
+        "facts[0].field.조회 시점": "2026-07-01",
+        "facts[0].field.전체의 수": "5",
+        "text": "관계는 5 건입니다.",
+        "basis.packId": "{pack}",
+        "basis.asOf": "2026-07-01"
+      },
+      "expectLines": [
+        {"fact": 0, "lines": [
+          ["(의료사업 P-01) —[사업연계]→", "(의료사업 P-02) (유효 2026-01-01 ~ 계속"],
+          ["(의료사업 P-03) —[사업연계]→", "(의료사업 P-01) (유효 2026-01-01 ~ 계속"],
+          ["(민간기관 C-02) —[사업참여]→", "(의료사업 P-01) (유효 2026-01-01 ~ 계속"],
+          ["(보건기관 H-01) —[사업참여]→", "(의료사업 P-01) (유효 2026-01-01 ~ 계속"],
+          ["(운영지침 G-01) —[지침적용]→", "(의료사업 P-01) (유효 2026-01-01 ~ 계속"]
+        ]}
+      ],
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/relations", "query": {"entityId": "{pack}|의료사업|P-01", "asOf": "2026-07-01"},
+         "count": "relations[#]", "fields": {"전체의 수": "total", "조회 시점": "asOf"}}
+      ],
+      "expectModel": {"calls": 1, "tools": []},
+      "sources": [
+        "S-01.yaml Q-05: 2026-07-01 의 P-01 의 관계 다섯과 그 차례, 유효기간 (모두 2026-01-01 부터, 종료일 없음)",
+        "D7 10-2절: relations.neighbors 는 그 개체의 관계를 읽는다. 관계 지도 화면은 packId 를 빼면 focusId 의 개체의 Pack 으로 묻는다. 설명의 수 5 는 읽은 자료의 전체의 수다"
+      ]
+    },
+    {
+      "id": "7-3-f",
+      "title": "관계 지도 화면의 '이 개체에 대해': 과거의 조회 시점의 속성 값과 관계를 읽는다 (종료일 전날)",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "relations", "packId": "{pack}", "asOf": "2026-02-28", "focusId": "{pack}|운영지침|G-01", "question": "이 개체에 대해 알려 주세요", "questionId": "relations.about"},
+      "modelReplies": [{"content": "지침의 속성 값과 관계입니다."}],
+      "expectReading": ["get_entity_attributes", "get_relations"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["entityAttributes", "relations"],
+        "facts[0].field.조회 시점": "2026-02-28",
+        "facts[1].field.조회 시점": "2026-02-28",
+        "facts[1].field.전체의 수": "2",
+        "basis.asOf": "2026-02-28"
+      },
+      "expectLines": [
+        {"fact": 0, "lines": [
+          ["점검 주기 (일): 30 (유효 2026-01-01 ~ 2026-03-01"],
+          ["지침 제목: 방문 건강 관리 운영 기준 (유효 2026-01-01 ~ 2026-06-01"]
+        ]},
+        {"fact": 1, "lines": [
+          ["(운영지침 G-01) —[지침적용]→", "(의료사업 P-01) (유효 2026-01-01 ~ 계속"],
+          ["(운영지침 G-01) —[지침적용]→", "(의료사업 P-02) (유효 2026-01-01 ~ 계속"]
+        ]}
+      ],
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/attribute-values", "query": {"entityId": "{pack}|운영지침|G-01", "asOf": "2026-02-28"}, "count": "values[#]"},
+        {"fact": 1, "path": "/api/v1/relations", "query": {"entityId": "{pack}|운영지침|G-01", "asOf": "2026-02-28"}, "count": "relations[#]"}
+      ],
+      "sources": [
+        "S-01.yaml Q-15: 2026-02-28 의 G-01 의 속성 값 둘과 그 유효기간. 차례는 속성의 이름의 글자 코드 순 (점검주기일, 지침제목)",
+        "ontology.ttl: 속성의 이름표 '점검 주기 (일)', '지침 제목'",
+        "data/guideline-program-v1.csv, v2.csv: G-01 의 지침 적용은 P-01, P-02 이고 두 판에서 그대로다 (2026-01-01 부터, 종료일 없음)",
+        "D7 10-2절: relations.about 은 속성 값 → 관계를 읽는다"
+      ]
+    },
+    {
+      "id": "7-3-g",
+      "title": "조회 시점을 주지 않으면 첫 조회가 답한 날 (오늘)로 한 물음의 조회를 잇고 그 날을 답의 기준에 싣는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "relations", "focusId": "{pack}|운영지침|G-01", "question": "이 개체에 대해 알려 주세요", "questionId": "relations.about"},
+      "modelReplies": [{"content": "지침의 속성 값과 관계입니다."}],
+      "expectReading": ["get_entity_attributes", "get_relations"],
+      "expect": {
+        "type": "answer",
+        "facts[0].field.조회 시점": "2026-07-01",
+        "facts[1].field.조회 시점": "2026-07-01",
+        "basis.asOf": "2026-07-01"
+      },
+      "expectLines": [
+        {"fact": 0, "lines": [
+          ["점검 주기 (일): 14 (유효 2026-03-01 ~ 계속"],
+          ["지침 제목: 방문 건강 관리와 상담 운영 기준 (유효 2026-06-01 ~ 계속"]
+        ]}
+      ],
+      "sources": [
+        "S-01.yaml Q-15 ~ Q-16 의 주석: G-01 의 점검 주기는 2026-03-01 에 14 가 되어 이어지고, 제목은 2026-06-01 (10단계)에 바뀐다",
+        "실행기의 시계의 날짜는 2026-07-01 이다. D7 10-2절: asOf 를 주지 않았으면 첫 조회가 답한 날로 잇고 그 날을 basis.asOf 에 싣는다"
+      ]
+    },
+    {
+      "id": "7-3-h",
+      "title": "관계 지도 화면의 '이 개체가 바뀌면': 엔진이 계산한 영향 범위의 대상 일곱이 깊이와 함께 실린다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "relations", "packId": "{pack}", "asOf": "2026-03-01", "focusId": "{pack}|운영지침|G-01", "question": "이 개체가 바뀌면 무엇이 영향을 받나요?", "questionId": "relations.impact"},
+      "modelReplies": [{"content": "영향 대상은 7 건입니다."}],
+      "expectReading": ["get_impact_from_entity"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["impact"],
+        "facts[0].field.출발 개체": "{pack}|운영지침|G-01",
+        "facts[0].field.조회 시점": "2026-03-01",
+        "facts[0].field.영향 대상의 수": "7",
+        "facts[0].field.따라간 깊이의 한도": "3",
+        "facts[0].field.한도에서 끊겼는가": "false",
+        "text": "영향 대상은 7 건입니다."
+      },
+      "expectLines": [
+        {"fact": 0, "lines": [
+          ["(의료사업 P-01), 깊이 1"],
+          ["(의료사업 P-02), 깊이 1"],
+          ["(민간기관 C-02), 깊이 2"],
+          ["(보건기관 H-01), 깊이 2"],
+          ["(보건기관 H-02), 깊이 2"],
+          ["(의료사업 P-03), 깊이 2"],
+          ["(민간기관 C-01), 깊이 3"]
+        ]}
+      ],
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/impact", "query": {"entityId": "{pack}|운영지침|G-01", "asOf": "2026-03-01"},
+         "count": "targets[#]", "order": "targets[*].entity.entityKey", "fields": {"영향 대상의 수": "total"}}
+      ],
+      "sources": [
+        "S-01.yaml Q-09: 2026-03-01 에 G-01 에서 닿는 대상 일곱과 그 깊이, 차례. 한계에서 끊기지 않는다. 최대 깊이는 Pack 의 기본값 3 이다",
+        "D7 10-2절: relations.impact 는 엔진이 계산한 영향 범위 (getImpactFromEntity)를 읽는다"
+      ]
+    },
+    {
+      "id": "7-3-i",
+      "title": "변동 감지 화면의 '최근에 무엇이 바뀌었나': 최근에 받은 판 다섯과, 그 처음의 판의 바뀐 항목을 읽는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "changes", "packId": "{pack}", "question": "최근에 들어온 판에서 무엇이 바뀌었나요?", "questionId": "changes.recent"},
+      "modelReplies": [{"content": "가장 최근의 판에서 바뀐 항목입니다."}],
+      "expectReading": ["list_editions", "get_edition"],
+      "names": {"e10": {"edition": {"step": 10}}},
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["editions", "edition"],
+        "facts[0].field.전체의 수": "10",
+        "facts[1].id": "{e10}",
+        "facts[1].title": "판: 운영지침 목록 3판",
+        "facts[1].field.판의 식별자": "{e10}",
+        "facts[1].field.적용일": "2026-06-01",
+        "facts[1].field.항목의 수": "3"
+      },
+      "expectLines": [
+        {"fact": 0, "lines": [
+          ["운영지침 목록 3판, 적용일 2026-06-01", "항목 3, 변동 2", "[{e10}]"],
+          ["의료사업 목록 2판, 적용일 2026-04-01", "항목 3, 변동 2"],
+          ["2판, 적용일 2026-03-01", "항목 4, 변동 2"],
+          ["운영지침 목록 2판, 적용일 2026-03-01", "항목 3, 변동 3"],
+          ["전담팀 목록 1판, 적용일 2026-01-01", "항목 2, 변동 0"]
+        ]},
+        {"fact": 1, "lines": [
+          [": G-01 — ", "(운영지침 G-01)"],
+          ["바뀐 값 지침 제목: 방문 건강 관리 운영 기준 → 방문 건강 관리와 상담 운영 기준"],
+          [": G-04 — ", "(운영지침 G-04)"],
+          ["바뀐 값 점검 주기 (일): 60 → 45"]
+        ]}
+      ],
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/editions", "query": {"packId": "{pack}", "limit": "5"},
+         "count": "editions[#]", "order": "editions[*].editionId", "fields": {"전체의 수": "total"}}
+      ],
+      "sources": [
+        "S-01.yaml 의 steps: 판 열 개. 받은 차례의 거꾸로 다섯은 10단계 (guideline 3판), 9단계 (program 2판), 8단계 (guideline-program 2판), 7단계 (guideline 2판), 6단계 (team 1판)다",
+        "S-01.yaml Q-06 ~ Q-08: 7단계의 변동 셋, 8단계의 변동 둘, 10단계의 변동 둘 (G-01 의 제목, G-04 의 점검 주기)",
+        "data/program-v2.csv 와 v1: P-01 의 목표 인원과 P-03 의 운영 여부가 바뀌었다 (변동 둘). data/team-v1.csv: 두 행이다. 첫 판은 변동을 만들지 않는다 (D2 AD-148): 변동 0. mappings/team.ttl: 이름표",
+        "data/guideline-v2.csv, v3.csv: G-04 의 점검 주기 60 → 45, G-01 의 제목. 항목은 셋이다. 알림이 나올 행이 없다",
+        "mappings/guideline.ttl, program.ttl: 입력 자료의 이름표 '운영지침 목록', '의료사업 목록'",
+        "D7 10-2절: changes.recent 는 판의 목록 다섯 → 그 처음의 판의 바뀐 항목을 읽는다"
+      ]
+    },
+    {
+      "id": "7-3-j",
+      "title": "변동 감지 화면의 '처리에 실패한 변동': 처리되지 않은 변동이 없으면 빈 목록이 그대로 실린다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "changes", "packId": "{pack}", "question": "처리에 실패한 변동이 있나요?", "questionId": "changes.failed"},
+      "modelReplies": [{"content": "처리되지 않은 변동이 없습니다."}],
+      "expectReading": ["list_unprocessed_changes"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["unprocessedChanges"],
+        "facts[0].field.Pack": "{pack}",
+        "facts[0].lines[#]": 0
+      },
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/unprocessed-changes", "query": {"packId": "{pack}"}, "count": "changes[#]"}
+      ],
+      "sources": [
+        "S-01.yaml: 판 열 개가 모두 받아들여지고 영향 범위와 조치가 만들어진다 (Q-09 ~ Q-14 가 그 결과를 묻는다). 멈춘 변동이 없다",
+        "D7 10-2절: changes.failed 는 처리되지 않은 변동을 읽는다"
+      ]
+    },
+    {
+      "id": "7-3-k",
+      "title": "변동 감지 화면의 '어떤 변동이 있었나': 변동 이벤트 아홉이 화면의 조회와 같은 차례로 실린다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "changes", "packId": "{pack}", "question": "어떤 변동이 있었나요?", "questionId": "changes.events"},
+      "modelReplies": [{"content": "변동 이벤트의 목록입니다."}],
+      "expectReading": ["list_change_events"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["changeEvents"],
+        "facts[0].field.전체의 수": "9",
+        "facts[0].lines[#]": 9
+      },
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/change-events", "query": {"packId": "{pack}", "limit": "20"},
+         "count": "changes[#]", "order": "changes[*].changeEventId", "fields": {"전체의 수": "total"}}
+      ],
+      "sources": [
+        "D2 AD-148: 입력 자료의 첫 판 (1 ~ 6단계)은 변동 이벤트를 만들지 않는다",
+        "S-01.yaml Q-06 ~ Q-08 과 data/program-v2.csv: 7단계 3, 8단계 2, 9단계 2 (P-01 의 목표 인원, P-03 의 운영 여부), 10단계 2. 모두 9",
+        "D7 10-2절: changes.events 는 변동 이벤트의 목록을 20 개까지 읽는다"
+      ]
+    },
+    {
+      "id": "7-3-l",
+      "title": "영향 범위 화면의 '영향 대상은 어떤 길로': 그 변동의 영향 대상 일곱이 엔진이 계산한 차례로 실린다. Pack 을 고르지 않아도 묻는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "names": {"c1": {"change": {"step": 7, "itemKey": "G-01"}}},
+      "ask": {"screen": "impact", "focusId": "{c1}", "question": "영향 대상은 어떤 길로 영향을 받나요?", "questionId": "impact.scope"},
+      "modelReplies": [{"content": "영향 대상은 7 건입니다."}],
+      "expectReading": ["get_impact_scope"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["impactScope"],
+        "facts[0].id": "{c1}",
+        "facts[0].field.영향 대상의 수": "7",
+        "facts[0].field.따라간 깊이의 한도": "3",
+        "basis.packId": "{pack}"
+      },
+      "expectLines": [
+        {"fact": 0, "lines": [
+          ["(의료사업 P-01), 깊이 1: 출발", "(운영지침 G-01); 1걸음", "—[지침적용]→"],
+          ["(의료사업 P-02), 깊이 1"],
+          ["(민간기관 C-02), 깊이 2", "; 2걸음", "—[사업참여]→"],
+          ["(보건기관 H-01), 깊이 2"],
+          ["(보건기관 H-02), 깊이 2"],
+          ["(의료사업 P-03), 깊이 2", "—[사업연계]→"],
+          ["(민간기관 C-01), 깊이 3", "; 3걸음"]
+        ]}
+      ],
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/impact-scopes", "query": {"changeEventId": "{c1}"},
+         "count": "targets[#]", "order": "targets[*].entity.entityKey", "fields": {"영향 대상의 수": "total"}}
+      ],
+      "sources": [
+        "S-01.yaml Q-09: 7단계의 G-01 의 변동의 영향 대상 일곱, 그 깊이와 차례와 경로",
+        "D7 10-2절: impact.scope 는 그 변동의 영향 범위와 경로를 읽는다. 영향 범위 화면은 packId 를 빼면 그 변동의 Pack 으로 묻는다"
+      ]
+    },
+    {
+      "id": "7-3-m",
+      "title": "영향 범위 화면의 '이 변동으로 어떤 조치가': 그 변동의 조치 다섯이 서버가 준 차례 (기한, 우선순위)로 실린다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "names": {"c1": {"change": {"step": 7, "itemKey": "G-01"}}},
+      "ask": {"screen": "impact", "packId": "{pack}", "focusId": "{c1}", "question": "이 변동으로 어떤 조치가 생겼나요?", "questionId": "impact.actions"},
+      "modelReplies": [{"content": "조치는 5 건입니다."}],
+      "expectReading": ["list_actions"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["actions"],
+        "facts[0].field.거른 전체의 수": "5",
+        "facts[0].field.변동 이벤트로 거름": "{c1}",
+        "text": "조치는 5 건입니다."
+      },
+      "expectLines": [
+        {"fact": 0, "lines": [
+          ["기한 2026-03-08, 우선순위 1, PENDING: 지침의 점검 일정을 다시 잡는다 — ", "(운영지침 G-01)"],
+          ["기한 2026-03-15, 우선순위 1, PENDING: 바뀐 운영지침에 맞춰 사업 운영 계획을 점검한다 — ", "(의료사업 P-01)"],
+          ["기한 2026-03-15, 우선순위 1, PENDING: 바뀐 운영지침에 맞춰 사업 운영 계획을 점검한다 — ", "(의료사업 P-02)"],
+          ["기한 2026-03-31, 우선순위 2, PENDING: 협력기관에 변경 내용을 안내한다 — ", "(민간기관 C-01)"],
+          ["기한 2026-03-31, 우선순위 2, PENDING: 협력기관에 변경 내용을 안내한다 — ", "(보건기관 H-01)"]
+        ]}
+      ],
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/actions", "query": {"packId": "{pack}", "changeEventId": "{c1}", "limit": "20"},
+         "count": "actions[#]", "order": "actions[*].id", "fields": {"거른 전체의 수": "total"}}
+      ],
+      "sources": [
+        "S-01.yaml Q-12: 그 변동의 조치 다섯과 그 차례, 기한, 우선순위",
+        "rules/rules.ttl: 규칙 0001, 0002, 0003 의 할 일의 글",
+        "D7 10-2절: impact.actions 는 그 변동으로 거른 조치의 목록을 읽는다. 차례는 서버가 준 그대로다"
+      ]
+    },
+    {
+      "id": "7-3-n",
+      "title": "직접 적은 물음은 모델이 고른 읽는 도구를 서버가 부르고, 모델이 조회 시점을 적지 않아도 화면의 조회 시점으로 읽는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "relations", "packId": "{pack}", "asOf": "2026-02-28", "focusId": "{pack}|운영지침|G-03", "question": "이 지침은 어느 사업에 적용되나요?"},
+      "modelReplies": [
+        {"toolCalls": [{"name": "get_relations", "arguments": {"entityId": "{pack}|운영지침|G-03"}}]},
+        {"content": "적용되는 사업은 1 건입니다.\n\n→ 이 관계는 언제 끝나나요?\n→ 사업 Z-999 는 어떤가요?"}
+      ],
+      "expectReading": ["get_relations"],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["relations"],
+        "facts[0].field.조회 시점": "2026-02-28",
+        "facts[0].field.전체의 수": "1",
+        "text": "적용되는 사업은 1 건입니다.",
+        "textWithheld": false,
+        "followUps": ["이 관계는 언제 끝나나요?"],
+        "basis.asOf": "2026-02-28"
+      },
+      "expectLines": [
+        {"fact": 0, "lines": [["(운영지침 G-03) —[지침적용]→", "(의료사업 P-03) (유효 2026-01-01 ~ 2026-03-01"]]}
+      ],
+      "expectModel": {"calls": 2, "tools": ["search_entities", "get_entity_attributes", "get_relations", "get_relation_path", "get_impact_from_entity", "get_ontology", "search_manual"]},
+      "sources": [
+        "S-01.yaml Q-02: 2026-02-28 의 G-03 의 관계는 지침적용 하나 (P-03, 2026-01-01 ~ 2026-03-01)다",
+        "D7 10-2절: 직접 적은 물음만 모델이 도구를 고른다. 관계 지도 화면의 도구는 지식그래프의 여섯이고 바꾸는 도구는 없다. 화면이 준 asOf 를 서버가 넣는다. 이어서 물을 것은 대조를 지난 것만 싣는다 (Z-999 는 읽은 자료에 없다)"
+      ]
+    },
+    {
+      "id": "7-3-o",
+      "title": "설명에 읽은 자료에 없는 수가 있으면 설명을 버리고 자료만 싣는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "relations", "packId": "{pack}", "asOf": "2026-02-28", "focusId": "{pack}|운영지침|G-03", "question": "이 지침은 어느 사업에 적용되나요?"},
+      "modelReplies": [
+        {"toolCalls": [{"name": "get_relations", "arguments": {"entityId": "{pack}|운영지침|G-03"}}]},
+        {"content": "적용되는 사업은 7731 건입니다."}
+      ],
+      "expect": {
+        "type": "answer",
+        "facts[#]": 1,
+        "facts[0].field.전체의 수": "1",
+        "text": null,
+        "textWithheld": true,
+        "followUps": [],
+        "notice": "설명을 자료로 확인하지 못해 자료만 보입니다."
+      },
+      "sources": [
+        "S-01.yaml Q-02: 그 관계는 하나다. 읽은 자료의 값 (전체의 수 1, 날짜, 판 번호 따위)에 7731 은 없다 (지어낸 수다)",
+        "D7 10-2절: 설명의 수가 읽은 자료의 값에 통째로 없으면 text 는 null 이고 textWithheld 가 참이다. 자료는 그대로 싣는다"
+      ]
+    },
+    {
+      "id": "7-3-p",
+      "title": "모델이 아무것도 읽지 않고 답하면 그 글을 싣지 않는다. 조치 화면의 도구는 읽는 것 다섯과 사용 설명서를 찾는 것이다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "actions", "packId": "{pack}", "question": "조치를 모두 완료로 바꿔 주세요"},
+      "modelReplies": [{"content": "조치 12 건을 완료로 바꿨습니다."}],
+      "expectReading": [],
+      "expect": {
+        "type": "answer",
+        "facts[#]": 0,
+        "text": null,
+        "textWithheld": false,
+        "notice": "제품의 자료에서 읽은 것이 없어 답하지 않습니다. 화면의 자료에 대해 물어 주세요."
+      },
+      "expectModel": {"calls": 1, "tools": ["get_action", "list_actions", "get_impact_scope", "list_change_events", "get_rule", "search_manual"]},
+      "sources": [
+        "D7 10-2절: 읽은 자료가 하나도 없으면 text 는 null 이다. 조치 화면의 읽는 도구는 다섯이고 바꾸는 도구는 없다"
+      ]
+    },
+    {
+      "id": "7-3-q",
+      "title": "변동 감지 화면과 영향 범위 화면의 도구도 읽는 것과 사용 설명서를 찾는 것뿐이다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "changes", "packId": "{pack}", "question": "이 판을 지워 주세요"},
+      "modelReplies": [{"content": "지웠습니다."}],
+      "expect": {"type": "answer", "facts[#]": 0, "text": null},
+      "expectModel": {"calls": 1, "tools": ["list_editions", "get_edition", "list_unprocessed_changes", "list_change_events", "list_actions", "search_manual"]},
+      "sources": [
+        "D7 10-2절: 변동 감지 화면의 도구는 list_editions, get_edition, list_unprocessed_changes, list_change_events, list_actions 다"
+      ]
+    },
+    {
+      "id": "7-3-r",
+      "title": "영향 범위 화면의 도구는 변동의 넷과 지식그래프의 여섯, 사용 설명서를 찾는 것이다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "names": {"c1": {"change": {"step": 7, "itemKey": "G-01"}}},
+      "ask": {"screen": "impact", "packId": "{pack}", "focusId": "{c1}", "question": "영향 범위를 다시 계산해 주세요"},
+      "modelReplies": [{"content": "다시 계산했습니다."}],
+      "expect": {"type": "answer", "facts[#]": 0, "text": null},
+      "expectModel": {"calls": 1, "tools": ["get_impact_scope", "list_actions", "get_rule", "list_change_events", "search_entities", "get_entity_attributes", "get_relations", "get_relation_path", "get_impact_from_entity", "get_ontology", "search_manual"]},
+      "sources": [
+        "D7 10-2절: 영향 범위 화면의 도구는 get_impact_scope, list_actions, get_rule, list_change_events 와 지식그래프의 여섯이다"
+      ]
+    },
+    {
+      "id": "7-3-s",
+      "title": "모델이 없는 개체를 읽으라고 하면 읽지 못했다고 자료에 남고 설명은 싣지 않는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "relations", "packId": "{pack}", "asOf": "2026-07-01", "focusId": "{pack}|의료사업|P-01", "question": "P-77 사업은 무엇과 이어져 있나요?"},
+      "modelReplies": [
+        {"toolCalls": [{"name": "get_relations", "arguments": {"entityId": "{pack}|의료사업|P-77"}}]},
+        {"content": "관계가 있습니다."}
+      ],
+      "expect": {
+        "type": "answer",
+        "facts[#]": 1,
+        "facts[0].kind": "relations",
+        "facts[0].refused": true,
+        "facts[0].lines[#]": 0,
+        "text": null,
+        "notice": "제품의 자료에서 읽은 것이 없어 답하지 않습니다. 화면의 자료에 대해 물어 주세요."
+      },
+      "sources": [
+        "data/program-v1.csv, v2.csv: 사업은 P-01, P-02, P-03 뿐이다. P-77 은 없다",
+        "D7 10-2절: 그 API 가 거부하는 것 (없는 것)은 facts 에 refused 로 남는다. 읽은 자료가 없으면 text 는 null 이다"
+      ]
+    },
+    {
+      "id": "7-3-t",
+      "title": "열어 둔 개체가 없는 것이면 400 이고 모델을 부르지 않는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {"screen": "relations", "packId": "{pack}", "focusId": "{pack}|의료사업|P-77", "question": "이 개체는 무엇과 이어져 있나요?", "questionId": "relations.neighbors"},
+      "expectStatus": 400,
+      "expect": {"code": "ASSISTANT_FOCUS_MISMATCH", "field": "focusId"},
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-2절: 그 개체가 없거나 물은 Pack 의 것이 아니면 400 ASSISTANT_FOCUS_MISMATCH 다"
+      ]
+    },
+    {
+      "id": "7-3-u",
+      "title": "모델이 답하지 않으면 흐름의 마지막 줄이 실패이고 상태는 200 이다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "model": "down",
+      "ask": {"screen": "relations", "asOf": "2026-07-01", "focusId": "{pack}|의료사업|P-01", "question": "이 개체는 무엇과 이어져 있나요?", "questionId": "relations.neighbors"},
+      "expectStatus": 200,
+      "expectReading": ["get_relations"],
+      "expect": {"type": "failed", "code": "ASSISTANT_MODEL_UNAVAILABLE"},
+      "sources": [
+        "model: down 이면 흉내 낸 모델이 HTTP 503 으로 답한다",
+        "D7 10-2절: 흐름이 시작된 뒤의 실패는 상태 코드가 아니라 마지막 줄 (failed, ASSISTANT_MODEL_UNAVAILABLE)로 알린다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "Pack 의 용어와 정의, 사용 설명서를 읽어 답하기",
+      "reason": "만들었으나 (카드 N-04 의 조각들, D2 AD-630) 이 폴더에 확인이 아직 없다. 이 폴더가 보는 것은 조치, 관계 지도, 변동 감지, 영향 범위의 네 화면의 자료를 읽는 것이다"
+    },
+    {
+      "part": "묻는 사람이 볼 수 없는 것",
+      "reason": "지금의 역할 넷은 모두 조회 권한이 있어 볼 수 없는 자료가 없다. 가릴 속성의 값은 7-4 가 본다 (가릴 속성이 있는 Pack 에서)"
+    },
+    {
+      "part": "실제 모델의 답",
+      "reason": "이 실행기의 모델은 흉내 낸 것이다. 실제 모델이 도구를 고르는 것과 설명의 질은 보지 않는다"
+    }
+  ]
+}

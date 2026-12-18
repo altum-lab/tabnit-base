@@ -158,6 +158,22 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # AI 기능 (30 기능 밖의 일곱째 묶음)의 합격 기준의 시험 (N-05). 30 기능의 것, 문서 통합의 것과 따로 돌고 따로 센다:
+      # 모델 자리와 AI 도우미를 켠 제품과 기본 설정의 제품에 묻는다. 모델은 실행기가 띄우는 흉내 낸 모델이다 (밖을 부르지 않는다).
+      - name: AI 기능의 합격 기준의 시험
+        if: hashFiles('verify/assist.sh') != ''
+        run: bash verify/assist.sh
+
+      - name: AI 기능의 합격 기준의 시험 보고
+        if: always() && hashFiles('verify/build/assist-acceptance-report.txt') != ''
+        run: |
+          {
+            echo "## AI 기능의 합격 기준의 시험 (일곱째 묶음)"
+            echo '```'
+            cat verify/build/assist-acceptance-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 시험 결과 올리기
         if: failure() && hashFiles('server/gradlew') != ''
         uses: actions/upload-artifact@v7

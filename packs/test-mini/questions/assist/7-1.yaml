@@ -1,0 +1,141 @@
+# 시험용 Pack 의 AI 기능 (30 기능 밖의 일곱째 묶음)의 합격 기준의 정답: 기능 7-1. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/assist.sh 가 읽는다 (30 기능의 bash verify/acceptance.sh 와 문서 통합의 bash verify/documents.sh 는 이 폴더를
+# 읽지 않는다).
+#
+# 실행기는 모델 자리와 AI 도우미를 켠 제품에 묻는다 (문서 통합은 켜지 않는다). 모델은 실행기가 띄우는 흉내 낸 모델이다
+# (OpenAI 규격의 주소를 흉내 낸다. 대화의 모델 fake-chat. 임베딩의 모델은 적지 않는다): 실제 모델을 부르지 않는다.
+# 정답은 모델 자리의 규칙 (D2 AD-608, AD-619, D7 10-1절)에서 손으로 따져 적은 값이다. 제품이 낸 답을 옮겨 적은 것이 아니다.
+# status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다 (D4 4절).
+{
+  "feature": "7-1",
+  "title": "모델 자리 (제품 전체의 것)",
+  "criterion": "AI 모델을 부르는 자리 하나. 문서 통합을 켜지 않은 설치도 쓴다. 켜지 않으면 제품은 모델을 부르지 않는다",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "assist-data-manager",
+      "roles": ["DATA_MANAGER"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "7-1-a",
+      "title": "모델 자리를 켠 제품에서도 Pack 을 적재하고 판을 올려 영향 범위와 조치를 만드는 동안에는 모델을 부르지 않는다",
+      "kind": "assist-model-calls",
+      "status": "pass",
+      "expectModel": {"calls": 0},
+      "sources": [
+        "S-01.yaml 의 steps: 판 열 개를 올렸다. 이 확인이 맨 먼저 돈다 (기능의 번호의 차례, 적힌 차례)",
+        "맨 위 지침 파일 8절: 엔진 (pack, core, link, rules)은 AI 모델을 부르지 않는다. D2 AD-608: 모델은 사람이 청할 때만 부른다"
+      ]
+    },
+    {
+      "id": "7-1-b",
+      "title": "문서 통합을 켜지 않은 제품에서 모델 자리와 AI 도우미가 켜져 있다고 내 정보가 알린다",
+      "kind": "assist-get",
+      "status": "pass",
+      "path": "/api/v1/session",
+      "expect": {
+        "documentsEnabled": false,
+        "documentModelEnabled": true,
+        "assistantEnabled": true
+      },
+      "expectModel": {"calls": 0},
+      "sources": [
+        "실행기의 설정: tabnit.model.enabled 와 tabnit.assistant.enabled 를 켜고 tabnit.documents.enabled 는 적지 않았다 (기본은 꺼짐)",
+        "D2 AD-619: 모델 자리는 문서 통합과 따로 켠다. D7 10-2절: 켜져 있는지는 내 정보의 답에 있다"
+      ]
+    },
+    {
+      "id": "7-1-c",
+      "title": "연결 시험을 청하면 설정한 주소의 대화에 한 번 호출이 가고, 적지 않은 임베딩의 모델은 부르지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "path": "/api/v1/document-model-tests",
+      "expectStatus": 200,
+      "expect": {
+        "chat.outcome": "OK",
+        "chat.model": "fake-chat",
+        "embedding.outcome": "NOT_CONFIGURED"
+      },
+      "expectModel": {"calls": 1},
+      "sources": [
+        "실행기의 설정: 모델의 주소는 흉내 낸 모델의 /v1, 대화의 모델 fake-chat. 임베딩의 모델의 이름은 적지 않았다",
+        "D7 10-1절 testDocumentModel: 대화의 모델과 임베딩의 모델에 한 번씩 묻는다. outcome 은 OK, FAILED, NOT_CONFIGURED 가운데 하나다"
+      ]
+    },
+    {
+      "id": "7-1-d",
+      "title": "모델이 답하지 않으면 연결 시험의 결과가 실패이고 까닭이 있다",
+      "kind": "assist-post",
+      "status": "pass",
+      "model": "down",
+      "path": "/api/v1/document-model-tests",
+      "expectStatus": 200,
+      "expect": {
+        "chat.outcome": "FAILED",
+        "chat.reason": "REFUSED",
+        "chat.status": 503
+      },
+      "sources": [
+        "model: down 이면 흉내 낸 모델이 HTTP 503 으로 답한다",
+        "D7 10-1절: 모델이 답하지 않아도 200 이고 결과에 까닭이 있다. 모델 서버가 실패로 답하면 REFUSED 와 그 상태 코드"
+      ]
+    },
+    {
+      "id": "7-1-e",
+      "title": "시스템 권한이 없으면 연결 시험을 청하지 못하고 모델에 호출이 가지 않는다",
+      "kind": "assist-post",
+      "status": "pass",
+      "as": "assist-data-manager",
+      "path": "/api/v1/document-model-tests",
+      "expectStatus": 403,
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-1절: testDocumentModel 은 시스템 권한 (SYSTEM)이 있어야 부른다. 데이터 관리자에게는 그 권한이 없다 (D7 2절의 표)"
+      ]
+    },
+    {
+      "id": "7-1-f",
+      "title": "기본 설정의 제품은 모델 자리와 AI 도우미가 꺼져 있다고 알린다",
+      "kind": "assist-get",
+      "status": "pass",
+      "product": "default",
+      "path": "/api/v1/session",
+      "expect": {
+        "documentsEnabled": false,
+        "documentModelEnabled": false,
+        "assistantEnabled": false
+      },
+      "sources": [
+        "product: default 는 실행기가 AI 기능의 설정을 하나도 적지 않고 띄운 제품이다",
+        "D2 AD-619, D7 10-2절: 모델 자리와 AI 도우미는 기본이 꺼짐이다"
+      ]
+    },
+    {
+      "id": "7-1-g",
+      "title": "기본 설정의 제품에서 연결 시험은 409 이다",
+      "kind": "assist-post",
+      "status": "pass",
+      "product": "default",
+      "path": "/api/v1/document-model-tests",
+      "expectStatus": 409,
+      "expect": {"code": "DOCUMENT_MODEL_DISABLED"},
+      "sources": [
+        "D7 10-1절: 모델 자리가 꺼져 있으면 모델을 쓰는 주소는 409 DOCUMENT_MODEL_DISABLED 다"
+      ]
+    },
+    {
+      "id": "7-1-h",
+      "title": "기본 설정의 제품은 Pack 을 적재하고 판을 올리고 위의 것을 묻는 동안 모델을 부르지 않는다",
+      "kind": "assist-model-calls",
+      "status": "pass",
+      "product": "default",
+      "expectModel": {"calls": 0},
+      "sources": [
+        "흉내 낸 모델은 떠 있지만 기본 설정의 제품은 그 주소를 모른다. 이 확인은 기본 설정의 제품의 확인 가운데 7-1 의 마지막에 돈다",
+        "D2 AD-619: 켜지 않으면 제품은 모델을 부르지 않고 밖으로 나가는 호출이 없다"
+      ]
+    }
+  ]
+}

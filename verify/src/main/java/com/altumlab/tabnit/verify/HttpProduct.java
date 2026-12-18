@@ -303,7 +303,18 @@ final class HttpProduct implements Product {
         }
         String text = response.body();
         Object parsed = null;
-        if (text != null && !text.isBlank()) {
+        if (text != null && !text.isBlank()
+                && response.headers().firstValue("Content-Type").orElse("").startsWith("application/x-ndjson")) {
+            // 줄마다 JSON 하나인 답 (AI 도우미의 답): 줄의 목록으로 준다.
+            java.util.List<Object> lines = new java.util.ArrayList<>();
+            for (String line : text.split("\n")) {
+                if (!line.isBlank()) {
+                    lines.add(this.json.parseMap(line.strip()));
+                }
+            }
+            parsed = lines;
+        }
+        else if (text != null && !text.isBlank()) {
             String trimmed = text.strip();
             parsed = trimmed.startsWith("[") ? this.json.parseList(trimmed) : trimmed.startsWith("{") ? this.json.parseMap(trimmed) : text;
         }

@@ -1,0 +1,127 @@
+# 시험용 Pack 의 AI 기능 (30 기능 밖의 일곱째 묶음)의 합격 기준의 정답: 기능 7-4. 형식은 D4 3절 "합격 기준의 정답"이다.
+# bash verify/assist.sh 가 읽는다.
+#
+# 모델은 실행기가 띄우는 흉내 낸 모델이다. 정답은 D7 10-2절 (답의 기준, 근거, 저장과 감사 기록)과 이 Pack 의 확정된 검증 질문
+# (questions/S-01.yaml)에서 손으로 따져 적었다. 제품이 낸 답을 옮겨 적은 것이 아니다. 물음과 설명의 글에 넣은 수 (7731, 4402)와
+# 낱말 (얼룩말)은 감사 기록에 글이 남지 않는 것을 보려고 지어낸 표시다.
+# status: pass 는 통과해야 하는 확인이다. confirmed 가 없다: 모두 초안이다 (D4 4절).
+{
+  "feature": "7-4",
+  "title": "답의 근거와 감사 기록",
+  "criterion": "답에 읽은 자료의 목록과 그 화면으로 가는 길을 붙인다. 대화는 보관하지 않고 감사 기록에 흔적만 남긴다",
+  "scenario": "S-01",
+  "users": [
+    {
+      "loginId": "assist-auditee",
+      "roles": ["FIELD_OFFICER"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "7-4-a",
+      "title": "답마다 읽은 자료가 갈래와 식별자와 Pack 과 함께 읽은 차례로 실리고, 답의 기준 (Pack, 그 버전, 조회 시점)이 붙는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-auditee",
+      "names": {
+        "c1": {"change": {"step": 7, "itemKey": "G-01"}},
+        "a1": {"action": {"change": {"step": 7, "itemKey": "G-01"}, "ruleNo": "0001", "target": "{pack}|의료사업|P-01"}}
+      },
+      "ask": {"screen": "actions", "packId": "{pack}", "asOf": "2026-07-01", "focusId": "{a1}", "question": "이 조치는 왜 생겼나요?", "questionId": "actions.why"},
+      "modelReplies": [{"content": "규칙이 만든 조치입니다."}],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": ["action", "rule", "impactScope"],
+        "facts[*].id": ["{a1}", "0001", "{c1}"],
+        "facts[*].packId": ["{pack}", "{pack}", "{pack}"],
+        "facts[*].refused": [false, false, false],
+        "basis.packId": "{pack}",
+        "basis.packVersion": "1.1.0",
+        "basis.asOf": "2026-07-01",
+        "modelName": "fake-chat"
+      },
+      "sources": [
+        "S-01.yaml Q-12: 7단계의 G-01 의 변동에서 규칙 0001 이 P-01 에 만든 조치",
+        "pack.ttl: packVersion 1.1.0",
+        "D7 10-2절: facts 는 읽은 차례다. 카드마다 kind, id, packId 가 있다 (화면이 그 화면으로 가는 길을 만든다). basis 는 packId, packVersion, asOf 다"
+      ]
+    },
+    {
+      "id": "7-4-b",
+      "title": "정해진 물음의 감사 기록에 화면, Pack, 물음의 이름, 모델의 이름, 읽은 도구와 식별자가 남고 물음과 설명의 글은 남지 않는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-auditee",
+      "names": {
+        "c1": {"change": {"step": 7, "itemKey": "G-01"}},
+        "a1": {"action": {"change": {"step": 7, "itemKey": "G-01"}, "ruleNo": "0001", "target": "{pack}|의료사업|P-01"}}
+      },
+      "ask": {"screen": "actions", "packId": "{pack}", "focusId": "{a1}", "question": "이 조치는 왜 생겼나요? 물음의 표시 7731", "questionId": "actions.why"},
+      "modelReplies": [{"content": "설명의 표시 얼룩말입니다."}],
+      "expect": {"type": "answer", "text": "설명의 표시 얼룩말입니다."},
+      "expectAudit": {
+        "action": "askAssistant",
+        "contains": ["packId={pack}", "screen=actions", "mode=actions.why", "model=fake-chat", "get_action:{a1}", "get_rule:0001",
+          "get_impact_scope:{c1}", "cutShort=false", "unverified=0", "explained=true"],
+        "neverContains": ["7731", "얼룩말", "왜 생겼나요"]
+      },
+      "sources": [
+        "D7 10-2절: 감사 기록에는 askAssistant 로 화면, Pack, 물음의 갈래 (mode: 정해진 물음의 이름), 모델의 이름, 읽은 도구와 식별자, 한도를 넘었는가, 대조에서 걸린 값의 수 (unverified)와 설명을 실었는가 (explained)가 남는다. 물음과 답의 글은 남기지 않는다"
+      ]
+    },
+    {
+      "id": "7-4-c",
+      "title": "직접 적은 물음의 설명이 대조에서 걸리면 감사 기록에 걸린 값의 수와 설명을 싣지 않은 것이 남는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-auditee",
+      "ask": {"screen": "relations", "packId": "{pack}", "asOf": "2026-02-28", "focusId": "{pack}|운영지침|G-03", "question": "이 지침은 어느 사업에 적용되나요?"},
+      "modelReplies": [
+        {"toolCalls": [{"name": "get_relations", "arguments": {"entityId": "{pack}|운영지침|G-03"}}]},
+        {"content": "적용되는 사업은 4402 건입니다."}
+      ],
+      "expect": {"type": "answer", "text": null, "textWithheld": true},
+      "expectAudit": {
+        "action": "askAssistant",
+        "contains": ["packId={pack}", "screen=relations", "mode=free", "get_relations:{pack}|운영지침|G-03", "unverified=1", "explained=false"],
+        "neverContains": ["4402", "어느 사업에"]
+      },
+      "sources": [
+        "S-01.yaml Q-02: 읽은 자료에 4402 는 없다 (지어낸 수다). 걸린 값은 그 수 하나다",
+        "D7 10-2절: 직접 적은 물음의 mode 는 free 다. unverified 는 대조에서 걸린 값의 수, explained 는 설명을 실었는가다"
+      ]
+    },
+    {
+      "id": "7-4-d",
+      "title": "모델이 답하지 않은 물음도 감사 기록에 읽은 것과 까닭이 남는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-auditee",
+      "model": "down",
+      "ask": {"screen": "relations", "asOf": "2026-07-01", "focusId": "{pack}|의료사업|P-01", "question": "이 개체는 무엇과 이어져 있나요?", "questionId": "relations.neighbors"},
+      "expect": {"type": "failed", "code": "ASSISTANT_MODEL_UNAVAILABLE"},
+      "expectAudit": {
+        "action": "askAssistant",
+        "contains": ["screen=relations", "mode=relations.neighbors", "get_relations:{pack}|의료사업|P-01", "modelFailure=REFUSED"]
+      },
+      "sources": [
+        "model: down 이면 흉내 낸 모델이 HTTP 503 으로 답한다: 까닭의 갈래는 REFUSED 다 (D7 10-1절의 갈래와 같다)",
+        "D7 10-2절: 감사 기록에 읽은 도구와 식별자가 남는다"
+      ]
+    }
+  ],
+  "unwritten": [
+    {
+      "part": "근거에서 그 화면으로 가는 길",
+      "reason": "길은 화면이 카드의 kind, id, packId 로 만든다. 화면 시험이 본다 (web/tests/assistant.spec.ts)"
+    },
+    {
+      "part": "대화를 보관하지 않는 것",
+      "reason": "서버에 대화를 읽는 주소가 없어 HTTP 로 물을 것이 없다. 저장소에 대화의 테이블이 없는 것은 D5 가 적는다"
+    },
+    {
+      "part": "가릴 속성의 값이 모델에 나가지 않는 것",
+      "reason": "이 Pack 에는 가릴 속성이 없다. 가릴 속성이 있는 Pack (제조 안전)의 정답 파일이 본다"
+    }
+  ]
+}

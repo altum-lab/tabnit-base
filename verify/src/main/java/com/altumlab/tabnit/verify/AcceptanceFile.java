@@ -87,6 +87,17 @@ record AcceptanceFile(String fileName, String feature, String title, String crit
             // 저장된 것을 바꾸는 확인의 뒤에, 적힌 차례에서 다시 읽는다 (document-get 은 바꾸는 확인보다 먼저 돈다).
             Map.entry("document-get-after", List.of("path", "expect")),
             Map.entry("document-post", List.of("path", "json", "expectStatus")),
+            // AI 기능 (30 기능 밖의 일곱째 묶음)의 확인. 그 실행기 (AssistAcceptanceMain)만 돌린다: 읽는 폴더는
+            // questions/assist/ 다 (D4 3절 "일곱째 묶음의 합격 기준", 카드 N-05).
+            // 물음의 글은 여기서 보지 않는다: 빈 물음을 거부하는지 묻는 확인이 있다.
+            Map.entry("assist-ask", List.of("ask.screen")),
+            Map.entry("assist-get", List.of("path")),
+            // 본문 (json)은 없어도 된다: 본문이 없는 주소가 있다. 없으면 빈 묶음을 보낸다.
+            Map.entry("assist-post", List.of("path", "expectStatus")),
+            // 시나리오의 뒤에 판 하나를 더 올린다.
+            Map.entry("assist-edition", List.of("edition.inputSource", "edition.file", "edition.effectiveDate", "expect")),
+            // expectModel.calls 가 있어야 한다. 0 (호출이 없다)이 정답일 수 있어 실행기가 본다.
+            Map.entry("assist-model-calls", List.of("expectModel")),
             Map.entry(NIGHTLY_KIND, List.of("result", "expect.result")));
 
     /** @param roles 가진 역할의 이름 (common 의 Role). 하나 이상이고 이름의 글자 코드 순으로 둔다 */

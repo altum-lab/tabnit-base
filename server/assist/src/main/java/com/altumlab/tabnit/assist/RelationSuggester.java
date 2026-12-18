@@ -38,9 +38,9 @@ public final class RelationSuggester {
 
     /**
      * 모델의 답 하나에 든 쌍의 수의 한도. 넘으면 읽을 수 없는 답으로 본다: 개체의 글에 심은 지시를 모델이 따라 쌍을
-     * 무더기로 답해도 제안이 한꺼번에 쌓이지 않는다.
+     * 무더기로 답해도 제안이 한꺼번에 쌓이지 않는다. 부르는 쪽이 한도를 주지 않았을 때의 값이다 (설치 설정으로 바꾼다).
      */
-    static final int MAX_PAIRS_PER_REPLY = 200;
+    public static final int MAX_PAIRS_PER_REPLY = 200;
 
     /** 모델에게 주는 지침. 답의 꼴을 정한다. */
     public static final String INSTRUCTIONS = """
@@ -240,7 +240,17 @@ public final class RelationSuggester {
      * @throws UnreadableSuggestionException 답이 JSON 이 아니거나 정한 꼴이 아닐 때
      */
     public static Picked pick(String reply, List<Reader> readers, List<Named> named, Set<Pair> existing) {
-        JsonNode pairs = pairsOf(reply);
+        return pick(reply, readers, named, existing, MAX_PAIRS_PER_REPLY);
+    }
+
+    /**
+     * 모델의 답에서 받을 것을 고른다. 한 번의 답의 쌍의 한도를 부르는 쪽이 준다.
+     *
+     * @param maxPairs 답 하나에 든 쌍의 수의 한도. 넘으면 읽을 수 없는 답이다
+     * @throws UnreadableSuggestionException 답이 JSON 이 아니거나 정한 꼴이 아니거나 쌍이 한도를 넘을 때
+     */
+    public static Picked pick(String reply, List<Reader> readers, List<Named> named, Set<Pair> existing, int maxPairs) {
+        JsonNode pairs = pairsOf(reply, maxPairs);
         Map<String, Reader> readersById = new LinkedHashMap<>();
         readers.forEach(reader -> readersById.put(reader.entityId(), reader));
         Map<String, Named> namedById = new LinkedHashMap<>();
@@ -360,7 +370,33 @@ public final class RelationSuggester {
      * @throws UnreadableSuggestionException 답이 JSON 이 아니거나 정한 꼴이 아닐 때
      */
     public static Picked pickFromText(String reply, String text, List<Named> sources, List<Named> targets, Set<Pair> existing) {
-        JsonNode pairs = pairsOf(reply);
+        return pickFromText(reply, text, sources, targets, existing, MAX_PAIRS_PER_REPLY);
+    }
+
+    /**
+     * 붙여 넣은 글을 읽은 모델의 답에서 받을 것을 고른다. 한 번의 답의 쌍의 한도를 부르는 쪽이 준다.
+     *
+     * @param maxPairs 답 하나에 든 쌍의 수의 한도. 넘으면 읽을 수 없는 답이다
+     * @throws UnreadableSuggestionException 답이 JSON 이 아니거나 정한 꼴이 아니거나 쌍이 한도를 넘을 때
+     */
+    public static Picked pickFromText(String reply, String text, List<Named> sources, List<Named> targets, Set<Pair> existing,
+            int maxPairs) {
+        return pickFromText(reply, text, sources, targets, existing, existing, maxPairs);
+    }
+
+    /**
+     * 붙여 넣은 글을 읽은 모델의 답에서 받을 것을 고른다. 거꾸로를 막는 쌍을 이미 있는 쌍과 따로 받는다.
+     *
+     * @param existing 이미 있는 쌍 (출발, 도착): 그 관계로 이어진 것과 앞서 제안된 것 (물리친 것 포함). 같은 방향으로 다시 넣지
+     *        않는다
+     * @param reverseBlocking 거꾸로를 막는 쌍 (출발, 도착): 그 관계로 이어진 것과, 대기 중이거나 확인한 제안. <b>물리친 제안은
+     *        들지 않는다</b> (방향이 틀려 물리친 쌍의 맞는 방향은 다시 제안될 수 있다). 그 답에서 앞서 받은 쌍은 늘 거꾸로를 막는다
+     * @param maxPairs 답 하나에 든 쌍의 수의 한도. 넘으면 읽을 수 없는 답이다
+     * @throws UnreadableSuggestionException 답이 JSON 이 아니거나 정한 꼴이 아니거나 쌍이 한도를 넘을 때
+     */
+    public static Picked pickFromText(String reply, String text, List<Named> sources, List<Named> targets, Set<Pair> existing,
+            Set<Pair> reverseBlocking, int maxPairs) {
+        JsonNode pairs = pairsOf(reply, maxPairs);
         Map<String, Named> sourcesById = new LinkedHashMap<>();
         sources.forEach(candidate -> sourcesById.put(candidate.entityId(), candidate));
         Map<String, Named> targetsById = new LinkedHashMap<>();
@@ -369,6 +405,7 @@ public final class RelationSuggester {
 
         List<Suggested> accepted = new ArrayList<>();
         Set<Pair> seen = new LinkedHashSet<>(existing);
+        Set<Pair> blocking = new LinkedHashSet<>(reverseBlocking);
         int unknown = 0;
         int missing = 0;
         int already = 0;
@@ -394,14 +431,17 @@ public final class RelationSuggester {
                 missing++;
                 continue;
             }
-            // 이미 있는 쌍 (관계로 있거나, 앞서 제안됐거나, 이 답에서 앞서 받았다)을 방향만 뒤집은 것은 같은 쌍이다. 두 개체가
-            // 양 끝 어느 쪽에도 올 수 있을 때만 그렇다 (같은 유형끼리 잇는 관계).
-            boolean reversed = seen.contains(new Pair(target.entityId(), source.entityId()))
-                    && sourcesById.containsKey(target.entityId()) && targetsById.containsKey(source.entityId());
+            // 거꾸로를 막는 쌍 (관계로 있거나, 대기 중이거나 확인한 제안이거나, 이 답에서 앞서 받았다)을 방향만 뒤집은 것은 같은
+            // 쌍이다. 두 개체가 양 끝 어느 쪽에도 올 수 있을 때만 그렇다 (같은 유형끼리 잇는 관계). 물리친 제안은 거꾸로를 막지
+            // 않는다: 방향이 틀려 물리친 것일 수 있다.
+            Pair turned = new Pair(target.entityId(), source.entityId());
+            boolean reversed = (blocking.contains(turned)) && sourcesById.containsKey(target.entityId())
+                    && targetsById.containsKey(source.entityId());
             if (reversed || !seen.add(new Pair(source.entityId(), target.entityId()))) {
                 already++;
                 continue;
             }
+            blocking.add(new Pair(source.entityId(), target.entityId()));
             accepted.add(new Suggested(source.entityId(), target.entityId(), null, evidence, confidence));
         }
         return new Picked(accepted, unknown, missing, already, malformed);
@@ -519,7 +559,7 @@ public final class RelationSuggester {
         return Normalizer.normalize(text, Normalizer.Form.NFC);
     }
 
-    private static JsonNode pairsOf(String reply) {
+    private static JsonNode pairsOf(String reply, int maxPairs) {
         String text = reply == null ? "" : reply.strip();
         // 모델이 답을 ``` 의 울타리로 싸는 일이 흔하다: 뗀다.
         if (text.startsWith("```")) {
@@ -539,8 +579,8 @@ public final class RelationSuggester {
         if (root == null || !root.isObject() || !root.path("pairs").isArray()) {
             throw new UnreadableSuggestionException("모델의 답에 쌍의 목록 (pairs)이 없습니다");
         }
-        if (root.path("pairs").size() > MAX_PAIRS_PER_REPLY) {
-            throw new UnreadableSuggestionException("모델이 한 번의 답에 쌍을 한도 (" + MAX_PAIRS_PER_REPLY + "개)보다 많이 답했습니다");
+        if (root.path("pairs").size() > maxPairs) {
+            throw new UnreadableSuggestionException("모델이 한 번의 답에 쌍을 한도 (" + maxPairs + "개)보다 많이 답했습니다");
         }
         return root.path("pairs");
     }

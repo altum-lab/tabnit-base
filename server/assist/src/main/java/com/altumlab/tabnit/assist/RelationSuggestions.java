@@ -152,7 +152,18 @@ public class RelationSuggestions {
     }
 
     /**
-     * 그 Pack 의 제안. 넣은 차례다 (식별자의 순).
+     * 그 Pack 의 그 관계 유형에서 거꾸로를 막는 제안의 쌍 (출발, 도착): 대기 중이거나 확인한 것. <b>물리친 것은 들지 않는다</b>
+     * (방향이 틀려 물리친 쌍의 맞는 방향은 다시 제안될 수 있다). 넣은 차례다.
+     */
+    public Set<RelationSuggester.Pair> openPairs(String packId, String relationType) {
+        return new LinkedHashSet<>(jdbc.query("select source_entity_id, target_entity_id from relation_suggestion"
+                + " where pack_id = ? and relation_type = ? and status <> 'REJECTED' order by id",
+                (rs, row) -> new RelationSuggester.Pair(rs.getString(1), rs.getString(2)), packId, relationType));
+    }
+
+    /**
+     * 그 Pack 의 제안 모두. 넣은 차례다 (식별자의 순). <b>나누지 않고 모두 읽는다</b>: 답으로 내보내는 목록에는 아래의 나눠
+     * 읽는 것을 쓴다.
      *
      * @param status 이 상태의 것만. null 이면 모두
      */
@@ -163,6 +174,39 @@ public class RelationSuggestions {
         }
         return jdbc.query("select " + COLUMNS + " from relation_suggestion where pack_id = ? and status = ? order by id",
                 RelationSuggestions::read, packId, status.name());
+    }
+
+    /**
+     * 그 Pack 의 제안을 나눠 읽는다. 넣은 차례다 (식별자의 순).
+     *
+     * @param status 이 상태의 것만. null 이면 모두
+     * @param offset 건너뛸 수. 0 이상
+     * @param limit 읽을 수. 1 이상
+     * @throws IllegalArgumentException 건너뛸 수나 읽을 수가 틀렸을 때
+     */
+    public List<Suggestion> list(String packId, Status status, int offset, int limit) {
+        if (offset < 0 || limit < 1) {
+            throw new IllegalArgumentException("건너뛸 수는 0 이상, 읽을 수는 1 이상이어야 합니다: " + offset + ", " + limit);
+        }
+        if (status == null) {
+            return jdbc.query("select " + COLUMNS + " from relation_suggestion where pack_id = ? order by id limit ? offset ?",
+                    RelationSuggestions::read, packId, limit, offset);
+        }
+        return jdbc.query("select " + COLUMNS + " from relation_suggestion where pack_id = ? and status = ? order by id"
+                + " limit ? offset ?", RelationSuggestions::read, packId, status.name(), limit, offset);
+    }
+
+    /**
+     * 그 Pack 의 제안의 수.
+     *
+     * @param status 이 상태의 것만. null 이면 모두
+     */
+    public int count(String packId, Status status) {
+        Integer counted = status == null
+                ? jdbc.queryForObject("select count(*) from relation_suggestion where pack_id = ?", Integer.class, packId)
+                : jdbc.queryForObject("select count(*) from relation_suggestion where pack_id = ? and status = ?", Integer.class,
+                        packId, status.name());
+        return counted == null ? 0 : counted;
     }
 
     public Optional<Suggestion> find(long id) {

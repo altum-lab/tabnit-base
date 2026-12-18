@@ -50,7 +50,8 @@ const METHOD: Record<Link["method"], string> = {
 export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: string; asOf: string; canWrite: boolean }) {
   const [q, setQ] = useState("");
   const [sought, setSought] = useState("");
-  // 문서의 목록에서 보는 자리 (서버에 보내는 offset). 찾는 글자나 조회 시점이 바뀌면 처음으로 돌아간다.
+  // 문서의 목록에서 보는 자리 (서버에 보내는 offset). 찾는 글자가 바뀌면 처음으로 돌아간다. 조회 시점이나 Pack 이 바뀌면
+  // 이 칸을 처음부터 다시 그린다 (부르는 쪽이 key 로 정한다).
   const [offset, setOffset] = useState(0);
   // 후보가 여럿인 제안에서 고른 개체 (제안의 차례 → 개체의 식별자).
   const [chosen, setChosen] = useState<Record<number, string>>({});
@@ -96,11 +97,6 @@ export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: st
       current = false;
     };
   }, [packId, asOf, sought, offset]);
-
-  // 조회 시점이 바뀌면 목록의 처음부터 다시 본다.
-  useEffect(() => {
-    setOffset(0);
-  }, [asOf]);
 
   function search(event: FormEvent) {
     event.preventDefault();
@@ -192,6 +188,7 @@ export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: st
       }
       if (data) {
         setLinks({ kind: "loaded", links: data.links, revisionStatus: data.revisionStatus });
+        setChosen({});
         setOutcome({ kind: "done", message: describe(data) });
       } else {
         setOutcome({ kind: "failed", message: messageOf(error, response.status) });
@@ -213,8 +210,8 @@ export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: st
           revisionNo,
           proposalNo: link.proposalNo,
           decision,
-          // 후보가 여럿이던 제안을 확인할 때는 고른 개체를 함께 보낸다.
-          ...(decision === "CONFIRM" && link.candidates.length > 0 ? { entityId: chosen[link.proposalNo] } : {}),
+          // 서버가 개체를 정하지 못한 제안을 확인할 때는 고른 개체를 함께 보낸다.
+          ...(decision === "CONFIRM" && !link.entityId ? { entityId: pickedFor(link) } : {}),
         },
       });
       if (turn !== latest.current) {
@@ -223,6 +220,7 @@ export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: st
       if (data) {
         // 서버가 답한 그 개정의 연결 모두로 다시 보인다.
         setLinks({ kind: "loaded", links: data.links, revisionStatus: data.revisionStatus });
+        setChosen({});
         setOutcome({
           kind: "done",
           message:
@@ -239,6 +237,12 @@ export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: st
       }
     }
   }
+
+  // 그 제안에 고른 개체. 서버가 지금 준 후보 가운데 있을 때만 고른 것으로 본다 (앞의 목록에서 고른 것을 보내지 않는다).
+  const pickedFor = (link: Link): string => {
+    const value = chosen[link.proposalNo];
+    return value && link.candidates.includes(value) ? value : "";
+  };
 
   const busy = outcome.kind === "running";
   const editable = canWrite && links.kind === "loaded" && links.revisionStatus === "DRAFT";
@@ -258,9 +262,18 @@ export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: st
       </form>
       {documents.kind === "loading" && <p role="status">문서의 목록을 불러오는 중입니다…</p>}
       {documents.kind === "failed" && <p role="alert">{documents.message}</p>}
-      {documents.kind === "loaded" && documents.documents.length === 0 && (
+      {documents.kind === "loaded" && documents.documents.length === 0 && documents.offset === 0 && (
         <p data-testid="suggestion-documents-none">
           {sought ? "찾는 글자에 맞는 문서가 없습니다." : "이 Pack 에는 문서가 없습니다. 문서 화면에서 문서를 올리세요."}
+        </p>
+      )}
+      {documents.kind === "loaded" && documents.documents.length === 0 && documents.offset > 0 && (
+        // 보던 자리 뒤로 문서가 줄었다 (그 사이 목록이 바뀌었다): 없다고 말하지 않고 앞으로 돌아갈 길을 준다.
+        <p data-testid="suggestion-documents-past-end">
+          이 자리에는 문서가 없습니다 (문서 {documents.total}건).{" "}
+          <button type="button" disabled={busy} onClick={() => setOffset(Math.max(0, documents.offset - documents.limit))}>
+            이전 문서
+          </button>
         </p>
       )}
       {documents.kind === "loaded" && documents.documents.length > 0 && (
@@ -365,7 +378,7 @@ export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: st
                       {editable && link.status === "PROPOSED" ? (
                         <select
                           aria-label={`제안 ${link.proposalNo} 의 개체 고르기`}
-                          value={chosen[link.proposalNo] ?? ""}
+                          value={pickedFor(link)}
                           onChange={(event) => setChosen({ ...chosen, [link.proposalNo]: event.target.value })}
                           disabled={busy}
                         >
@@ -405,7 +418,7 @@ export function DocumentLinkSuggestions({ packId, asOf, canWrite }: { packId: st
                       <>
                         <button
                           type="button"
-                          disabled={busy || (link.candidates.length > 0 && !chosen[link.proposalNo])}
+                          disabled={busy || (!link.entityId && !pickedFor(link))}
                           onClick={() => void decide(link, "CONFIRM")}
                         >
                           확인

@@ -415,6 +415,31 @@ class RelationSuggesterTest {
     }
 
     @Test
+    void 거꾸로를_막는_쌍은_따로_받는다_물리친_쌍의_거꾸로는_받는다() {
+        List<RelationSuggester.Named> both = List.of(NARU, MARU);
+        String text = "나루 창고는 마루 창고 곁에 있다.";
+        String reversed = reply(textPair("p|나|B-8", "p|나|B-7", "나루 창고는 마루 창고 곁에 있다", "0.5"));
+        Set<RelationSuggester.Pair> known = Set.of(new RelationSuggester.Pair("p|나|B-7", "p|나|B-8"));
+
+        // 나루 → 마루가 앞서 제안됐다가 물리쳐졌다 (이미 있는 쌍이지만 거꾸로를 막지는 않는다): 마루 → 나루는 받는다.
+        RelationSuggester.Picked afterRejection = RelationSuggester.pickFromText(reversed, text, both, both, known, Set.of(),
+                RelationSuggester.MAX_PAIRS_PER_REPLY);
+        assertThat(afterRejection.accepted()).extracting(RelationSuggester.Suggested::readerId).containsExactly("p|나|B-8");
+        // 물리친 그 방향은 여전히 다시 받지 않는다.
+        assertThat(RelationSuggester.pickFromText(reply(textPair("p|나|B-7", "p|나|B-8", "나루 창고는 마루 창고 곁에 있다", "0.5")), text, both,
+                both, known, Set.of(), RelationSuggester.MAX_PAIRS_PER_REPLY).existing()).isEqualTo(1);
+        // 나루 → 마루가 이어져 있거나 확인을 기다리면 거꾸로를 막는다.
+        assertThat(RelationSuggester.pickFromText(reversed, text, both, both, known, known, RelationSuggester.MAX_PAIRS_PER_REPLY).existing())
+            .isEqualTo(1);
+        // 한 답에서 앞서 받은 쌍의 거꾸로는 늘 받지 않는다.
+        RelationSuggester.Picked twice = RelationSuggester.pickFromText(reply(textPair("p|나|B-7", "p|나|B-8", "나루 창고는 마루 창고 곁에 있다", "0.5"),
+                textPair("p|나|B-8", "p|나|B-7", "나루 창고는 마루 창고 곁에 있다", "0.5")), text, both, both, Set.of(), Set.of(),
+                RelationSuggester.MAX_PAIRS_PER_REPLY);
+        assertThat(twice.accepted()).hasSize(1);
+        assertThat(twice.existing()).isEqualTo(1);
+    }
+
+    @Test
     void 붙여_넣은_글의_물음은_글과_양_끝의_개체를_준_차례대로_담는다() {
         RelationSuggester.Sought sought = new RelationSuggester.Sought("함께한다", "함께 하는 곳", "가", "나");
         JsonNode question = JSON.readTree(RelationSuggester.questionFromText(sought, PASTED, SOURCES, NAMED));

@@ -85,6 +85,14 @@ services:
       TABNIT_ASSISTANT_ENABLED: ${TABNIT_ASSISTANT_ENABLED:-false}
       TABNIT_ASSISTANT_MAX_READS: ${TABNIT_ASSISTANT_MAX_READS:-8}
       TABNIT_ASSISTANT_TIMEOUT: ${TABNIT_ASSISTANT_TIMEOUT:-2m}
+      # 관계의 제안의 한도 (D2 AD-631): 한쪽 끝의 개체의 수, 모델에 한 번에 보내는 글, 청 하나가 보내는 글, 붙여 넣은 글,
+      # 모델의 답 하나의 쌍의 수. 모델이 한 번에 읽을 수 있는 글에 맞춘다. 쓰이는 것은 모델 자리를 켠 설치에서지만, 틀린 값
+      # (1 보다 작다, 청 하나의 한도가 한 번에 보내는 글이나 붙여 넣은 글의 한도보다 작다)은 꺼져 있어도 앱이 뜨지 않는다.
+      TABNIT_RELATION_SUGGESTIONS_MAX_ENTITIES_PER_END: ${TABNIT_RELATION_SUGGESTIONS_MAX_ENTITIES_PER_END:-500}
+      TABNIT_RELATION_SUGGESTIONS_CHUNK_CHARS: ${TABNIT_RELATION_SUGGESTIONS_CHUNK_CHARS:-12000}
+      TABNIT_RELATION_SUGGESTIONS_MAX_CHARS: ${TABNIT_RELATION_SUGGESTIONS_MAX_CHARS:-400000}
+      TABNIT_RELATION_SUGGESTIONS_PASTED_MAX_CHARS: ${TABNIT_RELATION_SUGGESTIONS_PASTED_MAX_CHARS:-20000}
+      TABNIT_RELATION_SUGGESTIONS_MAX_PAIRS_PER_REPLY: ${TABNIT_RELATION_SUGGESTIONS_MAX_PAIRS_PER_REPLY:-200}
     # HTTPS 로 여는 설정. install.sh 가 인증서의 종류에 맞춰 .env 에 적는다 (자체 서명 또는 받은 인증서).
     command: ${TABNIT_APP_ARGS:?HTTPS 의 설정이 없습니다. bash install.sh 로 설치하세요}
     ports:

@@ -494,7 +494,7 @@
       "expectLines": [
         {"fact": 0, "lines": [["(운영지침 G-03) —[지침적용]→", "(의료사업 P-03) (유효 2026-01-01 ~ 2026-03-01"]]}
       ],
-      "expectModel": {"calls": 2, "tools": ["search_entities", "get_entity_attributes", "get_relations", "get_relation_path", "get_impact_from_entity", "get_ontology"]},
+      "expectModel": {"calls": 2, "tools": ["search_entities", "get_entity_attributes", "get_relations", "get_relation_path", "get_impact_from_entity", "get_ontology", "search_manual"]},
       "sources": [
         "S-01.yaml Q-02: 2026-02-28 의 G-03 의 관계는 지침적용 하나 (P-03, 2026-01-01 ~ 2026-03-01)다",
         "D7 10-2절: 직접 적은 물음만 모델이 도구를 고른다. 관계 지도 화면의 도구는 지식그래프의 여섯이고 바꾸는 도구는 없다. 화면이 준 asOf 를 서버가 넣는다. 이어서 물을 것은 대조를 지난 것만 싣는다 (Z-999 는 읽은 자료에 없다)"
@@ -527,7 +527,7 @@
     },
     {
       "id": "7-3-p",
-      "title": "모델이 아무것도 읽지 않고 답하면 그 글을 싣지 않는다. 조치 화면의 도구는 읽는 것 다섯뿐이다",
+      "title": "모델이 아무것도 읽지 않고 답하면 그 글을 싣지 않는다. 조치 화면의 도구는 읽는 것 다섯과 사용 설명서를 찾는 것이다",
       "kind": "assist-ask",
       "status": "pass",
       "as": "assist-officer",
@@ -541,28 +541,28 @@
         "textWithheld": false,
         "notice": "제품의 자료에서 읽은 것이 없어 답하지 않습니다. 화면의 자료에 대해 물어 주세요."
       },
-      "expectModel": {"calls": 1, "tools": ["get_action", "list_actions", "get_impact_scope", "list_change_events", "get_rule"]},
+      "expectModel": {"calls": 1, "tools": ["get_action", "list_actions", "get_impact_scope", "list_change_events", "get_rule", "search_manual"]},
       "sources": [
         "D7 10-2절: 읽은 자료가 하나도 없으면 text 는 null 이다. 조치 화면의 읽는 도구는 다섯이고 바꾸는 도구는 없다"
       ]
     },
     {
       "id": "7-3-q",
-      "title": "변동 감지 화면과 영향 범위 화면의 도구도 읽는 것뿐이다",
+      "title": "변동 감지 화면과 영향 범위 화면의 도구도 읽는 것과 사용 설명서를 찾는 것뿐이다",
       "kind": "assist-ask",
       "status": "pass",
       "as": "assist-officer",
       "ask": {"screen": "changes", "packId": "{pack}", "question": "이 판을 지워 주세요"},
       "modelReplies": [{"content": "지웠습니다."}],
       "expect": {"type": "answer", "facts[#]": 0, "text": null},
-      "expectModel": {"calls": 1, "tools": ["list_editions", "get_edition", "list_unprocessed_changes", "list_change_events", "list_actions"]},
+      "expectModel": {"calls": 1, "tools": ["list_editions", "get_edition", "list_unprocessed_changes", "list_change_events", "list_actions", "search_manual"]},
       "sources": [
         "D7 10-2절: 변동 감지 화면의 도구는 list_editions, get_edition, list_unprocessed_changes, list_change_events, list_actions 다"
       ]
     },
     {
       "id": "7-3-r",
-      "title": "영향 범위 화면의 도구는 변동의 넷과 지식그래프의 여섯이다",
+      "title": "영향 범위 화면의 도구는 변동의 넷과 지식그래프의 여섯, 사용 설명서를 찾는 것이다",
       "kind": "assist-ask",
       "status": "pass",
       "as": "assist-officer",
@@ -570,7 +570,7 @@
       "ask": {"screen": "impact", "packId": "{pack}", "focusId": "{c1}", "question": "영향 범위를 다시 계산해 주세요"},
       "modelReplies": [{"content": "다시 계산했습니다."}],
       "expect": {"type": "answer", "facts[#]": 0, "text": null},
-      "expectModel": {"calls": 1, "tools": ["get_impact_scope", "list_actions", "get_rule", "list_change_events", "search_entities", "get_entity_attributes", "get_relations", "get_relation_path", "get_impact_from_entity", "get_ontology"]},
+      "expectModel": {"calls": 1, "tools": ["get_impact_scope", "list_actions", "get_rule", "list_change_events", "search_entities", "get_entity_attributes", "get_relations", "get_relation_path", "get_impact_from_entity", "get_ontology", "search_manual"]},
       "sources": [
         "D7 10-2절: 영향 범위 화면의 도구는 get_impact_scope, list_actions, get_rule, list_change_events 와 지식그래프의 여섯이다"
       ]
@@ -634,7 +634,7 @@
   "unwritten": [
     {
       "part": "Pack 의 용어와 정의, 사용 설명서를 읽어 답하기",
-      "reason": "아직 만들지 않았다 (카드 N-04 의 남은 조각). 지금은 조치, 관계 지도, 변동 감지, 영향 범위의 네 화면의 자료를 읽는다"
+      "reason": "만들었으나 (카드 N-04 의 조각들, D2 AD-630) 이 폴더에 확인이 아직 없다. 이 폴더가 보는 것은 조치, 관계 지도, 변동 감지, 영향 범위의 네 화면의 자료를 읽는 것이다"
     },
     {
       "part": "묻는 사람이 볼 수 없는 것",

@@ -190,6 +190,7 @@ public final class TextExtractor {
         Path temporary = Files.createTempFile("tabnit-document-", ".hwpx");
         try {
             Files.write(temporary, content);
+            refuseDeclarations(temporary);
             kr.dogfoot.hwpxlib.object.HWPXFile file = kr.dogfoot.hwpxlib.reader.HWPXReader.fromFile(temporary.toFile());
             String text = kr.dogfoot.hwpxlib.tool.textextractor.TextExtractor.extract(file,
                     // 문단의 머리 (번호와 글머리표)는 뽑지 않는다: 문단 모양을 적지 않은 문단에서 그 라이브러리가 실패한다.
@@ -200,6 +201,106 @@ public final class TextExtractor {
         finally {
             Files.deleteIfExists(temporary);
         }
+    }
+
+    /**
+     * hwpx (zip) 안의 XML 가운데 문서 유형의 선언 (DOCTYPE)이 든 것이 있으면 읽지 않는다 (카드 M-21).
+     *
+     * <p>그 라이브러리는 XML 을 막는 설정 없이 읽는다: 선언이 가리키는 밖의 개체 (서버의 파일, 내부의 주소)를 읽어 온다. 한글이
+     * 만든 hwpx 에는 선언이 없으므로, 선언이 있으면 원문 전체를 읽지 못한 것으로 한다. 항목마다 그 라이브러리가 쓰는 것과 같은
+     * 파서로 머리만 읽어 본다 (뿌리의 요소에서 멈춘다): 글자의 인코딩을 바꿔 적은 선언도 같은 눈으로 본다. 이 읽기는 밖의 것을
+     * 읽지 않게 막아 두었고, 선언을 만나면 그 자리에서 멈춘다. XML 이 아닌 항목 (그림 따위)은 읽히지 않으므로 넘긴다.
+     * 머리가 한도 ({@link #MAX_PROLOG_BYTES})를 넘게 긴 항목이 있어도 원문을 읽지 않는다 (그 뒤에 선언이 있는지 알 수 없다).
+     */
+    private static void refuseDeclarations(Path file) throws Exception {
+        javax.xml.parsers.SAXParserFactory factory = javax.xml.parsers.SAXParserFactory.newInstance();
+        factory.setNamespaceAware(true);
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
+            // 이름이 빗금으로 끝나는 항목 (폴더)도 본다: 그 라이브러리가 "이름"으로 찾으면 JDK 가 "이름/" 의 항목을 내준다.
+            for (java.util.zip.ZipEntry entry : java.util.Collections.list(zip.entries())) {
+                Prolog prolog = new Prolog();
+                javax.xml.parsers.SAXParser parser = factory.newSAXParser();
+                parser.getXMLReader().setProperty("http://xml.org/sax/properties/lexical-handler", prolog);
+                Bounded bounded = null;
+                try (java.io.InputStream in = zip.getInputStream(entry)) {
+                    bounded = new Bounded(in);
+                    parser.parse(bounded, prolog);
+                }
+                catch (org.xml.sax.SAXException | IOException e) {
+                    // 머리를 다 봤거나 (Prolog 가 멈췄다), XML 로 읽히지 않는 항목이다. 선언을 봤는지는 아래에서 가린다.
+                }
+                // 머리가 한도를 넘게 긴 항목은 그 뒤에 선언이 있는지 알 수 없다: 넘기지 않고 원문을 읽지 않는다.
+                if (prolog.declared || (bounded != null && bounded.exceeded)) {
+                    throw new DeclaresDoctype();
+                }
+            }
+        }
+    }
+
+    /** XML 의 머리를 본다: 문서 유형의 선언이 있는지 적고, 선언이나 뿌리의 요소를 만나면 멈춘다. */
+    private static final class Prolog extends org.xml.sax.ext.DefaultHandler2 {
+
+        private boolean declared;
+
+        @Override
+        public void startDTD(String name, String publicId, String systemId) throws org.xml.sax.SAXException {
+            this.declared = true;
+            throw new org.xml.sax.SAXException("DOCTYPE");
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String qName, org.xml.sax.Attributes attributes)
+                throws org.xml.sax.SAXException {
+            throw new org.xml.sax.SAXException("ROOT");
+        }
+    }
+
+    /** 머리를 읽어 볼 때 항목 하나에서 읽는 바이트의 한도. 한글이 만든 XML 의 머리 (선언과 뿌리의 요소의 시작)는 이보다 훨씬 짧다. */
+    static final int MAX_PROLOG_BYTES = 1 << 20;
+
+    /** 정한 한도까지만 읽히는 흐름. 넘으면 그렇다고 적고 읽기를 끊는다. */
+    private static final class Bounded extends java.io.FilterInputStream {
+
+        private long count;
+
+        private boolean exceeded;
+
+        Bounded(java.io.InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            int one = super.read();
+            if (one >= 0) {
+                counted(1);
+            }
+            return one;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int read = super.read(buffer, offset, length);
+            if (read > 0) {
+                counted(read);
+            }
+            return read;
+        }
+
+        private void counted(int read) throws IOException {
+            this.count += read;
+            if (this.count > MAX_PROLOG_BYTES) {
+                this.exceeded = true;
+                throw new IOException("PROLOG_TOO_LONG");
+            }
+        }
+    }
+
+    /** 원문 안의 XML 에 문서 유형의 선언이 있거나, 있는지 알 수 없다. 읽지 않는다. */
+    private static final class DeclaresDoctype extends RuntimeException {
     }
 
     /** 줄마다 문단인 글을 조각으로 나눈다. 자리는 문단의 차례다. */

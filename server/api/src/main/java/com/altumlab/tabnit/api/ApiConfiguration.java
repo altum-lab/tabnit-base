@@ -599,6 +599,20 @@ class ApiConfiguration implements WebMvcConfigurer {
 		return new DocumentSuggestionLimits(chunkChars, maxChars);
 	}
 
+	/** 관계의 제안에서 모델에 보내고 받는 것의 한도 (카드 N-06, D2 AD-631). */
+	@Bean
+	RelationSuggestionLimits relationSuggestionLimits(
+			@Value("${tabnit.relation-suggestions.max-entities-per-end:" + RelationSuggestionLimits.DEFAULT_MAX_ENTITIES_PER_END
+					+ "}") int maxEntitiesPerEnd,
+			@Value("${tabnit.relation-suggestions.chunk-chars:" + RelationSuggestionLimits.DEFAULT_CHUNK_CHARS + "}") int chunkChars,
+			@Value("${tabnit.relation-suggestions.max-chars:" + RelationSuggestionLimits.DEFAULT_MAX_CHARS + "}") int maxChars,
+			@Value("${tabnit.relation-suggestions.pasted-max-chars:" + RelationSuggestionLimits.DEFAULT_PASTED_MAX_CHARS
+					+ "}") int pastedMaxChars,
+			@Value("${tabnit.relation-suggestions.max-pairs-per-reply:" + RelationSuggestionLimits.DEFAULT_MAX_PAIRS_PER_REPLY
+					+ "}") int maxPairsPerReply) {
+		return new RelationSuggestionLimits(maxEntitiesPerEnd, chunkChars, maxChars, pastedMaxChars, maxPairsPerReply);
+	}
+
 	/** 문서 통합의 Pack 의 선언을 문서 모듈과 Pack 의 정의 사이에서 잇는다 (카드 M-05, D6 9-1절). */
 	@Bean
 	DocumentBindings documentBindings(DocumentIntegration integration, com.altumlab.tabnit.core.EntitySearchQuery entitySearchQuery,

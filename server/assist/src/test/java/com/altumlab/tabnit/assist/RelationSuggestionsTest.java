@@ -160,4 +160,66 @@ class RelationSuggestionsTest {
             .isInstanceOf(IllegalArgumentException.class);
         assertThat(suggestions.find(id).orElseThrow().status()).isEqualTo(RelationSuggestions.Status.PENDING);
     }
+
+    @Test
+    void 붙여_넣은_글에서_나온_제안은_근거의_개체와_속성_없이_구절만_남는다() {
+        int added = suggestions.add("rs-pasted", "함께한다", AS_OF,
+                List.of(new RelationSuggestions.New("s-1", "t-1", null, null, "s-1 은 t-1 과 함께 한다", new BigDecimal("0.5")), pair("s-1", "t-2")),
+                "m", "asker", AT);
+
+        List<RelationSuggestions.Suggestion> list = suggestions.list("rs-pasted", null);
+
+        assertThat(added).isEqualTo(2);
+        assertThat(list.get(0).evidenceEntityId()).isNull();
+        assertThat(list.get(0).evidenceAttribute()).isNull();
+        assertThat(list.get(0).evidence()).isEqualTo("s-1 은 t-1 과 함께 한다");
+        assertThat(list.get(1).evidenceEntityId()).isEqualTo("s-1");
+        // 근거의 개체와 속성은 둘 다 있거나 둘 다 없다.
+        assertThatThrownBy(() -> suggestions.add("rs-pasted", "함께한다", AS_OF,
+                List.of(new RelationSuggestions.New("s-2", "t-1", null, "메모", "근거", new BigDecimal("0.5"))), "m", "asker", AT))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> suggestions.add("rs-pasted", "함께한다", AS_OF,
+                List.of(new RelationSuggestions.New("s-2", "t-1", "s-2", null, "근거", new BigDecimal("0.5"))), "m", "asker", AT))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(suggestions.list("rs-pasted", null)).hasSize(2);
+        // 확인과 물리침은 같은 길이다.
+        assertThat(suggestions.decide(list.get(0).id(), RelationSuggestions.Status.CONFIRMED, "decider", AT.plusSeconds(60), null, "edition-3")
+            .evidenceEntityId()).isNull();
+    }
+
+    @Test
+    void 거꾸로를_막는_쌍에는_물리친_제안이_들지_않는다() {
+        suggestions.add("rs-open", "함께한다", AS_OF, List.of(pair("s-1", "t-1"), pair("s-1", "t-2"), pair("s-1", "t-3")), "m", "asker", AT);
+        List<RelationSuggestions.Suggestion> all = suggestions.list("rs-open", null);
+        suggestions.decide(all.get(0).id(), RelationSuggestions.Status.REJECTED, "decider", AT.plusSeconds(60), null, null);
+        suggestions.decide(all.get(1).id(), RelationSuggestions.Status.CONFIRMED, "decider", AT.plusSeconds(60), null, "edition-1");
+
+        // 대기인 것과 확인한 것만. 넣은 차례다.
+        assertThat(suggestions.openPairs("rs-open", "함께한다")).containsExactly(new RelationSuggester.Pair("s-1", "t-2"),
+                new RelationSuggester.Pair("s-1", "t-3"));
+        // 이미 제안된 쌍 (다시 넣지 않는 것)에는 물리친 것도 든다.
+        assertThat(suggestions.knownPairs("rs-open", "함께한다")).hasSize(3);
+        assertThat(suggestions.openPairs("rs-open", "맡긴다")).isEmpty();
+    }
+
+    @Test
+    void 제안을_넣은_차례대로_나눠_읽고_상태로_거른_수를_센다() {
+        suggestions.add("rs-pages", "함께한다", AS_OF, List.of(pair("s-1", "t-1"), pair("s-1", "t-2"), pair("s-1", "t-3")), "m", "asker", AT);
+        List<RelationSuggestions.Suggestion> all = suggestions.list("rs-pages", null);
+        suggestions.decide(all.get(0).id(), RelationSuggestions.Status.REJECTED, "decider", AT.plusSeconds(60), null, null);
+
+        assertThat(suggestions.count("rs-pages", null)).isEqualTo(3);
+        assertThat(suggestions.count("rs-pages", RelationSuggestions.Status.PENDING)).isEqualTo(2);
+        assertThat(suggestions.count("rs-none", null)).isZero();
+        assertThat(suggestions.list("rs-pages", null, 0, 2)).extracting(RelationSuggestions.Suggestion::id)
+            .containsExactly(all.get(0).id(), all.get(1).id());
+        assertThat(suggestions.list("rs-pages", null, 2, 2)).extracting(RelationSuggestions.Suggestion::id).containsExactly(all.get(2).id());
+        assertThat(suggestions.list("rs-pages", null, 3, 2)).isEmpty();
+        assertThat(suggestions.list("rs-pages", RelationSuggestions.Status.PENDING, 1, 5)).extracting(RelationSuggestions.Suggestion::id)
+            .containsExactly(all.get(2).id());
+        // 두 번 읽어도 같다. 틀린 값은 받지 않는다.
+        assertThat(suggestions.list("rs-pages", null, 0, 2)).isEqualTo(suggestions.list("rs-pages", null, 0, 2));
+        assertThatThrownBy(() -> suggestions.list("rs-pages", null, -1, 2)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> suggestions.list("rs-pages", null, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+    }
 }

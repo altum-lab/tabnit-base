@@ -21,6 +21,8 @@ WORKDIR /src/server
 COPY server/ ./
 # 앱에 싣는 제품의 API 규격과 화면마다 부르는 주소의 표 (api 의 빌드가 ../../docs/api 에서 읽는다. D2 AD-578).
 COPY docs/api/openapi.yaml docs/api/screen-usage.json /src/docs/api/
+# 앱에 싣는 사용 설명서 (api 의 빌드가 ../../docs/manual 에서 읽는다. AI 도우미가 이 글에서 찾아 답한다. D2 AD-630).
+COPY docs/manual/user-guide.md /src/docs/manual/
 RUN ./gradlew :api:bootJar --no-daemon -x test \
     && cp "$(ls api/build/libs/*.jar | grep -v -- '-plain\.jar$')" /app.jar
 
@@ -54,4 +56,6 @@ ENV TABNIT_WEB_DIR=/app/web \
     TABNIT_PACKS_DIR=/app/packs
 USER 10001
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+# XML 을 읽는 코드가 밖의 DTD 와 스키마 (와 밖의 개체)를 읽지 않게 한다 (카드 M-21): 올린 원문 안의 XML 이 서버의 파일이나
+# 내부의 주소를 가리켜도 읽지 않는다. 원문을 읽는 코드가 먼저 막고, 이 옵션은 그 뒤에 남는 둘째 길이다.
+ENTRYPOINT ["java", "-Djavax.xml.accessExternalDTD=", "-Djavax.xml.accessExternalSchema=", "-jar", "/app/app.jar"]

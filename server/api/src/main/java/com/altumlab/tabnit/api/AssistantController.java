@@ -78,6 +78,11 @@ class AssistantController {
 	 */
 	record Question(String screen, String packId, String asOf, String focusId, List<Said> history, String question,
 			String questionId) {
+
+		Question {
+			// 빈 Pack 은 없는 것이다. 수신함의 물음에는 Pack 이 없다 (알림은 여러 Pack 의 것이다).
+			packId = packId == null || packId.isBlank() ? null : packId;
+		}
 	}
 
 	/** 앞의 대화의 한 마디. role 은 user (사람)이거나 assistant (AI 도우미)다. */
@@ -134,6 +139,40 @@ class AssistantController {
 	/** 화면의 이름마다 정해진 물음들. */
 	private final Map<String, Map<String, Plan>> plans;
 
+	/** 운영 화면 다섯: 사용 설명서만 읽는다. Pack 을 고르지 않는다. */
+	static final List<String> MANUAL_ONLY = List.of("audit", "users", "sources", "mockMails", "backups");
+
+	/** 화면마다 "이 화면에서 무엇을 하나"에 사용 설명서에서 찾을 말. 적힌 차례다. */
+	private static final Map<String, String> USAGE_QUERIES = usageQueries();
+
+	private static Map<String, String> usageQueries() {
+		Map<String, String> queries = new LinkedHashMap<>();
+		queries.put("dashboard", "대시보드");
+		queries.put("changes", "변동 감지");
+		queries.put("impact", "영향 범위");
+		queries.put("actions", "조치");
+		queries.put("relations", "관계 지도");
+		queries.put("definition", "Pack 정의");
+		queries.put("glossary", "용어 사전");
+		queries.put("inbox", "수신함");
+		queries.put("workbench", "규칙을 화면에서 고쳐 배포한다");
+		queries.put("documents", "문서를 본다");
+		queries.put("audit", "감사 기록");
+		queries.put("users", "사용자를 관리한다");
+		queries.put("sources", "소스를 등록한다");
+		queries.put("mockMails", "모의 발송함");
+		queries.put("backups", "백업하고 복원한다");
+		return java.util.Collections.unmodifiableMap(queries);
+	}
+
+	/** 한 번에 주는 사용 설명서의 절의 수와, 절 하나의 글의 한도 (글자). */
+	private static final int MANUAL_SECTIONS = 3;
+
+	private static final int MANUAL_SECTION_CHARS = 4000;
+
+	/** 앱에 실은 사용 설명서. */
+	private final com.altumlab.tabnit.assist.Manual manual;
+
 	/** 답의 기준 (Pack 의 버전)을 읽는다. */
 	private final PacksController packs;
 
@@ -146,11 +185,27 @@ class AssistantController {
 	/** 열어 둔 조치가 어느 Pack 의 것인지 본다. */
 	private final com.altumlab.tabnit.rules.ActionRecords actionRecords;
 
+	/** 수신함의 조회. 화면이 부르는 것과 같은 코드다: 묻는 사람의 알림만 답한다. */
+	@org.springframework.beans.factory.annotation.Autowired
+	private NotificationsController notifications;
+
+	/** 알림 하나를 번호로 찾을 때 수신함에서 훑는 알림의 수의 한도 (최근 것부터). */
+	static final int NOTIFICATION_SCAN = 1000;
+
+	/** 문서 통합이 켜져 있는가 (문서 화면은 켠 설치에만 있다). */
+	private final DocumentIntegration integration;
+
+	/** 열어 둔 문서가 어느 Pack 의 것인지 본다. */
+	private final DocumentsController documents;
+
 	AssistantController(AssistantSlot slot, ObjectMapper json, Clock clock, ActionsController actions, ActionDecisionsController decisions,
 			ChangeEventsController changes, PacksController packs, com.altumlab.tabnit.rules.ActionRecords actionRecords,
 			EntitiesController entities, AttributeValuesController attributeValues, RelationsController relations,
 			RelationPathController relationPath, ImpactController impact, com.altumlab.tabnit.core.EntityQuery entityQuery,
-			EditionsController editions, UnprocessedChangesController unprocessed) {
+			EditionsController editions, UnprocessedChangesController unprocessed, RuleDraftsController drafts,
+			DocumentsController documents, DocumentIntegration integration) {
+		this.documents = documents;
+		this.integration = integration;
 		this.entityQuery = entityQuery;
 		this.actions = actions;
 		this.actionRecords = actionRecords;
@@ -252,6 +307,20 @@ class AssistantController {
 				named(actionTools, "get_rule"), named(actionTools, "list_change_events")));
 		impactTools.addAll(graphTools);
 		byScreen.put("impact", List.copyOf(impactTools));
+		// 수신함 화면: 묻는 사람의 알림, 그 알림이 가리키는 조치 (와 그 규칙)나 판. Pack 을 고르지 않는다: 알림마다 그 Pack 이 있다.
+		byScreen.put("inbox", List.of(
+				new Tool(new AssistModel.ToolSpec("list_notifications", "묻는 사람의 수신함의 알림의 목록. 가장 최근 것부터다 (순서는 서버가 정한"
+						+ " 것이다). unread 가 안 읽은 알림의 수, total 이 거른 전체의 수다. 알림마다 무엇을 알리는가 (kind), 제목, 본문, 누가 했는가,"
+						+ " 어느 Pack 의 어느 조치 (actionId)나 판 (editionId)인가가 있다.",
+						ordered("unreadOnly", "true 면 안 읽은 것만", "offset", paging, "limit", limit), List.of()), "알림의 목록을 읽는 중",
+						"notifications", null, a -> this.notifications.list(a.get("unreadOnly"), a.get("offset"), a.get("limit"),
+								org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication()),
+						AssistantController::notificationsCard),
+				new Tool(new AssistModel.ToolSpec("get_notification", "묻는 사람의 알림 하나: 무엇을 알리는가, 제목, 본문, 누가 언제 했는가, 어느 Pack 의"
+						+ " 어느 조치나 판인가.", ordered("notificationId", "알림의 번호"), List.of("notificationId")), "알림을 읽는 중",
+						"notification", "notificationId", a -> notification(a.get("notificationId")), AssistantController::notificationCard),
+				named(actionTools, "get_action"), named(actionTools, "get_rule"), named(changeTools, "get_edition"),
+				named(actionTools, "list_actions")));
 		// Pack 정의 화면과 용어 사전 화면: Pack 의 정의 (온톨로지, 규칙, 입력 자료)를 읽는다.
 		List<Tool> packTools = List.of(named(graphTools, "get_ontology"),
 				new Tool(new AssistModel.ToolSpec("list_rules", "Pack 의 규칙의 목록: 번호, 이름, 켜져 있는가, 우선순위, 기한 (일), 누구에게, 할 일."
@@ -277,6 +346,84 @@ class AssistantController {
 						}, AssistantController::inputSourcesCard));
 		byScreen.put("definition", packTools);
 		byScreen.put("glossary", packTools);
+		// 규칙 워크벤치 화면: 고치려고 연 규칙 (작업 사본이 있으면 작업 사본의 것), 작업 사본의 상태와 검토, 규칙의 목록, 그 규칙의 조치.
+		// 사전 점검은 읽지 않는다: 검증 질문을 돌리고 저장된 변동을 다시 평가하는 일이라 사람이 화면의 단추로 돌린다.
+		List<Tool> workbenchTools = List.of(
+				new Tool(new AssistModel.ToolSpec("get_workbench_rule", "규칙 워크벤치에서 보는 규칙 하나: 작업 사본이 있으면 작업 사본의 것 (적재된"
+						+ " 것과 견준 상태 SAME, CHANGED, ADDED 가 붙는다), 없으면 적재된 Pack 의 것. 언제 (변동의 종류, 조건) 누구에게 무엇을 만드는가.",
+						ordered("packId", "Pack 의 식별자", "ruleNo", "규칙의 번호"), List.of("packId", "ruleNo")), "규칙을 읽는 중", "workbenchRule",
+						"ruleNo", a -> {
+							RuleDraftsController.State state = drafts.get(a.get("packId"), asking());
+							Map<String, Object> found = new LinkedHashMap<>();
+							found.put("packId", state.packId());
+							found.put("packVersion", state.packVersion());
+							if (state.draft() == null) {
+								found.put("source", RULE_LOADED);
+								found.put("rule", named(actionTools, "get_rule").call().apply(a));
+								return found;
+							}
+							RuleDraftsController.DraftRule drafted = state.draft().rules().stream()
+								.filter(one -> one.rule().ruleNo().equals(a.get("ruleNo"))).findFirst()
+								.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "RULE_NOT_FOUND", "ruleNo",
+										"그 번호의 규칙이 작업 사본에 없습니다 (아직 저장하지 않았거나 작업 사본에서 뺀 규칙입니다)."));
+							found.put("source", RULE_DRAFTED);
+							found.put("state", drafted.state());
+							found.put("rule", drafted.rule());
+							return found;
+						}, AssistantController::workbenchRuleCard),
+				new Tool(new AssistModel.ToolSpec("get_rule_draft", "Pack 의 규칙의 작업 사본: 상태 (DRAFT 초안, REVIEW 검토를 기다림, APPROVED 승인됨,"
+						+ " SHADOW 섀도, REJECTED 반려됨), 누가 만들고 검토를 청했는가와 청한 말, 누가 판정했는가와 그 의견, 규칙마다 적재된 것과 견준"
+						+ " 상태, 뺀 규칙, 고친 것의 차례. 작업 사본이 없으면 없다고 답한다.", ordered("packId", "Pack 의 식별자"), List.of("packId")),
+						"작업 사본을 읽는 중", "ruleDraft", null, a -> drafts.get(a.get("packId"), asking()), AssistantController::ruleDraftCard),
+				named(packTools, "list_rules"), named(actionTools, "list_actions"));
+		byScreen.put("workbench", workbenchTools);
+		// 문서 화면 (문서 통합을 켠 설치): 문서의 목록, 문서 하나 (개정, 연결, 낡은 근거), 개정의 조각, 글자로 찾기. 뜻으로 찾기는 쓰지
+		// 않는다 (물음의 글이 임베딩의 모델로 나간다).
+		List<Tool> documentTools = List.of(
+				new Tool(new AssistModel.ToolSpec("list_documents", "Pack 의 문서의 목록 (조회 시점으로 본 것): 유형, 번호, 제목, 유효한 개정, 연결의 수,"
+						+ " 낡았는가. total 이 거른 전체의 수다.",
+						ordered("packId", "Pack 의 식별자", "q", "번호나 제목에서 찾을 글자", "documentType", "문서의 유형으로 거른다", "stale",
+								"true 면 낡은 문서만, false 면 낡지 않은 문서만", "asOf", asOf, "offset", paging, "limit", limit),
+						List.of("packId")), "문서의 목록을 읽는 중", "documents", null,
+						a -> documents.list(a.get("packId"), a.get("asOf"), a.get("documentType"), a.get("q"), a.get("stale"), a.get("offset"),
+								a.get("limit")), AssistantController::documentsCard),
+				new Tool(new AssistModel.ToolSpec("get_document", "문서 하나 (조회 시점으로 본 것): 개정들, 유효한 개정, 그 개정이 가리키는 개체 (연결)와"
+						+ " 근거의 글, 낡았는가와 그 근거 (가리키는 개체의 무엇이 언제 바뀌었는가).",
+						ordered("documentId", "문서의 식별자", "asOf", asOf), List.of("documentId")), "문서를 읽는 중", "document", "documentId",
+						a -> documents.get(a.get("documentId"), a.get("asOf")), AssistantController::documentCard),
+				new Tool(new AssistModel.ToolSpec("list_document_fragments", "문서의 개정 하나의 조각 (본문의 글)을 차례대로. total 이 전체의 수다.",
+						ordered("documentId", "문서의 식별자", "revisionNo", "개정 번호", "offset", paging, "limit", limit),
+						List.of("documentId", "revisionNo")), "문서의 조각을 읽는 중", "documentFragments", "documentId",
+						a -> documents.fragments(a.get("documentId"), a.get("revisionNo"), a.get("offset"), a.get("limit")),
+						AssistantController::fragmentsCard),
+				new Tool(new AssistModel.ToolSpec("search_documents", "Pack 의 문서의 글에서 글자로 찾는다 (조회 시점에 유효한 개정의 조각): 어느 문서의"
+						+ " 어느 조각에 있는가와 맞은 곳의 앞뒤 글. total 이 전체의 수다.",
+						ordered("packId", "Pack 의 식별자", "q", "찾을 글자 (적힌 그대로 찾는다)", "documentType", "문서의 유형으로 거른다", "asOf", asOf,
+								"offset", paging, "limit", limit),
+						List.of("packId", "q")), "문서에서 찾는 중", "documentSearch", null,
+						a -> documents.search(a.get("packId"), a.get("q"), a.get("asOf"), a.get("documentType"), a.get("offset"), a.get("limit"),
+								"text"), AssistantController::documentSearchCard));
+		byScreen.put("documents", documentTools);
+		// 사용 설명서 (D2 AD-630): 화면의 쓰는 법과 제품의 용어를 설명서의 절에서 찾는다. 데이터베이스의 자료가 아니라 글이다.
+		this.manual = loadManual();
+		Tool manualTool = new Tool(new AssistModel.ToolSpec("search_manual", "제품의 사용 설명서에서 찾는다: 화면의 쓰는 법, 단추와 칸의 뜻, 제품의"
+				+ " 용어 (판, 변동, 영향 범위, 조치, 조회 시점). 찾을 말이 든 절을 설명서에 적힌 글 그대로 준다.",
+				ordered("q", "찾을 말 (화면의 이름이나 용어. 빈칸으로 여럿을 적을 수 있다)"), List.of("q")), "사용 설명서를 찾는 중", "manual",
+				null, a -> manualFound(a.get("q")), AssistantController::manualCard);
+		// 대시보드: 처리되지 않은 변동, 조치, 판, 변동 이벤트를 읽는다.
+		byScreen.put("dashboard", List.of(named(changeTools, "list_unprocessed_changes"), named(actionTools, "list_actions"),
+				named(changeTools, "list_editions"), named(actionTools, "list_change_events")));
+		// 운영 화면 다섯: 쓰는 법과 오류의 뜻만 답한다. 그 화면의 자료 (감사 기록의 줄, 사용자, 소스의 접속 정보, 발송함, 백업)를
+		// 읽는 도구를 두지 않는다: 모델에 보내지 않는다 (D2 AD-618).
+		for (String screen : MANUAL_ONLY) {
+			byScreen.put(screen, List.of());
+		}
+		// 모든 화면에서 사용 설명서를 찾을 수 있다.
+		byScreen.replaceAll((screen, offered) -> {
+			List<Tool> withManual = new ArrayList<>(offered);
+			withManual.add(manualTool);
+			return List.copyOf(withManual);
+		});
 		this.tools = Map.copyOf(byScreen);
 		this.packs = packs;
 		// 정해진 물음마다 읽을 것과 차례. 모델이 고르지 않는다: 같은 물음이면 늘 같은 것을 읽는다.
@@ -336,6 +483,13 @@ class AssistantController {
 		impactPlans.put("impact.actions", new Plan(true, (asked, loginId, read) -> read.apply("list_actions",
 				ordered("packId", asked.packId(), "changeEventId", asked.focusId(), "limit", "20"))));
 		allPlans.put("impact", java.util.Collections.unmodifiableMap(impactPlans));
+		// 수신함 화면: 열어 둔 것은 내용을 연 알림이다. 알림이 가리키는 것 (조치나 판)을 그 알림에 적힌 식별자로 읽는다.
+		Map<String, Plan> inboxPlans = new LinkedHashMap<>();
+		inboxPlans.put("inbox.unread", new Plan(false,
+				(asked, loginId, read) -> read.apply("list_notifications", ordered("unreadOnly", "true", "limit", "20"))));
+		inboxPlans.put("inbox.why", new Plan(true, (asked, loginId, read) -> notified(asked, read, false)));
+		inboxPlans.put("inbox.todo", new Plan(true, (asked, loginId, read) -> notified(asked, read, true)));
+		allPlans.put("inbox", java.util.Collections.unmodifiableMap(inboxPlans));
 		// Pack 정의 화면과 용어 사전 화면: 열어 둔 것이 없다. 고른 Pack 의 정의를 읽는다.
 		Map<String, Plan> definitionPlans = new LinkedHashMap<>();
 		definitionPlans.put("definition.overview", new Plan(false, (asked, loginId, read) -> {
@@ -353,7 +507,51 @@ class AssistantController {
 				new Plan(false, (asked, loginId, read) -> read.apply("get_ontology", ordered("packId", asked.packId()))));
 		glossaryPlans.put("glossary.rules",
 				new Plan(false, (asked, loginId, read) -> read.apply("list_rules", ordered("packId", asked.packId()))));
+		// 용어 사전: 제품의 용어는 사용 설명서에서 찾는다.
+		glossaryPlans.put("glossary.product", new Plan(false,
+				(asked, loginId, read) -> read.apply("search_manual", ordered("q", "조회 시점 판 변동 영향 범위 조치"))));
 		allPlans.put("glossary", java.util.Collections.unmodifiableMap(glossaryPlans));
+		// 규칙 워크벤치 화면: 열어 둔 것은 고치려고 연 규칙 (규칙의 번호)이다. 검토의 물음은 열어 둔 것이 없어도 답한다.
+		Map<String, Plan> workbenchPlans = new LinkedHashMap<>();
+		workbenchPlans.put("workbench.rule", new Plan(true, (asked, loginId, read) -> read.apply("get_workbench_rule",
+				ordered("packId", asked.packId(), "ruleNo", asked.focusId()))));
+		workbenchPlans.put("workbench.actions", new Plan(true, (asked, loginId, read) -> read.apply("list_actions",
+				ordered("packId", asked.packId(), "ruleNo", asked.focusId(), "limit", "20"))));
+		workbenchPlans.put("workbench.review",
+				new Plan(false, (asked, loginId, read) -> read.apply("get_rule_draft", ordered("packId", asked.packId()))));
+		allPlans.put("workbench", java.util.Collections.unmodifiableMap(workbenchPlans));
+		// 문서 화면: 열어 둔 것은 문서다. 조회 시점은 화면이 준 것을 쓴다.
+		Map<String, Plan> documentPlans = new LinkedHashMap<>();
+		documentPlans.put("documents.about", new Plan(true, (asked, loginId, read) -> {
+			JsonNode document = read.apply("get_document", dated(asked, null, "documentId", asked.focusId()));
+			// 조회 시점에 유효한 개정이 있으면 그 개정의 조각의 앞부분을 읽는다. 없으면 문서까지만 읽는다.
+			if (document != null && document.path("document").path("effectiveRevision").path("revisionNo").isString()) {
+				read.apply("list_document_fragments", ordered("documentId", asked.focusId(), "revisionNo",
+						document.path("document").path("effectiveRevision").path("revisionNo").asString(), "limit", "10"));
+			}
+		}));
+		documentPlans.put("documents.stale",
+				new Plan(true, (asked, loginId, read) -> read.apply("get_document", dated(asked, null, "documentId", asked.focusId()))));
+		documentPlans.put("documents.revisions",
+				new Plan(true, (asked, loginId, read) -> read.apply("get_document", dated(asked, null, "documentId", asked.focusId()))));
+		allPlans.put("documents", java.util.Collections.unmodifiableMap(documentPlans));
+		Map<String, Plan> dashboardPlans = new LinkedHashMap<>();
+		dashboardPlans.put("dashboard.first", new Plan(false, (asked, loginId, read) -> {
+			read.apply("list_unprocessed_changes", ordered("packId", asked.packId()));
+			read.apply("list_actions", ordered("packId", asked.packId(), "assignee", loginId, "limit", "20"));
+		}));
+		dashboardPlans.put("dashboard.recent",
+				new Plan(false, (asked, loginId, read) -> read.apply("list_editions", ordered("packId", asked.packId(), "limit", "5"))));
+		allPlans.put("dashboard", dashboardPlans);
+		for (String screen : MANUAL_ONLY) {
+			allPlans.put(screen, new LinkedHashMap<>());
+		}
+		// 모든 화면: 이 화면에서 무엇을 하나. 그 화면의 이름으로 사용 설명서를 찾는다.
+		USAGE_QUERIES.forEach((screen, query) -> {
+			Map<String, Plan> ofScreen = new LinkedHashMap<>(allPlans.get(screen));
+			ofScreen.put(screen + ".usage", new Plan(false, (asked, loginId, read) -> read.apply("search_manual", ordered("q", query))));
+			allPlans.put(screen, java.util.Collections.unmodifiableMap(ofScreen));
+		});
 		this.plans = java.util.Collections.unmodifiableMap(allPlans);
 		Map<String, String> described = new LinkedHashMap<>(Map.of("changes", "변동 감지 화면: 입력 자료의 새 판을 올리고, 지난 판과 그 판에서 바뀐 항목 (변동), 처리되지 않은 변동을 보는"
 				+ " 화면이다.", "impact", "영향 범위 화면: 변동 이벤트 하나의 영향 범위 (엔진이 관계를 따라 계산한 영향 대상과 그 경로)를 보는 화면이다."
@@ -361,12 +559,95 @@ class AssistantController {
 				+ " 사이의 경로를 찾는 화면이다. 열어 둔 것은 가운데 개체다.", "actions", "조치 화면: 변동에서 규칙이 만든 조치 (해야 할 일)의 목록과, 조치 하나의 근거와 이력을 보고 확정, 완료, 반려를 하는"
 				+ " 화면이다."));
 		described.put("definition", "Pack 정의 화면: 적재된 Pack 의 정의 (유형, 관계 유형, 속성, 입력 자료와 그 매핑, 규칙)를 보는 화면이다.");
+		described.put("inbox", "수신함 화면: 묻는 사람이 받은 알림 (조치의 배정과 상태의 바뀜, 판에서 감지된 변동)을 보고 읽음으로 표시하는 화면이다."
+				+ " 이 화면은 Pack 을 고르지 않는다 (아래의 Pack 의 식별자는 없다): 알림마다 그 Pack 의 식별자가 적혀 있고, 조치나 규칙을 읽을 때는"
+				+ " 그것을 쓴다. 열어 둔 것은 알림의 번호다.");
 		described.put("glossary", "용어 사전 화면: Pack 이 정의한 유형, 관계 유형, 속성의 이름표와 뜻을 찾아보는 화면이다.");
+		described.put("workbench", "규칙 워크벤치 화면: Pack 의 규칙을 작업 사본에서 고치고, 검토를 청하고, 쓴 사람이 아닌 사람이 승인하면 사전 점검을 거쳐"
+				+ " 배포하는 화면이다. 열어 둔 것은 고치려고 연 규칙 (규칙의 번호)이다.");
+		described.put("documents", "문서 화면: Pack 의 문서와 그 개정, 개정이 가리키는 개체 (연결), 낡은 문서를 보고 문서의 글에서 찾는 화면이다."
+				+ " 열어 둔 것은 문서다.");
+		described.put("dashboard", "대시보드 화면: 고른 Pack 의 변동, 영향, 조치의 지금 상태를 한눈에 보는 첫 화면이다.");
+		described.put("audit", "감사 기록 화면: 누가 언제 무엇을 조회하고 바꿨는지를 보는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put("users", "사용자 화면: 사용자와 역할을 관리하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put("sources", "소스 화면: 밖의 시스템에서 읽어 올 소스를 등록하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put("mockMails", "모의 발송함 화면: 보낸 것으로 적은 알림의 메일을 보는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put("backups", "백업 화면: 백업을 뜨고 복원하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
 		this.screens = Map.copyOf(described);
+	}
+
+	/** 앱에 실은 사용 설명서를 읽는다 (빌드가 docs/manual/user-guide.md 를 넣는다). 없으면 앱이 뜨지 않는다. */
+	private static com.altumlab.tabnit.assist.Manual loadManual() {
+		try (java.io.InputStream in = AssistantController.class.getResourceAsStream("/manual/user-guide.md")) {
+			if (in == null) {
+				throw new IllegalStateException("앱에 사용 설명서 (manual/user-guide.md)가 실려 있지 않습니다. 빌드를 확인하세요.");
+			}
+			return new com.altumlab.tabnit.assist.Manual(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException("앱에 실은 사용 설명서를 읽지 못했습니다.", e);
+		}
+	}
+
+	/** 사용 설명서에서 찾은 절. 설명서에 적힌 글 그대로이고, 긴 절은 한도에서 자르고 그렇다고 적는다. */
+	private Map<String, Object> manualFound(String query) {
+		List<Map<String, Object>> sections = new ArrayList<>();
+		for (com.altumlab.tabnit.assist.Manual.Section section : this.manual.search(query, MANUAL_SECTIONS)) {
+			Map<String, Object> one = new LinkedHashMap<>();
+			one.put("no", section.no());
+			one.put("title", section.title());
+			String text = section.text();
+			boolean cut = text.codePointCount(0, text.length()) > MANUAL_SECTION_CHARS;
+			one.put("text", cut ? text.substring(0, text.offsetByCodePoints(0, MANUAL_SECTION_CHARS)) : text);
+			one.put("cut", cut);
+			sections.add(one);
+		}
+		if (sections.isEmpty()) {
+			throw new ApiProblemException(HttpStatus.NOT_FOUND, "MANUAL_NOT_FOUND", "q", "사용 설명서에 그 말이 든 절이 없습니다.");
+		}
+		Map<String, Object> found = new LinkedHashMap<>();
+		found.put("q", query);
+		found.put("sections", sections);
+		return found;
+	}
+
+	private static Void manualCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "사용 설명서 (설명서에 적힌 글 그대로)");
+		field(fact, "찾은 말", data.path("q"));
+		for (JsonNode section : data.path("sections")) {
+			line(fact, "【" + section.path("title").asString("") + "】");
+			for (String text : section.path("text").asString("").split("\n")) {
+				if (!text.isBlank()) {
+					line(fact, text.strip());
+				}
+			}
+			if (section.path("cut").asBoolean(false)) {
+				line(fact, "(절이 길어 여기까지만 실었습니다.)");
+			}
+		}
+		return null;
 	}
 
 	private static Tool named(List<Tool> tools, String name) {
 		return tools.stream().filter(tool -> tool.spec().name().equals(name)).findFirst().orElseThrow();
+	}
+
+	/** 규칙 워크벤치에서 보는 규칙이 어디의 것인가. 자료에 이 글 그대로 싣는다. */
+	static final String RULE_DRAFTED = "작업 사본";
+
+	static final String RULE_LOADED = "적재된 Pack";
+
+	/** 묻는 사람. 작업 사본의 조회가 로그인한 사람인지를 본다 (토큰으로는 읽지 못한다). */
+	private static Authentication asking() {
+		return org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+	}
+
+	/** 묻는 사람이 그 권한을 가졌는가: 그 권한을 가진 역할이거나 (사람), 그 권한의 이름이다 (토큰. D2 AD-488). */
+	private static boolean holds(Authentication authentication, com.altumlab.tabnit.common.Permission permission) {
+		java.util.Set<String> names = new java.util.HashSet<>();
+		names.add(SecurityConfiguration.PERMISSION_PREFIX + permission.name());
+		com.altumlab.tabnit.common.Role.holding(permission).forEach(role -> names.add(SessionController.ROLE_PREFIX + role.name()));
+		return authentication.getAuthorities().stream().anyMatch(granted -> names.contains(granted.getAuthority()));
 	}
 
 	/**
@@ -426,8 +707,22 @@ class AssistantController {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
 					"열어 둔 개체가 없거나 이 Pack 의 것이 아닙니다. 화면에서 개체를 다시 열고 물어 주세요.");
 		}
+		// 규칙 워크벤치 화면은 Pack 관리 권한이 있는 사람만 본다: 그 화면을 볼 수 없는 사람에게는 그 화면의 물음에 답하지 않는다.
+		if ("workbench".equals(asked.screen()) && !holds(authentication, com.altumlab.tabnit.common.Permission.PACK_MANAGE)) {
+			throw new ApiProblemException(HttpStatus.FORBIDDEN, "FORBIDDEN", null,
+					"규칙 워크벤치 화면의 물음은 Pack 관리 권한이 있는 사람만 할 수 있습니다. 필요하면 관리자에게 요청하세요.");
+		}
+		if ("documents".equals(asked.screen())) {
+			// 문서 통합이 꺼져 있으면 (기본) 문서 화면이 없다: 404 로 끝난다.
+			this.integration.required();
+			if (asked.focusId() != null && !asked.packId().equals(packOfDocument(asked.focusId(), asked.asOf()))) {
+				throw new ApiProblemException(HttpStatus.BAD_REQUEST, "ASSISTANT_FOCUS_MISMATCH", "focusId",
+						"열어 둔 문서가 없거나 이 Pack 의 것이 아닙니다. 화면에서 문서를 다시 열고 물어 주세요.");
+			}
+		}
 		// 답의 기준: Pack 의 버전. 없는 Pack 이면 여기서 404 로 끝난다 (묻기 전이다).
-		String packVersion = AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
+		String packVersion = asked.packId() == null ? null
+				: AuditTrail.keeping(() -> this.packs.definition(asked.packId()).packVersion());
 		AuditTrail.detail("screen", asked.screen());
 		AuditTrail.detail("mode", plan == null ? "free" : asked.questionId());
 		AuditTrail.target("packId", asked.packId());
@@ -552,6 +847,15 @@ class AssistantController {
 			}
 			String pack = one.arguments().get("packId");
 			fact.put("packId", pack == null ? asked.packId() : pack);
+			if (pack == null && asked.packId() == null && one.data() != null) {
+				// Pack 없이 물은 화면 (수신함)에서 모델이 고른 조회: 읽은 답에 적힌 Pack, 조치 하나면 그 조치의 Pack 을 싣는다.
+				String read = one.data().path("packId").isString() ? one.data().path("packId").asString()
+						: "action".equals(tool.kind()) && id != null
+								? this.actionRecords.find(id).map(com.altumlab.tabnit.rules.Action::packId).orElse(null) : null;
+				if (read != null) {
+					fact.put("packId", read);
+				}
+			}
 			fact.put("refused", one.data() == null);
 			fact.put("title", tool.reading().replace("를 읽는 중", "").replace("을 읽는 중", ""));
 			fact.putArray("fields");
@@ -560,6 +864,7 @@ class AssistantController {
 				tool.card().apply(one.data(), fact);
 			}
 		}
+		// 운영 화면의 물음에는 Pack 이 없다: 기준의 Pack 과 버전이 null 이다 (읽은 것은 사용 설명서뿐이다).
 		ObjectNode basisNode = last.putObject("basis").put("packId", asked.packId()).put("packVersion", packVersion);
 		// 조회 시점: 화면이 준 것. 주지 않았으면 조회가 답한 날 (읽은 것 가운데 처음의 것).
 		String answeredAsOf = asked.asOf() != null ? asked.asOf()
@@ -941,6 +1246,95 @@ class AssistantController {
 		return null;
 	}
 
+	/**
+	 * 묻는 사람의 알림 하나를 번호로 찾는다. 알림 하나를 읽는 조회가 없어, 화면이 부르는 수신함의 조회를 최근 것부터 한도까지 훑는다:
+	 * 남의 알림은 그 조회가 주지 않는다.
+	 *
+	 * @throws ApiProblemException 번호가 틀렸거나, 그 사람의 수신함의 최근 {@value #NOTIFICATION_SCAN} 개 안에 없을 때 (404)
+	 */
+	private NotificationsController.Item notification(String id) {
+		Authentication who = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+		for (int offset = 0; id != null && id.matches("[0-9]{1,18}") && offset < NOTIFICATION_SCAN; offset += PageRequest.MAX_LIMIT) {
+			NotificationsController.ListResponse page = this.notifications.list(null, String.valueOf(offset),
+					String.valueOf(PageRequest.MAX_LIMIT), who);
+			for (NotificationsController.Item item : page.notifications()) {
+				if (item.id() == Long.parseLong(id)) {
+					return item;
+				}
+			}
+			if (page.notifications().isEmpty() || offset + page.notifications().size() >= page.total()) {
+				break;
+			}
+		}
+		throw new ApiProblemException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "notificationId",
+				"그 번호의 알림이 수신함의 최근 " + NOTIFICATION_SCAN + "개 안에 없습니다. 수신함 화면에서 알림의 내용을 다시 열고 물어 주세요.");
+	}
+
+	/**
+	 * 열어 둔 알림과 그 알림이 가리키는 것을 읽는다: 조치의 알림이면 그 조치와 이력, 판의 알림이면 그 판의 바뀐 항목.
+	 *
+	 * @param withRule 조치의 알림이면 그 조치를 만든 규칙도 읽는가 (할 일과 기한의 셈)
+	 */
+	private static void notified(Question asked, java.util.function.BiFunction<String, Map<String, String>, JsonNode> read,
+			boolean withRule) {
+		JsonNode notification = read.apply("get_notification", ordered("notificationId", asked.focusId()));
+		if (notification == null) {
+			return;
+		}
+		// Pack 은 그 알림에 적힌 것이다: 자료의 카드가 그 Pack 의 화면으로 가는 길을 만든다.
+		String packId = notification.path("packId").asString("");
+		if (notification.path("actionId").isString()) {
+			JsonNode action = read.apply("get_action", ordered("actionId", notification.path("actionId").asString(), "packId", packId));
+			if (withRule && action != null) {
+				read.apply("get_rule", ordered("packId", packId, "ruleNo", action.path("action").path("ruleNo").asString("")));
+			}
+		}
+		else if (notification.path("editionId").isString()) {
+			read.apply("get_edition", ordered("editionId", notification.path("editionId").asString(), "packId", packId));
+		}
+	}
+
+	/** 알림을 읽었는가를 한 토막으로. */
+	private static String readState(JsonNode notification) {
+		return notification.path("readAt").isString() ? "읽음" : "안 읽음";
+	}
+
+	private static Void notificationsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "알림의 목록 (최근 것부터)");
+		field(fact, "안 읽은 알림의 수", data.path("unread"));
+		field(fact, "거른 전체의 수", data.path("total"));
+		field(fact, "안 읽은 것만 거름", data.path("unreadOnly"));
+		// 차례는 수신함의 조회가 준 그대로다.
+		for (JsonNode notification : data.path("notifications")) {
+			line(fact, notification.path("createdAt").asString("") + ", " + notification.path("kind").asString("") + ", "
+					+ readState(notification) + ": " + notification.path("title").asString("") + " — Pack "
+					+ notification.path("packId").asString("") + " [" + notification.path("id").asString("") + "]");
+		}
+		return null;
+	}
+
+	private static Void notificationCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "알림: " + data.path("title").asString(""));
+		field(fact, "번호", data.path("id"));
+		field(fact, "무엇", data.path("kind"));
+		field(fact, "언제", data.path("createdAt"));
+		field(fact, "누가", data.path("actor"));
+		text(fact, "읽음", readState(data));
+		field(fact, "Pack", data.path("packId"));
+		field(fact, "조치", data.path("actionId"));
+		field(fact, "변동 이벤트", data.path("changeEventId"));
+		field(fact, "입력 자료", data.path("inputSourceId"));
+		field(fact, "판", data.path("editionId"));
+		field(fact, "메일", data.path("mailStatus"));
+		// 본문은 줄마다 한 줄이다. 적힌 그대로다.
+		for (String row : data.path("body").asString("").split("\n")) {
+			if (!row.isBlank()) {
+				line(fact, row.strip());
+			}
+		}
+		return null;
+	}
+
 	private static Void ruleCard(JsonNode data, ObjectNode fact) {
 		fact.put("title", "규칙 " + data.path("ruleNo").asString("") + ": " + data.path("label").asString(""));
 		field(fact, "할 일", data.path("actionText"));
@@ -953,6 +1347,163 @@ class AssistantController {
 		field(fact, "켜져 있는가", data.path("enabled"));
 		for (JsonNode kind : data.path("changeKinds")) {
 			line(fact, "변동의 종류: " + kind.asString(""));
+		}
+		return null;
+	}
+
+	/** 규칙 워크벤치의 규칙: 규칙의 카드에 어디의 것인가와 조건을 더한다. 조건의 차례는 규칙에 적힌 그대로다. */
+	private static Void workbenchRuleCard(JsonNode data, ObjectNode fact) {
+		JsonNode rule = data.path("rule");
+		ruleCard(rule, fact);
+		field(fact, "어디의 것", data.path("source"));
+		field(fact, "작업 사본에서의 상태", data.path("state"));
+		field(fact, "적재된 버전", data.path("packVersion"));
+		for (JsonNode source : rule.path("inputSources")) {
+			line(fact, "입력 자료: " + source.asString(""));
+		}
+		for (JsonNode attribute : rule.path("changedAttributes")) {
+			line(fact, "바뀐 속성: " + attribute.asString(""));
+		}
+		for (JsonNode relation : rule.path("changedRelationTypes")) {
+			line(fact, "바뀐 관계 유형: " + relation.asString(""));
+		}
+		for (JsonNode condition : rule.path("conditions")) {
+			StringBuilder text = new StringBuilder("조건: " + condition.path("subject").asString(""));
+			for (String[] part : new String[][] { { "typeIs", "유형" }, { "attributeName", "속성" }, { "operator", "견주기" },
+					{ "compareTo", "견줄 것" }, { "compareSubject", "견줄 쪽" }, { "compareAttributeName", "견줄 속성" }, { "linkedBy", "이어진 관계" } }) {
+				if (condition.path(part[0]).isString()) {
+					text.append(", ").append(part[1]).append(' ').append(condition.path(part[0]).asString());
+				}
+			}
+			if (!condition.path("values").isEmpty()) {
+				text.append(", 값 ").append(joined(condition.path("values")));
+			}
+			line(fact, text.toString());
+		}
+		return null;
+	}
+
+	/** 작업 사본: 상태와 검토의 기록, 규칙마다의 상태, 뺀 규칙, 고친 것, 온톨로지에서 달라진 것. 차례는 조회가 준 그대로다. */
+	private static Void ruleDraftCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "규칙의 작업 사본");
+		field(fact, "Pack", data.path("packId"));
+		field(fact, "적재된 버전", data.path("packVersion"));
+		JsonNode draft = data.path("draft");
+		if (!draft.isObject()) {
+			text(fact, "작업 사본", "없음");
+			return null;
+		}
+		field(fact, "상태", draft.path("status"));
+		field(fact, "바탕의 버전", draft.path("baseVersion"));
+		field(fact, "만든 사람", draft.path("createdBy"));
+		field(fact, "만든 때", draft.path("createdAt"));
+		field(fact, "검토를 청한 사람", draft.path("submittedBy"));
+		field(fact, "검토를 청한 때", draft.path("submittedAt"));
+		field(fact, "검토를 청한 말", draft.path("note"));
+		field(fact, "판정한 사람", draft.path("decidedBy"));
+		field(fact, "판정한 때", draft.path("decidedAt"));
+		field(fact, "판정의 의견", draft.path("decisionComment"));
+		field(fact, "온톨로지를 고쳤는가", draft.path("ontology").path("changed"));
+		for (JsonNode one : draft.path("rules")) {
+			line(fact, "규칙 " + one.path("rule").path("ruleNo").asString("") + " " + one.path("rule").path("label").asString("") + ": "
+					+ one.path("state").asString(""));
+		}
+		for (JsonNode removed : draft.path("removedRules")) {
+			line(fact, "뺀 규칙 " + removed.path("ruleNo").asString("") + " " + removed.path("label").asString(""));
+		}
+		for (JsonNode change : draft.path("changes")) {
+			line(fact, "고친 것 " + change.path("position").asString("") + ": " + change.path("kind").asString("") + " "
+					+ change.path("ruleNo").asString("") + " " + change.path("label").asString("") + ", " + change.path("changedBy").asString("")
+					+ ", " + change.path("changedAt").asString(""));
+		}
+		// 온톨로지는 적재된 것과 달라진 것만 싣는다 (같은 것은 Pack 정의에 있다).
+		for (String[] part : new String[][] { { "entityTypes", "유형" }, { "relationTypes", "관계 유형" }, { "attributes", "속성" } }) {
+			for (JsonNode one : draft.path("ontology").path(part[0])) {
+				if (!"SAME".equals(one.path("state").asString(""))) {
+					line(fact, "온톨로지 " + part[1] + " " + one.path("label").asString("") + " (" + one.path("name").asString("") + "): "
+							+ one.path("state").asString("")
+							+ (one.path("sensitiveChange").isString() ? ", 가림 " + one.path("sensitiveChange").asString() : ""));
+				}
+			}
+		}
+		return null;
+	}
+
+	/** 문서를 한 토막으로: 유형, 번호, 제목. */
+	private static String document(JsonNode document) {
+		return document.path("documentType").asString("") + " " + document.path("documentNo").asString("") + ": "
+				+ document.path("title").asString("");
+	}
+
+	private static Void documentsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "문서의 목록");
+		field(fact, "Pack", data.path("packId"));
+		field(fact, "조회 시점", data.path("asOf"));
+		field(fact, "거른 전체의 수", data.path("total"));
+		for (JsonNode one : data.path("documents")) {
+			JsonNode revision = one.path("effectiveRevision");
+			line(fact, document(one) + ", 유효한 개정 " + (revision.isObject() ? revision.path("revisionNo").asString("") : "(없음)") + ", 개정 "
+					+ one.path("revisionCount").asString("") + ", 연결 " + one.path("linkCount").asString("") + ", "
+					+ (one.path("stale").asBoolean(false) ? "낡음" : "낡지 않음") + " [" + one.path("documentId").asString("") + "]");
+		}
+		return null;
+	}
+
+	private static Void documentCard(JsonNode data, ObjectNode fact) {
+		JsonNode document = data.path("document");
+		fact.put("title", "문서: " + document.path("title").asString("") + " (" + document.path("documentType").asString("") + " "
+				+ document.path("documentNo").asString("") + ")");
+		field(fact, "문서의 식별자", document.path("documentId"));
+		field(fact, "조회 시점", data.path("asOf"));
+		JsonNode effective = document.path("effectiveRevision");
+		text(fact, "유효한 개정", effective.isObject() ? effective.path("revisionNo").asString("") + " (유효 시작일 "
+				+ effective.path("validFrom").asString("") + ")" : "없음");
+		field(fact, "개정의 수", document.path("revisionCount"));
+		field(fact, "연결의 수", document.path("linkCount"));
+		field(fact, "낡았는가", data.path("stale"));
+		field(fact, "낡은 근거의 수", data.path("staleReasonTotal"));
+		for (JsonNode revision : data.path("revisions")) {
+			line(fact, "개정 " + revision.path("revisionNo").asString("") + ": 제목 " + revision.path("title").asString("") + ", 유효 시작일 "
+					+ revision.path("validFrom").asString("") + ", 상태 " + revision.path("status").asString("") + ", 올린 사람 "
+					+ revision.path("registeredBy").asString("") + ", 올린 때 " + revision.path("registeredAt").asString("")
+					+ (revision.path("confirmedAt").isString() ? ", 확정한 사람 " + revision.path("confirmedBy").asString("") + ", 확정한 때 "
+							+ revision.path("confirmedAt").asString() : "")
+					+ ", 조각 " + revision.path("fragmentCount").asString(""));
+		}
+		for (JsonNode link : data.path("links")) {
+			line(fact, "연결 " + link.path("entityType").asString("") + " " + link.path("entityKey").asString("") + " ["
+					+ link.path("entityId").asString("") + "]: 방식 " + link.path("method").asString("") + ", 근거의 글 "
+					+ (link.path("masked").asBoolean(false) ? "(가린 값)"
+							: link.path("matchedText").isString() ? link.path("matchedText").asString() : "(없음)"));
+		}
+		for (JsonNode reason : data.path("staleReasons")) {
+			line(fact, "낡은 근거 " + reason.path("changedOn").asString("") + ": " + reason.path("entityId").asString("") + ", "
+					+ reason.path("kind").asString("") + " " + reason.path("name").asString("") + ", " + reason.path("change").asString(""));
+		}
+		return null;
+	}
+
+	private static Void fragmentsCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "문서의 조각");
+		field(fact, "문서", data.path("documentId"));
+		field(fact, "개정", data.path("revisionNo"));
+		field(fact, "전체의 수", data.path("total"));
+		for (JsonNode fragment : data.path("fragments")) {
+			line(fact, "조각 " + fragment.path("seq").asString("") + " (" + fragment.path("kind").asString("")
+					+ (fragment.path("pageNo").isNumber() ? ", 쪽 " + fragment.path("pageNo").asString() : "") + "): "
+					+ (fragment.path("masked").asBoolean(false) ? "(가린 값)" : fragment.path("text").asString("")));
+		}
+		return null;
+	}
+
+	private static Void documentSearchCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "문서에서 찾은 것");
+		field(fact, "찾은 글자", data.path("q"));
+		field(fact, "조회 시점", data.path("asOf"));
+		field(fact, "전체의 수", data.path("total"));
+		for (JsonNode hit : data.path("hits")) {
+			line(fact, document(hit) + ", 개정 " + hit.path("revisionNo").asString("") + ", 조각 " + hit.path("fragmentSeq").asString("") + ": "
+					+ hit.path("snippet").asString("") + " [" + hit.path("documentId").asString("") + "]");
 		}
 		return null;
 	}
@@ -1070,6 +1621,16 @@ class AssistantController {
 		}
 	}
 
+	/** 문서의 Pack. 그 문서의 조회가 답한 것이다 (묻는 사람의 권한으로). 없거나 볼 수 없으면 null. */
+	private String packOfDocument(String documentId, String asOf) {
+		try {
+			return AuditTrail.keeping(() -> this.documents.get(documentId, asOf).document().packId());
+		}
+		catch (ApiProblemException e) {
+			return null;
+		}
+	}
+
 	/**
 	 * 물음을 확인한다. 틀리면 무엇이 틀렸는지 알린다.
 	 *
@@ -1086,6 +1647,11 @@ class AssistantController {
 							+ ".");
 		}
 		String packId = body.packId() == null || body.packId().isBlank() ? null : body.packId().strip();
+		if ("inbox".equals(body.screen())) {
+			// 수신함 화면은 Pack 없이 묻는다 (알림은 여러 Pack 의 것이다): 보내 온 Pack 은 쓰지 않는다. 빈 글로 두면 아래의 "Pack 이
+			// 없다"를 지나가고, 물음에는 없는 것 (null)으로 실린다 (Question).
+			packId = "";
+		}
 		if (packId == null && "relations".equals(body.screen()) && body.focusId() != null && !body.focusId().isBlank()) {
 			// 관계 지도 화면은 Pack 을 고르지 않는다: 열어 둔 개체의 Pack 으로 묻는다.
 			packId = this.entityQuery.find(body.focusId()).map(com.altumlab.tabnit.core.EntityRef::packId)
@@ -1100,7 +1666,11 @@ class AssistantController {
 						"열어 둔 변동이 없습니다. 화면에서 변동을 다시 열고 물어 주세요.");
 			}
 		}
-		if (packId == null) {
+		// 운영 화면은 Pack 을 고르지 않는다: 사용 설명서만 읽는다. 보내 온 Pack 은 쓰지 않는다.
+		if (MANUAL_ONLY.contains(body.screen())) {
+			packId = null;
+		}
+		else if (packId == null) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_PACK_ID", "packId",
 					"Pack 의 식별자가 없습니다. packId 에 Pack 의 식별자를 넣어 다시 보내세요 (관계 지도 화면이면 개체를 먼저 여세요).");
 		}

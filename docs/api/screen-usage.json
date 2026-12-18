@@ -211,6 +211,26 @@
         },
         {
           "method": "GET",
+          "path": "/api/v1/document"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/document-link-decisions"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/document-link-suggestions"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/document-links"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/documents"
+        },
+        {
+          "method": "GET",
           "path": "/api/v1/entities"
         },
         {
@@ -337,6 +357,10 @@
       "path": "/rule-workbench",
       "label": "규칙 워크벤치",
       "calls": [
+        {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
         {
           "method": "GET",
           "path": "/api/v1/pack-definition"
@@ -491,6 +515,10 @@
       "path": "/documents",
       "label": "문서",
       "calls": [
+        {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
+        },
         {
           "method": "GET",
           "path": "/api/v1/document"

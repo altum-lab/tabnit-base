@@ -52,7 +52,9 @@ public class RelationSuggestions {
     /**
      * 넣을 제안 하나.
      *
-     * @param evidenceEntityId 근거의 글이 있는 개체. 쌍의 한쪽이어야 한다
+     * @param evidenceEntityId 근거의 글이 있는 개체. 쌍의 한쪽이어야 한다. 붙여 넣은 글에서 찾은 것이면 null
+     * @param evidenceAttribute 근거의 글이 있는 속성. 근거의 개체가 없으면 이것도 null 이다 (둘 다 있거나 둘 다 없다)
+     * @param evidence 근거의 구절. 붙여 넣은 글에서 찾은 것은 이것만 남는다 (그 글은 저장하지 않는다)
      */
     public record New(String sourceEntityId, String targetEntityId, String evidenceEntityId, String evidenceAttribute,
             String evidence, BigDecimal confidence) {
@@ -62,6 +64,7 @@ public class RelationSuggestions {
      * 저장된 제안 하나.
      *
      * @param asOf 제안을 청한 조회 시점
+     * @param evidenceEntityId 근거의 글이 있는 개체. 붙여 넣은 글에서 찾은 것이면 null (그때는 속성도 null 이다)
      * @param editionId 확인했을 때 그 관계를 등록한 판. 그 밖에는 null
      */
     public record Suggestion(long id, String packId, String relationType, String sourceEntityId, String targetEntityId,
@@ -104,8 +107,8 @@ public class RelationSuggestions {
      * @param asOf 제안을 청한 조회 시점
      * @param at 청한 때. 밖에서 받는다
      * @return 넣은 수
-     * @throws IllegalArgumentException 청한 사람이 비었거나, 쌍의 양 끝이 같거나, 근거의 개체가 쌍의 한쪽이 아닐 때.
-     *         그때는 아무것도 넣지 않는다
+     * @throws IllegalArgumentException 청한 사람이 비었거나, 쌍의 양 끝이 같거나, 근거의 개체가 쌍의 한쪽이 아니거나,
+     *         근거의 개체와 속성 가운데 하나만 있을 때. 그때는 아무것도 넣지 않는다
      */
     public int add(String packId, String relationType, LocalDate asOf, List<New> suggestions, String modelName, String by,
             Instant at) {
@@ -115,7 +118,11 @@ public class RelationSuggestions {
             if (one.sourceEntityId().equals(one.targetEntityId())) {
                 throw new IllegalArgumentException("쌍의 양 끝이 같은 개체입니다: " + one.sourceEntityId());
             }
-            if (!one.evidenceEntityId().equals(one.sourceEntityId()) && !one.evidenceEntityId().equals(one.targetEntityId())) {
+            if ((one.evidenceEntityId() == null) != (one.evidenceAttribute() == null)) {
+                throw new IllegalArgumentException("근거의 개체와 속성은 둘 다 있거나 둘 다 없어야 합니다: " + one.sourceEntityId());
+            }
+            if (one.evidenceEntityId() != null && !one.evidenceEntityId().equals(one.sourceEntityId())
+                    && !one.evidenceEntityId().equals(one.targetEntityId())) {
                 throw new IllegalArgumentException("근거의 개체가 쌍의 한쪽이 아닙니다: " + one.evidenceEntityId());
             }
         }
@@ -145,7 +152,18 @@ public class RelationSuggestions {
     }
 
     /**
-     * 그 Pack 의 제안. 넣은 차례다 (식별자의 순).
+     * 그 Pack 의 그 관계 유형에서 거꾸로를 막는 제안의 쌍 (출발, 도착): 대기 중이거나 확인한 것. <b>물리친 것은 들지 않는다</b>
+     * (방향이 틀려 물리친 쌍의 맞는 방향은 다시 제안될 수 있다). 넣은 차례다.
+     */
+    public Set<RelationSuggester.Pair> openPairs(String packId, String relationType) {
+        return new LinkedHashSet<>(jdbc.query("select source_entity_id, target_entity_id from relation_suggestion"
+                + " where pack_id = ? and relation_type = ? and status <> 'REJECTED' order by id",
+                (rs, row) -> new RelationSuggester.Pair(rs.getString(1), rs.getString(2)), packId, relationType));
+    }
+
+    /**
+     * 그 Pack 의 제안 모두. 넣은 차례다 (식별자의 순). <b>나누지 않고 모두 읽는다</b>: 답으로 내보내는 목록에는 아래의 나눠
+     * 읽는 것을 쓴다.
      *
      * @param status 이 상태의 것만. null 이면 모두
      */
@@ -156,6 +174,39 @@ public class RelationSuggestions {
         }
         return jdbc.query("select " + COLUMNS + " from relation_suggestion where pack_id = ? and status = ? order by id",
                 RelationSuggestions::read, packId, status.name());
+    }
+
+    /**
+     * 그 Pack 의 제안을 나눠 읽는다. 넣은 차례다 (식별자의 순).
+     *
+     * @param status 이 상태의 것만. null 이면 모두
+     * @param offset 건너뛸 수. 0 이상
+     * @param limit 읽을 수. 1 이상
+     * @throws IllegalArgumentException 건너뛸 수나 읽을 수가 틀렸을 때
+     */
+    public List<Suggestion> list(String packId, Status status, int offset, int limit) {
+        if (offset < 0 || limit < 1) {
+            throw new IllegalArgumentException("건너뛸 수는 0 이상, 읽을 수는 1 이상이어야 합니다: " + offset + ", " + limit);
+        }
+        if (status == null) {
+            return jdbc.query("select " + COLUMNS + " from relation_suggestion where pack_id = ? order by id limit ? offset ?",
+                    RelationSuggestions::read, packId, limit, offset);
+        }
+        return jdbc.query("select " + COLUMNS + " from relation_suggestion where pack_id = ? and status = ? order by id"
+                + " limit ? offset ?", RelationSuggestions::read, packId, status.name(), limit, offset);
+    }
+
+    /**
+     * 그 Pack 의 제안의 수.
+     *
+     * @param status 이 상태의 것만. null 이면 모두
+     */
+    public int count(String packId, Status status) {
+        Integer counted = status == null
+                ? jdbc.queryForObject("select count(*) from relation_suggestion where pack_id = ?", Integer.class, packId)
+                : jdbc.queryForObject("select count(*) from relation_suggestion where pack_id = ? and status = ?", Integer.class,
+                        packId, status.name());
+        return counted == null ? 0 : counted;
     }
 
     public Optional<Suggestion> find(long id) {

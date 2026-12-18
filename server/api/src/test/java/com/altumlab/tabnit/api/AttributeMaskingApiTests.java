@@ -76,6 +76,21 @@ class AttributeMaskingApiTests {
 	@TempDir
 	Path temp;
 
+	/** 관계의 제안의 저장 (모듈 assist). 근거의 글이 실리는 답을 훑으려고 제안을 직접 넣는다: 모델을 부르지 않는다. */
+	@Autowired
+	com.altumlab.tabnit.assist.RelationSuggestions relationSuggestions;
+
+	/**
+	 * 모델 자리를 켠다: 꺼져 있으면 관계의 제안의 주소가 409 라 그 답을 훑을 수 없다 (카드 N-06). 이 시험은 모델을 부르지
+	 * 않는다: 주소는 아무도 듣지 않는 이 PC 의 포트다.
+	 */
+	@org.springframework.test.context.DynamicPropertySource
+	static void enableModelSlot(org.springframework.test.context.DynamicPropertyRegistry registry) {
+		registry.add("tabnit.model.enabled", () -> "true");
+		registry.add("tabnit.model.base-url", () -> "http://127.0.0.1:9/v1");
+		registry.add("tabnit.model.chat-model", () -> "made-up-chat");
+	}
+
 	MockMvc mvc;
 
 	@BeforeEach
@@ -149,6 +164,15 @@ class AttributeMaskingApiTests {
 		String definition = body(get("/api/v1/pack-definition").param("packId", packId), TOKEN);
 		assertThat(JsonPath.<List<String>>read(definition, "$.attributes[?(@.sensitive == true)].name")).containsExactly(SENSITIVE);
 
+		// 관계의 제안 (카드 N-06): 근거가 가릴 속성의 글인 제안. 제안한 뒤에 그 속성이 가릴 속성이 된 경우와 같다.
+		this.relationSuggestions.add(packId, "지침적용", java.time.LocalDate.parse("2026-03-01"),
+				List.of(new com.altumlab.tabnit.assist.RelationSuggestions.New(entity, packId + "|운영지침|G-02", entity, SENSITIVE,
+						"주기는 " + FIRST + " 이다", new java.math.BigDecimal("0.500"))),
+				"made-up-chat", "mk-manager", java.time.Instant.parse("2026-03-02T00:00:00Z"));
+		String suggestions = body(get("/api/v1/relation-suggestions").param("packId", packId), TOKEN);
+		assertThat(JsonPath.<List<Boolean>>read(suggestions, "$.suggestions[*].evidence.masked")).containsExactly(true);
+		assertThat(body(get("/api/v1/relation-suggestions").param("packId", packId), PERSON)).contains(FIRST);
+
 		// 훑기: 값이 실릴 수 있는 조회들을 토큰으로 불러, 두 값의 글자가 어디에도 없는지 본다.
 		List<MockHttpServletRequestBuilder> sweep = List.of(
 				get("/api/v1/edition").param("editionId", editionId),
@@ -176,7 +200,9 @@ class AttributeMaskingApiTests {
 				get("/api/v1/relation-map-node-exports").param("entityId", entity).param("asOf", "2026-03-01").param("format", "csv"),
 				get("/api/v1/impact-scopes").param("changeEventId", changeEventId),
 				get("/api/v1/relation-path").param("fromEntityId", entity).param("toEntityId", entity).param("asOf", "2026-03-01"),
-				get("/api/v1/notifications"));
+				get("/api/v1/notifications"),
+				// 카드 N-06: 관계의 제안의 근거의 글.
+				get("/api/v1/relation-suggestions").param("packId", packId));
 		for (MockHttpServletRequestBuilder request : sweep) {
 			String answer = body(request, TOKEN);
 			assertThat(answer).as("토큰의 답에 가릴 속성의 값이 있다").doesNotContain(FIRST).doesNotContain(SECOND);

@@ -686,13 +686,13 @@ export interface paths {
         };
         /**
          * 그 Pack 의 관계의 제안을 본다 (AI 기능)
-         * @description 보기 권한이면 본다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 넣은 차례다 (id 의 순). status 로 거른다. 제안은 관계가 아니다: 확인을 기다리는 쌍이고, 확인한 것만 관계로 등록된다 (decideRelationSuggestion). 개체의 표시 이름은 그 제안을 청한 조회 시점의 것이다. 근거의 글이 가릴 속성의 것이 됐으면 가린 값 보기 권한이 없는 요청에는 주지 않는다 (evidence.text 가 null 이고 masked 가 true 다) (D7 10-3절, D2 AD-626)
+         * @description 보기 권한이면 본다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 넣은 차례다 (id 의 순). status 로 거른다. **나눠 준다** (offset, limit. 다른 목록과 같다: D7 2절 "나눠 주기"): total 은 거른 뒤의 전체 수다 (D2 AD-631). 제안은 관계가 아니다: 확인을 기다리는 쌍이고, 확인한 것만 관계로 등록된다 (decideRelationSuggestion). 개체의 표시 이름은 그 제안을 청한 조회 시점의 것이다. 근거의 글이 가릴 속성의 것이 됐으면 가린 값 보기 권한이 없는 요청에는 주지 않는다 (evidence.text 가 null 이고 masked 가 true 다) (D7 10-3절, D2 AD-626)
          */
         get: operations["listRelationSuggestions"];
         put?: never;
         /**
          * 모델에게 관계로 보이는 개체의 쌍을 제안받는다 (AI 기능)
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 모델 자리가 꺼져 있거나 대화의 모델을 정하지 않았으면 409 (DOCUMENT_MODEL_DISABLED). **사람이 청할 때만 모델을 부른다.** 관계 유형 하나를 정해 청한다: 그 관계 유형의 출발 쪽과 도착 쪽에 올 수 있는 (하위 유형 포함), 조회 시점에 유효한 개체의 글 (글자 형식의 속성의 값)과 이름 (키, 표시 이름)을 모델에 보낸다. **가릴 속성의 값은 보내지 않는다.** 두 갈래로 묻는다 (출발 쪽의 글이 도착 쪽을 가리키는가, 도착 쪽의 글이 출발 쪽을 가리키는가). 양 끝에 올 수 있는 유형이 같은 관계 유형은 한 번만 묻는다: 글을 가진 개체가 출발이다. 양 끝의 유형이 일부만 겹치면 첫 갈래에서 받은 쌍을 둘째 갈래에서 같은 모양으로 다시 받지 않는다. 글이 많으면 여러 번 묻는다 (requestCount). **모델의 답은 제안 (PENDING)으로만 저장한다.** 받는 것은 두 개체가 보낸 것 가운데 있고, 모델이 든 근거의 글이 읽은 개체의 글에 글자 그대로 있고, 그 근거에 가리킨 개체의 이름이나 키가 들어 있는 것뿐이다 (근거의 속성은 제품이 찾아 적는다). 키는 낱말로 들어 있어야 한다: 앞뒤에 글자나 숫자가 바로, 또는 잇는 기호 (- _ . /) 하나를 사이에 두고 붙어 있으면 다른 키의 한 토막이다 (바로 뒤의 한글은 조사로 보아 받는다). 빈 키와 한 글자의 이름은 근거로 보지 않는다. 조회 시점에 이미 그 관계로 이어진 쌍과 앞서 제안된 쌍 (확인한 것, 물리친 것 포함)은 넣지 않는다. 버린 것은 까닭별로 센다. 한쪽 끝의 개체가 500개를 넘거나 글이 한도를 넘으면 422 (RELATION_SUGGESTION_INPUT_TOO_LARGE). 모델이 답하지 않거나 읽을 수 없는 답을 주면 (한 번의 답에 쌍이 200개를 넘는 것도 그렇다) 502 (DOCUMENT_MODEL_UNAVAILABLE)이고 아무것도 바뀌지 않는다. 감사 기록에는 모델의 이름과 수만 남는다 (글은 남기지 않는다) (D7 10-3절, D2 AD-626)
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 모델 자리가 꺼져 있거나 대화의 모델을 정하지 않았으면 409 (DOCUMENT_MODEL_DISABLED). **사람이 청할 때만 모델을 부른다.** 관계 유형 하나를 정해 청한다: 그 관계 유형의 출발 쪽과 도착 쪽에 올 수 있는 (하위 유형 포함), 조회 시점에 유효한 개체의 글 (글자 형식의 속성의 값)과 이름 (키, 표시 이름)을 모델에 보낸다. **가릴 속성의 값은 보내지 않는다.** 두 갈래로 묻는다 (출발 쪽의 글이 도착 쪽을 가리키는가, 도착 쪽의 글이 출발 쪽을 가리키는가). 양 끝에 올 수 있는 유형이 같은 관계 유형은 한 번만 묻는다: 글을 가진 개체가 출발이다. 양 끝의 유형이 일부만 겹치면 첫 갈래에서 받은 쌍을 둘째 갈래에서 같은 모양으로 다시 받지 않는다. 글이 많으면 여러 번 묻는다 (requestCount). **모델의 답은 제안 (PENDING)으로만 저장한다.** 받는 것은 두 개체가 보낸 것 가운데 있고, 모델이 든 근거의 글이 읽은 개체의 글에 글자 그대로 있고, 그 근거에 가리킨 개체의 이름이나 키가 들어 있는 것뿐이다 (근거의 속성은 제품이 찾아 적는다). 키는 낱말로 들어 있어야 한다: 앞뒤에 글자나 숫자가 바로, 또는 잇는 기호 (- _ . /) 하나를 사이에 두고 붙어 있으면 다른 키의 한 토막이다 (바로 뒤의 한글은 조사로 보아 받는다). 빈 키와 한 글자의 이름은 근거로 보지 않는다. 조회 시점에 이미 그 관계로 이어진 쌍과 앞서 제안된 쌍 (확인한 것, 물리친 것 포함)은 넣지 않는다. 버린 것은 까닭별로 센다. 한쪽 끝의 개체가 500개를 넘거나 글이 한도를 넘으면 422 (RELATION_SUGGESTION_INPUT_TOO_LARGE). 모델이 답하지 않거나 읽을 수 없는 답을 주면 (한 번의 답에 쌍이 200개를 넘는 것도 그렇다) 502 (DOCUMENT_MODEL_UNAVAILABLE)이고 아무것도 바뀌지 않는다. 감사 기록에는 모델의 이름과 수만 남는다 (글은 남기지 않는다) (D7 10-3절, D2 AD-626). **text 를 주면 개체의 글이 아니라 그 글 (사람이 붙여 넣은 글)에서 찾는다** (D2 AD-628): 그 글과, 양 끝에 올 수 있는 조회 시점에 유효한 개체의 이름 (키, 표시 이름. 가릴 속성의 값은 빼고)을 모델에 한 번 보낸다 (개체의 글은 보내지 않는다). 받는 것은 출발이 출발 쪽의, 도착이 도착 쪽의 개체이고, 모델이 든 근거의 구절이 그 글에 글자 그대로 있고, **그 구절에 두 개체의 이름이나 키가 모두 들어 있는 것뿐이다** (키와 이름을 보는 규칙은 위와 같다). 두 개체는 구절의 서로 겹치지 않는 자리에 있어야 한다 (한 개체의 이름이 다른 개체의 이름의 한 토막이면 한 번 나온 것으로 둘을 채우지 못한다). 키가 낱말로 들었는지는 구절만이 아니라 그 글에서 본다 (모델이 구절을 긴 키의 가운데에서 잘라도 짧은 키로 읽지 않는다: 개체의 글의 제안도 같다). 두 개체가 양 끝 어느 쪽에도 올 수 있으면 (같은 유형끼리 잇는 관계) 거꾸로를 막는 쌍 (그 관계로 이어진 것, 대기 중이거나 확인한 제안, 그 답에서 앞서 받은 것)을 방향만 뒤집은 쌍은 받지 않는다 (이미 있는 쌍으로 센다). 물리친 제안은 거꾸로를 막지 않는다 (D2 AD-631): 방향이 틀려 물리친 쌍의 맞는 방향은 다시 제안될 수 있다. 관계의 방향은 모델이 답한 출발과 도착이다 (같은 유형끼리 잇는 관계는 먼저 답한 방향이다). **붙여 넣은 글은 저장하지 않는다**: 받은 제안마다 근거의 구절 (500자까지)만 남고 (evidence.basis 가 PASTED_TEXT), 감사 기록에는 바탕 (basis=PASTED_TEXT)과 모델의 이름과 수만 남는다. text 가 글자가 아니거나 (적어 보낸 null 포함) 비었거나 20,000자를 넘거나 깨진 글자 (짝이 없는 대행 글자)가 들어 있으면 400 (INVALID_TEXT)이고 모델을 부르지 않는다. **고친 것 (D2 AD-631)**: (1) 위의 한도 (한쪽 끝의 개체 500개, 한 묶음 12,000자, 청 하나 400,000자, 붙여 넣은 글 20,000자, 한 번의 답의 쌍 200개)는 기본값이고 설치 설정 (tabnit.relation-suggestions.*)으로 바꾼다. 붙여 넣은 글의 청도 모델에 보내는 물음 (그 글과 양 끝의 개체의 식별자, 키, 이름)의 글자가 청 하나의 한도를 넘으면 422 (RELATION_SUGGESTION_INPUT_TOO_LARGE)이고 모델을 부르지 않는다. (2) **같은 Pack 에 청이 도는 동안의 청은 받지 않는다**: 409 (RELATION_SUGGESTION_IN_PROGRESS)이고 모델을 부르지 않는다. 그 청이 끝나면 (실패로 끝나도) 다시 받는다. (3) 두 개체가 양 끝 어느 쪽에도 올 수 있으면 거꾸로를 막는 쌍 (이어진 것, 대기 중이거나 확인한 제안. 물리친 제안은 막지 않는다)을 방향만 뒤집은 쌍은 개체의 글의 청에서도 받지 않는다 (이미 있는 쌍으로 센다). (4) 답의 suggestions 는 그 Pack 의 제안의 첫 쪽이다 (total, offset, limit 이 함께 온다. 나머지는 listRelationSuggestions 로 받는다)
          */
         post: operations["suggestRelations"];
         delete?: never;
@@ -712,7 +712,7 @@ export interface paths {
         put?: never;
         /**
          * 관계의 제안을 확인하거나 물리친다 (AI 기능)
-         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 대기인 제안만 정한다: 이미 정한 제안이면 409 (RELATION_SUGGESTION_DECIDED). **확인 (CONFIRM)하면 그 쌍을 관계로 등록한다**: 관계 등록 (registerRelation)과 같은 길이다 (그 관계의 "직접 등록" 입력 자료의 변경 묶음 하나. 앞의 관계를 바꾸지 않는 등록이다). 그 뒤는 지금의 흐름이다 (변동, 영향 범위, 조치). 등록을 받지 않으면 (registerRelation 의 거부와 같은 답) 제안은 대기로 남는다. **확인하는 적용일에 두 개체가 이미 그 관계로 이어져 있으면 받지 않는다**: 409 (RELATION_SUGGESTION_ALREADY_RELATED). 있던 관계를 끝내고 다시 넣지 않는다. 제안은 대기로 남는다. 제안 하나를 정하는 일은 한 번에 하나씩 한다. 물리침 (REJECT)은 제안만 물리친 것으로 적는다: 다시 청해도 그 쌍은 제안되지 않는다. 누가 언제 정했는지와 사유가 제안에 남는다 (D7 10-3절, D2 AD-626)
+         * @description 판 올리기 권한 (EDITION_WRITE)이 있어야 부른다. 모델 자리가 꺼져 있으면 409 (DOCUMENT_MODEL_DISABLED). 대기인 제안만 정한다: 이미 정한 제안이면 409 (RELATION_SUGGESTION_DECIDED). **확인 (CONFIRM)하면 그 쌍을 관계로 등록한다**: 관계 등록 (registerRelation)과 같은 길이다 (그 관계의 "직접 등록" 입력 자료의 변경 묶음 하나. 앞의 관계를 바꾸지 않는 등록이다). 그 뒤는 지금의 흐름이다 (변동, 영향 범위, 조치). 등록을 받지 않으면 (registerRelation 의 거부와 같은 답) 제안은 대기로 남는다. **확인하는 적용일에 두 개체가 이미 그 관계로 이어져 있으면 받지 않는다**: 409 (RELATION_SUGGESTION_ALREADY_RELATED). 있던 관계를 끝내고 다시 넣지 않는다. 제안은 대기로 남는다. 제안 하나를 정하는 일은 한 번에 하나씩 한다. 물리침 (REJECT)은 제안만 물리친 것으로 적는다: 다시 청해도 그 쌍은 제안되지 않는다. 누가 언제 정했는지와 사유가 제안에 남는다 (D7 10-3절, D2 AD-626). **고친 것 (D2 AD-631)**: 이미 이어져 있는 그 관계가 "직접 등록"의 판으로 들어온 것이면 받지 않는 대신 **다시 등록하지 않고 그 판으로 제안을 닫는다**: 200 이고 제안은 CONFIRMED (editionId 는 그 판), relation 은 null, alreadyRegistered 가 true 다. 확인이 관계를 등록한 뒤 제안을 적기 전에 서버가 멈췄거나, 사람이 같은 관계를 손으로 등록한 경우다. 다른 길 (파일의 판 따위)로 들어온 관계는 앞과 같이 409 (RELATION_SUGGESTION_ALREADY_RELATED)다
          */
         post: operations["decideRelationSuggestion"];
         delete?: never;
@@ -3335,18 +3335,18 @@ export interface components {
         /** @description AI 도우미에게 하는 물음 하나 */
         AssistantQuestion: {
             /**
-             * @description 묻는 화면. 조치, 관계 지도, 변동 감지, 영향 범위, Pack 정의 (definition), 용어 사전 화면이 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED)
+             * @description 묻는 화면. 대시보드, 변동 감지, 영향 범위, 조치, 관계 지도, Pack 정의 (definition), 용어 사전, 수신함 (inbox: 묻는 사람의 알림을 읽는다), 규칙 워크벤치 (workbench: Pack 관리 권한이 있는 사람에게만 답한다. 없으면 403), 문서 (documents: 문서 통합을 켠 설치에서만 답한다. 꺼져 있으면 404 DOCUMENTS_DISABLED), 그리고 운영 화면 다섯 (감사 기록, 사용자, 소스, 모의 발송함, 백업)이 답한다 (다른 화면은 400 ASSISTANT_SCREEN_UNSUPPORTED). **운영 화면 다섯에서는 사용 설명서만 읽는다**: 그 화면의 자료를 읽는 도구가 없다 (D2 AD-618)
              * @enum {string}
              */
-            screen: "actions" | "relations" | "changes" | "impact" | "definition" | "glossary";
-            /** @description 화면에서 고른 Pack. 관계 지도 화면과 영향 범위 화면은 Pack 을 고르지 않는다: 빼면 focusId 의 것 (개체, 변동 이벤트)의 Pack 으로 묻는다. 그 밖에는 있어야 한다 (없으면 400 MISSING_PACK_ID) */
+            screen: "actions" | "relations" | "changes" | "impact" | "definition" | "glossary" | "inbox" | "workbench" | "documents" | "dashboard" | "audit" | "users" | "sources" | "mockMails" | "backups";
+            /** @description 화면에서 고른 Pack. 관계 지도 화면과 영향 범위 화면은 Pack 을 고르지 않는다: 빼면 focusId 의 것 (개체, 변동 이벤트)의 Pack 으로 묻는다. 그 밖에는 있어야 한다 (없으면 400 MISSING_PACK_ID). 수신함 (inbox)은 Pack 없이 묻는다 (알림은 여러 Pack 의 것이다): 보내도 쓰지 않는다 */
             packId?: string | null;
             /**
              * Format: date
              * @description 화면의 조회 시점. 없으면 뺀다
              */
             asOf?: string | null;
-            /** @description 그 화면에서 열어 둔 것의 식별자 (조치 화면이면 조치, 관계 지도 화면이면 가운데 개체, 영향 범위 화면이면 변동 이벤트). 없으면 뺀다 */
+            /** @description 그 화면에서 열어 둔 것의 식별자 (조치 화면이면 조치, 관계 지도 화면이면 가운데 개체, 영향 범위 화면이면 변동 이벤트). 없으면 뺀다. 수신함이면 내용을 열어 둔 알림의 번호 (listNotifications 의 id). 규칙 워크벤치 화면이면 고치려고 연 규칙의 번호, 문서 화면이면 연 문서다 */
             focusId?: string | null;
             /** @description 앞의 대화. 서버는 저장하지 않는다 */
             history?: {
@@ -3356,10 +3356,10 @@ export interface components {
             }[];
             question: string;
             /**
-             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why, actions.due, relations.*, impact.* 은 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED)
+             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why, actions.due, relations.*, impact.* 은 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED). inbox.why, inbox.todo 도 focusId 가 있어야 한다. workbench.rule, workbench.actions, documents.* 도 focusId 가 있어야 한다
              * @enum {string|null}
              */
-            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | "changes.recent" | "changes.failed" | "changes.events" | "impact.scope" | "impact.actions" | "definition.overview" | "definition.types" | "definition.inputs" | "glossary.terms" | "glossary.rules" | null;
+            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | "changes.recent" | "changes.failed" | "changes.events" | "impact.scope" | "impact.actions" | "definition.overview" | "definition.types" | "definition.inputs" | "glossary.terms" | "glossary.rules" | "inbox.unread" | "inbox.why" | "inbox.todo" | "workbench.rule" | "workbench.actions" | "workbench.review" | "documents.about" | "documents.stale" | "documents.revisions" | "glossary.product" | "dashboard.first" | "dashboard.recent" | "dashboard.usage" | "changes.usage" | "impact.usage" | "actions.usage" | "relations.usage" | "definition.usage" | "glossary.usage" | "audit.usage" | "users.usage" | "sources.usage" | "mockMails.usage" | "backups.usage" | "inbox.usage" | "workbench.usage" | "documents.usage" | null;
         };
         /** @description AI 도우미의 답의 한 줄. type 이 reading 이면 tool 과 label 이 있다 (무엇을 읽는 중인가). answer 면 facts, text, textWithheld, followUps, basis, cutShort, modelName, notice 가 있다. failed 면 code 와 message 가 있다 */
         AssistantEvent: {
@@ -3377,10 +3377,10 @@ export interface components {
             textWithheld?: boolean;
             /** @description 이어서 물을 만한 것. 모델이 답의 끝에 적은 것 가운데 대조를 지난 것이다. 없을 수 있다 */
             followUps?: string[];
-            /** @description 답의 기준. 어느 자료로 답했는가 */
+            /** @description 답의 기준. 어느 자료로 답했는가. 운영 화면의 물음 (사용 설명서만 읽는다)에는 Pack 과 버전이 null 이다 */
             basis?: {
-                packId: string;
-                packVersion: string;
+                packId: string | null;
+                packVersion: string | null;
                 /**
                  * Format: date
                  * @description 화면이 준 조회 시점. 주지 않았으면 null
@@ -3399,10 +3399,11 @@ export interface components {
         /** @description AI 도우미가 읽은 것 하나를 자료의 카드로 옮긴 것. 값과 차례는 조회가 준 그대로다 */
         AssistantFact: {
             /** @enum {string} */
-            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology" | "editions" | "edition" | "unprocessedChanges" | "rules" | "inputSources";
+            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology" | "editions" | "edition" | "unprocessedChanges" | "rules" | "inputSources" | "notifications" | "notification" | "workbenchRule" | "ruleDraft" | "documents" | "document" | "documentFragments" | "documentSearch" | "manual";
             /** @description 읽은 것의 식별자 (개체를 읽은 것이면 그 개체. 경로면 출발 개체). 목록을 읽은 것이면 null */
             id: string | null;
-            packId: string;
+            /** @description 읽은 것의 Pack. 사용 설명서를 읽은 것이고 Pack 없이 물었으면 null */
+            packId: string | null;
             title: string;
             /** @description 이름과 값의 줄들 */
             fields: {
@@ -4782,19 +4783,29 @@ export interface components {
             /** @description 확인했을 때 그 관계를 등록한 판. 그 밖에는 null */
             editionId: string | null;
         };
-        /** @description 제안의 근거. 어느 개체의 어느 속성의 글의 어느 구절인가. 그 개체는 쌍의 한쪽이다 */
+        /** @description 제안의 근거. 개체의 글에서 찾은 것 (basis 가 ENTITY_TEXT)은 어느 개체의 어느 속성의 글의 어느 구절인가이고 그 개체는 쌍의 한쪽이다. 붙여 넣은 글에서 찾은 것 (PASTED_TEXT)은 구절뿐이다: 개체와 속성이 null 이다 */
         RelationSuggestionEvidence: {
-            entityId: string;
-            /** @description 속성의 이름 */
-            attribute: string;
-            attributeLabel: string;
-            /** @description 근거의 글. 그 속성의 값에 글자 그대로 있던 구절이다. 가렸으면 null */
+            /**
+             * @description 근거의 바탕. ENTITY_TEXT 는 개체의 글 (속성의 값), PASTED_TEXT 는 사람이 붙여 넣은 글
+             * @enum {string}
+             */
+            basis: "ENTITY_TEXT" | "PASTED_TEXT";
+            /** @description 근거의 글이 있는 개체. 붙여 넣은 글에서 찾은 것이면 null */
+            entityId: string | null;
+            /** @description 속성의 이름. 붙여 넣은 글에서 찾은 것이면 null */
+            attribute: string | null;
+            attributeLabel: string | null;
+            /** @description 근거의 글. 그 속성의 값에 (붙여 넣은 글에서 찾은 것이면 그 글에) 글자 그대로 있던 구절이다. 가렸으면 null */
             text: string | null;
-            /** @description 가릴 속성의 글이라 이 요청에 주지 않았는가 */
+            /** @description 가릴 속성의 글이라 이 요청에 주지 않았는가. 붙여 넣은 글의 구절은 가리지 않는다 */
             masked: boolean;
         };
         RelationSuggestionList: {
             packId: string;
+            /** @description status 로 거른 뒤의 전체 수 */
+            total: number;
+            offset: number;
+            limit: number;
             /** @description 넣은 차례다 */
             suggestions: components["schemas"]["RelationSuggestion"][];
         };
@@ -4816,12 +4827,20 @@ export interface components {
             discardedExisting: number;
             /** @description 꼴이 틀려 버린 수 */
             discardedMalformed: number;
-            /** @description 그 Pack 의 제안 모두. 넣은 차례다 */
+            /** @description 그 Pack 의 제안의 전체 수 (상태를 가리지 않는다) */
+            total: number;
+            /** @description 늘 0 이다 (첫 쪽) */
+            offset: number;
+            /** @description 첫 쪽의 크기. 나눠 주기의 기본값이다 */
+            limit: number;
+            /** @description 그 Pack 의 제안의 첫 쪽. 넣은 차례다. 나머지는 listRelationSuggestions 로 받는다 */
             suggestions: components["schemas"]["RelationSuggestion"][];
         };
         RelationSuggestionDecision: {
             suggestion: components["schemas"]["RelationSuggestion"];
-            /** @description 확인해서 등록한 관계. 물리쳤으면 null */
+            /** @description 확인했는데 그 관계가 "직접 등록"의 판으로 이미 있어, 다시 등록하지 않고 그 판으로 제안을 닫았는가. 그때 relation 은 null 이다 */
+            alreadyRegistered: boolean;
+            /** @description 확인해서 등록한 관계. 물리쳤거나 이미 등록되어 있던 것으로 닫았으면 null */
             relation: components["schemas"]["RegisteredRelation"] | null;
             /** @description 등록은 됐는데 변동의 처리를 시작하지 못했는가 */
             processingNotStarted: boolean;
@@ -7119,6 +7138,10 @@ export interface operations {
             query: {
                 packId: string;
                 status?: "PENDING" | "CONFIRMED" | "REJECTED";
+                /** @description 건너뛸 수. 없으면 0. 전체 수와 같거나 크면 빈 목록이다 */
+                offset?: components["parameters"]["Offset"];
+                /** @description 한 번에 받을 수. 없으면 50. 1 부터 200 까지 */
+                limit?: components["parameters"]["Limit"];
             };
             header?: never;
             path?: never;
@@ -7126,7 +7149,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 그 Pack 의 제안 */
+            /** @description 그 Pack 의 제안을 나눠 준다. total 은 거른 뒤의 전체 수다 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7161,6 +7184,8 @@ export interface operations {
                      * @description 조회 시점. 이 날에 유효한 개체와 글에서 찾는다. 없으면 설치 설정의 시간대에서의 오늘
                      */
                     asOf?: string;
+                    /** @description 사람이 붙여 넣은 글. 주면 개체의 글이 아니라 이 글에서 찾는다. 저장하지 않는다. 설치 설정에 적은 모델로 그대로 간다 */
+                    text?: string;
                 };
             };
         };

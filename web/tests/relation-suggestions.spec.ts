@@ -442,6 +442,11 @@ test("문서의 글을 고르면 초안인 개정의 연결의 제안을 받고 
   await panel.getByRole("radio", { name: "문서의 글" }).check();
   const inner = panel.getByRole("region", { name: "문서의 글에서 찾기" });
   await expect(inner).toContainText("문서와 개체의 연결");
+  // 관계의 제안이 없다는 말은 남되, 고를 수 없는 관계 유형을 고르라고 하지 않는다. 다른 바탕으로 돌아가면 다시 말한다.
+  await expect(panel.getByTestId("suggestions-none")).toHaveText("이 Pack 에는 관계의 제안이 없습니다.");
+  await panel.getByRole("radio", { name: "개체의 글" }).check();
+  await expect(panel.getByTestId("suggestions-none")).toHaveText("이 Pack 에는 제안이 없습니다. 관계 유형을 골라 제안을 받으세요.");
+  await panel.getByRole("radio", { name: "문서의 글" }).check();
   // 관계 유형은 고르지 않는다 (문서의 연결에는 관계 유형이 없다).
   await expect(panel.getByLabel("제안받을 관계 유형")).toHaveCount(0);
   expect(calls.lists[0]!.searchParams.get("packId")).toBe(PACK);

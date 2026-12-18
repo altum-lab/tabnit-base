@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import com.altumlab.tabnit.common.AuditOutcome;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -220,7 +221,9 @@ class McpController {
 			return reply(HttpStatus.BAD_REQUEST, error(null, INVALID_REQUEST, "method 는 글, id 는 글이나 수여야 합니다.", null));
 		}
 		String method = methodNode.asString();
-		AuditTrail.detail("method", method);
+		// 아는 방법의 이름만 남긴다: 모르는 이름은 호출자가 적은 글이라 그대로 남기지 않는다 (항목을 가르는 글자를 넣어 다른 항목처럼
+		// 보이게 할 수 있다. 카드 N-11).
+		AuditTrail.detail("method", KNOWN_METHODS.contains(method) ? method : "unknown");
 		if (id == null) {
 			// 알림 (앞 판의 notifications/initialized 따위): 받기만 한다. 하는 일이 없다.
 			return ResponseEntity.accepted().build();
@@ -402,6 +405,7 @@ class McpController {
 			}
 		}
 		if (!wrong.isEmpty()) {
+			toolFailed("INVALID_ARGUMENTS", AuditOutcome.FAILED);
 			return reply(HttpStatus.OK, success(id, failed(modern, "INVALID_ARGUMENTS", "이 도구가 받지 않는 인자이거나 값이 글, 수, 참·거짓이"
 					+ " 아닙니다: " + printable(String.join(", ", wrong)) + ". 받는 인자: " + String.join(", ", tool.arguments().keySet()) + ".")));
 		}
@@ -411,16 +415,20 @@ class McpController {
 		}
 		catch (ApiProblemException e) {
 			// 화면이 부르는 API 가 거부하는 것과 같은 까닭이다 (없는 문서, 권한, 틀린 값): 도구의 오류로 알린다.
-			AuditTrail.detail("toolError", e.code());
+			// 권한으로 거부된 것은 거부, 그 밖은 실패다: 답은 규격대로 200 이지만 감사 기록의 결과는 화면의 API 로 했을 때와 같다.
+			toolFailed(e.code(), e.status() == HttpStatus.UNAUTHORIZED || e.status() == HttpStatus.FORBIDDEN ? AuditOutcome.DENIED
+					: AuditOutcome.FAILED);
 			return reply(HttpStatus.OK, success(id, failed(modern, e.code(), e.getMessage())));
 		}
 		catch (com.altumlab.tabnit.core.EntityNotFoundException e) {
 			// 화면의 API 가 404 ENTITY_NOT_FOUND 로 답하는 것이다: 도구의 오류다.
-			AuditTrail.detail("toolError", "ENTITY_NOT_FOUND");
+			toolFailed("ENTITY_NOT_FOUND", AuditOutcome.FAILED);
 			return reply(HttpStatus.OK, success(id, failed(modern, "ENTITY_NOT_FOUND", e.getMessage())));
 		}
 		catch (RuntimeException e) {
 			log.error("MCP 의 도구 {} 를 부르다 오류가 났습니다.", tool.name(), e);
+			// 예상하지 못한 오류에도 도구의 오류가 남는다 (앞 판의 답은 200 이다).
+			toolFailed("INTERNAL_ERROR", AuditOutcome.FAILED);
 			return reply(modern ? HttpStatus.INTERNAL_SERVER_ERROR : HttpStatus.OK, error(id, INTERNAL_ERROR, "Internal error", null));
 		}
 		ObjectNode result = result(modern);
@@ -431,6 +439,16 @@ class McpController {
 		result.put("isError", false);
 		return reply(HttpStatus.OK, success(id, result));
 	}
+
+	/** 도구의 오류를 감사 기록에 남긴다: 까닭의 코드와 결과 (거부나 실패). 답의 HTTP 상태는 규격대로다 (카드 N-11). */
+	private static void toolFailed(String code, AuditOutcome outcome) {
+		AuditTrail.detail("toolError", code);
+		AuditTrail.outcome(outcome);
+	}
+
+	/** 감사 기록에 이름을 그대로 남기는 방법. 그 밖의 이름은 unknown 으로 남긴다. */
+	private static final java.util.Set<String> KNOWN_METHODS = java.util.Set.of("initialize", "notifications/initialized", "ping",
+			"server/discover", "tools/list", "tools/call");
 
 	private ObjectNode failed(boolean modern, String code, String detail) {
 		ObjectNode result = result(modern);

@@ -1137,6 +1137,26 @@ class DocumentsApiTests {
 			.header("Host", "tabnit.example").content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}").with(MCP_TOKEN).with(csrf()))
 			.andExpect(status().isOk());
 
+		// 모르는 방법의 이름에 감사 기록의 항목을 가르는 글자를 넣어도 다른 항목이 생기지 않는다 (카드 N-11): 정해진 값으로만 남는다.
+		mcp("{\"jsonrpc\":\"2.0\",\"id\":30,\"method\":\"ping; tool=지어낸-도구-5519; toolError=NONE\"}").andExpect(status().isOk())
+			.andExpect(jsonPath("$.error.code").value(-32601));
+		mcp("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/지어낸; tool=지어낸-도구-5519\"}").andExpect(status().isAccepted());
+		java.util.List<com.altumlab.tabnit.common.AuditRecord> mcpRows = this.audit
+			.page(new AuditFilter("token:mcp-reader", "callMcp", null, null, null, null), 0, 100).records();
+		assertThat(mcpRows).noneSatisfy(row -> assertThat(String.valueOf(row.detail())).contains("지어낸-도구-5519"));
+		assertThat(mcpRows).anySatisfy(row -> assertThat(String.valueOf(row.detail())).contains("method=unknown"));
+		// 도구의 오류는 HTTP 로는 200 이지만 감사 기록의 결과는 실패다 (카드 N-11): 없는 문서, 없는 개체, 틀린 인자.
+		for (String code : List.of("DOCUMENT_NOT_FOUND", "ENTITY_NOT_FOUND", "INVALID_ARGUMENTS")) {
+			assertThat(mcpRows).filteredOn(row -> String.valueOf(row.detail()).contains("toolError=" + code)).isNotEmpty()
+				.allSatisfy(row -> {
+					assertThat(row.outcome()).as(code).isEqualTo(com.altumlab.tabnit.common.AuditOutcome.FAILED);
+					assertThat(row.httpStatus()).isEqualTo(200);
+				});
+		}
+		// 오류가 없던 호출은 그대로 성공이다.
+		assertThat(mcpRows).filteredOn(row -> row.outcome() == com.altumlab.tabnit.common.AuditOutcome.SUCCESS
+				&& String.valueOf(row.detail()).contains("tool=list_documents")).isNotEmpty();
+
 		// 도구를 부를 때마다 감사 기록에 남는다: 누가, 어느 방법, 어느 도구. 인자의 글 (찾은 글자)은 남기지 않는다.
 		assertThat(this.audit.page(new AuditFilter("token:mcp-reader", "callMcp", null, null, null, null), 0, 100).records())
 			.anySatisfy(row -> assertThat(String.valueOf(row.detail())).contains("method=tools/call").contains("tool=search_documents")
@@ -1230,6 +1250,14 @@ class DocumentsApiTests {
 			.andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(true))
 			.andExpect(jsonPath("$.result.content[0].text").value(org.hamcrest.Matchers.startsWith("SENSITIVE_READ_REQUIRED"))));
 		assertThat(refused).doesNotContain("점검 주기는");
+		// 권한으로 거부된 도구는 HTTP 로는 200 이지만 감사 기록의 결과는 거부다 (카드 N-11: 같은 조회를 화면의 API 로 하면 DENIED 다).
+		assertThat(this.audit.page(new AuditFilter("token:mcp-reader", "callMcp", null, null, null, null), 0, 100).records())
+			.filteredOn(row -> String.valueOf(row.target()).contains("packId=" + packId) && row.outcome() != com.altumlab.tabnit.common.AuditOutcome.STARTED)
+			.singleElement().satisfies(row -> {
+				assertThat(row.outcome()).isEqualTo(com.altumlab.tabnit.common.AuditOutcome.DENIED);
+				assertThat(row.httpStatus()).isEqualTo(200);
+				assertThat(row.detail()).contains("toolError=SENSITIVE_READ_REQUIRED");
+			});
 		// 권한이 있는 사람이 같은 도구를 부르면 찾는다 (API 와 같다).
 		String found = body(this.mvc.perform(post("/api/v1/mcp").contentType(MediaType.APPLICATION_JSON)
 			.content(call(2, "search_documents", "{\"packId\":\"" + packId + "\",\"q\":\"7741002\",\"asOf\":\"2026-03-01\"}")).with(WRITER)

@@ -107,6 +107,8 @@ test("조치 화면에서 물음의 보기를 누르면 화면과 Pack 과 열�
   const explained = answer.getByRole("region", { name: "설명" });
   await expect(explained).toContainText("지어낸 설명의 글입니다.");
   await expect(explained).toContainText("AI 지어낸-모델 의 글");
+  // 화면의 문구는 대조한 것만 말한다 (카드 N-11): 모든 글을 확인했다고 읽히지 않게 한다.
+  await expect(explained).toContainText("수, 날짜, 식별자, 따옴표의 글만 위의 자료와 대조했습니다");
   await expect(answer).toContainText("한도를 넘어 더 읽지 못했습니다");
   // 보기의 물음은 정해진 물음이다: 이름을 함께 보낸다 (서버가 정한 대로 읽는다).
   expect(sent[0]).toEqual({ screen: "actions", packId: PACK, focusId: actionId, history: [], question: "이 조치는 왜 생겼나요?", questionId: "actions.why" });

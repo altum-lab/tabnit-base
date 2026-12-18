@@ -433,7 +433,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
                   {one.text !== null && (
                     <section aria-label="설명">
                       <p>
-                        <small>설명 (AI {one.answer.modelName} 의 글. 위의 자료와 대조했습니다)</small>
+                        <small>설명 (AI {one.answer.modelName} 의 글. 수, 날짜, 식별자, 따옴표의 글만 위의 자료와 대조했습니다)</small>
                       </p>
                       <p className="assistant-text">{one.text}</p>
                     </section>

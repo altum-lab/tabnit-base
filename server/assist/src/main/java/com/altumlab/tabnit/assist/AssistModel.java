@@ -89,6 +89,19 @@ public final class AssistModel {
             return value == null || value.isBlank() ? null : value.strip();
         }
 
+        /**
+         * 접속 키가 암호화되지 않은 채 망으로 나가는 설정인가: 주소가 http 이고, 접속 키가 있고, 이 PC 안의 주소가 아닐 때다
+         * (카드 N-11. 대표가 정했다: 거부하지 않고 알린다). 이 PC 안의 주소는 localhost, 127.x, ::1, host.docker.internal 이다.
+         */
+        public boolean sendsKeyInClear() {
+            if (this.apiKey == null || !"http".equals(this.baseUrl.getScheme())) {
+                return false;
+            }
+            String host = this.baseUrl.getHost().toLowerCase(java.util.Locale.ROOT);
+            return !(host.equals("localhost") || host.matches("127(\\.\\d{1,3}){3}") || host.equals("[::1]") || host.equals("::1")
+                    || host.equals("host.docker.internal"));
+        }
+
         /** 설정을 글로 적을 때 접속 키를 싣지 않는다. */
         @Override
         public String toString() {
@@ -106,7 +119,14 @@ public final class AssistModel {
     public AssistModel(Settings settings) {
         this.settings = Objects.requireNonNull(settings, "모델 자리의 설정은 반드시 있어야 합니다");
         // 다른 주소로 넘겨 보내는 답은 따르지 않는다: 적은 주소 하나만 부른다.
-        this.client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(settings.timeout()).build();
+        // 프록시를 거치지 않는다: JVM 에 프록시를 적어 둔 설치에서 접속 키와 본문이 프록시로 가지 않는다 (카드 N-11. connect 와 같다).
+        this.client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(settings.timeout()).build();
+    }
+
+    /** 접속 키가 암호화되지 않은 채 망으로 나가는 설정인가 ({@link Settings#sendsKeyInClear()}). */
+    public boolean sendsKeyInClear() {
+        return this.settings.sendsKeyInClear();
     }
 
     /** 대화의 모델의 이름. 정하지 않았으면 null. */

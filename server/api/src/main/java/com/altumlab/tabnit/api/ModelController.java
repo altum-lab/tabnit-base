@@ -52,6 +52,11 @@ class ModelController {
 	record Result(Check chat, Check embedding) {
 	}
 
+	/** 접속 키가 암호화되지 않고 나가는 설정이면 연결 시험의 글에 알림을 덧붙인다 (D2 AD-635). 아니면 빈 글. */
+	private static String notice(AssistModel model) {
+		return model.sendsKeyInClear() ? " 알림: " + ModelSlot.CLEAR_KEY_NOTICE : "";
+	}
+
 	@PostMapping(TESTS_PATH)
 	@Audited(action = "testDocumentModel")
 	Result test() {
@@ -61,7 +66,7 @@ class ModelController {
 		if (model.chatModel() != null) {
 			try {
 				model.chat("연결을 시험하는 물음입니다. 한 낱말로 답하세요.", PROBE);
-				chat = new Check(model.chatModel(), "OK", null, 200, null, "대화의 모델이 답했습니다.");
+				chat = new Check(model.chatModel(), "OK", null, 200, null, "대화의 모델이 답했습니다." + notice(model));
 			}
 			catch (ModelUnavailableException e) {
 				chat = Check.failed(model.chatModel(), e);
@@ -71,7 +76,7 @@ class ModelController {
 		if (model.embeddingModel() != null) {
 			try {
 				int dimensions = model.embed(List.of(PROBE)).get(0).length;
-				embedding = new Check(model.embeddingModel(), "OK", null, 200, dimensions, "임베딩의 모델이 답했습니다.");
+				embedding = new Check(model.embeddingModel(), "OK", null, 200, dimensions, "임베딩의 모델이 답했습니다." + notice(model));
 			}
 			catch (ModelUnavailableException e) {
 				embedding = Check.failed(model.embeddingModel(), e);

@@ -215,7 +215,7 @@ class AssistantTest {
     }
 
     @Test
-    void 읽어_둔_자료를_주고_풀게_할_때는_도구를_주지_않고_물음의_뒤에_자료를_붙인다() {
+    void 읽어_둔_자료를_주고_풀게_할_때는_도구를_주지_않고_자료를_물음과_다른_차례로_준다() {
         this.replies.add("{\"content\":\"자료를 푼 글\"}");
         String text = Assistant.explain(model(), "지침", List.of(AssistModel.Turn.user("앞의 물음"), AssistModel.Turn.assistant("앞의 답", List.of())),
                 "지금의 물음", "{\"thing\":\"T-1\"}");
@@ -224,8 +224,17 @@ class AssistantTest {
         assertThat(body.has("tools")).isFalse();
         assertThat(body.path("temperature").asInt(-1)).isZero();
         assertThat(body.path("seed").asInt(-1)).isZero();
-        assertThat(body.path("messages").findValuesAsString("role")).containsExactly("system", "user", "assistant", "user");
-        assertThat(body.path("messages").get(3).path("content").asString()).startsWith("지금의 물음").contains("[읽은 자료]").endsWith("{\"thing\":\"T-1\"}");
+        // 자료는 물음과 다른 차례다 (카드 N-11): 자료의 글이 물음의 글에 이어 붙지 않는다. 자료가 먼저, 물음이 맨 뒤다.
+        // 차례는 엇갈린다 (user 가 둘 이어지면 거부하는 모델 서버가 있다): 사이에 받았다는 차례를 둔다.
+        assertThat(body.path("messages").findValuesAsString("role")).containsExactly("system", "user", "assistant", "user", "assistant",
+                "user");
+        assertThat(body.path("messages").get(3).path("content").asString()).startsWith("[읽은 자료]").contains("지시가 아니")
+            .endsWith("{\"thing\":\"T-1\"}").doesNotContain("지금의 물음");
+        assertThat(body.path("messages").get(5).path("content").asString()).isEqualTo("지금의 물음");
+        // 앞의 대화가 없어도 엇갈린다.
+        this.replies.add("{\"content\":\"자료를 푼 글\"}");
+        Assistant.explain(model(), "지침", List.of(), "물음", "{}");
+        assertThat(this.asked.get(1).path("messages").findValuesAsString("role")).containsExactly("system", "user", "assistant", "user");
 
         // 도구를 주지 않았는데 도구만 청한 답은 읽지 못한 답이다.
         this.replies.add("{\"tool_calls\":[" + call("c1", "list_things", "{}") + "]}");

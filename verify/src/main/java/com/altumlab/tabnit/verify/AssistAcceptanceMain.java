@@ -433,8 +433,13 @@ public final class AssistAcceptanceMain {
                 problems.add(where + " 의 expectModel 에 tools 를 적었으면 calls (호출의 수)도 적습니다.");
             }
         }
-        if (body.get("expectAudit") != null) {
-            Map<String, Object> audit = AcceptanceChecks.map(body.get("expectAudit"));
+        // expectAudit 는 묶음 하나나 그 목록이다 (기능의 이름마다 하나: 묻기의 줄과 읽기의 줄을 함께 볼 때. 카드 N-10).
+        for (Object one : audits(body.get("expectAudit"))) {
+            if (!(one instanceof Map<?, ?>)) {
+                problems.add(where + " 의 expectAudit 는 이름과 값의 묶음이나 그 목록으로 적습니다.");
+                continue;
+            }
+            Map<String, Object> audit = AcceptanceChecks.map(one);
             unknown(where + " 의 expectAudit", audit, Set.of("action", "contains", "neverContains"), Set.of(), problems);
             // 기능의 이름이 없으면 감사 기록을 읽는 조회 자신의 줄이 섞여 "줄이 없다"를 잡지 못한다.
             if (audit.get("action") == null || String.valueOf(audit.get("action")).isBlank()) {
@@ -456,7 +461,10 @@ public final class AssistAcceptanceMain {
                 problems.add(where + " 의 " + list + " 는 목록으로 적습니다.");
             }
         }
-        for (String map : List.of("expect", "expectModel", "expectAudit", "names", "remember", "query")) {
+        if (body.get("expectAudit") instanceof List<?> many && many.isEmpty()) {
+            problems.add(where + " 의 expectAudit 의 목록이 비어 있습니다.");
+        }
+        for (String map : List.of("expect", "expectModel", "names", "remember", "query")) {
             if (body.get(map) != null && !(body.get(map) instanceof Map<?, ?>)) {
                 problems.add(where + " 의 " + map + " 는 이름과 값의 묶음으로 적습니다.");
             }
@@ -473,6 +481,11 @@ public final class AssistAcceptanceMain {
                     + " 가운데 하나 이상을 적습니다).");
         }
         return problems;
+    }
+
+    /** expectAudit 에 적은 것들: 묶음 하나면 그것 하나, 목록이면 그 항목들, 없으면 빈 목록. */
+    static List<?> audits(Object expectAudit) {
+        return expectAudit == null ? List.of() : expectAudit instanceof List<?> many ? many : List.of(expectAudit);
     }
 
     private static void unknown(String where, Map<String, Object> body, Set<String> known, Set<String> more, List<String> problems) {
@@ -728,8 +741,10 @@ public final class AssistAcceptanceMain {
                     calls.subList(callsBefore, calls.size()), asked.subList(askedBefore, asked.size())));
         }
         if (body.get("expectAudit") != null) {
-            differences.addAll(auditDifferences(AcceptanceChecks.map(filled(body.get("expectAudit"), names)),
-                    auditSince(run, who, auditBefore)));
+            List<?> since = auditSince(run, who, auditBefore);
+            for (Object one : audits(body.get("expectAudit"))) {
+                differences.addAll(auditDifferences(AcceptanceChecks.map(filled(one, names)), since));
+            }
         }
         return differences.isEmpty() ? AcceptanceChecks.Outcome.pass() : AcceptanceChecks.Outcome.fail(String.join("; ", differences));
     }

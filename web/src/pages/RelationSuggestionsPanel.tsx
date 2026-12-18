@@ -137,8 +137,9 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
 
   async function suggest(event: FormEvent) {
     event.preventDefault();
-    // 문서의 글은 이 주소로 청하지 않는다 (아래의 칸이 청한다). 붙여 넣은 글은 비었거나 한도를 넘으면 보내지 않는다.
-    if (!packId || !relationType || basis === "DOCUMENT_TEXT" || (basis === "PASTED_TEXT" && (!pasted.trim() || pastedOver))) {
+    // 문서의 글은 이 주소로 청하지 않는다 (아래의 칸이 청한다). 붙여 넣은 글은 아무것도 없거나 한도를 넘으면 보내지 않는다.
+    // 빈칸뿐인 글이 빈 글인지는 서버가 정한다 (화면과 서버가 빈칸을 다르게 보면 막을 것과 받을 것이 어긋난다).
+    if (!packId || !relationType || basis === "DOCUMENT_TEXT" || (basis === "PASTED_TEXT" && (pasted.length === 0 || pastedOver))) {
       return;
     }
     const turn = ++latest.current;
@@ -257,7 +258,7 @@ export function RelationSuggestionsPanel({ asOf }: { asOf: string }) {
                     </option>
                   ))}
                 </select>{" "}
-                <button type="submit" disabled={busy || !relationType || (basis === "PASTED_TEXT" && (!pasted.trim() || pastedOver))}>
+                <button type="submit" disabled={busy || !relationType || (basis === "PASTED_TEXT" && (pasted.length === 0 || pastedOver))}>
                   제안 받기
                 </button>{" "}
                 <small>

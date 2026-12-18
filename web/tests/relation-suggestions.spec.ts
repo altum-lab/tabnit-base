@@ -287,6 +287,11 @@ test("붙여 넣은 글을 고르면 그 글을 적은 그대로 실어 청하�
   // 글이 비었으면 청하지 못한다.
   await expect(panel.getByRole("button", { name: "제안 받기" })).toBeDisabled();
   await expect(panel).toContainText("저장하지 않습니다");
+  // 빈칸뿐인 글이 빈 글인지는 서버가 정한다 (화면과 서버가 빈칸을 다르게 보지 않게): 화면은 아무것도 없는 글만 막는다.
+  await panel.getByRole("textbox", { name: "붙여 넣은 글" }).fill("\u00a0 ");
+  await expect(panel.getByRole("button", { name: "제안 받기" })).toBeEnabled();
+  await panel.getByRole("textbox", { name: "붙여 넣은 글" }).fill("");
+  await expect(panel.getByRole("button", { name: "제안 받기" })).toBeDisabled();
   await panel.getByRole("textbox", { name: "붙여 넣은 글" }).fill("모임에서 정한 것.\n A-9 는 나 9 와 함께 한다. ");
   await panel.getByRole("button", { name: "제안 받기" }).click();
 
@@ -371,9 +376,10 @@ async function documents(page: Page, stored: DocumentLink[], suggestStatus = 200
   await page.route(/\/api\/v1\/documents\?/, async (route) => {
     const url = new URL(route.request().url());
     calls.lists.push(url);
-    const found = url.searchParams.get("q") === "없는것" ? [] : [doc("D-1", "지어낸 절차"), doc("D-2", "초안이 없는 문서")];
+    const all = url.searchParams.get("q") === "없는것" ? [] : [doc("D-1", "지어낸 절차"), doc("D-2", "초안이 없는 문서"), doc("D-3", "다음 쪽의 문서")];
+    const offset = Number(url.searchParams.get("offset") ?? "0");
     return route.fulfill({
-      json: { packId: PACK, asOf: "2026-12-31", total: found.length === 0 ? 0 : 5, offset: 0, limit: 2, documents: found },
+      json: { packId: PACK, asOf: "2026-12-31", total: all.length, offset, limit: 2, documents: all.slice(offset, offset + 2) },
     });
   });
   await page.route(/\/api\/v1\/document\?/, async (route) => {
@@ -450,8 +456,16 @@ test("문서의 글을 고르면 초안인 개정의 연결의 제안을 받고 
   // 관계 유형은 고르지 않는다 (문서의 연결에는 관계 유형이 없다).
   await expect(panel.getByLabel("제안받을 관계 유형")).toHaveCount(0);
   expect(calls.lists[0]!.searchParams.get("packId")).toBe(PACK);
-  // 서버가 나눠 준 것이면 그렇다고 알린다 (서버가 준 수 그대로).
-  await expect(inner.getByTestId("suggestion-documents-more")).toContainText("문서 5건 가운데 앞의 2건");
+  // 서버가 나눠 준 목록을 쪽으로 넘긴다 (서버가 준 수와 자리 그대로). 넘기는 것은 서버에 묻는다.
+  await expect(inner.getByTestId("suggestion-documents-range")).toHaveText("문서 3건 가운데 1~2번째");
+  await expect(inner.getByRole("button", { name: "이전 문서" })).toBeDisabled();
+  await inner.getByRole("button", { name: "다음 문서" }).click();
+  await expect(inner.getByTestId("suggestion-documents-range")).toHaveText("문서 3건 가운데 3~3번째");
+  await expect(inner.getByLabel("문서", { exact: true }).locator("option")).toHaveText(["문서를 고르세요", "D-3 다음 쪽의 문서"]);
+  expect(calls.lists.at(-1)!.searchParams.get("offset")).toBe("2");
+  await expect(inner.getByRole("button", { name: "다음 문서" })).toBeDisabled();
+  await inner.getByRole("button", { name: "이전 문서" }).click();
+  await expect(inner.getByTestId("suggestion-documents-range")).toHaveText("문서 3건 가운데 1~2번째");
 
   // 초안인 개정이 없는 문서는 그렇다고 말한다.
   await inner.getByLabel("문서", { exact: true }).selectOption(`${PACK}|지어낸문서|D-2`);
@@ -512,4 +526,29 @@ test("문서의 글에서 모델이 답하지 않으면 서버의 문구를 보�
 
   await expect(inner.getByRole("alert")).toContainText("모델이 답하지 않았습니다");
   await expect(inner.getByTestId("suggestion-links-none")).toBeVisible();
+});
+
+test("같은 값의 개체가 여럿인 연결의 제안은 그 칸에서 개체를 골라 확인한다", async ({ page }) => {
+  await session(page, true, undefined, true);
+  await suggestions(page, []);
+  const first = `${PACK}|지어낸유형|B-61`;
+  const second = `${PACK}|지어낸유형|B-62`;
+  const calls = await documents(page, [link(6, "PROPOSED", { entityId: null, candidates: [first, second], method: "NAME", modelName: null, confidence: 1 })]);
+  const panel = await open(page);
+
+  await panel.getByRole("radio", { name: "문서의 글" }).check();
+  const inner = panel.getByRole("region", { name: "문서의 글에서 찾기" });
+  await inner.getByLabel("문서", { exact: true }).selectOption(DOC);
+  await inner.getByLabel("초안인 개정").selectOption("2");
+  const row = inner.locator('tr[data-proposal-no="6"]');
+
+  // 후보는 서버가 준 차례다. 고르기 전에는 확인하지 못한다. 물리치는 것은 고르지 않아도 된다.
+  await expect(row.getByLabel("제안 6 의 개체 고르기").locator("option")).toHaveText(["고르세요", first, second]);
+  await expect(row.getByRole("button", { name: "확인" })).toBeDisabled();
+  await expect(row.getByRole("button", { name: "물리치기" })).toBeEnabled();
+  await row.getByLabel("제안 6 의 개체 고르기").selectOption(second);
+  await row.getByRole("button", { name: "확인" }).click();
+
+  await expect(inner.getByTestId("document-suggestion-outcome")).toContainText("제안 6 을(를) 확인했습니다");
+  expect(calls.decisions).toEqual([{ documentId: DOC, revisionNo: "2", proposalNo: 6, decision: "CONFIRM", entityId: second }]);
 });

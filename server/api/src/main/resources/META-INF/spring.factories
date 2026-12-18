@@ -1,0 +1,2 @@
+# 제품이 뜰 때 XML 읽기를 막아 둔다 (카드 M-23): 시작 클래스의 main 을 거치지 않고 띄우는 길 (검증 실행기)에서도 걸린다.
+org.springframework.context.ApplicationContextInitializer=com.altumlab.tabnit.api.XmlSafety

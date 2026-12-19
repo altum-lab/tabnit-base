@@ -201,13 +201,23 @@ class AssistantController {
 	/** 읽기마다 감사 기록의 줄을 남긴다 (D2 AD-634). */
 	private final AuditTrail trail;
 
+	/** 설명이 대조에서 버려질 때 걸린 값을 서버의 기록에 남기는가 (D2 AD-636. 기본은 꺼짐: 답의 글을 남기지 않는다). */
+	private final boolean logUnverified;
+
+	/** 서버의 기록에 적는 걸린 값의 수의 한도와 값 하나의 길이의 한도. */
+	private static final int LOGGED_VALUES = 20;
+
+	private static final int LOGGED_VALUE_LENGTH = 100;
+
 	AssistantController(AssistantSlot slot, ObjectMapper json, Clock clock, ActionsController actions, ActionDecisionsController decisions,
 			ChangeEventsController changes, PacksController packs, com.altumlab.tabnit.rules.ActionRecords actionRecords,
 			EntitiesController entities, AttributeValuesController attributeValues, RelationsController relations,
 			RelationPathController relationPath, ImpactController impact, com.altumlab.tabnit.core.EntityQuery entityQuery,
 			EditionsController editions, UnprocessedChangesController unprocessed, RuleDraftsController drafts,
-			DocumentsController documents, DocumentIntegration integration, AuditTrail trail) {
+			DocumentsController documents, DocumentIntegration integration, AuditTrail trail,
+			@org.springframework.beans.factory.annotation.Value("${tabnit.assistant.log-unverified:false}") boolean logUnverified) {
 		this.trail = trail;
+		this.logUnverified = logUnverified;
 		this.documents = documents;
 		this.integration = integration;
 		this.entityQuery = entityQuery;
@@ -821,6 +831,11 @@ class AssistantController {
 			List<String> unverified = Grounding.unverified(split.text(), ground);
 			AuditTrail.detail("unverified", String.valueOf(unverified.size()));
 			if (!unverified.isEmpty()) {
+				if (this.logUnverified) {
+					// 켠 설치에서만: 대조를 다듬을 근거로 걸린 값을 남긴다. 물음, 설명의 글 전체, 읽은 자료는 남기지 않는다.
+					log.info("AI 도우미의 설명을 대조에서 버렸습니다: screen={}; mode={}; model={}; unverified={}; 걸린 값: {}", asked.screen(),
+							plan == null ? "free" : asked.questionId(), this.slot.model().chatModel(), unverified.size(), logged(unverified));
+				}
 				split = new Split(null, List.of());
 				withheld = true;
 				notice = TEXT_WITHHELD;
@@ -1515,6 +1530,20 @@ class AssistantController {
 					+ hit.path("snippet").asString("") + " [" + hit.path("documentId").asString("") + "]");
 		}
 		return null;
+	}
+
+	/**
+	 * 걸린 값을 서버의 기록에 적을 글로: {@value #LOGGED_VALUES} 개까지, 값 하나는 {@value #LOGGED_VALUE_LENGTH} 자까지 적고
+	 * (넘으면 줄인다), 줄을 바꾸는 글자는 빈칸으로 바꾼다 (값 하나가 기록의 여러 줄이 되지 않게). 나머지는 수로 적는다.
+	 */
+	static String logged(List<String> unverified) {
+		List<String> shown = new ArrayList<>();
+		for (String value : unverified.subList(0, Math.min(unverified.size(), LOGGED_VALUES))) {
+			String one = value.replaceAll("[\\r\\n\\t\\p{Cntrl}]", " ");
+			shown.add("[" + (one.codePointCount(0, one.length()) > LOGGED_VALUE_LENGTH
+					? one.substring(0, one.offsetByCodePoints(0, LOGGED_VALUE_LENGTH - 1)) + "…" : one) + "]");
+		}
+		return String.join(" ", shown) + (unverified.size() > LOGGED_VALUES ? " (… 그 밖에 " + (unverified.size() - LOGGED_VALUES) + "개)" : "");
 	}
 
 	/** 식별자인 인자 (감사 기록에 값을 남긴다). 그 밖의 인자는 거르는 값이다: 있었다는 것만 남긴다. */

@@ -100,6 +100,8 @@ class AssistantReadAuditApiTests {
 		registry.add("tabnit.assistant.enabled", () -> "true");
 		// 읽기의 한도를 가장 크게 둔다 (D7 10-2절: 1 ~ 64).
 		registry.add("tabnit.assistant.max-reads", () -> "64");
+		// 설명이 대조에서 버려질 때 걸린 값을 서버의 기록에 남긴다 (카드 N-13. 기본은 꺼짐).
+		registry.add("tabnit.assistant.log-unverified", () -> "true");
 	}
 
 	@Autowired
@@ -398,6 +400,44 @@ class AssistantReadAuditApiTests {
 		assertThat(reads.get(0).target()).isEqualTo("tool=get_action; actionId=" + actionId + "; packId=" + other);
 		assertThat(reads.get(1).target()).contains("tool=get_impact_scope").endsWith("packId=" + other);
 		assertThat(reads).allSatisfy(row -> assertThat(row.detail()).isEqualTo("refused=ASSISTANT_OTHER_PACK"));
+	}
+
+	@Test
+	@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+	void 켠_설치에서는_설명이_대조에서_버려질_때_걸린_값만_서버의_기록에_남는다(org.springframework.boot.test.system.CapturedOutput output)
+			throws Exception {
+		String packId = "ara-log";
+		prepare(packId, text -> text);
+		String p1 = packId + "|의료사업|P-01";
+		// 읽은 자료에 없는 수, 날짜, 식별자, 따옴표의 글이 든 설명: 버려진다. 걸린 값이 스물을 넘고 긴 글도 있다.
+		StringBuilder made = new StringBuilder("목표 인원은 97531 명이고 2099-01-01 부터입니다. 사업 ZZ-999 와 \"지어낸 이름 4471\" 도 있습니다. \""
+				+ "가".repeat(300) + "\" 라고 합니다.");
+		for (int i = 0; i < 30; i++) {
+			made.append(" 수 ").append(880000 + i).append(" 도 있습니다.");
+		}
+		reply("{\"tool_calls\":[" + call("c1", "get_entity_attributes", args("entityId", p1)) + "]}");
+		reply(JSON.createObjectNode().put("content", made + "\n→ 이어서 물을 것 665544").toString());
+
+		JsonNode answer = ask(asking(question(packId, "2026-02-01", "물음의 글 8842 를 적었습니다"))).get(1);
+		assertThat(answer.path("textWithheld").asBoolean()).isTrue();
+
+		String line = output.getAll().lines().filter(one -> one.contains("AI 도우미의 설명을 대조에서 버렸습니다")).reduce((a, b) -> b)
+			.orElseThrow();
+		// 화면, 물음의 갈래, 모델, 걸린 값이 한 줄에 있다.
+		assertThat(line).contains("screen=relations").contains("mode=free").contains("model=made-up-chat").contains("97531")
+			.contains("2099-01-01").contains("ZZ-999").contains("지어낸 이름 4471");
+		// 물음의 글, 설명의 글 전체, 읽은 자료의 값은 남지 않는다. 이어서 물을 것에서 빠진 값도 남기지 않는다.
+		assertThat(line).doesNotContain("8842").doesNotContain("목표 인원은").doesNotContain("방문 건강 관리").doesNotContain("665544");
+		// 걸린 값의 수와 길이에 한도가 있다: 스물까지 적고 나머지는 수로, 긴 값은 줄여 적는다.
+		assertThat(line).contains("unverified=").contains("…").doesNotContain("가".repeat(101)).doesNotContain("880029");
+		assertThat(line.length()).isLessThan(3000);
+
+		// 설명이 지나간 답에는 그 줄이 없다.
+		long before = output.getAll().lines().filter(one -> one.contains("AI 도우미의 설명을 대조에서 버렸습니다")).count();
+		reply("{\"tool_calls\":[" + call("c1", "get_entity_attributes", args("entityId", p1)) + "]}");
+		reply("{\"content\":\"이 사업의 속성입니다.\"}");
+		assertThat(ask(asking(question(packId, "2026-02-01", "물음"))).get(1).path("text").asString()).isEqualTo("이 사업의 속성입니다.");
+		assertThat(output.getAll().lines().filter(one -> one.contains("AI 도우미의 설명을 대조에서 버렸습니다")).count()).isEqualTo(before);
 	}
 
 	@Test

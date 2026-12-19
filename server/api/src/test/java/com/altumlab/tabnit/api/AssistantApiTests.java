@@ -270,7 +270,9 @@ class AssistantApiTests {
 	}
 
 	@Test
-	void 설명에_읽은_자료에_없는_값이_있으면_설명을_버리고_자료만_싣는다() throws Exception {
+	@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+	void 설명에_읽은_자료에_없는_값이_있으면_설명을_버리고_자료만_싣는다(org.springframework.boot.test.system.CapturedOutput output)
+			throws Exception {
 		List<Action> actions = prepare("ast-check");
 		Action action = actions.get(0);
 		for (String made : List.of("기한은 2099-01-01 입니다.", "조치 ZZ-999 와 같은 규칙입니다.", "이런 조치가 77건 더 있습니다.",
@@ -289,6 +291,8 @@ class AssistantApiTests {
 			List<AuditRecord> rows = this.audit.after(mark);
 			assertThat(rows.get(rows.size() - 1).detail()).contains("unverified=1").contains("explained=false");
 		}
+		// 걸린 값은 서버의 기록에 남지 않는다 (카드 N-13): 그 설정을 켜지 않은 설치 (기본)다. 답의 글을 남기지 않는다.
+		assertThat(output.getAll()).doesNotContain("2099-01-01").doesNotContain("ZZ-999").doesNotContain("지어낸 할 일");
 		// 서버가 아는 값 (Pack, 묻는 사람)은 쓸 수 있다.
 		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
 		reply("{\"content\":\"Pack ast-check 에서 ast-officer 님이 물은 조치입니다.\"}");

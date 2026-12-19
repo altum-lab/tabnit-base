@@ -304,6 +304,19 @@ class AssistantApiTests {
 		List<JsonNode> escaped = ask(OFFICER, question("ast-check", action.id(), "이 조치에 대해 알려 주세요"));
 		assertThat(action.id()).contains("\\");
 		assertThat(escaped.get(escaped.size() - 1).path("textWithheld").asBoolean()).isFalse();
+		// 꾸미는 표시는 떼고 내보낸다 (카드 N-15, D2 AD-638): 화면은 글자를 그대로 보인다. 글자는 그대로다. 이어서 물을 것도 같다.
+		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply(JSON.createObjectNode()
+			.put("content", "## 조치\n**조치** `" + action.id() + "` 입니다.\n- 하나\n\n→ **이 조치**는 왜 생겼나요?")
+			.toString());
+		List<JsonNode> plain = ask(OFFICER, question("ast-check", action.id(), "이 조치에 대해 알려 주세요"));
+		assertThat(plain.get(plain.size() - 1).path("text").asString()).isEqualTo("조치\n조치 " + action.id() + " 입니다.\n- 하나");
+		assertThat(plain.get(plain.size() - 1).path("followUps").get(0).asString()).isEqualTo("이 조치는 왜 생겼나요?");
+		// 표시를 떼는 것은 대조의 뒤다: 표시 안의 자료에 없는 값은 그대로 걸린다.
+		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply("{\"content\":\"기한은 **2099-01-01** 입니다.\"}");
+		List<JsonNode> marked = ask(OFFICER, question("ast-check", action.id(), "이 조치에 대해 알려 주세요"));
+		assertThat(marked.get(marked.size() - 1).path("textWithheld").asBoolean()).isTrue();
 		// 걸린 값은 서버의 기록에 남지 않는다 (카드 N-13): 그 설정을 켜지 않은 설치 (기본)다. 답의 글을 남기지 않는다.
 		assertThat(output.getAll()).doesNotContain("2099-01-01").doesNotContain("ZZ-999").doesNotContain("지어낸 할 일");
 		// 서버가 아는 값 (Pack, 묻는 사람)은 쓸 수 있다.

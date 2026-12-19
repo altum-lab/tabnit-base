@@ -3371,7 +3371,7 @@ export interface components {
             label?: string;
             /** @description 자료. 서버가 데이터베이스에서 읽은 것을 정해진 꼴로 그대로 실은 것이다 (모델을 거치지 않는다). 읽은 차례다. 같은 물음과 같은 기준이면 같다 */
             facts?: components["schemas"]["AssistantFact"][];
-            /** @description 설명. 모델이 자료를 말로 푼 글이다. 서버가 읽은 자료와 대조해, 자료에 없는 값 (식별자, 수, 날짜, 따옴표의 글)이 있거나 읽은 자료가 없으면 null 이다 */
+            /** @description 설명. 모델이 자료를 말로 푼 글이다. 서버가 읽은 자료와 대조해, 자료에 없는 값 (식별자, 수, 날짜, 따옴표의 글)이 있거나 읽은 자료가 없으면 null 이다. 꾸미지 않은 글이다: 대조를 지난 글에서 꾸미는 표시 (굵게의 별표 둘, 역따옴표, 줄 머리의 제목의 표시)만 서버가 떼고 싣는다 (글자는 그대로다). followUps 도 같다 */
             text?: string | null;
             /** @description 설명이 대조에서 걸려 싣지 않았는가 */
             textWithheld?: boolean;

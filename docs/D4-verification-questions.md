@@ -438,7 +438,7 @@ AI 도우미를 실제 모델 서버에 물어 보는 명령이다 (카드 N-14,
 - 물음의 파일: Pack 의 `questions/assist/trial.yaml` (`bash verify/assist.sh` 는 그 폴더의 `7-N.yaml` 만 읽는다). `scenario` (판을 넣을 시나리오), `users` (묻는 사람과 역할), `asks` (물음: `as`, `screen`, `packId`, `focusId`, `asOf`, `question`, `questionId`). `{pack}` 은 Pack 의 식별자다. `focusId` 는 글이거나 제품에서 찾을 것이다: `{action: first}` (첫 조치), `{change: first}` (첫 조치의 변동), `{notification: first}` (묻는 사람의 안 읽은 첫 알림). `questionId` 가 있으면 정해진 물음, 없으면 직접 적은 물음이다. 틀린 꼴의 파일은 돌리지 않고 무엇이 틀렸는지 알린다.
 - 보고: 물음마다 걸린 시간, 읽은 도구, 자료의 수, 설명이 실렸는가 (실림, 대조에서 버림, 없음), **대조에서 걸린 값** (제품의 설정 `tabnit.assistant.log-unverified` 를 켜고 서버의 기록에서 읽는다 [AD-636]), 이어서 물을 것, 설명의 글. 끝에 합계.
 - **Pack 의 자료와 물음이 그 모델 서버로 나간다**: 저장소의 Pack 은 지어낸 자료다. 밖의 모델 서버에 고객의 자료를 넣은 Pack 을 돌리지 않는다.
-- 지금 물음의 파일이 있는 Pack 은 시험용 Pack 하나다 (물음 24개: 정해진 물음 17, 직접 적은 물음 7).
+- 지금 물음의 파일이 있는 Pack 은 시험용 Pack 하나다 (물음 30개: 정해진 물음 20, 직접 적은 물음 10. 2026-12-20 에 데이터 계약 화면의 여섯을 더했다: 카드 N-18).
 
 ### 질문의 수
 

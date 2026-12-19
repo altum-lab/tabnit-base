@@ -442,7 +442,8 @@ class AssistantController {
 		// 데이터 계약 화면 (D2 AD-640): 제품의 API 규격의 버전과 주소의 목록을 읽는다. 화면이 부르는 조회와 같은 코드다. 견준
 		// 결과는 저장되지 않아 읽을 것이 없고, 올린 파일은 모델로 보내지 않는다.
 		byScreen.put(CONTRACT, List.of(new Tool(new AssistModel.ToolSpec("get_api_contract", "제품의 API 규격: 규격의 버전과 주소의 목록"
-				+ " (메서드, 경로, 이름, 하는 일). 견준 결과는 읽을 수 없다.", ordered(), List.of()), "API 규격을 읽는 중", "apiContract", null,
+				+ " (메서드, 경로, 이름, 하는 일). 어떤 일을 하는 API 의 주소 (엔드포인트, 경로)가 무엇인지, 그런 주소가 있는지, 주소가 몇"
+				+ " 개인지를 물으면 이것을 읽는다. 견준 결과는 읽을 수 없다.", ordered(), List.of()), "API 규격을 읽는 중", "apiContract", null,
 				a -> contract.overview(), AssistantController::apiContractCard)));
 		// 모든 화면에서 사용 설명서를 찾을 수 있다.
 		byScreen.replaceAll((screen, offered) -> {
@@ -607,7 +608,8 @@ class AssistantController {
 		described.put("backups", "백업 화면: 백업을 뜨고 복원하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
 		described.put(CONTRACT, "데이터 계약 화면: 제품의 API 규격 (OpenAPI)의 버전과 주소의 목록을 보고, 바꾸려는 규격의 파일을 올려 부르던"
 				+ " 쪽이 깨지는지 (통과, 경고)를 견주는 화면이다. 이 화면은 Pack 을 고르지 않는다. 견준 결과와 올린 파일은 저장되지 않아 읽을"
-				+ " 수 없다: 제품의 규격과 쓰는 법만 답한다.");
+				+ " 수 없다: 제품의 규격과 쓰는 법만 답한다. 이 화면에서 \"주소\"는 API 의 주소 (메서드와 경로)다: 어떤 일을 하는 주소가"
+				+ " 무엇인지를 물으면 제품의 API 규격을 읽는다. 견준 결과의 통과와 경고의 뜻은 사용 설명서에서 찾는다.");
 		this.screens = Map.copyOf(described);
 	}
 

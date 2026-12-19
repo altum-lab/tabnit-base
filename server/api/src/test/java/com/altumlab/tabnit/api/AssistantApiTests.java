@@ -908,6 +908,11 @@ class AssistantApiTests {
 		reply("{\"content\":\"규격의 설명입니다.\"}");
 		List<JsonNode> free = ask(OFFICER, screenQuestion("contract", null, null, "조치를 읽는 주소가 있나요", null));
 		assertThat(ASKED.get(ASKED.size() - 2).path("tools").findValuesAsString("name")).containsExactly("get_api_contract", "search_manual");
+		// 모델이 "주소"를 API 의 주소로 알아듣게 이른다 (카드 N-18): 도구의 설명과 화면의 설명에 그 말이 있다.
+		assertThat(ASKED.get(ASKED.size() - 2).path("tools").get(0).path("function").path("description").asString())
+			.contains("API 의 주소 (엔드포인트, 경로)가 무엇인지");
+		assertThat(ASKED.get(ASKED.size() - 2).path("messages").get(0).path("content").asString())
+			.contains("이 화면에서 \"주소\"는 API 의 주소").contains("통과와 경고의 뜻은 사용 설명서에서");
 		assertThat(free.get(free.size() - 1).path("facts")).extracting(fact -> fact.path("kind").asString()).containsExactly("apiContract");
 		// 다른 화면의 정해진 물음은 이 화면의 것이 아니다.
 		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)

@@ -606,5 +606,5 @@ test("데이터 계약 화면에서는 Pack 없이 제품의 API 규격을 묻�
   await expect(card.locator("dd")).toHaveText(["9.9.9", "2"]);
   await expect(card.getByRole("listitem")).toHaveCount(2);
   expect(sent[0]).toMatchObject({ screen: "contract", question: "제품의 API 규격에 무엇이 있나요?", questionId: "contract.spec" });
-  expect(sent[0].focusId ?? null).toBeNull();
+  expect(sent[0]?.focusId ?? null).toBeNull();
 });

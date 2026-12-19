@@ -379,6 +379,7 @@ public final class AssistAcceptanceMain {
             "assist-post", Set.of("path", "query", "json", "remember", "modelReplies"),
             "assist-edition", Set.of("edition"),
             "assist-upload", Set.of("upload"),
+            "assist-compare", Set.of("compare", "remember"),
             "assist-model-calls", Set.of());
 
     /**
@@ -398,6 +399,15 @@ public final class AssistAcceptanceMain {
                 && !DOCUMENTS_PRODUCT.equals(body.get("product"))) {
             problems.add(where + " 의 product 는 " + DEFAULT_PRODUCT + " 나 " + DOCUMENTS_PRODUCT
                     + " 만 적습니다 (적지 않으면 AI 기능만 켠 제품이다): " + body.get("product"));
+        }
+        if (check.kind().equals("assist-compare")) {
+            // 데이터 계약의 견주기: 올릴 규격의 파일은 Pack 의 폴더 안의 것이다. after 는 꼭 있어야 한다.
+            if (!(body.get("compare") instanceof Map<?, ?> compare) || !(compare.get("after") instanceof String)) {
+                problems.add(where + " 에 compare 의 after (뒤의 판의 규격의 파일)가 없습니다.");
+            }
+            else {
+                unknown(where + " 의 compare", AcceptanceChecks.map(compare), Set.of("after", "before"), Set.of("after"), problems);
+            }
         }
         if (check.kind().equals("assist-upload")) {
             // 문서의 개정은 문서 통합을 켠 제품에만 올린다. 올릴 것의 항목은 정해져 있다.
@@ -682,6 +692,37 @@ public final class AssistAcceptanceMain {
                     throw new java.io.UncheckedIOException(e);
                 }
                 differences.addAll(differences(reply.status(), reply.body(), expectedStatus, expect));
+            }
+            case "assist-compare" -> {
+                // 데이터 계약의 견주기 (compareApiContract): Pack 의 폴더 안의 규격의 파일을 올려 견준다. before 가 없으면 제품의 규격과 견준다.
+                Map<String, Object> compare = AcceptanceChecks.map(filled(body.get("compare"), names));
+                Map<String, HttpProduct.Upload> files = new LinkedHashMap<>();
+                for (String part : List.of("after", "before")) {
+                    if (compare.get(part) == null) {
+                        continue;
+                    }
+                    Path data = run.packDir().resolve(String.valueOf(compare.get(part))).normalize();
+                    if (!data.startsWith(run.packDir()) || !Files.isRegularFile(data)) {
+                        return AcceptanceChecks.Outcome.broken("견줄 파일이 Pack 폴더 안에 없습니다: " + compare.get(part));
+                    }
+                    try {
+                        files.put(part, new HttpProduct.Upload(data.getFileName().toString(), Files.readAllBytes(data)));
+                    }
+                    catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                }
+                Product.Reply reply = http.postFiles("/api/v1/api-contract-comparisons", files);
+                differences.addAll(differences(reply.status(), reply.body(), expectedStatus, expect));
+                if (differences.isEmpty()) {
+                    for (Map.Entry<String, Object> entry : AcceptanceChecks.map(body.get("remember")).entrySet()) {
+                        Object value = DocumentAcceptanceMain.at(reply.body(), String.valueOf(entry.getValue()));
+                        if (value == null) {
+                            return AcceptanceChecks.Outcome.broken("remember 의 " + entry.getKey() + " 이(가) 답의 " + entry.getValue() + " 에 없습니다.");
+                        }
+                        run.remembered().put(entry.getKey(), String.valueOf(value));
+                    }
+                }
             }
             case "assist-get", "assist-post" -> {
                 String address = address(body, names);

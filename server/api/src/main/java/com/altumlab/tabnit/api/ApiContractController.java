@@ -59,8 +59,19 @@ class ApiContractController {
 	record ScreenUsage(String path, String label, List<Call> calls) {
 	}
 
-	ApiContractController(PackDefinitions packs, ObjectMapper json) {
+	/** 견준 결과를 잠시 기억하는 곳 (AI 도우미를 켠 설치에서만 쓴다). */
+	private final ApiContractComparisons comparisons;
+
+	private final java.time.Clock clock;
+
+	private final boolean assistantEnabled;
+
+	ApiContractController(PackDefinitions packs, ObjectMapper json, ApiContractComparisons comparisons, java.time.Clock clock,
+			@org.springframework.beans.factory.annotation.Value("${tabnit.assistant.enabled:false}") boolean assistantEnabled) {
 		this.packs = packs;
+		this.comparisons = comparisons;
+		this.clock = clock;
+		this.assistantEnabled = assistantEnabled;
 		this.productText = resource(SPEC);
 		this.product = ApiContracts.read(this.productText, "제품의");
 		List<ScreenUsage> read = new ArrayList<>();
@@ -130,14 +141,19 @@ class ApiContractController {
 			String field, String column, boolean declared, List<String> attributes, List<String> relationTypes) {
 	}
 
-	/** 규격의 ApiContractComparison. */
-	record Comparison(String verdict, String comparedWith, String beforeVersion, String afterVersion, int changeCount,
+	/**
+	 * 규격의 ApiContractComparison.
+	 *
+	 * @param comparisonId 이 결과를 잠시 기억해 둔 번호 (AI 도우미를 켠 설치에서만. D2 AD-641). 기억하지 않았으면 null
+	 */
+	record Comparison(String comparisonId, String verdict, String comparedWith, String beforeVersion, String afterVersion, int changeCount,
 			int breakingCount, List<ChangeItem> changes, List<ScreenImpact> screens, List<PackImpact> packs) {
 	}
 
 	@PostMapping("/api/v1/api-contract-comparisons")
 	@Audited(action = "compareApiContract")
-	Comparison compare(@RequestParam(required = false) MultipartFile after, @RequestParam(required = false) MultipartFile before) {
+	Comparison compare(@RequestParam(required = false) MultipartFile after, @RequestParam(required = false) MultipartFile before,
+			org.springframework.security.core.Authentication authentication) {
 		if (after == null) {
 			throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MISSING_FILE", "after",
 					"견줄 새 규격의 파일이 없습니다. after 에 OpenAPI 3 의 파일을 넣어 다시 보내세요.");
@@ -165,8 +181,15 @@ class ApiContractController {
 		if (compared.afterVersion() != null) {
 			AuditTrail.detail("afterVersion", compared.afterVersion());
 		}
-		return new Comparison(verdict, before == null ? "PRODUCT" : "UPLOADED", compared.beforeVersion(), compared.afterVersion(),
-				changes.size(), breaking.size(), changes, screens, impacted);
+		Comparison comparison = new Comparison(null, verdict, before == null ? "PRODUCT" : "UPLOADED", compared.beforeVersion(),
+				compared.afterVersion(), changes.size(), breaking.size(), changes, screens, impacted);
+		if (!this.assistantEnabled || authentication == null) {
+			return comparison;
+		}
+		// AI 도우미를 켠 설치에서만: 견준 사람이 "이 견준 결과"를 물을 수 있게 결과를 잠시 기억한다 (메모리에만, D2 AD-641).
+		String id = this.comparisons.keep(authentication.getName(), comparison, this.clock.instant());
+		AuditTrail.detail("kept", "true");
+		return this.comparisons.find(authentication.getName(), id, this.clock.instant()).orElse(comparison);
 	}
 
 	private static Map<String, Object> read(MultipartFile file, String field, String which) {

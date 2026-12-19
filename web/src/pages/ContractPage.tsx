@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { announceFocus } from "../Assistant";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { CONNECTION_FAILED, messageOf } from "../api/problem";
@@ -48,6 +49,8 @@ export function ContractPage() {
       return;
     }
     setResult({ kind: "running" });
+    // 앞의 견준 결과는 이제 "이 견준 결과"가 아니다.
+    announceFocus(null);
     try {
       const { data, error, response } = await api.POST("/api/v1/api-contract-comparisons", {
         // 규격은 파일을 글자로 적는다 (형식: binary). 실제로 보내는 것은 아래에서 만드는 폼이다.
@@ -62,6 +65,8 @@ export function ContractPage() {
         },
       });
       setResult(data ? { kind: "done", comparison: data } : { kind: "failed", message: messageOf(error, response.status) });
+      // AI 도우미를 켠 서버는 결과의 번호를 준다: 그것이 AI 도우미의 "이 견준 결과"다 (서버가 30분 동안 기억한다).
+      announceFocus(data?.comparisonId ?? null);
     } catch {
       setResult({ kind: "failed", message: CONNECTION_FAILED });
     }
@@ -72,7 +77,7 @@ export function ContractPage() {
       <h1 id="contract-title">데이터 계약</h1>
       <p>
         제품의 API 규격 (OpenAPI)과, 바꾸려는 규격이 부르던 쪽과 호환되는지의 판정입니다. 필드나 주소를 더한 것은 통과이고, 빼거나
-        형식을 바꾸거나 요청에 필수 항목을 더한 것은 경고와 영향 목록이 나옵니다. <strong>저장하지 않습니다</strong>: 판정은 감사
+        형식을 바꾸거나 요청에 필수 항목을 더한 것은 경고와 영향 목록이 나옵니다. <strong>데이터베이스에 저장하지 않습니다</strong>: 판정은 감사
         기록에 남습니다.
       </p>
 

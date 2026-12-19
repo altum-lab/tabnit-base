@@ -220,6 +220,7 @@ class AssistantController {
 			RelationPathController relationPath, ImpactController impact, com.altumlab.tabnit.core.EntityQuery entityQuery,
 			EditionsController editions, UnprocessedChangesController unprocessed, RuleDraftsController drafts,
 			DocumentsController documents, DocumentIntegration integration, AuditTrail trail, ApiContractController contract,
+			ApiContractComparisons comparisons,
 			@org.springframework.beans.factory.annotation.Value("${tabnit.assistant.log-unverified:false}") boolean logUnverified) {
 		this.trail = trail;
 		this.logUnverified = logUnverified;
@@ -444,7 +445,19 @@ class AssistantController {
 		byScreen.put(CONTRACT, List.of(new Tool(new AssistModel.ToolSpec("get_api_contract", "제품의 API 규격: 규격의 버전과 주소의 목록"
 				+ " (메서드, 경로, 이름, 하는 일). 어떤 일을 하는 API 의 주소 (엔드포인트, 경로)가 무엇인지, 그런 주소가 있는지, 주소가 몇"
 				+ " 개인지를 물으면 이것을 읽는다. 견준 결과는 읽을 수 없다.", ordered(), List.of()), "API 규격을 읽는 중", "apiContract", null,
-				a -> contract.overview(), AssistantController::apiContractCard)));
+				a -> contract.overview(), AssistantController::apiContractCard),
+				// 견준 결과 (D2 AD-641): 서버가 잠시 기억해 둔 것을 견준 사람만 그 번호로 읽는다. 올린 규격의 파일은 읽지 않는다.
+				new Tool(new AssistModel.ToolSpec("get_api_contract_comparison", "이 화면에서 방금 견준 결과: 판정 (통과, 경고), 바뀐 것의"
+						+ " 목록 (주소, 필드의 자리, 앞뒤의 형식, 깨질 수 있는가), 영향 (그 주소를 부르는 화면, 그 필드를 열로 읽는 Pack 의"
+						+ " 매핑). 왜 경고가 났는지, 무엇이 깨지는지를 물으면 이것을 읽는다. 견준 사람만, 견준 뒤 30분 동안 읽는다.",
+						ordered("comparisonId", "견준 결과의 번호 (화면에 열어 둔 것의 식별자)"), List.of("comparisonId")),
+						"견준 결과를 읽는 중", "apiContractComparison", "comparisonId",
+						a -> comparisons
+							.find(org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getName(),
+									a.get("comparisonId"), clock.instant())
+							.orElseThrow(() -> new ApiProblemException(HttpStatus.NOT_FOUND, "API_CONTRACT_COMPARISON_NOT_FOUND", "comparisonId",
+									"그 견준 결과가 없습니다. 견준 사람만, 견준 뒤 30분 동안 읽을 수 있습니다. 화면에서 다시 견준 뒤 물어 주세요.")),
+						AssistantController::apiContractComparisonCard)));
 		// 모든 화면에서 사용 설명서를 찾을 수 있다.
 		byScreen.replaceAll((screen, offered) -> {
 			List<Tool> withManual = new ArrayList<>(offered);
@@ -578,6 +591,9 @@ class AssistantController {
 		contractPlans.put("contract.spec", new Plan(false, (asked, loginId, read) -> read.apply("get_api_contract", ordered())));
 		contractPlans.put("contract.verdict",
 				new Plan(false, (asked, loginId, read) -> read.apply("search_manual", ordered("q", "데이터 계약 통과 경고"))));
+		// 견준 결과: 열어 둔 것은 견준 결과의 번호다 (화면이 견준 뒤에 알린다).
+		contractPlans.put("contract.result", new Plan(true,
+				(asked, loginId, read) -> read.apply("get_api_contract_comparison", ordered("comparisonId", asked.focusId()))));
 		allPlans.put(CONTRACT, contractPlans);
 		// 모든 화면: 이 화면에서 무엇을 하나. 그 화면의 이름으로 사용 설명서를 찾는다.
 		USAGE_QUERIES.forEach((screen, query) -> {
@@ -607,8 +623,8 @@ class AssistantController {
 		described.put("mockMails", "모의 발송함 화면: 보낸 것으로 적은 알림의 메일을 보는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
 		described.put("backups", "백업 화면: 백업을 뜨고 복원하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
 		described.put(CONTRACT, "데이터 계약 화면: 제품의 API 규격 (OpenAPI)의 버전과 주소의 목록을 보고, 바꾸려는 규격의 파일을 올려 부르던"
-				+ " 쪽이 깨지는지 (통과, 경고)를 견주는 화면이다. 이 화면은 Pack 을 고르지 않는다. 견준 결과와 올린 파일은 저장되지 않아 읽을"
-				+ " 수 없다: 제품의 규격과 쓰는 법만 답한다. 이 화면에서 \"주소\"는 API 의 주소 (메서드와 경로)다: 어떤 일을 하는 주소가"
+				+ " 쪽이 깨지는지 (통과, 경고)를 견주는 화면이다. 이 화면은 Pack 을 고르지 않는다. 열어 둔 것은 방금 견준 결과의 번호다 (있을 때만):"
+				+ " 견준 사람이 30분 동안 읽는다. 올린 규격의 파일은 읽을 수 없다. 이 화면에서 \"주소\"는 API 의 주소 (메서드와 경로)다: 어떤 일을 하는 주소가"
 				+ " 무엇인지를 물으면 제품의 API 규격을 읽는다. 견준 결과의 통과와 경고의 뜻은 사용 설명서에서 찾는다.");
 		this.screens = Map.copyOf(described);
 	}
@@ -674,6 +690,51 @@ class AssistantController {
 			String summary = operation.path("summary").asString("");
 			line(fact, operation.path("method").asString("") + " " + operation.path("path").asString("") + " ("
 					+ operation.path("operationId").asString("") + (summary.isBlank() ? "" : ": " + summary) + ")");
+		}
+		return null;
+	}
+
+	/** 견준 결과의 카드에 싣는 바뀐 것의 줄의 한도. 넘으면 깨질 수 있는 것부터 싣고 몇 줄을 뺐는지 적는다. */
+	static final int COMPARISON_LINES = 200;
+
+	/** 견준 결과: 판정과 수, 바뀐 것마다 한 줄 (화면의 문구 그대로), 영향 (화면, Pack 의 매핑). 서버가 준 차례 그대로다. */
+	private static Void apiContractComparisonCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "견준 결과");
+		((ArrayNode) fact.get("fields")).addObject().put("label", "판정").put("value", "PASS".equals(data.path("verdict").asString()) ? "통과" : "경고");
+		((ArrayNode) fact.get("fields")).addObject().put("label", "견준 것")
+			.put("value", "PRODUCT".equals(data.path("comparedWith").asString()) ? "제품의 규격과 올린 규격" : "올린 두 규격");
+		field(fact, "앞의 판의 버전", data.path("beforeVersion"));
+		field(fact, "뒤의 판의 버전", data.path("afterVersion"));
+		field(fact, "바뀐 것의 수", data.path("changeCount"));
+		field(fact, "깨질 수 있는 것의 수", data.path("breakingCount"));
+		int written = 0;
+		// 깨질 수 있는 것을 먼저, 그 안에서는 서버의 차례 (경로, 메서드, 필드, 종류의 글자 코드 순)다.
+		for (boolean breaking : new boolean[] { true, false }) {
+			for (JsonNode change : data.path("changes")) {
+				if (change.path("breaking").asBoolean() != breaking || written >= COMPARISON_LINES) {
+					continue;
+				}
+				String field = change.path("field").asString("");
+				line(fact, (breaking ? "경고: " : "통과: ") + change.path("method").asString("") + " " + change.path("path").asString("")
+						+ (field.isBlank() ? "" : " 의 " + field) + ": " + change.path("message").asString(""));
+				written++;
+			}
+		}
+		if (data.path("changes").size() > written) {
+			line(fact, "(바뀐 것이 많아 " + written + "줄까지만 실었습니다. 전체는 " + data.path("changes").size() + "줄입니다.)");
+		}
+		for (JsonNode screen : data.path("screens")) {
+			List<String> calls = new ArrayList<>();
+			screen.path("operations").forEach(call -> calls.add(call.path("method").asString("") + " " + call.path("path").asString("")));
+			line(fact, "영향 (화면): " + screen.path("label").asString("") + " (" + screen.path("path").asString("") + ") 이 부르는 "
+					+ String.join(", ", calls));
+		}
+		for (JsonNode pack : data.path("packs")) {
+			String column = pack.path("column").asString("");
+			line(fact, "영향 (Pack): " + pack.path("packId").asString("") + " 의 입력 자료 " + pack.path("inputSourceLabel").asString("") + " ("
+					+ pack.path("inputSourceId").asString("") + ")" + (column.isBlank() ? "" : " 의 열 " + column) + ": "
+					+ pack.path("method").asString("") + " " + pack.path("path").asString("")
+					+ (pack.path("declared").asBoolean() ? "" : " (주소를 적어 두지 않은 매핑: 열의 이름이 같은 것이다)"));
 		}
 		return null;
 	}

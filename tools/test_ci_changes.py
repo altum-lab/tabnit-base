@@ -19,7 +19,8 @@ class PickTest(unittest.TestCase):
 
     def test_문서만_바뀌면_둘_다_건너뛴다(self):
         self.assertEqual(pick(["docs/D9-dev-conventions.md"]), (False, False))
-        self.assertEqual(pick(["docs/manual/user-guide.md", "README.md", "CLAUDE.md"]), (False, False))
+        self.assertEqual(pick(["docs/manual/install-operations.md", "README.md", "CLAUDE.md"]), (False, False))
+        self.assertEqual(pick(["docs/manual/product-description.md"]), (False, False))
         # 모듈 폴더의 지침 파일과 Pack 의 설명 글도 문서다.
         self.assertEqual(pick(["server/core/CLAUDE.md", "web/CLAUDE.md", "packs/test-mini/README.md"]), (False, False))
         # docs/ 아래의 그림 따위도 문서다.
@@ -28,6 +29,15 @@ class PickTest(unittest.TestCase):
     def test_API_규격은_문서가_아니다_둘_다_돌린다(self):
         self.assertEqual(pick(["docs/api/openapi.yaml"]), (True, True))
         self.assertEqual(pick(["docs/D7-api-contract.md", "docs/api/openapi.yaml"]), (True, True))
+
+    def test_제품에_싣는_사용_설명서는_문서가_아니다_둘_다_돌린다(self):
+        # 서버의 빌드가 앱에 넣고 AI 도우미가 그 절을 그대로 싣는다 (카드 E-43, D2 AD-639).
+        self.assertEqual(pick(["docs/manual/user-guide.md"]), (True, True))
+        self.assertEqual(pick(["docs/D9-dev-conventions.md", "docs/manual/user-guide.md"]), (True, True))
+        self.assertEqual(pick(["web/src/App.tsx", "docs/manual/user-guide.md"]), (True, True))
+        # 이름이 비슷한 것은 문서 그대로다.
+        self.assertEqual(pick(["docs/manual/user-guide.md.bak.md", "docs/user-guide.md", "packs/test-mini/user-guide.md"]),
+                         (False, False))
 
     def test_화면만_바뀌면_서버를_건너뛴다(self):
         self.assertEqual(pick(["web/src/pages/AuditPage.tsx"]), (False, True))

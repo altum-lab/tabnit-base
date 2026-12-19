@@ -1,0 +1,19 @@
+# 지어낸 작은 API 규격 (데이터 계약의 견주기를 AI 기능의 합격 기준에서 돌릴 때 올린다: 7-3.yaml 의 7-3-con-d).
+# 실제 시스템의 규격이 아니다. 두 판의 차이는 응답의 필드 madeNote 하나다 (1.0.0 에 있고 2.0.0 에 없다).
+openapi: 3.0.3
+info: { title: made-up, version: 1.0.0 }
+paths:
+  /made-things:
+    get:
+      operationId: listMadeThings
+      summary: 지어낸 것의 목록
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  madeName: { type: string }
+                  madeNote: { type: string }

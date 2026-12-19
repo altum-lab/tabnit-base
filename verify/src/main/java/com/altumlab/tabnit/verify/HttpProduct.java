@@ -124,6 +124,32 @@ final class HttpProduct implements Product {
         return send("POST", path, "multipart/form-data; boundary=" + boundary, body.toByteArray());
     }
 
+    /** 올릴 파일 하나: 이름과 내용. */
+    record Upload(String fileName, byte[] content) {
+    }
+
+    /**
+     * 여러 조각의 요청 (multipart)으로 파일들을 그 조각의 이름으로 보낸다 (데이터 계약의 견주기: after, before). 준 차례로 싣는다.
+     */
+    Reply postFiles(String path, Map<String, Upload> files) {
+        String boundary = "----tabnit-verify-boundary";
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        try {
+            for (Map.Entry<String, Upload> file : files.entrySet()) {
+                String safeName = file.getValue().fileName().replaceAll("[^A-Za-z0-9._-]", "_");
+                body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + file.getKey() + "\"; filename=\"" + safeName
+                        + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                body.write(file.getValue().content());
+                body.write("\r\n".getBytes(StandardCharsets.UTF_8));
+            }
+            body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return send("POST", path, "multipart/form-data; boundary=" + boundary, body.toByteArray());
+    }
+
     /** 답의 상태와 본문의 바이트 그대로. */
     record Bytes(int status, byte[] body) {
     }

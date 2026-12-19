@@ -508,6 +508,10 @@
         {
           "method": null,
           "path": "/api/v1/api-contract-file"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/assistant-answers"
         }
       ]
     },

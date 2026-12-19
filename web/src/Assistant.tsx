@@ -56,7 +56,7 @@ const USAGE = "이 화면에서 무엇을 하나요?";
 
 const SCREENS: Record<
   string,
-  { name: ScreenName; label: string; focus: string; needs: "pack" | "focus" | "none"; examples: { id: QuestionId; text: string }[] }
+  { name: ScreenName; label: string; focus: string; needs: "pack" | "focus" | "none"; examples: { id: QuestionId; text: string; opened?: boolean }[] }
 > = {
   "/dashboard": {
     name: "dashboard",
@@ -72,9 +72,11 @@ const SCREENS: Record<
   "/contract": {
     name: "contract",
     label: "데이터 계약",
-    focus: "",
+    focus: "견준 결과",
     needs: "none",
     examples: [
+      // 견준 뒤에만 나온다: 열어 둔 것이 방금 견준 결과다 (서버가 30분 동안 기억한다).
+      { id: "contract.result", text: "이 견준 결과에서 무엇이 깨지나요?", opened: true },
       { id: "contract.spec", text: "제품의 API 규격에 무엇이 있나요?" },
       { id: "contract.verdict", text: "견준 결과의 통과와 경고는 무슨 뜻인가요?" },
       { id: "contract.usage", text: USAGE },
@@ -225,6 +227,7 @@ function linkOf(source: Fact): string {
     case "manual":
       return "#";
     case "apiContract":
+    case "apiContractComparison":
       return "/contract";
     case "entities":
     case "rules":
@@ -382,14 +385,14 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
             <small>
               {screen.label} 화면
               {packId && screen.needs !== "none" ? ` · Pack ${packId}` : ""}
-              {focus ? ` · 열어 둔 ${screen.focus} ${focus.id}` : ""}
+              {focus ? (screen.name === "contract" ? " · 방금 견준 결과" : ` · 열어 둔 ${screen.focus} ${focus.id}`) : ""}
               {focus?.asOf ? ` · 조회 시점 ${focus.asOf}` : ""}
             </small>
           </p>
           <div className="assistant-talk" aria-live="polite">
             {said.length === 0 && status.kind === "idle" && (
               <ul className="assistant-examples" aria-label="물음의 보기">
-                {screen.examples.map((example) => (
+                {screen.examples.filter((example) => !example.opened || focus !== null).map((example) => (
                   <li key={example.id}>
                     <button type="button" onClick={() => void ask(example.text, example.id)}>
                       {example.text}

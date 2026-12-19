@@ -907,7 +907,8 @@ class AssistantApiTests {
 		reply("{\"tool_calls\":[" + call("c1", "get_api_contract", "{}") + "," + call("c2", "list_actions", "{\"packId\":\"p\"}") + "]}");
 		reply("{\"content\":\"규격의 설명입니다.\"}");
 		List<JsonNode> free = ask(OFFICER, screenQuestion("contract", null, null, "조치를 읽는 주소가 있나요", null));
-		assertThat(ASKED.get(ASKED.size() - 2).path("tools").findValuesAsString("name")).containsExactly("get_api_contract", "search_manual");
+		assertThat(ASKED.get(ASKED.size() - 2).path("tools").findValuesAsString("name")).containsExactly("get_api_contract",
+				"get_api_contract_comparison", "search_manual");
 		// 모델이 "주소"를 API 의 주소로 알아듣게 이른다 (카드 N-18): 도구의 설명과 화면의 설명에 그 말이 있다.
 		assertThat(ASKED.get(ASKED.size() - 2).path("tools").get(0).path("function").path("description").asString())
 			.contains("API 의 주소 (엔드포인트, 경로)가 무엇인지");
@@ -918,6 +919,104 @@ class AssistantApiTests {
 		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
 			.content(screenQuestion("contract", null, null, "물음", "definition.inputs"))).andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("ASSISTANT_QUESTION_UNKNOWN"));
+	}
+
+	/** 지어낸 작은 규격: 주소 하나, 응답의 필드들. */
+	private static String madeSpec(String version, String... fields) {
+		StringBuilder properties = new StringBuilder();
+		for (String field : fields) {
+			properties.append("                  ").append(field).append(": { type: string }\n");
+		}
+		return "openapi: 3.0.3\ninfo: { title: made, version: " + version + " }\npaths:\n  /made-things:\n    get:\n"
+				+ "      operationId: listMadeThings\n      responses:\n        '200':\n          description: ok\n          content:\n"
+				+ "            application/json:\n              schema:\n                type: object\n                properties:\n" + properties;
+	}
+
+	private JsonNode compared(RequestPostProcessor who, String before, String after) throws Exception {
+		return JSON.readTree(this.mvc
+			.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/v1/api-contract-comparisons")
+				.file(new org.springframework.mock.web.MockMultipartFile("after", "after.yaml", "application/yaml",
+						after.getBytes(StandardCharsets.UTF_8)))
+				.file(new org.springframework.mock.web.MockMultipartFile("before", "before.yaml", "application/yaml",
+						before.getBytes(StandardCharsets.UTF_8)))
+				.with(who).with(csrf()))
+			.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+	}
+
+	@Test
+	void 데이터_계약_화면에서_견준_결과는_견준_사람만_그_번호로_묻고_화면의_답과_같게_실린다() throws Exception {
+		// 밖의 규격 두 판을 견준다: 응답의 필드 하나가 빠졌다 (경고). AI 도우미를 켠 설치라 결과의 번호가 온다.
+		long before = this.audit.lastId();
+		JsonNode shown = compared(OFFICER, madeSpec("1.0.0", "madeName", "madeNote"), madeSpec("2.0.0", "madeName"));
+		String id = shown.path("comparisonId").asString();
+		assertThat(id).matches("[0-9a-f]{32}");
+		assertThat(shown.path("verdict").asString()).isEqualTo("WARNING");
+		assertThat(shown.path("changes").size()).isEqualTo(1);
+		assertThat(this.audit.after(before).stream().filter(row -> "compareApiContract".equals(row.action())))
+			.anySatisfy(row -> assertThat(row.detail()).contains("verdict=WARNING").contains("kept=true"));
+
+		reply("{\"content\":\"필드 madeNote 가 빠져 경고입니다.\"}");
+		long mark = this.audit.lastId();
+		List<JsonNode> result = ask(OFFICER, screenQuestion("contract", null, id, "이 견준 결과에서 무엇이 깨지나요?", "contract.result"));
+		assertThat(result).extracting(line -> line.path("tool").asString("")).containsExactly("get_api_contract_comparison", "");
+		JsonNode answer = result.get(1);
+		JsonNode card = answer.path("facts").get(0);
+		assertThat(card.path("kind").asString()).isEqualTo("apiContractComparison");
+		assertThat(card.path("id").asString()).isEqualTo(id);
+		assertThat(card.path("packId").isNull()).isTrue();
+		assertThat(card.path("refused").asBoolean()).isFalse();
+		// 화면이 받은 답과 같다: 판정, 견준 것, 버전, 수, 바뀐 것의 문구.
+		assertThat(fieldOf(card, "판정")).isEqualTo("경고");
+		assertThat(fieldOf(card, "견준 것")).isEqualTo("올린 두 규격");
+		assertThat(fieldOf(card, "앞의 판의 버전")).isEqualTo("1.0.0");
+		assertThat(fieldOf(card, "뒤의 판의 버전")).isEqualTo("2.0.0");
+		assertThat(fieldOf(card, "바뀐 것의 수")).isEqualTo("1");
+		assertThat(fieldOf(card, "깨질 수 있는 것의 수")).isEqualTo("1");
+		JsonNode change = shown.path("changes").get(0);
+		assertThat(card.path("lines").get(0).asString()).startsWith("경고: " + change.path("method").asString() + " " + change.path("path").asString())
+			.contains(change.path("field").asString()).contains(change.path("message").asString());
+		assertThat(answer.path("text").asString()).isEqualTo("필드 madeNote 가 빠져 경고입니다.");
+		assertThat(answer.path("basis").path("packId").isNull()).isTrue();
+		assertThat(ASKED.get(0).has("tools")).isFalse();
+		List<AuditRecord> rows = this.audit.after(mark);
+		assertThat(rows.get(rows.size() - 1).detail()).contains("screen=contract").contains("mode=contract.result").contains("reads=1");
+		assertThat(rows.stream().filter(row -> "assistantRead".equals(row.action())).findFirst().orElseThrow().target())
+			.isEqualTo("tool=get_api_contract_comparison; comparisonId=" + id);
+		// 결과에 없는 필드를 지어낸 설명은 버린다.
+		reply("{\"content\":\"필드 made_other_9 가 빠졌습니다.\"}");
+		List<JsonNode> made = ask(OFFICER, screenQuestion("contract", null, id, "이 견준 결과에서 무엇이 깨지나요?", "contract.result"));
+		assertThat(made.get(1).path("textWithheld").asBoolean()).isTrue();
+
+		// 남은 읽지 못한다: 견준 사람의 것이다. 읽은 것이 없으니 모델에 묻지 않고 설명도 없다.
+		int calls = ASKED.size();
+		List<JsonNode> other = ask(user("ast-other").roles(TestRoles.OFFICER_NAMES),
+				screenQuestion("contract", null, id, "이 견준 결과에서 무엇이 깨지나요?", "contract.result"));
+		assertThat(other.get(other.size() - 1).path("facts").get(0).path("refused").asBoolean()).isTrue();
+		assertThat(other.get(other.size() - 1).path("text").isNull()).isTrue();
+		assertThat(ASKED).hasSize(calls);
+		// 열어 둔 것 (견준 결과의 번호)이 없으면 묻지 못한다.
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(screenQuestion("contract", null, null, "물음", "contract.result"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_FOCUS_REQUIRED"));
+		// 직접 적은 물음: 견준 결과를 읽는 도구도 고를 수 있다. 열어 둔 것의 번호는 지침에 있다.
+		reply("{\"tool_calls\":[" + call("c1", "get_api_contract_comparison", JSON.createObjectNode().put("comparisonId", id).toString()) + "]}");
+		reply("{\"content\":\"경고의 풀이입니다.\"}");
+		List<JsonNode> free = ask(OFFICER, screenQuestion("contract", null, id, "왜 경고가 났나요", null));
+		assertThat(ASKED.get(ASKED.size() - 2).path("tools").findValuesAsString("name")).containsExactly("get_api_contract",
+				"get_api_contract_comparison", "search_manual");
+		assertThat(free.get(free.size() - 1).path("facts")).extracting(fact -> fact.path("kind").asString())
+			.containsExactly("apiContractComparison");
+
+		// 다시 견주면 앞의 것은 읽지 못한다 (사람마다 마지막 하나).
+		JsonNode again = compared(OFFICER, madeSpec("1.0.0", "madeName"), madeSpec("1.1.0", "madeName", "madeMore"));
+		assertThat(again.path("verdict").asString()).isEqualTo("PASS");
+		assertThat(again.path("comparisonId").asString()).isNotEqualTo(id);
+		List<JsonNode> gone = ask(OFFICER, screenQuestion("contract", null, id, "이 견준 결과에서 무엇이 깨지나요?", "contract.result"));
+		assertThat(gone.get(gone.size() - 1).path("facts").get(0).path("refused").asBoolean()).isTrue();
+		reply("{\"content\":\"통과입니다.\"}");
+		List<JsonNode> passed = ask(OFFICER, screenQuestion("contract", null, again.path("comparisonId").asString(), "물음", "contract.result"));
+		assertThat(fieldOf(passed.get(1).path("facts").get(0), "판정")).isEqualTo("통과");
+		assertThat(fieldOf(passed.get(1).path("facts").get(0), "깨질 수 있는 것의 수")).isEqualTo("0");
 	}
 
 	@Test

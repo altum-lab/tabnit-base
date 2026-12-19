@@ -208,6 +208,8 @@ class ApiContractApiTests {
 		// 주소를 빼면 그 주소를 적은 매핑을 꼽는다.
 		String dropped = before.substring(0, before.indexOf("  /guidelines:")) + before.substring(before.indexOf("  /others:"));
 		String gone = compare(dropped, before).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+		// AI 도우미를 켜지 않은 설치 (기본)에서는 견준 결과를 기억하지 않는다: 번호가 없다 (D2 AD-641).
+		assertThat(JsonPath.<Object>read(gone, "$.comparisonId")).isNull();
 		assertThat(JsonPath.<List<String>>read(gone, "$.changes[*].kind")).containsExactly("OPERATION_REMOVED");
 		assertThat(JsonPath.<List<String>>read(gone, "$.packs[*].packId")).containsExactly("ac-declared");
 		assertThat(JsonPath.<List<Object>>read(gone, "$.packs[*].column")).containsOnlyNulls();

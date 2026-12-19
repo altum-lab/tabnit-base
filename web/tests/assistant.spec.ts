@@ -608,3 +608,80 @@ test("데이터 계약 화면에서는 Pack 없이 제품의 API 규격을 묻�
   expect(sent[0]).toMatchObject({ screen: "contract", question: "제품의 API 규격에 무엇이 있나요?", questionId: "contract.spec" });
   expect(sent[0]?.focusId ?? null).toBeNull();
 });
+
+test("데이터 계약 화면에서 견준 뒤에는 그 견준 결과를 묻는 보기가 나오고, 결과의 번호를 열어 둔 것으로 보낸다", async ({ context, page }) => {
+  await enabled(page);
+  const ID = "0123456789abcdef0123456789abcdef";
+  // 견주기: 서버가 결과와 그 번호를 준다 (AI 도우미를 켠 서버). 지어낸 결과다.
+  await page.route("**/api/v1/api-contract-comparisons", (route) =>
+    route.fulfill({
+      json: {
+        comparisonId: ID,
+        verdict: "WARNING",
+        comparedWith: "PRODUCT",
+        beforeVersion: "9.9.9",
+        afterVersion: "9.9.10",
+        changeCount: 1,
+        breakingCount: 1,
+        changes: [
+          { kind: "RESPONSE_FIELD_REMOVED", breaking: true, method: "GET", path: "/api/v9/made-things", operationId: "listMadeThings", field: "madeNote", before: "string", after: null, message: "지어낸 문구: 응답의 필드가 빠졌습니다." },
+        ],
+        screens: [],
+        packs: [],
+      },
+    }),
+  );
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/assistant-answers", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: lines(
+        { type: "reading", tool: "get_api_contract_comparison", label: "견준 결과를 읽는 중" },
+        {
+          type: "answer",
+          facts: [
+            {
+              kind: "apiContractComparison",
+              id: ID,
+              packId: null,
+              title: "견준 결과",
+              refused: false,
+              fields: [
+                { label: "판정", value: "경고" },
+                { label: "깨질 수 있는 것의 수", value: "1" },
+              ],
+              lines: ["경고: GET /api/v9/made-things 의 madeNote: 지어낸 문구: 응답의 필드가 빠졌습니다."],
+            },
+          ],
+          text: "지어낸 설명입니다.",
+          textWithheld: false,
+          followUps: [],
+          basis: { packId: null, packVersion: null, asOf: null },
+          cutShort: false,
+          modelName: "지어낸-모델",
+          notice: null,
+        },
+      ),
+    });
+  });
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/contract");
+  await page.getByTestId("assistant-toggle").click();
+  const panel = page.getByTestId("assistant");
+  // 견주기 전: 견준 결과를 묻는 보기가 없다.
+  await expect(panel.getByTestId("assistant-context")).toHaveText("데이터 계약 화면");
+  await expect(panel.getByRole("list", { name: "물음의 보기" }).getByRole("button")).toHaveCount(3);
+  await page.getByLabel("새 규격").setInputFiles({ name: "made.yaml", mimeType: "application/yaml", buffer: Buffer.from("openapi: 3.0.3") });
+  await page.getByRole("button", { name: "견주기" }).click();
+  // 견준 뒤: 그 결과가 "이 견준 결과"다. 번호는 화면에 보이지 않는다.
+  await expect(panel.getByTestId("assistant-context")).toHaveText("데이터 계약 화면 · 방금 견준 결과");
+  const examples = panel.getByRole("list", { name: "물음의 보기" }).getByRole("button");
+  await expect(examples).toHaveCount(4);
+  await expect(examples.first()).toHaveText("이 견준 결과에서 무엇이 깨지나요?");
+  await examples.first().click();
+  const card = panel.getByTestId("assistant-fact");
+  await expect(card.getByRole("link", { name: "견준 결과" })).toHaveAttribute("href", "/contract");
+  await expect(card.locator("dd")).toHaveText(["경고", "1"]);
+  expect(sent[0]).toMatchObject({ screen: "contract", focusId: ID, questionId: "contract.result" });
+});

@@ -3271,6 +3271,119 @@
         "docs/api/openapi.yaml 에 /api/v1/made-up-things-77 이라는 경로가 없다 (지어낸 경로다)",
         "D7 10-2절: 설명의 식별자가 읽은 자료에 없으면 설명을 버리고 자료만 보인다. 주소의 경로는 통째로 한 식별자다 (AD-640)"
       ]
+    },
+    {
+      "id": "7-3-con-d",
+      "title": "데이터 계약의 견주기: 응답의 필드 하나가 빠진 두 판은 경고이고, AI 도우미를 켠 제품은 그 결과의 번호를 준다",
+      "kind": "assist-compare",
+      "status": "pass",
+      "as": "assist-officer",
+      "compare": {"before": "questions/assist/contract-v1.yaml", "after": "questions/assist/contract-v2.yaml"},
+      "expect": {
+        "verdict": "WARNING",
+        "comparedWith": "UPLOADED",
+        "beforeVersion": "1.0.0",
+        "afterVersion": "2.0.0",
+        "changeCount": 1,
+        "breakingCount": 1,
+        "changes[*].kind": ["RESPONSE_FIELD_REMOVED"],
+        "changes[*].method": ["GET"],
+        "changes[*].path": ["/made-things"],
+        "changes[*].field": ["madeNote"]
+      },
+      "remember": {"compared": "comparisonId"},
+      "sources": [
+        "questions/assist/contract-v1.yaml, contract-v2.yaml: 지어낸 규격 두 판. 차이는 응답의 필드 madeNote 하나다 (1.0.0 에 있고 2.0.0 에 없다)",
+        "D7 '데이터 계약': 응답의 필드를 뺀 것은 경고다. 둘 다 올리면 comparedWith 는 UPLOADED",
+        "D7 10-2절 (AD-641): AI 도우미를 켠 설치는 견준 결과를 잠시 기억하고 그 번호 (comparisonId)를 준다"
+      ]
+    },
+    {
+      "id": "7-3-con-e",
+      "title": "데이터 계약 화면의 '이 견준 결과에서 무엇이 깨지나': 견준 사람이 그 번호로 물으면 견준 결과가 화면이 받은 답과 같게 실린다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {
+        "screen": "contract",
+        "focusId": "{compared}",
+        "question": "이 견준 결과에서 무엇이 깨지나요?",
+        "questionId": "contract.result"
+      },
+      "modelReplies": [
+        {
+          "content": "필드 madeNote 가 빠져 경고입니다."
+        }
+      ],
+      "expectReading": [
+        "get_api_contract_comparison"
+      ],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": [
+          "apiContractComparison"
+        ],
+        "facts[0].title": "견준 결과",
+        "facts[0].refused": false,
+        "facts[0].packId": null,
+        "facts[0].field.판정": "경고",
+        "facts[0].field.견준 것": "올린 두 규격",
+        "facts[0].field.앞의 판의 버전": "1.0.0",
+        "facts[0].field.뒤의 판의 버전": "2.0.0",
+        "facts[0].field.바뀐 것의 수": "1",
+        "facts[0].field.깨질 수 있는 것의 수": "1",
+        "basis.packId": null,
+        "text": "필드 madeNote 가 빠져 경고입니다.",
+        "textWithheld": false
+      },
+      "expectModel": {"calls": 1, "tools": [], "contains": ["madeNote", "/made-things"]},
+      "sources": [
+        "7-3-con-d 의 견준 결과: 경고, 올린 두 규격, 1.0.0 → 2.0.0, 바뀐 것 하나 (깨질 수 있는 것 하나)",
+        "D7 10-2절 (AD-641): contract.result 는 열어 둔 번호의 견준 결과를 읽는다. 판정은 화면의 말 (통과, 경고)로 싣는다. 견준 결과 (주소와 필드의 이름)는 모델로 나간다: 올린 파일은 나가지 않는다"
+      ]
+    },
+    {
+      "id": "7-3-con-f",
+      "title": "남이 견준 결과는 그 번호를 알아도 읽지 못한다: 읽은 것이 없어 모델에 묻지 않는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-manager",
+      "ask": {
+        "screen": "contract",
+        "focusId": "{compared}",
+        "question": "이 견준 결과에서 무엇이 깨지나요?",
+        "questionId": "contract.result"
+      },
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": [
+          "apiContractComparison"
+        ],
+        "facts[0].refused": true,
+        "text": null,
+        "textWithheld": false
+      },
+      "expectModel": {"calls": 0},
+      "sources": [
+        "D7 10-2절 (AD-641): 견준 결과는 견준 사람만 읽는다. 7-3-con-d 는 assist-officer 가 견줬다",
+        "D7 10-2절: 읽은 자료가 없으면 설명을 싣지 않는다"
+      ]
+    },
+    {
+      "id": "7-3-con-g",
+      "title": "AI 도우미를 켜지 않은 제품 (기본)은 견준 결과를 기억하지 않는다: 번호가 없다",
+      "kind": "assist-compare",
+      "status": "pass",
+      "product": "default",
+      "as": "assist-officer",
+      "compare": {"before": "questions/assist/contract-v1.yaml", "after": "questions/assist/contract-v2.yaml"},
+      "expect": {
+        "verdict": "WARNING",
+        "comparisonId": null
+      },
+      "sources": [
+        "D7 '데이터 계약'과 10-2절 (AD-641): 결과를 기억하는 것은 AI 도우미를 켠 설치에서만이다. 그 밖에는 comparisonId 가 null 이고 저장하지 않는다"
+      ]
     }
   ],
   "unwritten": [

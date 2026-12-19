@@ -3232,6 +3232,8 @@ export interface components {
             summary: string | null;
         };
         ApiContractComparison: {
+            /** @description 이 결과를 잠시 기억해 둔 번호 (D2 AD-641). **AI 도우미를 켠 설치에서만 있다** (그 밖에는 null 이고 서버는 결과를 기억하지 않는다). 견준 사람이 AI 도우미에게 "이 견준 결과"를 물을 때 focusId 로 보낸다. 서버의 메모리에만 30분 동안 있다 (데이터베이스에 넣지 않는다. 사람마다 마지막 하나. 앱을 다시 띄우면 사라진다). 올린 파일은 두지 않는다 */
+            comparisonId?: string | null;
             /**
              * @description 깨질 수 있는 것이 하나도 없으면 PASS, 하나라도 있으면 WARNING
              * @enum {string}
@@ -3335,7 +3337,7 @@ export interface components {
         /** @description AI 도우미에게 하는 물음 하나 */
         AssistantQuestion: {
             /**
-             * @description 묻는 화면. 대시보드, 변동 감지, 영향 범위, 조치, 관계 지도, Pack 정의 (definition), 용어 사전, 수신함 (inbox: 묻는 사람의 알림을 읽는다), 규칙 워크벤치 (workbench: Pack 관리 권한이 있는 사람에게만 답한다. 없으면 403), 문서 (documents: 문서 통합을 켠 설치에서만 답한다. 꺼져 있으면 404 DOCUMENTS_DISABLED), 그리고 운영 화면 다섯 (감사 기록, 사용자, 소스, 모의 발송함, 백업), 데이터 계약 (contract)이 답한다 (다른 값은 400 ASSISTANT_SCREEN_UNSUPPORTED). **운영 화면 다섯에서는 사용 설명서만 읽는다**: 그 화면의 자료를 읽는 도구가 없다 (D2 AD-618). **데이터 계약 화면에서는 제품의 API 규격 (버전과 주소의 목록)과 사용 설명서를 읽는다**: 견준 결과와 올린 파일은 저장되지 않아 읽지 않는다 (D2 AD-640)
+             * @description 묻는 화면. 대시보드, 변동 감지, 영향 범위, 조치, 관계 지도, Pack 정의 (definition), 용어 사전, 수신함 (inbox: 묻는 사람의 알림을 읽는다), 규칙 워크벤치 (workbench: Pack 관리 권한이 있는 사람에게만 답한다. 없으면 403), 문서 (documents: 문서 통합을 켠 설치에서만 답한다. 꺼져 있으면 404 DOCUMENTS_DISABLED), 그리고 운영 화면 다섯 (감사 기록, 사용자, 소스, 모의 발송함, 백업), 데이터 계약 (contract)이 답한다 (다른 값은 400 ASSISTANT_SCREEN_UNSUPPORTED). **운영 화면 다섯에서는 사용 설명서만 읽는다**: 그 화면의 자료를 읽는 도구가 없다 (D2 AD-618). **데이터 계약 화면에서는 제품의 API 규격 (버전과 주소의 목록)과 사용 설명서, 그리고 묻는 사람이 방금 견준 결과를 읽는다** (서버가 30분 동안 기억한 것: D2 AD-640, AD-641). 올린 파일은 읽지 않는다
              * @enum {string}
              */
             screen: "actions" | "relations" | "changes" | "impact" | "definition" | "glossary" | "inbox" | "workbench" | "documents" | "dashboard" | "audit" | "users" | "sources" | "mockMails" | "backups" | "contract";
@@ -3356,10 +3358,10 @@ export interface components {
             }[];
             question: string;
             /**
-             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why, actions.due, relations.*, impact.* 은 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED). inbox.why, inbox.todo 도 focusId 가 있어야 한다. workbench.rule, workbench.actions, documents.* 도 focusId 가 있어야 한다
+             * @description 정해진 물음의 이름. 있으면 서버가 정한 대로 읽는다 (모델이 읽을 것을 고르지 않는다: D2 AD-624). 직접 적은 물음이면 뺀다. actions.why, actions.due, relations.*, impact.* 은 focusId 가 있어야 한다 (없으면 400 ASSISTANT_FOCUS_REQUIRED). inbox.why, inbox.todo 도 focusId 가 있어야 한다. workbench.rule, workbench.actions, documents.* 도 focusId 가 있어야 한다. contract.result 도 focusId (견준 결과의 번호 comparisonId)가 있어야 한다
              * @enum {string|null}
              */
-            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | "changes.recent" | "changes.failed" | "changes.events" | "impact.scope" | "impact.actions" | "definition.overview" | "definition.types" | "definition.inputs" | "glossary.terms" | "glossary.rules" | "inbox.unread" | "inbox.why" | "inbox.todo" | "workbench.rule" | "workbench.actions" | "workbench.review" | "documents.about" | "documents.stale" | "documents.revisions" | "glossary.product" | "dashboard.first" | "dashboard.recent" | "dashboard.usage" | "changes.usage" | "impact.usage" | "actions.usage" | "relations.usage" | "definition.usage" | "glossary.usage" | "audit.usage" | "users.usage" | "sources.usage" | "mockMails.usage" | "backups.usage" | "inbox.usage" | "workbench.usage" | "documents.usage" | "contract.spec" | "contract.verdict" | "contract.usage" | null;
+            questionId?: "actions.why" | "actions.due" | "actions.mine" | "relations.neighbors" | "relations.about" | "relations.impact" | "changes.recent" | "changes.failed" | "changes.events" | "impact.scope" | "impact.actions" | "definition.overview" | "definition.types" | "definition.inputs" | "glossary.terms" | "glossary.rules" | "inbox.unread" | "inbox.why" | "inbox.todo" | "workbench.rule" | "workbench.actions" | "workbench.review" | "documents.about" | "documents.stale" | "documents.revisions" | "glossary.product" | "dashboard.first" | "dashboard.recent" | "dashboard.usage" | "changes.usage" | "impact.usage" | "actions.usage" | "relations.usage" | "definition.usage" | "glossary.usage" | "audit.usage" | "users.usage" | "sources.usage" | "mockMails.usage" | "backups.usage" | "inbox.usage" | "workbench.usage" | "documents.usage" | "contract.spec" | "contract.verdict" | "contract.usage" | "contract.result" | null;
         };
         /** @description AI 도우미의 답의 한 줄. type 이 reading 이면 tool 과 label 이 있다 (무엇을 읽는 중인가). answer 면 facts, text, textWithheld, followUps, basis, cutShort, modelName, notice 가 있다. failed 면 code 와 message 가 있다 */
         AssistantEvent: {
@@ -3399,7 +3401,7 @@ export interface components {
         /** @description AI 도우미가 읽은 것 하나를 자료의 카드로 옮긴 것. 값과 차례는 조회가 준 그대로다 */
         AssistantFact: {
             /** @enum {string} */
-            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology" | "editions" | "edition" | "unprocessedChanges" | "rules" | "inputSources" | "notifications" | "notification" | "workbenchRule" | "ruleDraft" | "documents" | "document" | "documentFragments" | "documentSearch" | "manual" | "apiContract";
+            kind: "action" | "actions" | "impactScope" | "changeEvents" | "rule" | "entities" | "entityAttributes" | "relations" | "relationPath" | "impact" | "ontology" | "editions" | "edition" | "unprocessedChanges" | "rules" | "inputSources" | "notifications" | "notification" | "workbenchRule" | "ruleDraft" | "documents" | "document" | "documentFragments" | "documentSearch" | "manual" | "apiContract" | "apiContractComparison";
             /** @description 읽은 것의 식별자 (개체를 읽은 것이면 그 개체. 경로면 출발 개체). 목록을 읽은 것이면 null */
             id: string | null;
             /** @description 읽은 것의 Pack. 사용 설명서를 읽은 것이고 Pack 없이 물었으면 null */

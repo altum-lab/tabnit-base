@@ -3124,13 +3124,156 @@
         "docs/manual/user-guide.md 의 '22. 문서를 본다' 절",
         "D7 10-2절: 모든 화면에 <화면>.usage 가 있다"
       ]
+    },
+    {
+      "id": "7-3-con-a",
+      "title": "데이터 계약 화면의 '제품의 API 규격에 무엇이 있나': 규격의 버전과 주소의 목록이 화면의 조회와 같게 실린다 (Pack 없이 묻는다)",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {
+        "screen": "contract",
+        "question": "제품의 API 규격에 무엇이 있나요?",
+        "questionId": "contract.spec"
+      },
+      "modelReplies": [
+        {
+          "content": "규격의 설명입니다."
+        }
+      ],
+      "expectReading": [
+        "get_api_contract"
+      ],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": [
+          "apiContract"
+        ],
+        "facts[0].title": "제품의 API 규격",
+        "facts[0].refused": false,
+        "facts[0].field.규격의 버전": "0.1.0",
+        "facts[0].packId": null,
+        "basis.packId": null,
+        "basis.packVersion": null,
+        "text": "규격의 설명입니다.",
+        "textWithheld": false
+      },
+      "sameAs": [
+        {"fact": 0, "path": "/api/v1/api-contract", "query": {}, "count": "operations[#]",
+         "fields": {"규격의 버전": "version", "주소의 수": "operationCount"}}
+      ],
+      "expectModel": {"calls": 1, "tools": []},
+      "sources": [
+        "docs/api/openapi.yaml 의 info.version: 0.1.0",
+        "D7 10-2절 (AD-640): contract.spec 은 제품의 API 규격의 버전과 주소의 목록을 읽는다 (화면의 조회 getApiContract 와 같은 것). 데이터 계약 화면은 Pack 없이 묻는다",
+        "D7 '데이터 계약': getApiContract 는 규격의 버전과 주소의 목록 (경로, 메서드의 글자 코드 순)을 준다"
+      ]
+    },
+    {
+      "id": "7-3-con-b",
+      "title": "데이터 계약 화면의 '통과와 경고는 무슨 뜻인가': 사용 설명서의 데이터 계약의 절을 싣는다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {
+        "screen": "contract",
+        "question": "견준 결과의 통과와 경고는 무슨 뜻인가요?",
+        "questionId": "contract.verdict"
+      },
+      "modelReplies": [
+        {
+          "content": "통과와 경고의 풀이입니다."
+        }
+      ],
+      "expectReading": [
+        "search_manual"
+      ],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": [
+          "manual"
+        ],
+        "facts[0].refused": false,
+        "facts[0].field.찾은 말": "데이터 계약 통과 경고",
+        "facts[0].lines[0]": "【데이터 계약: API 규격을 보고, 바꾸려는 규격을 견준다】",
+        "text": "통과와 경고의 풀이입니다.",
+        "basis.packId": null
+      },
+      "expectModel": {"calls": 1, "tools": []},
+      "sources": [
+        "docs/manual/user-guide.md 의 '데이터 계약: API 규격을 보고, 바꾸려는 규격을 견준다' 절: 통과와 경고의 뜻이 그 절에 있다",
+        "D7 10-2절 (AD-640): contract.verdict 는 사용 설명서에서 '데이터 계약 통과 경고'를 찾는다. 견준 결과는 저장되지 않아 읽지 않는다"
+      ]
+    },
+    {
+      "id": "7-3-use-contract",
+      "title": "데이터 계약 화면의 '이 화면에서 무엇을 하나': 사용 설명서의 그 화면의 절을 싣는다 (Pack 없이 묻는다)",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {
+        "screen": "contract",
+        "question": "이 화면에서 무엇을 하나요?",
+        "questionId": "contract.usage"
+      },
+      "modelReplies": [
+        {
+          "content": "쓰는 법입니다."
+        }
+      ],
+      "expectReading": [
+        "search_manual"
+      ],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": [
+          "manual"
+        ],
+        "facts[0].title": "사용 설명서 (설명서에 적힌 글 그대로)",
+        "facts[0].refused": false,
+        "facts[0].field.찾은 말": "데이터 계약",
+        "facts[0].lines[0]": "【데이터 계약: API 규격을 보고, 바꾸려는 규격을 견준다】",
+        "text": "쓰는 법입니다.",
+        "basis.packId": null,
+        "facts[0].packId": null
+      },
+      "sources": [
+        "docs/manual/user-guide.md 의 '데이터 계약: API 규격을 보고, 바꾸려는 규격을 견준다' 절",
+        "D7 10-2절: 모든 화면에 <화면>.usage 가 있다"
+      ]
+    },
+    {
+      "id": "7-3-con-c",
+      "title": "규격에 없는 주소를 지어낸 모델의 설명은 버리고 규격의 자료만 보인다",
+      "kind": "assist-ask",
+      "status": "pass",
+      "as": "assist-officer",
+      "ask": {
+        "screen": "contract",
+        "question": "제품의 API 규격에 무엇이 있나요?",
+        "questionId": "contract.spec"
+      },
+      "modelReplies": [
+        {
+          "content": "POST /api/v1/made-up-things-77 이 있습니다."
+        }
+      ],
+      "expect": {
+        "type": "answer",
+        "facts[*].kind": [
+          "apiContract"
+        ],
+        "text": null,
+        "textWithheld": true,
+        "notice": "설명을 자료로 확인하지 못해 자료만 보입니다."
+      },
+      "sources": [
+        "docs/api/openapi.yaml 에 /api/v1/made-up-things-77 이라는 경로가 없다 (지어낸 경로다)",
+        "D7 10-2절: 설명의 식별자가 읽은 자료에 없으면 설명을 버리고 자료만 보인다. 주소의 경로는 통째로 한 식별자다 (AD-640)"
+      ]
     }
   ],
   "unwritten": [
-    {
-      "part": "데이터 계약 화면",
-      "reason": "AI 도우미가 답하지 않는 화면이다 (물음을 다시 정해야 한다: D9 의 N-04 의 미진한 것). 그 이름으로 물으면 400 인 것은 7-2-a 가 본다"
-    },
     {
       "part": "묻는 사람이 볼 수 없는 것",
       "reason": "지금의 역할 넷은 모두 조회 권한이 있어 볼 수 없는 자료가 없다. 가릴 속성의 값은 7-4 가 본다 (가릴 속성이 있는 Pack 에서)"

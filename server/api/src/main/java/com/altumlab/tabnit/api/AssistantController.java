@@ -143,6 +143,9 @@ class AssistantController {
 	/** 운영 화면 다섯: 사용 설명서만 읽는다. Pack 을 고르지 않는다. */
 	static final List<String> MANUAL_ONLY = List.of("audit", "users", "sources", "mockMails", "backups");
 
+	/** 데이터 계약 화면 (D2 AD-640): 제품의 API 규격과 사용 설명서를 읽는다. Pack 을 고르지 않는다. */
+	static final String CONTRACT = "contract";
+
 	/** 화면마다 "이 화면에서 무엇을 하나"에 사용 설명서에서 찾을 말. 적힌 차례다. */
 	private static final Map<String, String> USAGE_QUERIES = usageQueries();
 
@@ -163,6 +166,7 @@ class AssistantController {
 		queries.put("sources", "소스를 등록한다");
 		queries.put("mockMails", "모의 발송함");
 		queries.put("backups", "백업하고 복원한다");
+		queries.put(CONTRACT, "데이터 계약");
 		return java.util.Collections.unmodifiableMap(queries);
 	}
 
@@ -215,7 +219,7 @@ class AssistantController {
 			EntitiesController entities, AttributeValuesController attributeValues, RelationsController relations,
 			RelationPathController relationPath, ImpactController impact, com.altumlab.tabnit.core.EntityQuery entityQuery,
 			EditionsController editions, UnprocessedChangesController unprocessed, RuleDraftsController drafts,
-			DocumentsController documents, DocumentIntegration integration, AuditTrail trail,
+			DocumentsController documents, DocumentIntegration integration, AuditTrail trail, ApiContractController contract,
 			@org.springframework.beans.factory.annotation.Value("${tabnit.assistant.log-unverified:false}") boolean logUnverified) {
 		this.trail = trail;
 		this.logUnverified = logUnverified;
@@ -435,6 +439,11 @@ class AssistantController {
 		for (String screen : MANUAL_ONLY) {
 			byScreen.put(screen, List.of());
 		}
+		// 데이터 계약 화면 (D2 AD-640): 제품의 API 규격의 버전과 주소의 목록을 읽는다. 화면이 부르는 조회와 같은 코드다. 견준
+		// 결과는 저장되지 않아 읽을 것이 없고, 올린 파일은 모델로 보내지 않는다.
+		byScreen.put(CONTRACT, List.of(new Tool(new AssistModel.ToolSpec("get_api_contract", "제품의 API 규격: 규격의 버전과 주소의 목록"
+				+ " (메서드, 경로, 이름, 하는 일). 견준 결과는 읽을 수 없다.", ordered(), List.of()), "API 규격을 읽는 중", "apiContract", null,
+				a -> contract.overview(), AssistantController::apiContractCard)));
 		// 모든 화면에서 사용 설명서를 찾을 수 있다.
 		byScreen.replaceAll((screen, offered) -> {
 			List<Tool> withManual = new ArrayList<>(offered);
@@ -563,6 +572,12 @@ class AssistantController {
 		for (String screen : MANUAL_ONLY) {
 			allPlans.put(screen, new LinkedHashMap<>());
 		}
+		// 데이터 계약 화면: 열어 둔 것이 없다. 규격은 제품의 것 하나다. 통과와 경고의 뜻은 사용 설명서의 그 절에 있다.
+		Map<String, Plan> contractPlans = new LinkedHashMap<>();
+		contractPlans.put("contract.spec", new Plan(false, (asked, loginId, read) -> read.apply("get_api_contract", ordered())));
+		contractPlans.put("contract.verdict",
+				new Plan(false, (asked, loginId, read) -> read.apply("search_manual", ordered("q", "데이터 계약 통과 경고"))));
+		allPlans.put(CONTRACT, contractPlans);
 		// 모든 화면: 이 화면에서 무엇을 하나. 그 화면의 이름으로 사용 설명서를 찾는다.
 		USAGE_QUERIES.forEach((screen, query) -> {
 			Map<String, Plan> ofScreen = new LinkedHashMap<>(allPlans.get(screen));
@@ -590,6 +605,9 @@ class AssistantController {
 		described.put("sources", "소스 화면: 밖의 시스템에서 읽어 올 소스를 등록하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
 		described.put("mockMails", "모의 발송함 화면: 보낸 것으로 적은 알림의 메일을 보는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
 		described.put("backups", "백업 화면: 백업을 뜨고 복원하는 운영 화면이다. 이 화면의 자료는 읽을 수 없다: 쓰는 법만 답한다.");
+		described.put(CONTRACT, "데이터 계약 화면: 제품의 API 규격 (OpenAPI)의 버전과 주소의 목록을 보고, 바꾸려는 규격의 파일을 올려 부르던"
+				+ " 쪽이 깨지는지 (통과, 경고)를 견주는 화면이다. 이 화면은 Pack 을 고르지 않는다. 견준 결과와 올린 파일은 저장되지 않아 읽을"
+				+ " 수 없다: 제품의 규격과 쓰는 법만 답한다.");
 		this.screens = Map.copyOf(described);
 	}
 
@@ -641,6 +659,19 @@ class AssistantController {
 			if (section.path("cut").asBoolean(false)) {
 				line(fact, "(절이 길어 여기까지만 실었습니다.)");
 			}
+		}
+		return null;
+	}
+
+	/** 제품의 API 규격: 버전, 주소의 수, 주소마다 한 줄 (규격의 차례 그대로다: 경로, 메서드의 글자 코드 순). */
+	private static Void apiContractCard(JsonNode data, ObjectNode fact) {
+		fact.put("title", "제품의 API 규격");
+		field(fact, "규격의 버전", data.path("version"));
+		field(fact, "주소의 수", data.path("operationCount"));
+		for (JsonNode operation : data.path("operations")) {
+			String summary = operation.path("summary").asString("");
+			line(fact, operation.path("method").asString("") + " " + operation.path("path").asString("") + " ("
+					+ operation.path("operationId").asString("") + (summary.isBlank() ? "" : ": " + summary) + ")");
 		}
 		return null;
 	}
@@ -1892,7 +1923,7 @@ class AssistantController {
 			}
 		}
 		// 운영 화면은 Pack 을 고르지 않는다: 사용 설명서만 읽는다. 보내 온 Pack 은 쓰지 않는다.
-		if (MANUAL_ONLY.contains(body.screen())) {
+		if (MANUAL_ONLY.contains(body.screen()) || CONTRACT.equals(body.screen())) {
 			packId = null;
 		}
 		else if (packId == null) {

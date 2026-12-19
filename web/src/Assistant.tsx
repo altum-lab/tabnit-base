@@ -69,6 +69,17 @@ const SCREENS: Record<
       { id: "dashboard.usage", text: USAGE },
     ],
   },
+  "/contract": {
+    name: "contract",
+    label: "데이터 계약",
+    focus: "",
+    needs: "none",
+    examples: [
+      { id: "contract.spec", text: "제품의 API 규격에 무엇이 있나요?" },
+      { id: "contract.verdict", text: "견준 결과의 통과와 경고는 무슨 뜻인가요?" },
+      { id: "contract.usage", text: USAGE },
+    ],
+  },
   "/audit": { name: "audit", label: "감사 기록", focus: "", needs: "none", examples: [{ id: "audit.usage", text: USAGE }] },
   "/users": { name: "users", label: "사용자", focus: "", needs: "none", examples: [{ id: "users.usage", text: USAGE }] },
   "/sources": { name: "sources", label: "소스", focus: "", needs: "none", examples: [{ id: "sources.usage", text: USAGE }] },
@@ -213,6 +224,8 @@ function linkOf(source: Fact): string {
       return `/changes?${pack}`;
     case "manual":
       return "#";
+    case "apiContract":
+      return "/contract";
     case "entities":
     case "rules":
     case "inputSources":
@@ -359,7 +372,7 @@ export function Assistant({ open, onClose }: { open: boolean; onClose: () => voi
       <p className="assistant-note">
         <small>자료는 데이터베이스와 사용 설명서에서 읽은 그대로이고, 설명은 AI 의 글입니다. 읽기만 합니다: 바꾸는 일은 화면에서 직접 하세요.</small>
       </p>
-      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 아직 답하지 않습니다 (데이터 계약 화면). 다른 화면에서 물어 주세요.</p>}
+      {!screen && <p data-testid="assistant-unsupported">이 화면에서는 답하지 않습니다. 다른 화면에서 물어 주세요.</p>}
       {screen && !ready && (
         <p data-testid="assistant-no-pack">{screen.needs === "pack" ? "먼저 화면에서 Pack 을 고르세요." : `먼저 화면에서 ${screen.focus}${screen.focus === "변동" ? "을" : "를"} 여세요.`}</p>
       )}

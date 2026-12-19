@@ -128,4 +128,24 @@ class GroundingTest {
         // 낱말의 앞의 두 글자만 낱말의 바탕에 있는 긴 낱말은 걸린다.
         assertThat(Grounding.unverified("\"변동관리위원회장\" 입니다.", material, vocabulary)).containsExactly("변동관리위원회장");
     }
+
+    @Test
+    void 주소의_경로는_머리의_빗금과_중괄호의_변수까지_통째로_한_식별자다() {
+        // 데이터 계약 화면 (카드 N-17): 자료의 값이 API 의 경로다. 지어낸 경로들이다.
+        List<String> material = List.of("/api/v9/made-things", "/api/v9/made-things/{thingId}/parts", "GET");
+        assertThat(Grounding.unverified("GET /api/v9/made-things 가 있습니다.", material)).isEmpty();
+        assertThat(Grounding.unverified("GET /api/v9/made-things/{thingId}/parts 입니다.", material)).isEmpty();
+        // 자료에 없는 경로, 경로의 앞 토막만 적은 것 (그런 주소는 없다), 변수의 이름을 바꾼 것은 걸린다.
+        assertThat(Grounding.unverified("/api/v9/other-things 가 있습니다.", material)).containsExactly("/api/v9/other-things");
+        assertThat(Grounding.unverified("/api/v9/made-things/{thingId} 가 있습니다.", material))
+            .containsExactly("/api/v9/made-things/{thingId}");
+        assertThat(Grounding.unverified("/api/v9/made-things/{partId}/parts 입니다.", material))
+            .containsExactly("/api/v9/made-things/{partId}/parts");
+        // 머리의 빗금을 뺀 것은 그 값의 토막이라 걸린다 (통째로 견준다). 식별자 뒤에 붙은 닫는 중괄호는 식별자가 아니다.
+        assertThat(Grounding.unverified("api/v9/made-things 입니다.", material)).containsExactly("api/v9/made-things");
+        assertThat(Grounding.unverified("{K-17} 입니다.", List.of("K-17"))).isEmpty();
+        // 한글 뒤에 빗금으로 가른 식별자는 그 식별자다. 자료에 없으면 걸린다.
+        assertThat(Grounding.unverified("사업/K-17 입니다.", List.of("K-17"))).isEmpty();
+        assertThat(Grounding.unverified("사업/K-18 입니다.", List.of("K-17"))).containsExactly("/K-18");
+    }
 }

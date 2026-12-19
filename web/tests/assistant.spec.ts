@@ -125,9 +125,11 @@ test("조치 화면에서 물음의 보기를 누르면 화면과 Pack 과 열�
     ],
   });
 
-  // 다른 화면으로 옮겨도 칸과 대화는 그대로이고, 아직 답하지 않는 화면이라고 알린다.
+  // 다른 화면으로 옮겨도 칸과 대화는 그대로다. 데이터 계약 화면도 답하는 화면이다 (N-17): 답하지 않는다는 문구가 없다.
   await page.getByRole("navigation", { name: "화면" }).getByRole("link", { name: "데이터 계약" }).click();
-  await expect(panel.getByTestId("assistant-unsupported")).toBeVisible();
+  await expect(panel.getByTestId("assistant-context")).toHaveText("데이터 계약 화면");
+  await expect(panel.getByTestId("assistant-unsupported")).toHaveCount(0);
+  await expect(panel.getByTestId("assistant-answer")).toHaveCount(1);
   await panel.getByRole("button", { name: "닫기" }).click();
   await expect(page.getByTestId("assistant")).toHaveCount(0);
 });
@@ -550,4 +552,59 @@ test("운영 화면에서는 Pack 없이 쓰는 법을 묻고, 사용 설명서�
   await expect(card.getByRole("listitem")).toHaveText(["【지어낸 절의 제목】", "지어낸 설명서의 첫 줄.", "지어낸 설명서의 둘째 줄."]);
   await expect(panel.getByRole("region", { name: "자료" })).toContainText("사용 설명서");
   expect(sent[0]).toEqual({ screen: "audit", history: [], question: "이 화면에서 무엇을 하나요?", questionId: "audit.usage" });
+});
+
+test("데이터 계약 화면에서는 Pack 없이 제품의 API 규격을 묻고, 자료의 제목은 그 화면으로 간다", async ({ context, page }) => {
+  await enabled(page);
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/assistant-answers", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: lines(
+        { type: "reading", tool: "get_api_contract", label: "API 규격을 읽는 중" },
+        {
+          type: "answer",
+          facts: [
+            {
+              kind: "apiContract",
+              id: null,
+              packId: null,
+              title: "제품의 API 규격",
+              refused: false,
+              fields: [
+                { label: "규격의 버전", value: "9.9.9" },
+                { label: "주소의 수", value: "2" },
+              ],
+              lines: ["GET /api/v9/made-things (listMadeThings: 지어낸 목록)", "POST /api/v9/made-things (addMadeThing: 지어낸 더하기)"],
+            },
+          ],
+          text: "지어낸 설명입니다.",
+          textWithheld: false,
+          followUps: [],
+          basis: { packId: null, packVersion: null, asOf: null },
+          cutShort: false,
+          modelName: "지어낸-모델",
+          notice: null,
+        },
+      ),
+    });
+  });
+  await login(context, E2E_OTHER_USER);
+  await page.goto("/contract");
+  await page.getByTestId("assistant-toggle").click();
+  const panel = page.getByTestId("assistant");
+  await expect(panel.getByTestId("assistant-context")).toHaveText("데이터 계약 화면");
+  await expect(panel.getByRole("list", { name: "물음의 보기" }).getByRole("button")).toHaveText([
+    "제품의 API 규격에 무엇이 있나요?",
+    "견준 결과의 통과와 경고는 무슨 뜻인가요?",
+    "이 화면에서 무엇을 하나요?",
+  ]);
+  await panel.getByRole("list", { name: "물음의 보기" }).getByRole("button").first().click();
+  const card = panel.getByTestId("assistant-fact");
+  await expect(card.getByRole("link", { name: "제품의 API 규격" })).toHaveAttribute("href", "/contract");
+  await expect(card.locator("dd")).toHaveText(["9.9.9", "2"]);
+  await expect(card.getByRole("listitem")).toHaveCount(2);
+  expect(sent[0]).toMatchObject({ screen: "contract", question: "제품의 API 규격에 무엇이 있나요?", questionId: "contract.spec" });
+  expect(sent[0].focusId ?? null).toBeNull();
 });

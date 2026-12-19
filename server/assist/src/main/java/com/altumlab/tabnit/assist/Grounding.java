@@ -41,8 +41,11 @@ public final class Grounding {
     /** 천의 자리에 쉼표를 찍은 수: 1,000 과 12,345.5. */
     private static final Pattern GROUPED_NUMBER = Pattern.compile("(?<![0-9,.])[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]+)?(?![0-9])");
 
-    /** 영어 글자와 숫자와 이음표 따위가 이어진 토막. 식별자나 수의 후보다. */
-    private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_\\-|\\\\./:]*");
+    /**
+     * 영어 글자와 숫자와 이음표 따위가 이어진 토막. 식별자나 수의 후보다. 주소의 경로 ({@code /a/b/{id}/c})도 통째로 한 토막이다:
+     * 머리의 빗금과 중괄호의 변수까지다 (D2 AD-640).
+     */
+    private static final Pattern TOKEN = Pattern.compile("/?[A-Za-z0-9][A-Za-z0-9_\\-|\\\\./:{}]*");
 
     /** 줄 머리의 차례 번호 (1. 2) 따위). 값이 아니다. */
     private static final Pattern LIST_MARKER = Pattern.compile("(?m)^(\\s*)[0-9]{1,2}[.)](?=\\s)");
@@ -139,7 +142,10 @@ public final class Grounding {
             }
             // 역빗금이 둘로 겹쳐 적힌 식별자는 하나로 고쳐서도 견준다 (JSON 으로 적힌 자료를 그대로 옮긴 것).
             String single = identifier.replace("\\\\", "\\");
-            if (values.stream().noneMatch(value -> bounded(value, identifier, ASCII_WORD) || bounded(value, single, ASCII_WORD))) {
+            // 머리의 빗금은 경로의 것일 수도, 앞의 글과 가르는 표일 수도 있다 ("사업/K-17"): 뺀 것으로도 견준다.
+            String bare = identifier.startsWith("/") ? identifier.substring(1) : identifier;
+            if (values.stream().noneMatch(value -> bounded(value, identifier, ASCII_WORD) || bounded(value, single, ASCII_WORD)
+                    || bounded(value, bare, ASCII_WORD))) {
                 missing.add(identifier);
             }
         }
@@ -267,10 +273,15 @@ public final class Grounding {
     /** 토막의 끝에 붙은 문장 부호를 뗀다 (G-01. 의 마침표, 표의 세로 막대). */
     private static String trimmed(String token) {
         int end = token.length();
-        while (end > 1 && ".:/-|\\".indexOf(token.charAt(end - 1)) >= 0) {
+        while (end > 1 && (".:/-|\\".indexOf(token.charAt(end - 1)) >= 0 || unopened(token, end))) {
             end--;
         }
         return token.substring(0, end);
+    }
+
+    /** 토막의 끝 (end 의 앞)이 여는 것이 없는 닫는 중괄호인가: "{K-17}" 의 "K-17}" 처럼 식별자 뒤에 붙은 것이다. */
+    private static boolean unopened(String token, int end) {
+        return token.charAt(end - 1) == '}' && token.lastIndexOf('{', end - 1) < 0;
     }
 
     private static String date(String year, String month, String day) {

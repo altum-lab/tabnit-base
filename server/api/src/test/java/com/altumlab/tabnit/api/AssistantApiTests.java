@@ -847,6 +847,75 @@ class AssistantApiTests {
 	}
 
 	@Test
+	void 데이터_계약_화면에서는_제품의_API_규격을_화면의_조회와_같게_싣고_Pack_없이_묻는다() throws Exception {
+		// 제품의 규격에 무엇이 있나: 화면이 부르는 조회 (getApiContract)와 같은 것을 자료로 싣는다. Pack 은 쓰지 않는다.
+		JsonNode shown = read("/api/v1/api-contract");
+		assertThat(shown.path("operations").size()).isGreaterThan(10);
+		reply("{\"content\":\"규격의 설명입니다.\"}");
+		long mark = this.audit.lastId();
+		List<JsonNode> spec = ask(OFFICER,
+				screenQuestion("contract", "보내도 쓰지 않는 Pack", null, "제품의 API 규격에 무엇이 있나요?", "contract.spec"));
+		assertThat(spec).extracting(line -> line.path("tool").asString("")).containsExactly("get_api_contract", "");
+		JsonNode answer = spec.get(1);
+		assertThat(answer.path("basis").path("packId").isNull()).isTrue();
+		JsonNode card = answer.path("facts").get(0);
+		assertThat(card.path("kind").asString()).isEqualTo("apiContract");
+		assertThat(card.path("packId").isNull()).isTrue();
+		assertThat(fieldOf(card, "규격의 버전")).isEqualTo(shown.path("version").asString());
+		assertThat(fieldOf(card, "주소의 수")).isEqualTo(String.valueOf(shown.path("operationCount").asInt()));
+		// 주소는 화면의 목록과 같은 차례로, 하나도 빠짐없이 실린다.
+		assertThat(card.path("lines").size()).isEqualTo(shown.path("operations").size());
+		for (int i = 0; i < shown.path("operations").size(); i++) {
+			JsonNode operation = shown.path("operations").get(i);
+			assertThat(card.path("lines").get(i).asString())
+				.startsWith(operation.path("method").asString() + " " + operation.path("path").asString() + " (")
+				.contains(operation.path("operationId").asString());
+		}
+		assertThat(answer.path("text").asString()).isEqualTo("규격의 설명입니다.");
+		assertThat(ASKED.get(0).has("tools")).isFalse();
+		List<AuditRecord> rows = this.audit.after(mark);
+		assertThat(rows.get(rows.size() - 1).detail()).contains("screen=contract").contains("mode=contract.spec").contains("reads=1");
+		AuditRecord specRead = rows.stream().filter(row -> "assistantRead".equals(row.action())).findFirst().orElseThrow();
+		assertThat(specRead.target()).isEqualTo("tool=get_api_contract");
+		// 같은 물음에는 같은 자료가 나온다.
+		reply("{\"content\":\"다른 글입니다.\"}");
+		List<JsonNode> again = ask(OFFICER, screenQuestion("contract", null, null, "제품의 API 규격에 무엇이 있나요?", "contract.spec"));
+		assertThat(again.get(1).path("facts")).isEqualTo(answer.path("facts"));
+
+		// 규격에 있는 주소를 말한 설명은 실리고, 규격에 없는 주소를 지어낸 설명은 버린다.
+		JsonNode one = shown.path("operations").get(0);
+		reply(JSON.createObjectNode().put("content", one.path("method").asString() + " " + one.path("path").asString() + " 가 있습니다.")
+			.toString());
+		List<JsonNode> real = ask(OFFICER, screenQuestion("contract", null, null, "제품의 API 규격에 무엇이 있나요?", "contract.spec"));
+		assertThat(real.get(1).path("textWithheld").asBoolean()).isFalse();
+		reply("{\"content\":\"POST /api/v1/made-up-things-77 이 있습니다.\"}");
+		List<JsonNode> made = ask(OFFICER, screenQuestion("contract", null, null, "제품의 API 규격에 무엇이 있나요?", "contract.spec"));
+		assertThat(made.get(1).path("text").isNull()).isTrue();
+		assertThat(made.get(1).path("textWithheld").asBoolean()).isTrue();
+
+		// 통과와 경고의 뜻, 이 화면의 쓰는 법: 사용 설명서의 그 절을 싣는다.
+		for (String id : List.of("contract.verdict", "contract.usage")) {
+			reply("{\"content\":\"설명서의 풀이입니다.\"}");
+			List<JsonNode> lines = ask(OFFICER, screenQuestion("contract", null, null, "물음", id));
+			JsonNode manual = lines.get(lines.size() - 1).path("facts").get(0);
+			assertThat(manual.path("kind").asString()).as(id).isEqualTo("manual");
+			assertThat(manual.path("lines").get(0).asString()).as(id).startsWith("【").contains("데이터 계약");
+			assertThat(manual.path("lines").toString()).as(id).contains("통과").contains("경고");
+		}
+
+		// 직접 적은 물음: 모델이 고를 수 있는 것은 규격의 조회와 사용 설명서뿐이다. Pack 의 자료를 읽는 도구는 없다.
+		reply("{\"tool_calls\":[" + call("c1", "get_api_contract", "{}") + "," + call("c2", "list_actions", "{\"packId\":\"p\"}") + "]}");
+		reply("{\"content\":\"규격의 설명입니다.\"}");
+		List<JsonNode> free = ask(OFFICER, screenQuestion("contract", null, null, "조치를 읽는 주소가 있나요", null));
+		assertThat(ASKED.get(ASKED.size() - 2).path("tools").findValuesAsString("name")).containsExactly("get_api_contract", "search_manual");
+		assertThat(free.get(free.size() - 1).path("facts")).extracting(fact -> fact.path("kind").asString()).containsExactly("apiContract");
+		// 다른 화면의 정해진 물음은 이 화면의 것이 아니다.
+		this.mvc.perform(post("/api/v1/assistant-answers").with(OFFICER).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+			.content(screenQuestion("contract", null, null, "물음", "definition.inputs"))).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("ASSISTANT_QUESTION_UNKNOWN"));
+	}
+
+	@Test
 	void 운영_화면에서는_사용_설명서만_읽어_그_절을_그대로_싣고_대시보드에서는_자료와_설명서를_읽는다() throws Exception {
 		// 감사 기록 화면: Pack 없이 묻는다. 사용 설명서의 그 절을 설명서에 적힌 글 그대로 싣는다.
 		reply("{\"content\":\"감사 기록 화면의 쓰는 법입니다.\"}");
@@ -941,7 +1010,7 @@ class AssistantApiTests {
 		int before = ASKED.size();
 
 		// 틀린 물음: 모델을 부르지 않는다.
-		for (String[] wrong : new String[][] { { "{\"screen\":\"contract\",\"packId\":\"p\",\"question\":\"q\"}", "ASSISTANT_SCREEN_UNSUPPORTED" },
+		for (String[] wrong : new String[][] { { "{\"screen\":\"noSuchScreen\",\"packId\":\"p\",\"question\":\"q\"}", "ASSISTANT_SCREEN_UNSUPPORTED" },
 				{ "{\"screen\":\"actions\",\"question\":\"q\"}", "MISSING_PACK_ID" },
 				{ "{\"screen\":\"actions\",\"packId\":\"p\",\"question\":\" \"}", "INVALID_ASSISTANT_QUESTION" },
 				{ "{\"screen\":\"actions\",\"packId\":\"p\",\"question\":\"q\",\"asOf\":\"어제\"}", "INVALID_AS_OF" },

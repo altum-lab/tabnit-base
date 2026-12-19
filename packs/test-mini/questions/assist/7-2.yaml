@@ -18,16 +18,16 @@
   "checks": [
     {
       "id": "7-2-a",
-      "title": "AI 도우미가 답하지 않는 화면의 이름으로 물으면 400 이고 모델을 부르지 않는다",
+      "title": "AI 도우미가 모르는 화면의 이름으로 물으면 400 이고 모델을 부르지 않는다",
       "kind": "assist-ask",
       "status": "pass",
       "as": "assist-officer",
-      "ask": {"screen": "contract", "packId": "{pack}", "question": "이 화면에서 무엇을 하나요?"},
+      "ask": {"screen": "noSuchScreen", "packId": "{pack}", "question": "이 화면에서 무엇을 하나요?"},
       "expectStatus": 400,
       "expect": {"code": "ASSISTANT_SCREEN_UNSUPPORTED", "field": "screen"},
       "expectModel": {"calls": 0},
       "sources": [
-        "D7 10-2절과 API 규격의 AssistantQuestion.screen: screen 은 AI 도우미가 답하는 열다섯 화면의 이름 가운데 하나다. 다른 값은 400 ASSISTANT_SCREEN_UNSUPPORTED. 데이터 계약 화면 (contract)은 답하는 화면이 아니다"
+        "D7 10-2절과 API 규격의 AssistantQuestion.screen: screen 은 AI 도우미가 답하는 열여섯 화면의 이름 가운데 하나다. 다른 값은 400 ASSISTANT_SCREEN_UNSUPPORTED (noSuchScreen 은 지어낸 이름이다). 데이터 계약 화면 (contract)도 답한다 (AD-640)"
       ]
     },
     {

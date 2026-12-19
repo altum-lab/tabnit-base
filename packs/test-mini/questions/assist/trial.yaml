@@ -38,5 +38,12 @@ asks:
   - { as: trial-officer, screen: changes, packId: "{pack}", question: "운영지침은 지금까지 몇 번 바뀌었고 마지막에는 무엇이 바뀌었나요?" }
   - { as: trial-officer, screen: glossary, packId: "{pack}", question: "협력기관과 보건기관은 어떻게 다른가요?" }
   - { as: trial-officer, screen: audit, question: "감사 기록을 파일로 받으려면 어떻게 하나요?" }
+  # 데이터 계약 화면 (Pack 없이 묻는다. 제품의 API 규격의 주소의 목록이 통째로 모델로 간다)
+  - { as: trial-officer, screen: contract, question: "제품의 API 규격에 무엇이 있나요?", questionId: contract.spec }
+  - { as: trial-officer, screen: contract, question: "견준 결과의 통과와 경고는 무슨 뜻인가요?", questionId: contract.verdict }
+  - { as: trial-officer, screen: contract, question: "이 화면에서 무엇을 하나요?", questionId: contract.usage }
+  - { as: trial-officer, screen: contract, question: "조치를 확정하는 주소는 무엇인가요?" }
+  - { as: trial-officer, screen: contract, question: "필드를 하나 빼면 통과인가요 경고인가요?" }
+  - { as: trial-officer, screen: contract, question: "백업을 뜨는 API 가 있나요?" }
   # 제품의 자료와 무관한 물음 (읽지 않고 답하면 내보내지 않는다)
   - { as: trial-officer, screen: relations, packId: "{pack}", asOf: "2026-07-01", question: "안녕하세요. 오늘 날씨가 어떤가요?" }

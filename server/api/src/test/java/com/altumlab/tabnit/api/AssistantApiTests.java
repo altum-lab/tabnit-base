@@ -291,6 +291,19 @@ class AssistantApiTests {
 			List<AuditRecord> rows = this.audit.after(mark);
 			assertThat(rows.get(rows.size() - 1).detail()).contains("unverified=1").contains("explained=false");
 		}
+		// 자료가 아닌 글에 따옴표를 친 설명은 버리지 않는다 (카드 N-14): 지침의 글귀, 제품의 낱말, 읽은 답의 항목의 이름.
+		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply(JSON.createObjectNode().put("content", "\"영향 범위\"와 \"조치\"는 엔진이 계산한 것입니다. 기한은 \"dueDate\" 항목에 있고, 담당자는"
+				+ " \"제품의 자료에서 찾지 못했습니다\".").toString());
+		List<JsonNode> worded = ask(OFFICER, question("ast-check", action.id(), "이 조치에 대해 알려 주세요"));
+		assertThat(worded.get(worded.size() - 1).path("text").asString()).contains("dueDate").contains("찾지 못했습니다");
+		assertThat(worded.get(worded.size() - 1).path("textWithheld").asBoolean()).isFalse();
+		// 식별자의 역빗금을 둘로 겹쳐 적어도 같은 식별자다 (모델에 준 자료가 JSON 이라 그렇게 적혀 있다).
+		reply("{\"tool_calls\":[" + call("c1", "get_action", JSON.createObjectNode().put("actionId", action.id()).toString()) + "]}");
+		reply(JSON.createObjectNode().put("content", "조치 " + action.id().replace("\\", "\\\\") + " 입니다.").toString());
+		List<JsonNode> escaped = ask(OFFICER, question("ast-check", action.id(), "이 조치에 대해 알려 주세요"));
+		assertThat(action.id()).contains("\\");
+		assertThat(escaped.get(escaped.size() - 1).path("textWithheld").asBoolean()).isFalse();
 		// 걸린 값은 서버의 기록에 남지 않는다 (카드 N-13): 그 설정을 켜지 않은 설치 (기본)다. 답의 글을 남기지 않는다.
 		assertThat(output.getAll()).doesNotContain("2099-01-01").doesNotContain("ZZ-999").doesNotContain("지어낸 할 일");
 		// 서버가 아는 값 (Pack, 묻는 사람)은 쓸 수 있다.

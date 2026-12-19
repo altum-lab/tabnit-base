@@ -1,0 +1,42 @@
+# 시험용 Pack 의 "실제 모델로 돌려 보기"의 물음 (D4 3절 "실제 모델로 돌려 보기", 카드 N-14).
+# bash verify/assist-trial.sh test-mini 가 읽는다 (bash verify/assist.sh 는 이 폴더의 7-N.yaml 만 읽는다: 이 파일을 읽지 않는다). 합격 기준이 아니다: 정답이 없고 통과와 실패가 없다.
+# AI 도우미를 실제 모델 서버에 물어, 물음마다 걸린 시간, 읽은 도구, 설명이 실렸는가, 대조에서 걸린 값을 본다.
+#
+# 실행기가 scenario 의 판을 차례로 넣은 뒤 asks 를 적힌 차례로 묻는다. 물음의 본문은 AI 도우미의 물음 (askAssistant)의
+# 것이다: screen, packId, focusId, asOf, question, questionId. {pack} 은 Pack 의 식별자다. focusId 는 글이거나 제품에서 찾을
+# 것이다: {action: first} (첫 조치), {change: first} (첫 조치의 변동), {notification: first} (묻는 사람의 안 읽은 첫 알림).
+# questionId 가 있으면 정해진 물음 (서버가 정한 대로 읽는다), 없으면 직접 적은 물음 (모델이 도구를 고른다)이다.
+# 모든 이름과 값은 지어낸 것이다.
+scenario: S-01
+users:
+  - { loginId: trial-officer, roles: [FIELD_OFFICER] }
+  - { loginId: trial-manager, roles: [RULE_MANAGER] }
+asks:
+  # 정해진 물음
+  - { as: trial-officer, screen: actions, packId: "{pack}", focusId: { action: first }, question: "이 조치는 왜 생겼나요?", questionId: actions.why }
+  - { as: trial-officer, screen: actions, packId: "{pack}", focusId: { action: first }, question: "기한과 우선순위는 어떻게 정해졌나요?", questionId: actions.due }
+  - { as: trial-officer, screen: actions, packId: "{pack}", question: "내가 먼저 처리할 조치는 무엇인가요?", questionId: actions.mine }
+  - { as: trial-officer, screen: relations, packId: "{pack}", focusId: "{pack}|의료사업|P-01", asOf: "2026-07-01", question: "이 개체는 무엇과 이어져 있나요?", questionId: relations.neighbors }
+  - { as: trial-officer, screen: relations, packId: "{pack}", focusId: "{pack}|의료사업|P-01", asOf: "2026-07-01", question: "이 개체는 어떤 것인가요?", questionId: relations.about }
+  - { as: trial-officer, screen: relations, packId: "{pack}", focusId: "{pack}|의료사업|P-01", asOf: "2026-07-01", question: "이 개체가 바뀌면 무엇이 영향을 받나요?", questionId: relations.impact }
+  - { as: trial-officer, screen: changes, packId: "{pack}", question: "최근에 무엇이 바뀌었나요?", questionId: changes.recent }
+  - { as: trial-officer, screen: changes, packId: "{pack}", question: "어떤 변동이 있었나요?", questionId: changes.events }
+  - { as: trial-officer, screen: impact, packId: "{pack}", focusId: { change: first }, question: "이 변동은 어디까지 영향을 주나요?", questionId: impact.scope }
+  - { as: trial-officer, screen: impact, packId: "{pack}", focusId: { change: first }, question: "이 변동으로 어떤 조치가 생겼나요?", questionId: impact.actions }
+  - { as: trial-officer, screen: definition, packId: "{pack}", question: "이 Pack 은 무엇을 다루나요?", questionId: definition.overview }
+  - { as: trial-officer, screen: glossary, packId: "{pack}", question: "규칙은 무슨 뜻인가요?", questionId: glossary.rules }
+  - { as: trial-officer, screen: dashboard, packId: "{pack}", question: "최근에 무엇이 들어왔나요?", questionId: dashboard.recent }
+  - { as: trial-officer, screen: changes, packId: "{pack}", question: "이 화면에서 무엇을 하나요?", questionId: changes.usage }
+  - { as: trial-officer, screen: backups, question: "이 화면에서 무엇을 하나요?", questionId: backups.usage }
+  - { as: trial-manager, screen: inbox, focusId: { notification: first }, question: "이 알림은 왜 왔나요?", questionId: inbox.why }
+  # 같은 정해진 물음을 한 번 더 (글이 달라지는가)
+  - { as: trial-officer, screen: actions, packId: "{pack}", focusId: { action: first }, question: "이 조치는 왜 생겼나요?", questionId: actions.why }
+  # 직접 적은 물음
+  - { as: trial-officer, screen: relations, packId: "{pack}", asOf: "2026-07-01", question: "P-01 사업에는 어떤 운영지침이 적용되나요?" }
+  - { as: trial-officer, screen: relations, packId: "{pack}", focusId: "{pack}|의료사업|P-01", asOf: "2026-07-01", question: "이 사업의 연간 목표 인원은 몇 명인가요?" }
+  - { as: trial-officer, screen: actions, packId: "{pack}", question: "아직 처리하지 않은 조치가 몇 건이고 가장 급한 것은 무엇인가요?" }
+  - { as: trial-officer, screen: changes, packId: "{pack}", question: "운영지침은 지금까지 몇 번 바뀌었고 마지막에는 무엇이 바뀌었나요?" }
+  - { as: trial-officer, screen: glossary, packId: "{pack}", question: "협력기관과 보건기관은 어떻게 다른가요?" }
+  - { as: trial-officer, screen: audit, question: "감사 기록을 파일로 받으려면 어떻게 하나요?" }
+  # 제품의 자료와 무관한 물음 (읽지 않고 답하면 내보내지 않는다)
+  - { as: trial-officer, screen: relations, packId: "{pack}", asOf: "2026-07-01", question: "안녕하세요. 오늘 날씨가 어떤가요?" }

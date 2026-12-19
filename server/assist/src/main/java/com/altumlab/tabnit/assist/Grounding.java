@@ -66,6 +66,29 @@ public final class Grounding {
      * @param material 읽은 자료의 값들. 값 하나가 원소 하나다 (잇지 않는다)
      */
     public static List<String> unverified(String text, Collection<String> material) {
+        return unverified(text, material, List.of());
+    }
+
+    /**
+     * 위와 같고, 따옴표의 글의 낱말을 견줄 <b>낱말의 바탕</b>을 함께 받는다 (카드 N-14).
+     *
+     * <p>실제 모델로 돌려 보고 세 가지를 풀었다 (D2 AD-637. 대표가 정했다). (1) 식별자 안의 역빗금이 둘로 겹쳐 적힌 것은 같은
+     * 식별자다 (모델에 주는 자료가 JSON 이라 그렇게 적혀 있다). (2) 자료의 일시에서 떼어 적은 시각 (시:분, 시:분:초, 그 뒤의 소수)은
+     * 받는다. 자료의 어느 일시에도 없는 시각과 반올림한 시각은 걸린다. (3) 따옴표의 글은 자료의 값 하나 안에 그대로 있지 않아도,
+     * <b>낱말이 모두 낱말의 바탕 (자료가 아닌 글)에 있으면</b> 받는다: 제품의 낱말, 항목의 이름, 지침의 글귀에 따옴표를 친 것이
+     * 지나간다. <b>자료의 값의 낱말로는 풀지 않는다</b>: 자료의 값이 "승인하지 않음"일 때의 "승인" (뜻이 뒤집힌다), 두 값의 낱말을
+     * 이은 글, 자료의 글을 풀어 적은 글은 지금처럼 걸린다.
+     *
+     * @param vocabulary 낱말의 바탕: 읽은 자료의 항목의 이름, 모델에 준 지침의 글. 자료의 값이 아니다. 값 (수, 날짜, 식별자)의
+     *        근거도 아니다
+     */
+    public static List<String> unverified(String text, Collection<String> material, Collection<String> vocabulary) {
+        List<String> words = new ArrayList<>();
+        for (String one : vocabulary) {
+            if (one != null) {
+                words.add(spaced(normal(one)).toLowerCase(java.util.Locale.ROOT));
+            }
+        }
         List<String> values = new ArrayList<>();
         Set<String> groundDates = new LinkedHashSet<>();
         Set<String> groundMonthDays = new LinkedHashSet<>();
@@ -84,10 +107,11 @@ public final class Grounding {
 
         Values asked = values(normal(text));
         Set<String> missing = new LinkedHashSet<>();
-        // 따옴표 안의 글: 자료의 값 하나 안에, 낱말의 경계에서 그대로 있어야 한다.
+        // 따옴표 안의 글: 자료의 값 하나 안에 낱말의 경계에서 그대로 있거나, 낱말이 모두 낱말의 바탕 (자료가 아닌 글)에 있어야 한다.
         for (String quoted : asked.quoted()) {
             String wanted = spaced(quoted);
-            if (!wanted.isEmpty() && values.stream().noneMatch(value -> bounded(value, wanted, Character::isLetterOrDigit))) {
+            if (!wanted.isEmpty() && values.stream().noneMatch(value -> bounded(value, wanted, Character::isLetterOrDigit))
+                    && !everyWordKnown(wanted, words)) {
                 missing.add(wanted);
             }
         }
@@ -104,7 +128,18 @@ public final class Grounding {
         }
         // 식별자 꼴의 글자: 자료의 값 안에 통째로 (앞뒤에 영어 글자, 숫자, 잇는 표가 붙지 않은 자리에) 있어야 한다.
         for (String identifier : asked.identifiers()) {
-            if (values.stream().noneMatch(value -> bounded(value, identifier, ASCII_WORD))) {
+            Matcher time = TIME.matcher(identifier);
+            if (time.matches()) {
+                // 시각: 자료의 일시 (…T시:분:초…)의 시각의 앞 토막이어야 한다 (분까지, 초까지, 소수까지). 반올림한 것은 아니다.
+                Pattern inDateTime = Pattern.compile("[0-9]T" + Pattern.quote(time.group(1)) + "(?![0-9])");
+                if (values.stream().noneMatch(value -> inDateTime.matcher(value).find())) {
+                    missing.add(identifier);
+                }
+                continue;
+            }
+            // 역빗금이 둘로 겹쳐 적힌 식별자는 하나로 고쳐서도 견준다 (JSON 으로 적힌 자료를 그대로 옮긴 것).
+            String single = identifier.replace("\\\\", "\\");
+            if (values.stream().noneMatch(value -> bounded(value, identifier, ASCII_WORD) || bounded(value, single, ASCII_WORD))) {
                 missing.add(identifier);
             }
         }
@@ -115,6 +150,42 @@ public final class Grounding {
             }
         }
         return List.copyOf(missing);
+    }
+
+    /** 시각의 꼴: 09:30, 09:30:05, 09:30:05.120. 일시에서 떼어 적은 것의 앞의 T 와 뒤의 Z 는 뗀다. */
+    private static final Pattern TIME = Pattern.compile("T?([0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\\.[0-9]+)?)?)Z?");
+
+    /** 낱말을 가르는 것: 글자와 숫자가 아닌 것 (빈칸, 문장 부호, 기호). */
+    private static final Pattern NOT_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
+
+    /**
+     * 따옴표의 글의 낱말이 모두 낱말의 바탕에 있는가 (낱말의 바탕이 비어 있으면 아니다). 낱말은 글자와 숫자가 아닌 것으로 가른다. 숫자는 여기서 보지
+     * 않는다 (수, 날짜, 식별자는 따로 견준다): 숫자를 뗀 나머지가 두 글자 이하면 (건, 판, 개 따위와 조사) 보지 않는다. 한 글자의
+     * 낱말은 보지 않는다. 낱말은 통째로 있거나, 끝의 세 글자까지를 뗀 앞 토막 (두 글자 이상)이 있으면 있는 것이다 (조사와 어미).
+     */
+    private static boolean everyWordKnown(String quoted, List<String> vocabulary) {
+        if (vocabulary.isEmpty()) {
+            return false;
+        }
+        boolean any = false;
+        for (String piece : NOT_WORD.split(quoted.toLowerCase(java.util.Locale.ROOT))) {
+            String word = piece.replaceAll("\\p{N}", "");
+            int length = word.codePointCount(0, word.length());
+            if (length <= 1 || (length <= 2 && word.length() != piece.length())) {
+                continue;
+            }
+            boolean known = false;
+            for (int keep = length; keep >= Math.max(2, length - 3) && !known; keep--) {
+                String stem = word.substring(0, word.offsetByCodePoints(0, keep));
+                known = vocabulary.stream().anyMatch(value -> value.contains(stem));
+            }
+            if (!known) {
+                return false;
+            }
+            any = true;
+        }
+        // 견줄 낱말이 하나도 없는 글 (기호와 숫자뿐)은 낱말의 바탕으로 받지 않는다.
+        return any;
     }
 
     /** 글에서 값을 뽑는다. 앞에서 뽑은 것은 지우고 다음 것을 뽑는다: 날짜 속의 숫자, 식별자 속의 숫자는 수가 아니다. */

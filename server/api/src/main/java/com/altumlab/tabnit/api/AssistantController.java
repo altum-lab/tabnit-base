@@ -820,6 +820,11 @@ class AssistantController {
 		// 화면이 보낸 열어 둔 것과 조회 시점은 바탕이 아니다: 사람이 적은 값을 사실처럼 되받아 말하는 글을 지나가게 하지 않는다.
 		ground.add(asked.packId());
 		ground.add(loginId);
+		// 낱말의 바탕 (D2 AD-637): 따옴표의 글의 낱말만 여기에 더 견준다. 자료의 값이 아닌 글이다: 모델에 준 지침과, 읽은 답의
+		// 항목의 이름. 제품의 낱말, 항목의 이름, 지침의 글귀에 따옴표를 친 설명을 버리지 않는다. 값 (수, 날짜, 식별자)의 근거는 아니다.
+		List<String> vocabulary = new ArrayList<>();
+		vocabulary.add(instructions(asked, loginId) + PLAN_RULE);
+		reads.stream().filter(read -> read.data() != null).forEach(read -> keys(read.data(), vocabulary));
 		Split split = text == null ? new Split(null, List.of()) : split(text);
 		String notice = null;
 		boolean withheld = false;
@@ -828,7 +833,7 @@ class AssistantController {
 			notice = NOTHING_READ;
 		}
 		else if (split.text() != null) {
-			List<String> unverified = Grounding.unverified(split.text(), ground);
+			List<String> unverified = Grounding.unverified(split.text(), ground, vocabulary);
 			AuditTrail.detail("unverified", String.valueOf(unverified.size()));
 			if (!unverified.isEmpty()) {
 				if (this.logUnverified) {
@@ -853,7 +858,7 @@ class AssistantController {
 		last.put("textWithheld", withheld);
 		ArrayNode followUps = last.putArray("followUps");
 		// 이어서 물을 것도 같은 대조를 거친다: 자료에 없는 값이 든 것은 싣지 않는다.
-		split.followUps().stream().filter(next -> Grounding.unverified(next, ground).isEmpty()).forEach(followUps::add);
+		split.followUps().stream().filter(next -> Grounding.unverified(next, ground, vocabulary).isEmpty()).forEach(followUps::add);
 		ArrayNode facts = last.putArray("facts");
 		for (Read one : reads) {
 			Tool tool = one.tool();
@@ -948,6 +953,21 @@ class AssistantController {
 			// 아니다 (카드 N-11). 누가 적어 넣은 글을 모델이 사실처럼 옮겨도 "자료와 대조했다"로 지나가지 않는다. 알림의 본문
 			// (body)은 빼지 않는다: 서버가 만드는 글이고 (할 일, 기한, 적용일, 건수) 사람이 적은 사유는 들어 있지 않다.
 			"note", "decisionComment");
+
+	/** 읽은 답의 항목의 이름을 모은다 (같은 이름은 한 번만). 낱말의 바탕이다: 값이 아니다. */
+	private static void keys(JsonNode node, List<String> into) {
+		if (node.isObject()) {
+			for (Map.Entry<String, JsonNode> property : node.properties()) {
+				if (!into.contains(property.getKey())) {
+					into.add(property.getKey());
+				}
+				keys(property.getValue(), into);
+			}
+		}
+		else if (node.isArray()) {
+			node.forEach(child -> keys(child, into));
+		}
+	}
 
 	/** 읽은 답의 값 (글, 수)을 하나씩 모은다. 대조의 바탕이다. 값 하나가 원소 하나다. */
 	private static void leaves(JsonNode node, List<String> into) {

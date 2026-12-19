@@ -98,6 +98,17 @@ tasks.register<JavaExec>("assistAcceptance") {
         rootProject.file("../docs/api/openapi.yaml").absolutePath)
 }
 
+// AI 도우미를 실제 모델로 돌려 본다 (카드 N-14). 합격 기준이 아니다: 통과와 실패가 없고 CI 에서 돌지 않는다.
+// Docker 가 켜져 있어야 한다. 모델의 주소와 이름은 환경 변수 (TABNIT_MODEL_BASE_URL, TABNIT_MODEL_CHAT_MODEL)로 준다.
+tasks.register<JavaExec>("assistTrial") {
+    group = "verification"
+    description = "Pack 의 물음 (questions/assist/trial.yaml)을 실제 모델 서버에 물어 물음마다의 결과를 보고로 낸다 (-Ppack=이름)"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.altumlab.tabnit.verify.AssistTrialMain")
+    args(rootProject.file("../packs").absolutePath, (findProperty("pack") ?: "").toString(),
+            layout.buildDirectory.get().asFile.absolutePath)
+}
+
 // 회귀 질문 (기능 7-7, 카드 N-08). 검증 질문과 따로다: 읽는 폴더 (questions/regression/)도, 세는 수도 따로다.
 // Docker 가 켜져 있어야 한다. 후보는 빌드 폴더 아래에 둔다: 고정하기 전에는 Pack 을 건드리지 않는다.
 tasks.register<JavaExec>("regression") {
